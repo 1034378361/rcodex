@@ -17,7 +17,10 @@ import { buildConsoleApprovalDetails } from "../console-summary.js";
 import { buildConsoleUsageAnalytics, type ConsoleUsagePeriod } from "../console-usage-analytics.js";
 import { buildDiagnosticsInsights } from "../diagnostics-insights.js";
 import { handleFilesystemRootsRoute } from "../filesystem-roots-route.js";
-import { FILESYSTEM_ROOT_LIMITS } from "../filesystem-roots-store.js";
+import {
+  FILESYSTEM_ROOT_LIMITS,
+  publishAllowedFilesystemRootToServices,
+} from "../filesystem-roots-store.js";
 import { JsonBodyReadError, readJsonBody } from "../http-json-body.js";
 import {
   defaultP2pProbeCoordinator,
@@ -120,13 +123,15 @@ export async function handleConsoleApiRoutes(
     return true;
   }
 
-  if (method === "GET" && url === "/importable-threads") {
+  if (method === "GET" && pathname === "/importable-threads") {
+    const includeImported = requestUrl.searchParams.get("includeImported") !== "0";
     writeJson(
       res,
       200,
       await sessionManager.listImportableThreadGroups(
         unifiedProviderService.getAllProviders(),
         req.headers["x-rcodex-import-view"] === "groups",
+        { includeImported },
       ),
       { Vary: "X-Rcodex-Import-View", "Cache-Control": "private, no-store" },
     );
@@ -167,14 +172,22 @@ export async function handleConsoleApiRoutes(
     {
       method,
       pathname,
+      searchParams: requestUrl.searchParams,
       authorized: authorizedAsUser,
       readBody: () => readJsonBody(req, FILESYSTEM_ROOT_LIMITS.bodyBytes),
     },
     deps.filesystemRootsStore,
     (canonicalRoot) => {
-      deps.workspaceGitStatusService.addAllowedFilesystemRoot(canonicalRoot);
-      deps.workspaceGitBrowserService.addAllowedFilesystemRoot(canonicalRoot);
-      deps.workspaceGitHistoryService.addAllowedFilesystemRoot(canonicalRoot);
+      publishAllowedFilesystemRootToServices(canonicalRoot, [
+        deps.workspaceGitStatusService,
+        deps.workspaceGitBrowserService,
+        deps.workspaceGitHistoryService,
+      ]);
+    },
+    (canonicalRoot) => {
+      deps.workspaceGitStatusService.removeAllowedFilesystemRoot(canonicalRoot);
+      deps.workspaceGitBrowserService.removeAllowedFilesystemRoot(canonicalRoot);
+      deps.workspaceGitHistoryService.removeAllowedFilesystemRoot(canonicalRoot);
     },
   );
   if (filesystemRootsRoute) {

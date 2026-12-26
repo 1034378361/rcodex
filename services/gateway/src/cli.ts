@@ -76,6 +76,7 @@ import {
   CLAUDE_SDK_RECOMMENDED_VERSION,
   ClaudeRuntimeInstaller,
 } from "./claude-runtime-installer.js";
+import { discoverAllLocalClis, discoverLocalCli } from "./cli-discovery.js";
 import { AntigravityRuntimeInstaller } from "./antigravity-runtime-installer.js";
 import { DevecoCodeRuntimeInstaller } from "./deveco-code-runtime-installer.js";
 import { PiAgentSdkInstaller } from "./pi-agent-sdk-installer.js";
@@ -382,6 +383,11 @@ async function setup(): Promise<void> {
   console.log(`rCodex Gateway config is ready: ${envPath}`);
   console.log(`Data directory: ${dataDir}`);
   console.log(`Release directory: ${releaseDir}`);
+  const discovered = discoverAllLocalClis();
+  console.log("Detected local CLIs (read-only):");
+  console.log(`  codex: ${discovered.codex.executable ? `found (${discovered.codex.source}, ${discovered.codex.executable})` : "not found"}`);
+  console.log(`  claude-code: ${discovered["claude-code"].executable ? `found (${discovered["claude-code"].source}, ${discovered["claude-code"].executable})` : "not found"}`);
+  console.log(`  antigravity: ${discovered.antigravity.executable ? `found (${discovered.antigravity.source}, ${discovered.antigravity.executable})` : "not found"}`);
   console.log("Start in foreground: rcodex-gateway start");
   console.log("Install background service: rcodex-gateway service install");
   console.log("Get login token: rcodex-gateway token");
@@ -1114,19 +1120,37 @@ async function manageRuntime(action: RuntimeAction, target?: string, extraArgs: 
     const codex = resolveCurrentCodexRuntime(codexDir);
     const codexVersion = codex.version ?? (codex.available ? await probeCodexCliVersion(codex.executable, codex.argumentPrefix) : undefined);
     const claude = claudeInstaller.findInstalledSync();
+    const claudeLocal = discoverLocalCli("claude-code");
     const piInstalled = await piInstaller.isInstalled();
     const agy = await agyInstaller.getStatus();
     const deveco = await devecoInstaller.getStatus();
+    const codexReadiness = !codex.available
+      ? "not_found"
+      : codex.source === "managed" || codex.source === "bundled"
+        ? "ready_managed"
+        : "ready_local";
+    const claudeReadiness = claude
+      ? (claude.source === "managed" || claude.source === "bundled" ? "ready_managed" : "ready_local")
+      : claudeLocal.executable
+        ? "needs_sdk"
+        : "not_found";
+    const agyReadiness = agy.installed ? "ready_local" : "not_found";
     console.log("Optional runtimes:");
     console.log(
-      `  codex: ${codex.available ? "installed" : "not installed"} (source=${codex.source}${codexVersion ? `, version=${codexVersion}` : ""})`,
+      `  codex: ${codexReadiness} (source=${codex.source}${codex.available ? `, path=${codex.argumentPrefix[0] ?? codex.executable}` : ""}${codexVersion ? `, version=${codexVersion}` : ""})`,
     );
-    console.log(
-      `  claude-code: ${claude ? "installed" : "not installed"} (source=${claude?.source ?? "none"}${claude?.version ? `, version=${claude.version}` : ""})`,
-    );
+    if (!claude && claudeLocal.executable) {
+      console.log(
+        `  claude-code: ${claudeReadiness} (cli=${claudeLocal.executable}, source=${claudeLocal.source}, sdk=not installed; run \`rcodex-gateway runtime install claude-code\`)`,
+      );
+    } else {
+      console.log(
+        `  claude-code: ${claudeReadiness} (source=${claude?.source ?? "none"}${claudeLocal.executable ? `, cli=${claudeLocal.executable}` : ""}${claude?.version ? `, version=${claude.version}` : ""})`,
+      );
+    }
     console.log(`  pi-agent: ${piInstalled ? "installed" : "not installed"} (${config.piAgentRuntimeDir})`);
     console.log(
-      `  antigravity: ${agy.installed ? "installed" : "not installed"} (source=${agy.source}${agy.version ? `, version=${agy.version}` : ""})`,
+      `  antigravity: ${agyReadiness} (source=${agy.source}${agy.executable ? `, path=${agy.executable}` : ""}${agy.version ? `, version=${agy.version}` : ""})`,
     );
     console.log(
       `  deveco-code: ${deveco.installed ? "installed" : "not installed"} (source=${deveco.source}${deveco.version ? `, version=${deveco.version}` : ""})`,

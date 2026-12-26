@@ -125,6 +125,8 @@ class SessionDetailScaffold extends StatefulWidget {
     this.onOpenBranchSource,
     this.searchTargetTimestamp,
     this.searchTargetKey,
+    this.followUpQueueBar,
+    this.quoteDraftBar,
   });
 
   final bool showAppBar;
@@ -210,6 +212,8 @@ class SessionDetailScaffold extends StatefulWidget {
   final VoidCallback? onOpenBranchSource;
   final String? searchTargetTimestamp;
   final GlobalKey? searchTargetKey;
+  final Widget? followUpQueueBar;
+  final Widget? quoteDraftBar;
 
   @override
   State<SessionDetailScaffold> createState() => _SessionDetailScaffoldState();

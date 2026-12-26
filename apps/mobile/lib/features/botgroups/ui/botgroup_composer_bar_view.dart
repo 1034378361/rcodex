@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rcodex_protocol/models/message_quote_ref.dart';
 
 import '../../../l10n/app_text.dart';
+import '../../../widgets/message_quote_widgets.dart';
 import '../../../models/botgroup.dart';
 import '../../../models/session_attachment.dart';
 import '../../../utils/app_haptics.dart';
@@ -14,7 +16,6 @@ import '../../../widgets/unified_chat_composer_shell.dart';
 import '../../../widgets/botgroups/botgroup_mention_widgets.dart';
 import '../../../widgets/botgroups/botgroup_mention_draft.dart';
 import '../../../widgets/botgroups/botgroup_steer_widgets.dart';
-import '../../../widgets/botgroups/botgroup_workflow_cards.dart';
 import '../state/botgroup_outbound_models.dart';
 part 'botgroup_composer_accessories.dart';
 
@@ -55,6 +56,8 @@ class BotGroupComposerBar extends StatefulWidget {
     this.onTogglePreferQueue,
     this.pendingAskReply,
     this.onClearPendingAskReply,
+    this.activeQuote,
+    this.onClearActiveQuote,
     this.onUnavailableMentionTap,
     this.pendingAttachments = const [],
     this.pickingAttachment = false,
@@ -78,6 +81,8 @@ class BotGroupComposerBar extends StatefulWidget {
   final VoidCallback? onTogglePreferQueue;
   final PendingAskReplyTarget? pendingAskReply;
   final VoidCallback? onClearPendingAskReply;
+  final MessageQuoteRef? activeQuote;
+  final VoidCallback? onClearActiveQuote;
   final ValueChanged<BotGroupMemberModel>? onUnavailableMentionTap;
   final List<PendingSessionAttachmentModel> pendingAttachments;
   final bool pickingAttachment;
@@ -204,9 +209,11 @@ class _BotGroupComposerBarState extends State<BotGroupComposerBar> {
                   widget.statusCapsule != null &&
                   (_candidates.isEmpty || hasPendingApproval);
               final boundAsk = widget.pendingAskReply;
+              final boundQuote = widget.activeQuote;
               if (!hasStatusCapsule &&
                   busyMentioned.isEmpty &&
-                  boundAsk == null) {
+                  boundAsk == null &&
+                  boundQuote == null) {
                 return const SizedBox.shrink();
               }
               return Column(
@@ -217,7 +224,9 @@ class _BotGroupComposerBarState extends State<BotGroupComposerBar> {
                     Padding(
                       padding: EdgeInsets.only(
                         bottom:
-                            (busyMentioned.isNotEmpty || boundAsk != null)
+                            (busyMentioned.isNotEmpty ||
+                                    boundAsk != null ||
+                                    boundQuote != null)
                                 ? 6
                                 : 8,
                       ),
@@ -230,7 +239,20 @@ class _BotGroupComposerBarState extends State<BotGroupComposerBar> {
                     _BotGroupAskReplyBindingBar(
                       target: boundAsk,
                       onClear: widget.onClearPendingAskReply,
-                      bottomMargin: busyMentioned.isNotEmpty ? 6 : 8,
+                      bottomMargin:
+                          (busyMentioned.isNotEmpty || boundQuote != null)
+                              ? 6
+                              : 8,
+                    ),
+                  if (boundQuote != null)
+                    Padding(
+                      padding: EdgeInsets.only(
+                        bottom: busyMentioned.isNotEmpty ? 6 : 8,
+                      ),
+                      child: MessageQuoteDraftBar(
+                        quote: boundQuote,
+                        onCancel: widget.onClearActiveQuote ?? () {},
+                      ),
                     ),
                   if (busyMentioned.isNotEmpty)
                     BotGroupSteerPreviewBar(
@@ -266,6 +288,13 @@ class _BotGroupComposerBarState extends State<BotGroupComposerBar> {
                   itemBuilder: (context, index) {
                     final item = _candidates[index];
                     final selected = index == _activeIndex;
+                    final subtitleParts = <String>[
+                      if (item.roleLabel.trim().isNotEmpty)
+                        item.roleLabel.trim(),
+                      if (item.model != null && item.model!.trim().isNotEmpty)
+                        item.model!.trim(),
+                    ];
+                    final subtitle = subtitleParts.join(' · ');
                     return Material(
                       color: selected
                           ? tokens.primary.withValues(alpha: 0.12)
@@ -330,10 +359,9 @@ class _BotGroupComposerBarState extends State<BotGroupComposerBar> {
                                         ),
                                       ],
                                     ),
-                                    if (item.model != null &&
-                                        item.model!.isNotEmpty)
+                                    if (subtitle.isNotEmpty)
                                       Text(
-                                        '${item.roleLabel} · ${item.model}',
+                                        subtitle,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: Theme.of(context)

@@ -1,0 +1,43 @@
+{
+  "id": "builtin-bp-admin-finance-legal",
+  "name": "综合行政与经营保障组",
+  "description": "免绑定代码目录的职能保障团队：行政秘书统筹会议纪要与通知，财务核对预算，法务排查合同条款风险。",
+  "category": "office",
+  "tags": [
+    "办公",
+    "行政",
+    "财务",
+    "法务",
+    "免绑定目录"
+  ],
+  "requiresWorkspace": false,
+  "defaultWorktreeMode": "direct",
+  "orchestration": {
+    "autonomousEnabled": true,
+    "maxAutonomousHops": 10,
+    "guidelines": "# 综合行政与经营保障组协作约定\n\n1. **文档直出免建仓**：本小组专注日常行政、预算与合同合规审核，直接沉淀规范的 Word 文档与 Excel 表格。\n2. **统筹分配**：@secretary 拆解会议议题与待办事项，按职能同步给财务与法务同事。\n3. **专业把关**：@finance-budget 审核费用归类、预算余额与差异风险；@legal-reviewer 输出三列合同风险对照与修订建议。\n4. **统一收口**：由 @secretary 汇总各方意见并形成清晰结论供管理者确认。"
+  },
+  "members": [
+    {
+      "memberKey": "secretary",
+      "roleTemplateId": "builtin-role-office-secretary",
+      "isLead": true,
+      "canWriteFiles": false,
+      "handle": "secretary"
+    },
+    {
+      "memberKey": "finance-budget",
+      "roleTemplateId": "builtin-role-finance-budget",
+      "isLead": false,
+      "canWriteFiles": false,
+      "handle": "finance-budget"
+    },
+    {
+      "memberKey": "legal-reviewer",
+      "roleTemplateId": "builtin-role-legal-reviewer",
+      "isLead": false,
+      "canWriteFiles": false,
+      "handle": "legal-reviewer"
+    }
+  ]
+}

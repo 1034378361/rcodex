@@ -16,6 +16,7 @@ import '../../../widgets/chat_image_preview.dart';
 import '../../../widgets/pending_image_strip.dart';
 import '../../../widgets/markdown_message_content.dart';
 import '../../../widgets/message_meta_formatters.dart';
+import '../../../widgets/message_quote_widgets.dart';
 import '../../../widgets/motion/agent_avatar_badge.dart';
 import '../../../widgets/plan/archived_plan_card.dart';
 import '../../../widgets/taskbots/taskbot_avatar.dart';
@@ -34,17 +35,6 @@ export '../../../widgets/message_meta_formatters.dart';
 part 'botgroup_message_presence.dart';
 part 'botgroup_message_attachments.dart';
 part 'botgroup_pending_user_message_card.dart';
-
-String botGroupRoleLabel(String? role) {
-  return switch (role) {
-    'lead' => 'Lead',
-    'dev' => '开发',
-    'ops' => '运维',
-    'reviewer' => '评审',
-    'specialist' => '专家',
-    _ => role ?? '',
-  };
-}
 
 class BotGroupMessageCard extends StatelessWidget {
   const BotGroupMessageCard({
@@ -223,9 +213,9 @@ class BotGroupMessageCard extends StatelessWidget {
                         listenable: profile,
                         builder: (context, _) => nameLabel(context),
                       ),
-                    if (message.senderRole != null)
+                    if (!isUser && message.senderIsLead)
                       Text(
-                        botGroupRoleLabel(message.senderRole),
+                        context.tr('负责人'),
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           color: tokens.primary,
                           fontWeight: FontWeight.w600,
@@ -288,9 +278,37 @@ class BotGroupMessageCard extends StatelessWidget {
                   !message.plan!.isEmpty &&
                   message.content.trim() != '[PASS]') ...[
                 ArchivedPlanCard(plan: message.plan!),
-                if (message.content.trim().isNotEmpty)
+                if (message.quote != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: MessageQuoteBubbleBlock(
+                    quote: message.quote!,
+                    onSolidBubble: isUser && !dispatched,
+                    onTap: () {
+                      final seq = message.quote!.seq;
+                      if (seq != null && seq > 0 && onJumpToReply != null) {
+                        onJumpToReply!(seq);
+                      }
+                    },
+                  ),
+                ),
+              if (message.content.trim().isNotEmpty)
                   const SizedBox(height: 4),
               ],
+              if (message.quote != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: MessageQuoteBubbleBlock(
+                    quote: message.quote!,
+                    onSolidBubble: isUser && !dispatched,
+                    onTap: () {
+                      final seq = message.quote!.seq;
+                      if (seq != null && seq > 0 && onJumpToReply != null) {
+                        onJumpToReply!(seq);
+                      }
+                    },
+                  ),
+                ),
               if (message.content.trim().isNotEmpty)
                 Container(
                   padding: isUser

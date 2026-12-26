@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import test from "node:test";
 import {
   ASSISTANT_MEMORY_WRITE_PERMISSION,
@@ -180,4 +181,27 @@ test("扩展清单过大或读取异常时失败关闭", async () => {
     }),
     /assistant_extension_inventory_too_large/,
   );
+});
+
+test("memoryRootPath 为空字符串或 undefined 时不向读写策略注入 <cwd>/memories", async () => {
+  const cwdMemories = path.resolve(path.join(path.dirname(""), "memories"));
+  for (const memoryRootPath of [undefined, "", "   "]) {
+    const service = new AssistantSessionPolicyService(createClient(0), {
+      memoryRootPath,
+    });
+    const policy = await service.buildPolicy({
+      workspacePath: "/tmp/assistant/session-a",
+      prompt: "记住这个偏好",
+    });
+    const permissions = (policy.config.permissions ?? {}) as Record<
+      string,
+      { filesystem?: Record<string, string> }
+    >;
+    const readFs = permissions[ASSISTANT_WEB_PERMISSION]?.filesystem ?? {};
+    const writeFs = permissions[ASSISTANT_MEMORY_WRITE_PERMISSION]?.filesystem ?? {};
+    assert.equal(cwdMemories in readFs, false);
+    assert.equal(cwdMemories in writeFs, false);
+    assert.deepEqual(Object.keys(readFs).sort(), [":minimal", ":root", ":workspace_roots"]);
+    assert.deepEqual(Object.keys(writeFs).sort(), [":minimal", ":root", ":workspace_roots"]);
+  }
 });

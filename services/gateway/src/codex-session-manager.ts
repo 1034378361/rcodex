@@ -7,6 +7,7 @@ import type { TimelineItem } from "./agent-runtime-event.js";
 import type { ApprovalRequest, ApprovalResolveMode } from "./approval.js";
 import type { MemoryTurnCapturedEvent } from "./memory-bridge/memory-governance-types.js";
 import { ApprovalStore } from "./approval-store.js";
+import { endOfficePlanTurn } from "./office/office-plan-mode.js";
 import {
   type AssistantApiSessionService,
   isAssistantApiSession,
@@ -34,6 +35,12 @@ import {
 import type { InputRequest } from "./input-request.js";
 import { InputRequestStore } from "./input-request-store.js";
 import type { PiAgentRuntimeClient } from "./pi-agent-runtime-client.js";
+import {
+  MessageQuoteError,
+  parseRawQuoteInput,
+  resolveSessionQuoteRef,
+  type MessageQuoteRef,
+} from "./message-quote.js";
 import type {
   ServerMessage,
   SessionSubagent,
@@ -65,6 +72,12 @@ import { PiRuntimeBridge } from "./session/runtimes/pi-runtime-bridge.js";
 import { SessionApprovalAndConfigController } from "./session/session-approval-and-config.js";
 import { SessionContinueController } from "./session/session-continue-controller.js";
 import { SessionEventPublisher, type WaitForSessionTerminalOptions } from "./session/session-event-publisher.js";
+import {
+  SessionFollowUpQueue,
+  SessionFollowUpQueueError,
+  type QueuedFollowUpSummary,
+} from "./session/session-followup-queue.js";
+import { collectSessionReturnedAttachments } from "./session/session-returned-attachments.js";
 import { SessionExternalSyncController } from "./session/session-external-sync.js";
 import { SessionFailoverController } from "./session/session-failover-controller.js";
 import { SessionGeneratedImageController } from "./session/session-generated-images.js";
@@ -116,6 +129,8 @@ export {
  * 多 Provider 会话协调门面：
  * 负责装配各领域控制器与运行时桥接层，并对外提供稳定的会话生命周期 API。
  */
+export { MessageQuoteError, SessionFollowUpQueueError };
+
 export class CodexSessionManager {
   private readonly branchCoordinator = new SessionBranchCoordinator();
   private readonly handoffs: SessionHandoffService;
@@ -144,6 +159,7 @@ export class CodexSessionManager {
   private readonly runtimeAdapters: RuntimeAdapterRegistry;
 
   private readonly eventPublisher: SessionEventPublisher;
+  private readonly followUpQueue: SessionFollowUpQueue;
   private readonly subagentController: SessionSubagentController;
   private readonly generatedImageController: SessionGeneratedImageController;
   private readonly externalSyncController: SessionExternalSyncController;
@@ -213,7 +229,55 @@ export class CodexSessionManager {
       agentContentStore: options.contentStore,
       claudeCodeClient: this.claudeCodeClient,
       onSessionFinishedBeforeEmit: (session) => this.subagentController.emitTerminalSubagents(session),
-      onSessionFinishedAfterEmit: (session) => this.subagentController.clearRefreshStates(session.id),
+      onSessionFinishedAfterEmit: (session) => {
+        endOfficePlanTurn(session.id);
+        this.subagentController.clearRefreshStates(session.id);
+        if (session.status === "completed") {
+          const workspaceRoot = session.sessionType === "assistant"
+            ? session.assistantWorkspacePath
+            : session.workspacePath;
+          if (workspaceRoot && !session.internalOrigin) {
+            const turnId = session.lastCompletedTurnId ?? session.activeTurnId ?? session.lastTurnFinishedAt ?? session.lastUpdatedAt;
+            const turnStartedAtMs = session.lastTurnStartedAt ? Date.parse(session.lastTurnStartedAt) : 0;
+            const historyEntries = this.historyStore.listRecentEntries(session.id, 120);
+            void collectSessionReturnedAttachments({
+              sessionId: session.id,
+              turnId,
+              workspacePath: workspaceRoot,
+              turnStartedAtMs: Number.isFinite(turnStartedAtMs) ? turnStartedAtMs : 0,
+              historyEntries,
+            }).then((payload) => {
+              if (payload && payload.attachments.length > 0 && this.sessionStore.getSessionById(session.id)) {
+                this.eventPublisher.emitSessionReturnedAttachments(payload);
+              }
+            }).catch(() => undefined);
+          }
+          void this.followUpQueue.drainNext(
+            session.id,
+            async (queued) => {
+              await this.continueSession({
+                sessionId: session.id,
+                prompt: queued.prompt,
+                clientUserMessageId: queued.clientUserMessageId,
+                attachments: queued.attachments,
+                workspaceFileRefs: queued.workspaceFileRefs,
+                ...(queued.quote ? { quote: queued.quote } : {}),
+              });
+            },
+            () => {
+              const latest = this.sessionStore.getSessionById(session.id);
+              return Boolean(latest && latest.status !== "running" && latest.status !== "starting");
+            },
+          );
+        } else if (session.status === "failed") {
+          this.followUpQueue.pauseOnError(session.id);
+        } else if (session.status === "cancelled") {
+          this.followUpQueue.clearOnInterrupt(session.id);
+        }
+      },
+    });
+    this.followUpQueue = new SessionFollowUpQueue((payload) => {
+      this.eventPublisher.emitSessionFollowUpQueue(payload);
     });
 
     this.scheduleToolPolicy = options.scheduleToolPolicy;
@@ -227,7 +291,10 @@ export class CodexSessionManager {
     this.claudeImportService =
       claudeImportService ?? new ClaudeSessionImportService(this.config.claudeHomePath);
     this.antigravityImportService =
-      options.antigravityImportService ?? new AntigravitySessionImportService(this.config.antigravityHomePath);
+      options.antigravityImportService ?? new AntigravitySessionImportService(
+        this.config.antigravityHomePath,
+        { dataDir: this.config.dataDir },
+      );
 
     const assistantServices = createAssistantRuntimeServices({
       config: this.config,
@@ -333,6 +400,8 @@ export class CodexSessionManager {
         options.resolveActiveAntigravityAccountId ?? options.accountFailover?.resolveActiveAntigravityAccountId,
       accountFailover: options.accountFailover,
       runtimeAdapters: this.runtimeAdapters,
+      authorizeWorkspacePath: options.authorizeWorkspacePath,
+      importSourceTimeoutMs: options.importSourceTimeoutMs,
       threadToSessionId: this.threadToSessionId,
       appliedMemoryModesByThreadId: this.appliedMemoryModesByThreadId,
       startupOperations: this.startupOperations,
@@ -340,6 +409,7 @@ export class CodexSessionManager {
       providerPolicyServices: this.providerPolicyServices,
       providerPolicyFactory: options.providerPolicyService,
       events: this.eventPublisher,
+      followUpQueue: this.followUpQueue,
       subagents: this.subagentController,
       generatedImages: this.generatedImageController,
       externalSync: this.externalSyncController,
@@ -367,8 +437,8 @@ export class CodexSessionManager {
       refreshSessionModelMetadata: (sid) => this.codexEventHandler.refreshSessionModelMetadata(sid),
       resumeClaudeAfterApproval: (sid) => this.claudeBridge.resumeAfterApproval(sid),
       startClaudeSession: (input) => this.claudeBridge.startSession(input),
-      continueClaudeSession: (s, p, a, w, r, c) => this.claudeBridge.continueSession(s, p, a, w, r, c),
-      steerClaudeSession: (s, p, pp, a, w) => this.claudeBridge.steerSession(s, p, pp, a, w),
+      continueClaudeSession: (s, p, a, w, r, c, q) => this.claudeBridge.continueSession(s, p, a, w, r, c, q),
+      steerClaudeSession: (s, p, pp, a, w, q) => this.claudeBridge.steerSession(s, p, pp, a, w, q),
       startPiAgentSession: (input) => this.piBridge.startSession(input),
       continuePiAgentSession: (s, i, p) => this.piBridge.continueSession(s, i, p),
       completePiTurn: (s, t, st) => this.piBridge.completeTurn(s, t, st),
@@ -556,6 +626,8 @@ export class CodexSessionManager {
       if (agent.threadId) this.subagentHistoryStore.deleteThread(sessionId, agent.threadId);
     }
     this.subagentHistoryStore.deleteSession(sessionId);
+    endOfficePlanTurn(sessionId);
+    this.followUpQueue.deleteSession(sessionId);
     this.eventPublisher.deleteSessionState(sessionId);
     this.sessionFailoverController.deleteSession(sessionId);
     this.sessionStore.deleteSession(sessionId);
@@ -676,9 +748,15 @@ export class CodexSessionManager {
     };
   }
 
-  listImportableThreads(): Promise<ImportableThreadSummary[]> { return this.importRestoreController.listImportableThreads(); }
-  listImportableThreadGroups(providers: readonly StoredProviderConfig[] = [], groupsOnly = false) {
-    return this.importRestoreController.listImportableThreadGroups(providers, groupsOnly);
+  listImportableThreads(options?: { includeImported?: boolean }): Promise<ImportableThreadSummary[]> {
+    return this.importRestoreController.listImportableThreads(options);
+  }
+  listImportableThreadGroups(
+    providers: readonly StoredProviderConfig[] = [],
+    groupsOnly = false,
+    options?: { includeImported?: boolean },
+  ) {
+    return this.importRestoreController.listImportableThreadGroups(providers, groupsOnly, options);
   }
   restorePersistedSessions(): Promise<void> { this.startBranchController.collectDrafts(); return this.importRestoreController.restorePersistedSessions(); }
   setComputerUseApprovalWaitingCheck(checker: (gatewaySessionId: string, computerSessionId: string) => boolean): void {
@@ -698,13 +776,45 @@ export class CodexSessionManager {
     threadId: string;
     title?: string;
     provider?: RemoteSession["provider"];
+    accountId?: string;
+    authorizeWorkspace?: boolean;
     onProgress?: (progress: CodexReplayImportProgress) => Promise<void> | void;
   }): Promise<RemoteSession | undefined> {
     return this.importRestoreController.importSession(input);
   }
   continueSession(input: ContinueSessionRequest): Promise<RemoteSession | undefined> { return this.continueController.continueSession(input); }
   interruptSession(sessionId: string): Promise<RemoteSession | undefined> { return this.interruptSteerController.interruptSession(sessionId); }
+  /**
+   * 服务端权威解析引用回复锚点：仅在当前 sessionId 历史与时间线中反查原文摘录，
+   * 严禁信任客户端传入的 excerpt / senderRole，彻底封死跨会话 IDOR 伪造。
+   */
+  resolveSessionQuote(sessionId: string, rawQuote: unknown): MessageQuoteRef | undefined {
+    const parsed = parseRawQuoteInput(rawQuote);
+    if (!parsed) return undefined;
+    const session = this.sessionStore.getSessionById(sessionId);
+    if (!session) {
+      throw new MessageQuoteError("quote_target_not_found", 404, "引用的会话不存在");
+    }
+    const historyEntries = this.historyStore.listRecentEntries(sessionId, 500);
+    const timelineItems = this.eventPublisher.listAgentTimelineItems(sessionId, 500);
+    const resolved = resolveSessionQuoteRef({
+      sessionId,
+      messageId: parsed.messageId,
+      historyEntries,
+      timelineItems,
+      assistantName: session.providerDisplayName,
+    });
+    if (!resolved) {
+      throw new MessageQuoteError("quote_target_not_found", 404, "引用的消息不存在或不属于当前会话");
+    }
+    return resolved;
+  }
+
   steerSession(input: SteerSessionRequest): Promise<RemoteSession | undefined> { return this.interruptSteerController.steerSession(input); }
+  steerSessionWithResult(input: SteerSessionRequest) { return this.interruptSteerController.steerSessionWithResult(input); }
+  sendQueuedInputNow(sessionId: string, queueId: string) { return this.interruptSteerController.sendQueuedInputNow(sessionId, queueId); }
+  cancelQueuedInput(sessionId: string, queueId: string): QueuedFollowUpSummary[] { return this.followUpQueue.cancel(sessionId, queueId); }
+  getQueuedInputs(sessionId: string): QueuedFollowUpSummary[] { return this.followUpQueue.listSummaries(sessionId); }
   branchSession(input: BranchSessionRequest): Promise<RemoteSession | undefined> { return this.startBranchController.branchSession(input); }
   forkSession(input: ForkSessionRequest): Promise<RemoteSession | undefined> { return this.startBranchController.forkSession(input); }
   updateSessionRuntimeConfig(sessionId: string, input: SessionRuntimeConfigInput): Promise<RemoteSession | undefined> {

@@ -11,6 +11,10 @@ import {
 import { ModelBrandIcon } from "@/components/model-brand-icon"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
+import {
+  WAVE1_VOICE_SERVICE_PRESETS,
+  type VoicePresetCardMeta,
+} from "@/components/voice-providers/voice-provider-presets"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -196,12 +200,14 @@ export function AddProviderDialog({
   open,
   onOpenChange,
   onSelectType,
+  onSelectVoicePreset,
   busyType,
   existingTypes,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSelectType: (type: ProviderAddType) => void
+  onSelectVoicePreset?: (preset: VoicePresetCardMeta) => void
   busyType: ProviderAddType | ""
   existingTypes?: Set<string>
 }) {
@@ -257,6 +263,48 @@ export function AddProviderDialog({
               ))}
             </div>
           </div>
+
+          {onSelectVoicePreset && (
+            <>
+              <Separator />
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-medium text-muted-foreground">语音服务</span>
+                <div className="flex flex-col gap-1.5">
+                  {WAVE1_VOICE_SERVICE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      disabled={Boolean(busyType)}
+                      onClick={() => {
+                        onOpenChange(false)
+                        onSelectVoicePreset(preset)
+                      }}
+                      className="flex min-h-[48px] w-full items-center gap-3 rounded-[10px] bg-muted/65 px-3 py-2 text-left transition-colors hover:bg-accent disabled:opacity-50"
+                    >
+                      <span className="grid size-7 shrink-0 place-items-center rounded-md bg-card shadow-2xs">
+                        <ModelBrandIcon
+                          provider={preset.brandProvider}
+                          providerLabel={preset.title}
+                          size={15}
+                        />
+                      </span>
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate text-[13px] font-semibold text-foreground">
+                          {preset.title}
+                        </span>
+                        <span className="truncate text-[11.5px] text-muted-foreground">
+                          {preset.summary}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[11px] font-medium text-muted-foreground">
+                        {preset.badge}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         <DialogFooter>

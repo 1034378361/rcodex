@@ -50,7 +50,7 @@ extension _CollaborationRuntime on DemoGatewayEngine {
           'senderType': 'bot',
           'senderBotId': mentioned['id'],
           'senderName': '${mentioned['name']} · ${mentioned['specialty']}',
-          'senderRole': mentioned['role'],
+          'senderIsLead': mentioned['isLead'] == true || mentioned['id'] == 'bot-alex',
           'senderModel': mentioned['defaultModel'],
           'senderAvatar': mentioned['avatar'],
           'kind': 'chat',

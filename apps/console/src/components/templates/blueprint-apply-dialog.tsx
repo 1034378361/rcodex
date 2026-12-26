@@ -16,7 +16,7 @@ import {
   type ModelPickerValue,
 } from "@/components/model-picker-popover"
 import { WorkspacePathField } from "@/components/session-extras"
-import { BotGroupRoleBadge } from "@/components/templates/template-cards"
+import { BotGroupMemberPrivilegeBadge } from "@/components/templates/template-cards"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -672,7 +672,10 @@ export function BlueprintApplyDialog({
                               <span className="font-mono text-[11px] text-muted-foreground">
                                 @{member.handle}
                               </span>
-                              <BotGroupRoleBadge roleKind={member.role} />
+                              <BotGroupMemberPrivilegeBadge
+                                isLead={member.isLead}
+                                canWriteFiles={member.canWriteFiles}
+                              />
                             </div>
                             <p className="line-clamp-1 text-[11px] text-muted-foreground">
                               {member.focus}

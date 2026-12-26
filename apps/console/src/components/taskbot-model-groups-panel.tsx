@@ -32,7 +32,10 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
-import { RightSideDrawerShell } from "@/components/right-side-drawer-shell"
+import {
+  RightSideDrawerShell,
+  useRightSideDrawerWidth,
+} from "@/components/right-side-drawer-shell"
 import {
   MemberError,
   MemberFooter,
@@ -193,7 +196,8 @@ export function TaskBotModelGroupsPanel({
       openCreate,
       openBatchSwitch: () => openBatchSwitch(),
     })
-    return () => onActionsReady?.(null)
+    const cleanup = () => onActionsReady?.(null)
+    return cleanup
   }, [onActionsReady, openCreate, openBatchSwitch])
 
   // 切换卡片展开态（稳定引用，配合 React.memo）
@@ -587,6 +591,12 @@ export function TaskBotModelGroupsPanel({
     )
   }
 
+  const addDrawerResize = useRightSideDrawerWidth("rcodex.drawerWidth.taskbotModelGroupAdd", {
+    defaultWidth: 480,
+    minWidth: 340,
+    maxWidth: 640,
+  })
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-row overflow-hidden bg-background">
       <ScrollArea className="min-h-0 flex-1">
@@ -756,13 +766,15 @@ export function TaskBotModelGroupsPanel({
         title={t("添加智能体")}
         backAriaLabel={t("返回")}
         closeAriaLabel={t("关闭")}
+        drawerStyle={addDrawerResize.drawerStyle}
+        innerWidthClassName={addDrawerResize.innerWidthClassName}
+        resizable={addDrawerResize.resizable}
         headerExtra={
           <span data-i18n-ignore="true" className="truncate text-xs text-muted-foreground">
             {targetGroup?.name}
           </span>
         }
-        widthClassName="md:w-[460px] xl:w-[480px]"
-        innerWidthClassName="xl:w-[480px] xl:max-w-full"
+        widthClassName="md:w-[460px]"
         closeOnEscape={!saving}
         onRequestClose={() => {
           if (saving) return

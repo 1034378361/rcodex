@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { BotGroupService } from "./botgroup/botgroup-service.js";
@@ -166,19 +167,19 @@ test("双入口鉴权、并发记录不发消息，白名单、过滤与清理",
     10,
   );
 });
-test("容量 200、确定排序、自然日配额和损坏文件保护", async (t) => {
+test("容量 1000、确定排序、自然日配额和损坏文件保护", async (t) => {
   const { api, files, g, advance, store } = await setup(t);
   await files.run(g.id, async (f, save) => {
-    for (let j = 0; j < 200; j++)
+    for (let j = 0; j < 1000; j++)
       edit(
         f,
         "POST",
         "",
-        { title: String(j), priority: j < 198 ? "P1" : "P0", status: "ready" },
+        { title: String(j), priority: j < 998 ? "P1" : "P0", status: "ready" },
         new Date(j).toISOString(),
         true,
       );
-    assert.equal(pickNextReadyTodo(f.items)?.title, "198");
+    assert.equal(pickNextReadyTodo(f.items)?.title, "998");
     f.dailyQuota.usedCount = 3;
     await save();
   });
@@ -194,6 +195,78 @@ test("容量 200、确定排序、自然日配额和损坏文件保护", async (
     assert.equal((await api("POST", "", { title: "保护" })).status, 503);
     assert.equal(await fs.readFile(file, "utf8"), raw);
   }
+});
+
+test("待办满额时自动滚动归档最旧 done 项（支持分卷与失败降级零丢数据）", async (t) => {
+  const { BotGroupTodoStore } = await import("./botgroup/botgroup-todo-store.js");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "todo-archive-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const groupId = "grp";
+  const groupDir = path.join(root, groupId);
+  await fs.mkdir(groupDir, { recursive: true });
+  const nowDate = new Date("2026-12-25T00:00:00.000Z");
+  const store = new BotGroupTodoStore(() => groupDir, () => nowDate, {
+    maxTodos: 3,
+    archiveRollBytes: 250,
+  });
+
+  // 写入 3 条 done 项触发满额滚动归档（小分卷阈值确保 -001/-002 递增）
+  await store.run(groupId, async (f, save) => {
+    for (let i = 1; i <= 3; i += 1) {
+      const created = edit(f, "POST", "", { title: `旧任务-${i}` }, new Date(i * 1000).toISOString(), true, store.maxTodos).item!;
+      edit(f, "PATCH", created.id, { status: "done" }, new Date(i * 2000).toISOString(), true, store.maxTodos);
+    }
+    await save();
+  });
+
+  await store.run(groupId, async (f, save, archiveDone) => {
+    const res = await archiveDone(1);
+    assert.equal(res.failed, false);
+    assert.equal(res.archivedCount, 1);
+    edit(f, "POST", "", { title: "新任务-4" }, nowDate.toISOString(), true, store.maxTodos);
+    await save();
+  });
+  await store.run(groupId, async (f, save, archiveDone) => {
+    const res = await archiveDone(1);
+    assert.equal(res.failed, false);
+    assert.equal(res.archivedCount, 1);
+    edit(f, "POST", "", { title: "新任务-5" }, nowDate.toISOString(), true, store.maxTodos);
+    await save();
+  });
+
+  const archiveFiles = (await fs.readdir(groupDir))
+    .filter((name) => /^todos-archive-202612(?:-\d{3,})?\.ndjson$/.test(name))
+    .sort((a, b) => {
+      const vol = (n: string) => Number(/^todos-archive-202612-(\d{3,})\.ndjson$/.exec(n)?.[1] ?? 0);
+      return vol(a) - vol(b);
+    });
+  assert.ok(archiveFiles.length >= 2, `期望分卷递增，实际: ${archiveFiles.join(",")}`);
+  assert.equal(archiveFiles[0], "todos-archive-202612.ndjson");
+  assert.equal(archiveFiles[1], "todos-archive-202612-001.ndjson");
+
+  const firstEntry = JSON.parse((await fs.readFile(path.join(groupDir, archiveFiles[0]!), "utf8")).trim());
+  assert.equal(firstEntry.kind, "todo");
+  assert.equal(firstEntry.groupId, groupId);
+  assert.equal(firstEntry.item.title, "旧任务-1");
+
+  // 归档失败降级：把下一个新卷路径占成目录，确认热数据零丢失且不写入损坏数据
+  const nextVolPath = path.join(groupDir, "todos-archive-202612-002.ndjson");
+  await fs.mkdir(nextVolPath);
+  const warnings: string[] = [];
+  const origWarn = console.warn;
+  console.warn = (...args: unknown[]) => { warnings.push(args.join(" ")); };
+  try {
+    await store.run(groupId, async (f, _save, archiveDone) => {
+      const beforeIds = f.items.map((item) => item.id);
+      const res = await archiveDone(1);
+      assert.equal(res.failed, true);
+      assert.equal(res.archivedCount, 0);
+      assert.deepEqual(f.items.map((item) => item.id), beforeIds, "归档失败不得删除热 done 数据");
+    });
+  } finally {
+    console.warn = origWarn;
+  }
+  assert.ok(warnings.some((w) => w.includes("待办冷归档写入失败")));
 });
 for (const enforced of [false, true])
   test("群忙确认、并发防重与只读终态 " + enforced, async (t) => {
@@ -376,7 +449,7 @@ async function attachmentFixture(t: TestContext) {
   const dir = store.attachmentsDir(g.id);
   await fs.mkdir(dir, { recursive: true });
   const files = await Promise.all(
-    Array.from({ length: 7 }, async (_, n) => {
+    Array.from({ length: 22 }, async (_, n) => {
       const id = "att_" + String(n).padStart(16, "0");
       const originalName =
         n === 0 ? "报".repeat(130) + ".docx" : "截图" + n + ".png";
@@ -402,7 +475,7 @@ async function attachmentFixture(t: TestContext) {
         await fs.writeFile(attachment.extractedTextAbsolutePath, "报告");
       await fs.writeFile(
         metaPath,
-        JSON.stringify({ groupId: n === 6 ? "different" : g.id, attachment }),
+        JSON.stringify({ groupId: n === 21 ? "different" : g.id, attachment }),
       );
       return { attachment, metaPath, ref: { id } };
     }),
@@ -468,8 +541,8 @@ test("附件整组替换、去重、标题兜底、历史无附件兼容及仅�
 test("超限、伪造归属、缺失及非法 ID 不落盘", async (t) => {
   const { api, files } = await attachmentFixture(t);
   for (const [attachments, error] of [
-    [files.slice(0, 6).map((f) => f.ref), "botgroup_todo_too_many_attachments"],
-    [[files[6].ref], "botgroup_attachment_not_found"],
+    [files.slice(0, 21).map((f) => f.ref), "botgroup_todo_too_many_attachments"],
+    [[files[21].ref], "botgroup_attachment_not_found"],
     [[{ id: "att_ffffffffffffffff" }], "botgroup_attachment_not_found"],
     [[{ id: "../escape" }], "botgroup_invalid_attachment_id"],
     [[{}], "botgroup_invalid_attachment_id"],

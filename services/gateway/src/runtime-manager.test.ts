@@ -13,8 +13,14 @@ import {
 } from "./codex-runtime-installer.js";
 import { ClaudeRuntimeInstaller } from "./claude-runtime-installer.js";
 import { AntigravityRuntimeInstaller, findAntigravityExecutable } from "./antigravity-runtime-installer.js";
+import { CliAutoProvisionService } from "./cli-auto-provision.js";
 import { DevecoCodeRuntimeInstaller } from "./deveco-code-runtime-installer.js";
+import { GatewayPersistence } from "./persistence.js";
 import { handleRuntimeManagerRoute } from "./runtime-manager-route.js";
+import { PROTECTED_PREFIXES } from "./routes/gateway-http-utils.js";
+import { handleProviderRoutes } from "./routes/provider-routes.js";
+import type { GatewayRouteDeps } from "./routes/gateway-route-context.js";
+import { UnifiedProviderConfigService } from "./unified-provider-config-service.js";
 import { CodexProviderRuntimeConfig } from "./codex-provider-runtime-config.js";
 import { resolveCodexCommand } from "./codex-command.js";
 import type { GatewayConfig } from "./config.js";
@@ -655,4 +661,240 @@ test("AntigravityRuntimeInstaller 支持检查 latestVersion 并在 handleRuntim
   );
   assert.equal(payload.runtime.version, "1.5.32");
   assert.equal(payload.runtime.latestVersion, "1.6.0");
+});
+
+test("Claude 缺 SDK 时返回 needs_sdk，async=true 单飞返回 202 并自动装配；rescan 与 provision 遵守墓碑", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "rcodex-runtime-async-"));
+  t.after(async () => { await rm(root, { recursive: true, force: true }); });
+
+  const persistence = new GatewayPersistence(root);
+  const unifiedProviderService = new UnifiedProviderConfigService(persistence);
+  const cliAutoProvisionService = new CliAutoProvisionService({
+    stateFilePath: path.join(root, "cli-auto-provision.json"),
+    unifiedProviderService,
+  });
+  cliAutoProvisionService.attachProviderLifecycleHooks();
+
+  let npmCalls = 0;
+  let releaseInstall: (() => void) | undefined;
+  let notifySpawned: (() => void) | undefined;
+  const spawnedPromise = new Promise<void>((resolve) => { notifySpawned = resolve; });
+  const controlledSpawn = ((_cmd: string, _args: readonly string[], options: { cwd?: string }) => {
+    npmCalls += 1;
+    const child = new EventEmitter() as unknown as ChildProcess;
+    child.stdout = new EventEmitter() as never;
+    child.stderr = new EventEmitter() as never;
+    child.kill = () => true;
+    releaseInstall = () => {
+      const pkgDir = path.join(options.cwd!, "node_modules", "@anthropic-ai", "claude-agent-sdk");
+      fs.mkdirSync(pkgDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(pkgDir, "package.json"),
+        JSON.stringify({ name: "@anthropic-ai/claude-agent-sdk", version: "0.3.311", main: "index.mjs" }),
+      );
+      fs.writeFileSync(path.join(pkgDir, "index.mjs"), "export function query() { return {}; }\n");
+      child.emit("exit", 0);
+    };
+    notifySpawned?.();
+    return child;
+  }) as unknown as typeof spawn;
+
+  const codexInstaller = new CodexRuntimeInstaller(path.join(root, "codex"));
+  const claudeInstaller = new ClaudeRuntimeInstaller(path.join(root, "claude"), {
+    spawnCommand: controlledSpawn,
+    installTimeoutMs: 5_000,
+  });
+  const agyInstaller = new AntigravityRuntimeInstaller({
+    env: { PATH: "", HOME: root, USERPROFILE: root },
+    probeVersion: async () => undefined,
+  });
+  const devecoInstaller = new DevecoCodeRuntimeInstaller({
+    env: { PATH: "", HOME: root, USERPROFILE: root },
+    probeVersion: async () => undefined,
+  });
+  const piInstaller = { isInstalled: async () => false, load: async () => ({}) } as unknown as PiAgentSdkInstaller;
+
+  let claudeReadyTriggered = 0;
+  const makeDeps = (write: (code: number, data: any) => void, body: unknown = {}) => ({
+    codexInstaller,
+    claudeInstaller,
+    piInstaller,
+    piRuntimeDir: path.join(root, "pi"),
+    antigravityInstaller: agyInstaller,
+    devecoCodeInstaller: devecoInstaller,
+    cliAutoProvisionService,
+    unifiedProviderService,
+    discoverLocalCli: (id: "codex" | "claude-code" | "antigravity") =>
+      id === "claude-code"
+        ? { id, executable: "/usr/local/bin/claude", source: "system" as const }
+        : { id, source: "none" as const },
+    resolveCodexCommand: () => ({
+      executable: "codex",
+      argumentPrefix: [],
+      displayCommand: "codex (未安装)",
+      bundled: false,
+      available: false,
+      source: "none" as const,
+    }),
+    refreshCodexConfig: () => ({
+      executable: "codex",
+      argumentPrefix: [],
+      displayCommand: "codex (未安装)",
+      bundled: false,
+      available: false,
+      source: "none" as const,
+    }),
+    onClaudeRuntimeReady: () => { claudeReadyTriggered += 1; },
+    stopCodexRuntimes: async () => undefined,
+    readJsonBody: async () => body,
+    writeJson: (_res: http.ServerResponse, code: number, data: unknown) => write(code, data),
+  });
+
+  // 1. 缺 SDK 但本机有 claude CLI → installed=false, readiness=needs_sdk, sdkInstalled=false
+  let statusPayload: any;
+  await handleRuntimeManagerRoute(
+    {} as http.IncomingMessage,
+    {} as http.ServerResponse,
+    "GET",
+    "/runtimes/claude-code",
+    new URLSearchParams(),
+    makeDeps((_c, d) => { statusPayload = d; }),
+  );
+  assert.equal(statusPayload.runtime.installed, false);
+  assert.equal(statusPayload.runtime.sdkInstalled, false);
+  assert.equal(statusPayload.runtime.readiness, "needs_sdk");
+  assert.equal(statusPayload.runtime.detectedCliPath, "/usr/local/bin/claude");
+  assert.equal(statusPayload.runtime.detectedCliSource, "system");
+
+  // 2. 未就绪时 POST /runtimes/claude-code/provision 返回 409 runtime_not_ready
+  let provCode = 0;
+  let provData: any;
+  await handleRuntimeManagerRoute(
+    {} as http.IncomingMessage,
+    {} as http.ServerResponse,
+    "POST",
+    "/runtimes/claude-code/provision",
+    new URLSearchParams(),
+    makeDeps((c, d) => { provCode = c; provData = d; }),
+  );
+  assert.equal(provCode, 409);
+  assert.equal(provData.error, "runtime_not_ready");
+
+  // 3. 并发双发 async=true 安装请求：单飞仅触发一次 npm，均立即返回 202
+  let code1 = 0;
+  let data1: any;
+  let code2 = 0;
+  let data2: any;
+  await Promise.all([
+    handleRuntimeManagerRoute(
+      {} as http.IncomingMessage,
+      {} as http.ServerResponse,
+      "POST",
+      "/runtimes/claude-code/install",
+      new URLSearchParams(),
+      makeDeps((c, d) => { code1 = c; data1 = d; }, { async: true }),
+    ),
+    handleRuntimeManagerRoute(
+      {} as http.IncomingMessage,
+      {} as http.ServerResponse,
+      "POST",
+      "/runtimes/claude-code/install",
+      new URLSearchParams(),
+      makeDeps((c, d) => { code2 = c; data2 = d; }, { async: true }),
+    ),
+  ]);
+  assert.equal(code1, 202);
+  assert.equal(code2, 202);
+  assert.equal(data1.accepted, true);
+  assert.equal(data1.runtime.installing, true);
+  assert.equal(data1.runtime.installJob.phase, "installing");
+  await spawnedPromise;
+  assert.equal(npmCalls, 1);
+
+  // 4. 放行安装完成 → 自动装配 Claude 模型源并触发 onClaudeRuntimeReady
+  releaseInstall!();
+  for (let i = 0; i < 40 && claudeInstaller.installing; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(claudeReadyTriggered, 1);
+  const provisionedClaude = unifiedProviderService.findFirstByType("claude-code");
+  assert.ok(provisionedClaude);
+
+  // 5. 删除 Claude 模型源后执行 POST /runtimes/rescan 绝不复活
+  unifiedProviderService.delete(provisionedClaude.id);
+  let rescanData: any;
+  await handleRuntimeManagerRoute(
+    {} as http.IncomingMessage,
+    {} as http.ServerResponse,
+    "POST",
+    "/runtimes/rescan",
+    new URLSearchParams(),
+    makeDeps((_c, d) => { rescanData = d; }),
+  );
+  assert.equal(rescanData.ok, true);
+  assert.deepEqual(rescanData.newlyProvisioned, []);
+  assert.equal(unifiedProviderService.findFirstByType("claude-code"), undefined);
+
+  // 6. 显式 POST /runtimes/claude-code/provision 重新接入成功
+  await handleRuntimeManagerRoute(
+    {} as http.IncomingMessage,
+    {} as http.ServerResponse,
+    "POST",
+    "/runtimes/claude-code/provision",
+    new URLSearchParams(),
+    makeDeps((c, d) => { provCode = c; provData = d; }),
+  );
+  assert.equal(provCode, 200);
+  assert.equal(provData.ok, true);
+  assert.equal(provData.created, true);
+  assert.equal(provData.provider.type, "claude-code");
+});
+
+test("/runtimes 路由纳入受保护前缀且未认证请求全部返回 401", async () => {
+  assert.equal(PROTECTED_PREFIXES.includes("/runtimes"), true);
+
+  const cases: Array<[string, string]> = [
+    ["GET", "/runtimes"],
+    ["POST", "/runtimes/rescan"],
+    ["POST", "/runtimes/claude-code/provision"],
+    ["POST", "/runtimes/claude-code/install"],
+  ];
+
+  for (const [method, pathname] of cases) {
+    let statusCode = 0;
+    let bodyText = "";
+    const fakeRes = {
+      headersSent: false,
+      setHeader: () => undefined,
+      getHeader: () => undefined,
+      writeHead: (code: number) => { statusCode = code; },
+      end: (chunk?: string | Buffer) => {
+        if (chunk) bodyText += chunk.toString();
+      },
+    } as unknown as http.ServerResponse;
+    const fakeReq = { headers: {} } as unknown as http.IncomingMessage;
+
+    const handled = await handleProviderRoutes(
+      {
+        req: fakeReq,
+        res: fakeRes,
+        url: pathname,
+        requestUrl: new URL(`http://127.0.0.1:8787${pathname}`),
+        pathname,
+        method,
+        authorizedAsUser: false,
+        authorizedAsBoard: false,
+      },
+      {
+        unifiedProviderService: {} as unknown as UnifiedProviderConfigService,
+        piModelCatalogService: {} as never,
+      } as unknown as GatewayRouteDeps,
+    );
+
+    assert.equal(handled, true, `${method} ${pathname}`);
+    assert.equal(statusCode, 401, `${method} ${pathname}`);
+    const parsed = JSON.parse(bodyText) as { error?: string };
+    assert.equal(parsed.error, "unauthorized", `${method} ${pathname}`);
+  }
 });

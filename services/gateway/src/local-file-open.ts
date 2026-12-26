@@ -90,6 +90,7 @@ export async function handleLocalFileOpenRoute(input: {
   allowLocalAppOpen: boolean;
   service: BotGroupService;
   allowedFilesystemRoots: string[];
+  builtinReadonlyRoots?: readonly string[];
   launch?: typeof launchLocalFile;
 }): Promise<boolean> {
   if (input.method !== "POST" || (input.pathname !== "/files/open-local" && input.pathname !== "/api/files/open-local")) return false;
@@ -114,7 +115,12 @@ export async function handleLocalFileOpenRoute(input: {
     if (!body || typeof body.groupId !== "string" || (body.action !== "default" && body.action !== "reveal" && body.action !== "browser")
       || body.absolutePath !== undefined || body.appId !== undefined) throw badOpenRequest();
     const groupId = assertValidGroupId(body.groupId);
-    const fileAccess = { store: input.service.store, groupId, allowedFilesystemRoots: input.allowedFilesystemRoots };
+    const fileAccess = {
+      store: input.service.store,
+      groupId,
+      allowedFilesystemRoots: input.allowedFilesystemRoots,
+      builtinReadonlyRoots: input.builtinReadonlyRoots,
+    };
     const source = await (async () => {
       if (body.fileToken !== undefined) {
         if (body.attachmentId !== undefined || typeof body.fileToken !== "string" || body.scope !== undefined || body.path !== undefined) throw badOpenRequest();
@@ -146,7 +152,12 @@ export async function handleLocalFileOpenRoute(input: {
       const realPath = await fs.realpath(file.absolutePath).catch(() => undefined);
       if (!realPath) throw groupFileChanged();
       const { store } = fileAccess;
-      const policy = await createReferencedFilePolicy(input.allowedFilesystemRoots, store.rootDir, store.managedReadableRoots());
+      const policy = await createReferencedFilePolicy(
+        input.allowedFilesystemRoots,
+        store.rootDir,
+        store.managedReadableRoots(),
+        input.builtinReadonlyRoots,
+      );
       const dataRoot = store.getGroupManagedDataRoot(groupId) ?? path.dirname(store.rootDir);
       // 本群交付和附件由自身作用域授权。以数据根为锚点，防止整个 workspace 被替换为软链。
       const managed = isPathInsideDirectory(file.absolutePath, path.join(dataRoot, "botgroups"));

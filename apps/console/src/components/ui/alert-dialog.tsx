@@ -39,9 +39,13 @@ function mergeRefs<T>(...refs: Array<React.Ref<T> | undefined>): React.RefCallba
 
 function AlertDialogOverlay({
   className,
+  disableBlur = false,
   ref,
   ...props
-}: AlertDialogPrimitive.Backdrop.Props & { ref?: React.Ref<HTMLDivElement> }) {
+}: AlertDialogPrimitive.Backdrop.Props & {
+  disableBlur?: boolean
+  ref?: React.Ref<HTMLDivElement>
+}) {
   const localRef = React.useRef<HTMLDivElement | null>(null)
 
   // 遵循 Web Console 动效约束：仅使用 Web Animations API，并在 prefers-reduced-motion 下完全禁用动画
@@ -60,7 +64,10 @@ function AlertDialogOverlay({
       ref={mergeRefs(localRef, ref)}
       data-slot="alert-dialog-overlay"
       className={cn(
-        "fixed inset-0 isolate z-50 bg-black/15 supports-backdrop-filter:backdrop-blur-xs motion-reduce:animate-none motion-reduce:transition-none",
+        "fixed inset-0 isolate z-50 motion-reduce:animate-none motion-reduce:transition-none",
+        disableBlur
+          ? "bg-black/35 dark:bg-black/62"
+          : "bg-black/15 supports-backdrop-filter:backdrop-blur-xs",
         className
       )}
       {...props}
@@ -71,10 +78,13 @@ function AlertDialogOverlay({
 function AlertDialogContent({
   className,
   size = "default",
+  disableBlur = false,
   ref,
   ...props
 }: AlertDialogPrimitive.Popup.Props & {
   size?: "default" | "sm"
+  /** 禁用背景模糊滤镜，改用纯色暗幕。 */
+  disableBlur?: boolean
   ref?: React.Ref<HTMLDivElement>
 }) {
   const localRef = React.useRef<HTMLDivElement | null>(null)
@@ -98,13 +108,13 @@ function AlertDialogContent({
 
   return (
     <AlertDialogPortal>
-      <AlertDialogOverlay />
+      <AlertDialogOverlay disableBlur={disableBlur} />
       <AlertDialogPrimitive.Popup
         ref={mergeRefs(localRef, ref)}
         data-slot="alert-dialog-content"
         data-size={size}
         className={cn(
-          "group/alert-dialog-content fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 outline-none motion-reduce:animate-none motion-reduce:transition-none data-[size=default]:sm:max-w-md data-[size=sm]:max-w-xs",
+          "group/alert-dialog-content fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 outline-none motion-reduce:animate-none motion-reduce:transition-none data-[size=default]:sm:max-w-md data-[size=sm]:max-w-xs",
           className
         )}
         {...props}

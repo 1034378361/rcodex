@@ -190,8 +190,8 @@ test("TaskBotWorklogService: enforces 64 KiB per-day cap and 60-day retention", 
     const legacy = path.join(store.worklogsDir("cap-bot"), "2026-01-01.report.json");
     await fs.mkdir(path.dirname(legacy), { recursive: true });
     await fs.writeFile(legacy, "{}");
-    // 写入 65 天的历史文件验证 60 天保留上限
-    for (let day = 0; day < 65; day += 1) {
+    // 写入 370 天的历史文件验证 365 天保留上限
+    for (let day = 0; day < 370; day += 1) {
       currentNow = new Date(2026, 0, 1 + day, 12, 0, 0);
       await worklog.record("cap-bot", {
         source: "chat",

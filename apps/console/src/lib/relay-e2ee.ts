@@ -42,6 +42,8 @@ export interface RelayE2eeStorage {
 export interface RelayE2eeWebSocketLike {
   readonly readyState: number
   readonly url: string
+  readonly protocol?: string
+  binaryType?: BinaryType
   onopen: ((ev: Event) => unknown) | null
   onmessage: ((ev: MessageEvent) => unknown) | null
   onclose: ((ev: CloseEvent) => unknown) | null
@@ -52,7 +54,10 @@ export interface RelayE2eeWebSocketLike {
   removeEventListener?(type: string, listener: EventListenerOrEventListenerObject): void
 }
 
-export type RelayE2eeWebSocketConstructor = new (url: string) => RelayE2eeWebSocketLike
+export type RelayE2eeWebSocketConstructor = new (
+  url: string,
+  protocols?: string | string[],
+) => RelayE2eeWebSocketLike
 
 export interface ConsoleE2eeTransportOptions {
   basePath?: string
@@ -68,7 +73,7 @@ export interface ConsoleE2eeTransport {
   readonly enabled: boolean
   readonly gatewayId: string
   fetch(input: RequestInfo | URL, init?: UploadInit): Promise<Response>
-  createWebSocket(wsUrl: string): RelayE2eeWebSocketLike
+  createWebSocket(wsUrl: string, protocols?: string | string[]): RelayE2eeWebSocketLike
   ensureSession(): Promise<void>
   invalidateSession(sessionId?: string): void
   pinPublicKey(targetGatewayId: string, publicKey: string, safetyNumber?: string): void
@@ -808,10 +813,30 @@ export function createConsoleE2eeTransport(
     return new Response(responseBody, { status, headers: responseHeaders })
   }
 
-  function createWebSocket(wsUrl: string): RelayE2eeWebSocketLike {
+  function normalizeWsProtocols(protocols?: string | string[]): string[] {
+    if (!protocols) return []
+    const list = Array.isArray(protocols) ? protocols : [protocols]
+    const seen = new Set<string>()
+    const result: string[] = []
+    for (const item of list) {
+      const trimmed = String(item || "").trim()
+      if (!trimmed || seen.has(trimmed)) continue
+      seen.add(trimmed)
+      result.push(trimmed)
+    }
+    return result
+  }
+
+  function createWebSocket(
+    wsUrl: string,
+    protocols?: string | string[],
+  ): RelayE2eeWebSocketLike {
     const resolvedWsImpl = WebSocketImpl ?? globalThis.WebSocket
+    const normalizedProtocols = normalizeWsProtocols(protocols)
     if (!enabled) {
-      return new resolvedWsImpl(wsUrl)
+      return normalizedProtocols.length > 0
+        ? new resolvedWsImpl(wsUrl, normalizedProtocols)
+        : new resolvedWsImpl(wsUrl)
     }
     const { pathWithSearch, parsed } = stripBasePath(wsUrl, basePath)
     const protocol = parsed.protocol === "wss:" ? "wss:" : "ws:"
@@ -821,6 +846,7 @@ export function createConsoleE2eeTransport(
       basePath,
       innerPath: pathWithSearch,
       gatewayId,
+      protocols: normalizedProtocols,
       acquireSession,
       invalidateSession,
       WebSocketImpl: resolvedWsImpl,
@@ -855,6 +881,8 @@ class E2eeRelayWebSocket extends EventTarget implements RelayE2eeWebSocketLike {
   readonly CLOSED = 3
   readyState = 0
   readonly url: string
+  protocol = ""
+  binaryType: BinaryType = "arraybuffer"
   onopen: ((ev: Event) => unknown) | null = null
   onmessage: ((ev: MessageEvent) => unknown) | null = null
   onclose: ((ev: CloseEvent) => unknown) | null = null
@@ -864,6 +892,7 @@ class E2eeRelayWebSocket extends EventTarget implements RelayE2eeWebSocketLike {
   private readonly basePath: string
   private readonly innerPath: string
   private readonly gatewayId: string
+  private readonly protocols: string[]
   private readonly acquireSession: () => Promise<ActiveE2eeSession>
   private readonly invalidateSession: (sessionId?: string) => void
   private readonly WebSocketImpl: RelayE2eeWebSocketConstructor
@@ -875,6 +904,7 @@ class E2eeRelayWebSocket extends EventTarget implements RelayE2eeWebSocketLike {
   private streamNonce = ""
   private outSeq = 0
   private inSeq = 0
+  private openSent = false
   private closed = false
   private pendingSends: Array<string | BufferSource> = []
   private sendChain: Promise<void> = Promise.resolve()
@@ -886,6 +916,7 @@ class E2eeRelayWebSocket extends EventTarget implements RelayE2eeWebSocketLike {
     basePath: string
     innerPath: string
     gatewayId: string
+    protocols: string[]
     acquireSession: () => Promise<ActiveE2eeSession>
     invalidateSession: (sessionId?: string) => void
     WebSocketImpl: RelayE2eeWebSocketConstructor
@@ -896,12 +927,28 @@ class E2eeRelayWebSocket extends EventTarget implements RelayE2eeWebSocketLike {
     this.basePath = params.basePath
     this.innerPath = params.innerPath
     this.gatewayId = params.gatewayId
+    this.protocols = params.protocols
     this.acquireSession = params.acquireSession
     this.invalidateSession = params.invalidateSession
     this.WebSocketImpl = params.WebSocketImpl
     this.cryptoImpl = params.cryptoImpl
     this.url = `${params.wsOrigin}${params.basePath}${params.innerPath}`
     void this.connect()
+  }
+
+  private sendOpenFrame(): void {
+    if (this.closed || this.openSent) return
+    this.openSent = true
+    const headers: Record<string, string> =
+      this.protocols.length > 0
+        ? { "sec-websocket-protocol": this.protocols.join(", ") }
+        : {}
+    this.enqueueEncryptedSend({
+      type: "open",
+      path: this.innerPath,
+      headers,
+      ...(this.protocols.length > 0 ? { protocols: this.protocols } : {}),
+    })
   }
 
   private async connect(): Promise<void> {
@@ -958,11 +1005,7 @@ class E2eeRelayWebSocket extends EventTarget implements RelayE2eeWebSocketLike {
         rawSocket.close(1000, "client_closed")
         return
       }
-      this.enqueueEncryptedSend({
-        type: "open",
-        path: this.innerPath,
-        headers: {},
-      })
+      this.sendOpenFrame()
     })
 
     bind("message", (event) => {
@@ -988,6 +1031,15 @@ class E2eeRelayWebSocket extends EventTarget implements RelayE2eeWebSocketLike {
       const closeReason = this.remoteCloseInfo?.reason ?? closeEv.reason ?? ""
       this.finishClose(closeCode, closeReason)
     })
+
+    // 若底层 WebSocket 在事件绑定前已处于 OPEN 状态，立即补发 open 帧防止永久挂起。
+    if (rawSocket.readyState === 1 && !this.openSent) {
+      if (this.closed) {
+        rawSocket.close(1000, "client_closed")
+      } else {
+        this.sendOpenFrame()
+      }
+    }
   }
 
   send(data: string | BufferSource): void {
@@ -1005,8 +1057,10 @@ class E2eeRelayWebSocket extends EventTarget implements RelayE2eeWebSocketLike {
     if (this.closed) return
     this.closed = true
     this.readyState = 2
+    this.pendingSends.length = 0
     const raw = this.rawSocket
-    if (raw && raw.readyState === 1 && this.streamKeys) {
+    // 仅在 open 帧已发出时才发加密 close 帧，避免 seq=1 误发 close 触发 1008 e2ee_ws_open_expected。
+    if (raw && raw.readyState === 1 && this.streamKeys && this.openSent) {
       this.enqueueEncryptedSend({ type: "close", code, reason })
       void this.sendChain.finally(() => {
         try {
@@ -1112,6 +1166,7 @@ class E2eeRelayWebSocket extends EventTarget implements RelayE2eeWebSocketLike {
     this.inSeq = outer.seq
     const message = JSON.parse(textDecoder.decode(plaintextBytes)) as {
       type?: string
+      protocol?: string
       binary?: boolean
       dataBase64?: string
       code?: number
@@ -1119,6 +1174,10 @@ class E2eeRelayWebSocket extends EventTarget implements RelayE2eeWebSocketLike {
     }
     if (message.type === "ready") {
       if (this.readyState === 0) {
+        this.protocol =
+          typeof message.protocol === "string" && message.protocol
+            ? message.protocol
+            : (this.protocols[0] ?? "")
         this.readyState = 1
         const openEvent = new Event("open")
         this.dispatchEvent(openEvent)
@@ -1309,11 +1368,16 @@ export async function relayFetch(url: string, init: UploadInit = {}): Promise<Re
 }
 
 /** 根据当前网关前缀与 E2EE 状态创建明文或端到端加密 WebSocket。 */
-export function createRelayAwareWebSocket(wsUrl: string): RelayE2eeWebSocketLike {
+export function createRelayAwareWebSocket(
+  wsUrl: string,
+  protocols?: string | string[],
+): RelayE2eeWebSocketLike {
   const { basePath, gatewayId } = readCurrentLocationContext()
   if (!gatewayId || !isRelayE2eeActiveForCurrentLocation()) {
-    return new globalThis.WebSocket(wsUrl)
+    return protocols !== undefined
+      ? new globalThis.WebSocket(wsUrl, protocols)
+      : new globalThis.WebSocket(wsUrl)
   }
   const transport = getOrCreateRelayE2eeTransport(basePath)
-  return transport.createWebSocket(wsUrl)
+  return transport.createWebSocket(wsUrl, protocols)
 }

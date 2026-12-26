@@ -29,6 +29,12 @@ usage() {
 
 环境变量:
   PUB_CACHE                         Flutter Pub Cache 路径
+  ANDROID_USER_HOME                 Android 用户配置目录（含 debug.keystore）
+  APKSIGNER                         指定 Android apksigner 可执行文件路径
+  RCODEX_EXPECTED_APK_CERT_SHA256   期望的 APK 签名证书 SHA-256 指纹（支持带冒号）
+  RCODEX_EXPECTED_APK_CERT_SHA1     期望的 APK 签名证书 SHA-1 指纹（支持带冒号）
+  RCODEX_APK_SIGNATURE_BASELINE     指定基线参考 APK 路径，用于比对签名 SHA-256
+  RCODEX_SKIP_APK_SIGNATURE_CHECK   设为 1 跳过打包后签名指纹强校验（默认 0）
   RCODEX_ANDROID_JAVA_TOOL_OPTIONS  覆盖构建 JVM 参数
   RCODEX_ANDROID_GRADLE_OPTS        覆盖 Gradle 参数
   RCODEX_ANDROID_GRADLE_DAEMON      设为 0 禁用默认空闲 5 分钟退出的 Daemon
@@ -115,6 +121,306 @@ if [ ! -f "$GRADLE_PROPERTIES" ]; then
 fi
 if ! grep -q '^org\.gradle\.vfs\.watch=false$' "$GRADLE_PROPERTIES"; then
   fail "Gradle 配置缺少 org.gradle.vfs.watch=false"
+fi
+
+SIGNING_MODE="debug"
+RESOLVED_ANDROID_USER_HOME=""
+RESOLVED_DEBUG_KEYSTORE=""
+ISOLATE_XDG_CONFIG_HOME=0
+SIGNING_ENV_ARGS=()
+EXPECTED_APK_CERT_SHA256=""
+EXPECTED_APK_CERT_SHA1=""
+SIGNATURE_BASELINE_SOURCE=""
+ACTUAL_APK_CERT_SHA256=""
+ACTUAL_APK_CERT_SHA1=""
+
+normalize_dir_path() {
+  local raw_path="$1"
+  if [ -d "$raw_path" ]; then
+    (cd "$raw_path" && pwd -P)
+    return 0
+  fi
+  raw_path="${raw_path%/}"
+  printf '%s\n' "${raw_path:-/}"
+}
+
+normalize_fingerprint() {
+  printf '%s' "$1" | tr -d '[:space:]:' | tr '[:lower:]' '[:upper:]'
+}
+
+format_fingerprint() {
+  local hex="$1"
+  if [ -z "$hex" ]; then
+    return 0
+  fi
+  printf '%s' "$hex" | sed 's/../&:/g; s/:$//'
+}
+
+resolve_real_home() {
+  local uid_home=""
+  if command -v getent >/dev/null 2>&1; then
+    uid_home="$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6 || true)"
+  fi
+  if [ -n "$uid_home" ] && [ -d "$uid_home" ]; then
+    normalize_dir_path "$uid_home"
+    return 0
+  fi
+  if [ -n "${HOME:-}" ] && [ -d "$HOME" ]; then
+    normalize_dir_path "$HOME"
+    return 0
+  fi
+  return 1
+}
+
+has_release_keystore_config() {
+  local key_props="$APP_DIR/android/key.properties"
+  local key value
+  if [ ! -f "$key_props" ]; then
+    return 1
+  fi
+  for key in keyAlias keyPassword storeFile storePassword; do
+    value="$(
+      awk -F= -v target="$key" '
+        /^[[:space:]]*#/ || /^[[:space:]]*!/ { next }
+        {
+          k=$1
+          sub(/^[[:space:]]+/, "", k)
+          sub(/[[:space:]]+$/, "", k)
+          if (k == target) {
+            v=substr($0, index($0, "=") + 1)
+            sub(/^[[:space:]]+/, "", v)
+            sub(/[[:space:]]+$/, "", v)
+            sub(/\r$/, "", v)
+            val=v
+          }
+        }
+        END { print val }
+      ' "$key_props"
+    )"
+    if [ -z "$value" ]; then
+      return 1
+    fi
+  done
+  return 0
+}
+
+prepare_android_signing_env() {
+  local real_home="" candidate="" xdg_android_dir="" resolved_xdg=""
+
+  if has_release_keystore_config; then
+    SIGNING_MODE="release"
+    log "检测到完整 android/key.properties，使用 release 签名配置"
+    return 0
+  fi
+
+  SIGNING_MODE="debug"
+  real_home="$(resolve_real_home || true)"
+
+  # 按优先级锁定已有的 debug.keystore，避免隔离 profile 的 XDG_CONFIG_HOME 抢读或生成异签密钥。
+  if [ -n "${ANDROID_USER_HOME:-}" ] && [ -f "${ANDROID_USER_HOME%/}/debug.keystore" ]; then
+    RESOLVED_ANDROID_USER_HOME="$(normalize_dir_path "$ANDROID_USER_HOME")"
+  elif [ -n "$real_home" ] && [ -f "$real_home/.android/debug.keystore" ]; then
+    RESOLVED_ANDROID_USER_HOME="$(normalize_dir_path "$real_home/.android")"
+  elif [ -n "${HOME:-}" ] && [ -f "${HOME%/}/.android/debug.keystore" ]; then
+    RESOLVED_ANDROID_USER_HOME="$(normalize_dir_path "${HOME%/}/.android")"
+  fi
+
+  if [ -n "$RESOLVED_ANDROID_USER_HOME" ]; then
+    RESOLVED_DEBUG_KEYSTORE="$RESOLVED_ANDROID_USER_HOME/debug.keystore"
+    if [ -n "${XDG_CONFIG_HOME:-}" ]; then
+      xdg_android_dir="$(normalize_dir_path "${XDG_CONFIG_HOME%/}/.android")"
+      if [ "$xdg_android_dir" != "$RESOLVED_ANDROID_USER_HOME" ]; then
+        ISOLATE_XDG_CONFIG_HOME=1
+        log "锁定 debug 签名目录: ${RESOLVED_ANDROID_USER_HOME}（已隔离 XDG_CONFIG_HOME=${XDG_CONFIG_HOME}）"
+      else
+        log "使用 debug 签名目录: ${RESOLVED_ANDROID_USER_HOME}"
+      fi
+    else
+      log "使用 debug 签名目录: ${RESOLVED_ANDROID_USER_HOME}"
+    fi
+  elif [ -n "${ANDROID_USER_HOME:-}" ]; then
+    # 尚未生成 debug.keystore 时，若已显式指定 ANDROID_USER_HOME 且与 XDG_CONFIG_HOME 冲突，
+    # 同样隔离 XDG_CONFIG_HOME，避免 AGP 优先落盘到 XDG 目录。
+    candidate="$(normalize_dir_path "$ANDROID_USER_HOME")"
+    RESOLVED_ANDROID_USER_HOME="$candidate"
+    if [ -n "${XDG_CONFIG_HOME:-}" ]; then
+      xdg_android_dir="$(normalize_dir_path "${XDG_CONFIG_HOME%/}/.android")"
+      if [ "$xdg_android_dir" != "$RESOLVED_ANDROID_USER_HOME" ]; then
+        ISOLATE_XDG_CONFIG_HOME=1
+        log "未发现已有 debug.keystore，锁定 ANDROID_USER_HOME=${RESOLVED_ANDROID_USER_HOME}（已隔离 XDG_CONFIG_HOME=${XDG_CONFIG_HOME}）"
+      fi
+    fi
+  elif [ -n "${XDG_CONFIG_HOME:-}" ] && [ -n "$real_home" ]; then
+    resolved_xdg="$(normalize_dir_path "$XDG_CONFIG_HOME")"
+    case "$resolved_xdg" in
+      "$real_home"|"$real_home"/*)
+        log "未发现已有 debug.keystore，将由 AGP 按默认配置生成"
+        ;;
+      *)
+        RESOLVED_ANDROID_USER_HOME="${real_home}/.android"
+        ISOLATE_XDG_CONFIG_HOME=1
+        log "检测到隔离 XDG_CONFIG_HOME=${XDG_CONFIG_HOME}，已改用宿主机目录 ${RESOLVED_ANDROID_USER_HOME}"
+        ;;
+    esac
+  fi
+
+  # env 选项（-u）必须位于所有 KEY=VALUE 之前，兼容 GNU 与 BSD env。
+  if [ "$ISOLATE_XDG_CONFIG_HOME" -eq 1 ]; then
+    SIGNING_ENV_ARGS+=(-u XDG_CONFIG_HOME)
+  fi
+  if [ -n "$RESOLVED_ANDROID_USER_HOME" ]; then
+    SIGNING_ENV_ARGS+=("ANDROID_USER_HOME=$RESOLVED_ANDROID_USER_HOME")
+  fi
+}
+
+resolve_apksigner() {
+  local sdk_root="" candidate=""
+  if [ -n "${APKSIGNER:-}" ] && [ -x "$APKSIGNER" ]; then
+    printf '%s\n' "$APKSIGNER"
+    return 0
+  fi
+  if command -v apksigner >/dev/null 2>&1; then
+    command -v apksigner
+    return 0
+  fi
+  for sdk_root in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+    if [ -z "$sdk_root" ] || [ ! -d "$sdk_root/build-tools" ]; then
+      continue
+    fi
+    candidate="$(find "$sdk_root/build-tools" -maxdepth 2 -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+    if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+extract_apk_cert_fingerprints() {
+  local apk_file="$1"
+  local apksigner_bin="" output="" raw_sha256="" raw_sha1=""
+
+  ACTUAL_APK_CERT_SHA256=""
+  ACTUAL_APK_CERT_SHA1=""
+
+  if apksigner_bin="$(resolve_apksigner)"; then
+    if ! output="$(LC_ALL=C "$apksigner_bin" verify --print-certs "$apk_file" 2>&1)"; then
+      warn "apksigner 校验失败: $output"
+      return 1
+    fi
+    raw_sha256="$(printf '%s\n' "$output" | sed -nE 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1)"
+    raw_sha1="$(printf '%s\n' "$output" | sed -nE 's/^Signer #1 certificate SHA-1 digest:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1)"
+  elif command -v keytool >/dev/null 2>&1; then
+    if ! output="$(LC_ALL=C keytool -printcert -jarfile "$apk_file" 2>&1)"; then
+      warn "keytool 读取 APK 证书失败: $output"
+      return 1
+    fi
+    raw_sha256="$(printf '%s\n' "$output" | sed -nE 's/^[[:space:]]*SHA-?256:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1)"
+    raw_sha1="$(printf '%s\n' "$output" | sed -nE 's/^[[:space:]]*SHA-?1:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1)"
+  else
+    warn "未找到 apksigner 或 keytool，无法提取 APK 签名证书指纹"
+    return 1
+  fi
+
+  ACTUAL_APK_CERT_SHA256="$(normalize_fingerprint "$raw_sha256")"
+  ACTUAL_APK_CERT_SHA1="$(normalize_fingerprint "$raw_sha1")"
+  if [ -z "$ACTUAL_APK_CERT_SHA256" ] && [ -z "$ACTUAL_APK_CERT_SHA1" ]; then
+    return 1
+  fi
+  return 0
+}
+
+extract_debug_keystore_sha256() {
+  local keystore_file="$1"
+  local output="" raw_sha256=""
+  if [ ! -f "$keystore_file" ] || ! command -v keytool >/dev/null 2>&1; then
+    return 1
+  fi
+  if ! output="$(LC_ALL=C keytool -list -v -keystore "$keystore_file" -alias androiddebugkey -storepass android 2>/dev/null)"; then
+    return 1
+  fi
+  raw_sha256="$(printf '%s\n' "$output" | sed -nE 's/^[[:space:]]*SHA-?256:[[:space:]]*([0-9A-Fa-f:]+).*$/\1/p' | head -n 1)"
+  if [ -z "$raw_sha256" ]; then
+    return 1
+  fi
+  normalize_fingerprint "$raw_sha256"
+}
+
+prepare_apk_signature_baseline() {
+  local candidate="" ks_sha256=""
+
+  if [ "${RCODEX_SKIP_APK_SIGNATURE_CHECK:-0}" = "1" ]; then
+    log "已通过 RCODEX_SKIP_APK_SIGNATURE_CHECK=1 跳过签名指纹强校验"
+    return 0
+  fi
+
+  if [ -n "${RCODEX_EXPECTED_APK_CERT_SHA256:-}" ]; then
+    EXPECTED_APK_CERT_SHA256="$(normalize_fingerprint "$RCODEX_EXPECTED_APK_CERT_SHA256")"
+    if ! [[ "$EXPECTED_APK_CERT_SHA256" =~ ^[0-9A-F]{64}$ ]]; then
+      fail "RCODEX_EXPECTED_APK_CERT_SHA256 格式非法，需为 64 位十六进制指纹: $RCODEX_EXPECTED_APK_CERT_SHA256"
+    fi
+    SIGNATURE_BASELINE_SOURCE="环境变量 RCODEX_EXPECTED_APK_CERT_SHA256"
+  fi
+
+  if [ -n "${RCODEX_EXPECTED_APK_CERT_SHA1:-}" ]; then
+    EXPECTED_APK_CERT_SHA1="$(normalize_fingerprint "$RCODEX_EXPECTED_APK_CERT_SHA1")"
+    if ! [[ "$EXPECTED_APK_CERT_SHA1" =~ ^[0-9A-F]{40}$ ]]; then
+      fail "RCODEX_EXPECTED_APK_CERT_SHA1 格式非法，需为 40 位十六进制指纹: $RCODEX_EXPECTED_APK_CERT_SHA1"
+    fi
+    if [ -n "$SIGNATURE_BASELINE_SOURCE" ]; then
+      SIGNATURE_BASELINE_SOURCE="${SIGNATURE_BASELINE_SOURCE} + RCODEX_EXPECTED_APK_CERT_SHA1"
+    else
+      SIGNATURE_BASELINE_SOURCE="环境变量 RCODEX_EXPECTED_APK_CERT_SHA1"
+    fi
+  fi
+
+  if [ -n "$EXPECTED_APK_CERT_SHA256" ] || [ -n "$EXPECTED_APK_CERT_SHA1" ]; then
+    return 0
+  fi
+
+  if [ -n "${RCODEX_APK_SIGNATURE_BASELINE:-}" ]; then
+    if [ ! -f "$RCODEX_APK_SIGNATURE_BASELINE" ]; then
+      fail "RCODEX_APK_SIGNATURE_BASELINE 指定文件不存在: $RCODEX_APK_SIGNATURE_BASELINE"
+    fi
+    if ! extract_apk_cert_fingerprints "$RCODEX_APK_SIGNATURE_BASELINE" || [ -z "$ACTUAL_APK_CERT_SHA256" ]; then
+      fail "无法从基线 APK 提取 SHA-256 指纹: $RCODEX_APK_SIGNATURE_BASELINE"
+    fi
+    EXPECTED_APK_CERT_SHA256="$ACTUAL_APK_CERT_SHA256"
+    SIGNATURE_BASELINE_SOURCE="基线 APK (${RCODEX_APK_SIGNATURE_BASELINE})"
+    return 0
+  fi
+
+  # 在 clean 之前优先采集本地已有正式/最新 APK 的签名指纹作为基线（兼容首次构建无历史包场景）。
+  for candidate in \
+    "$ROOT_DIR/dist/android/rCodex-latest.apk" \
+    "$APP_DIR/build/app/outputs/apk/${FLAVOR}/release/rCodex-latest.apk" \
+    "$APP_DIR/build/app/outputs/flutter-apk/rCodex-latest.apk"
+  do
+    if [ -f "$candidate" ] && extract_apk_cert_fingerprints "$candidate" && [ -n "$ACTUAL_APK_CERT_SHA256" ]; then
+      EXPECTED_APK_CERT_SHA256="$ACTUAL_APK_CERT_SHA256"
+      SIGNATURE_BASELINE_SOURCE="历史基线 APK (${candidate})"
+      log "已采集签名校验基线（${SIGNATURE_BASELINE_SOURCE}）: $(format_fingerprint "$EXPECTED_APK_CERT_SHA256")"
+      return 0
+    fi
+  done
+
+  # 无历史 APK 但本地已锁定 debug.keystore 时，校验产物是否确实由该 keystore 签名。
+  if [ "$SIGNING_MODE" = "debug" ] && [ -n "$RESOLVED_DEBUG_KEYSTORE" ] && [ -f "$RESOLVED_DEBUG_KEYSTORE" ]; then
+    if ks_sha256="$(extract_debug_keystore_sha256 "$RESOLVED_DEBUG_KEYSTORE")" && [ -n "$ks_sha256" ]; then
+      EXPECTED_APK_CERT_SHA256="$ks_sha256"
+      SIGNATURE_BASELINE_SOURCE="debug.keystore (${RESOLVED_DEBUG_KEYSTORE})"
+      log "已采集签名校验基线（${SIGNATURE_BASELINE_SOURCE}）: $(format_fingerprint "$EXPECTED_APK_CERT_SHA256")"
+    fi
+  fi
+}
+
+prepare_android_signing_env
+
+# 隔离 XDG_CONFIG_HOME 时，若未显式强制启用 Gradle Daemon，则默认关闭 Daemon，
+# 避免复用到启动时携带旧 XDG_CONFIG_HOME 的后台 Daemon 进程。
+if [ "$ISOLATE_XDG_CONFIG_HOME" -eq 1 ] && [ -z "${RCODEX_ANDROID_GRADLE_DAEMON+x}" ]; then
+  RCODEX_ANDROID_GRADLE_DAEMON=0
+  log "已触发 XDG_CONFIG_HOME 隔离，本次自动禁用 Gradle Daemon 以防复用旧环境变量"
 fi
 
 memory_kib="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || true)"
@@ -230,6 +536,7 @@ configure_and_prebuild_zxing() {
   if ! (
     cd "$APP_DIR/android"
     env \
+      ${SIGNING_ENV_ARGS[@]+"${SIGNING_ENV_ARGS[@]}"} \
       JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTIONS_VALUE" \
       GRADLE_OPTS="$GRADLE_OPTS_VALUE" \
       ./gradlew ':flutter_zxing:configureCMakeRelWithDebInfo[arm64-v8a]' \
@@ -249,6 +556,7 @@ run_flutter_build() {
   if (
     cd "$APP_DIR"
     env \
+      ${SIGNING_ENV_ARGS[@]+"${SIGNING_ENV_ARGS[@]}"} \
       JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTIONS_VALUE" \
       GRADLE_OPTS="$GRADLE_OPTS_VALUE" \
       flutter build apk \
@@ -275,6 +583,39 @@ is_known_zxing_clang_failure() {
       "$output_file"
 }
 
+verify_apk_signature() {
+  local apk_file="$1"
+
+  if [ "${RCODEX_SKIP_APK_SIGNATURE_CHECK:-0}" = "1" ]; then
+    return 0
+  fi
+
+  if ! extract_apk_cert_fingerprints "$apk_file"; then
+    fail "APK 签名校验失败：无法读取有效签名证书（请确认 apksigner/keytool 可用且产物已签名）: $apk_file"
+  fi
+
+  if [ -n "$ACTUAL_APK_CERT_SHA256" ]; then
+    log "APK 签名证书 SHA-256: $(format_fingerprint "$ACTUAL_APK_CERT_SHA256")"
+  fi
+  if [ -n "$ACTUAL_APK_CERT_SHA1" ]; then
+    log "APK 签名证书 SHA-1: $(format_fingerprint "$ACTUAL_APK_CERT_SHA1")"
+  fi
+
+  if [ -n "$EXPECTED_APK_CERT_SHA256" ] && [ "$ACTUAL_APK_CERT_SHA256" != "$EXPECTED_APK_CERT_SHA256" ]; then
+    fail "APK 签名 SHA-256 不匹配（基线来源: ${SIGNATURE_BASELINE_SOURCE}）！期望: $(format_fingerprint "$EXPECTED_APK_CERT_SHA256")，实际: $(format_fingerprint "$ACTUAL_APK_CERT_SHA256")。请检查 android/key.properties、ANDROID_USER_HOME 或 XDG_CONFIG_HOME 配置（如确认轮换密钥，可设置 RCODEX_EXPECTED_APK_CERT_SHA256 或 RCODEX_SKIP_APK_SIGNATURE_CHECK=1）。"
+  fi
+
+  if [ -n "$EXPECTED_APK_CERT_SHA1" ] && [ "$ACTUAL_APK_CERT_SHA1" != "$EXPECTED_APK_CERT_SHA1" ]; then
+    fail "APK 签名 SHA-1 不匹配（基线来源: ${SIGNATURE_BASELINE_SOURCE}）！期望: $(format_fingerprint "$EXPECTED_APK_CERT_SHA1")，实际: $(format_fingerprint "$ACTUAL_APK_CERT_SHA1")。请检查 android/key.properties、ANDROID_USER_HOME 或 XDG_CONFIG_HOME 配置。"
+  fi
+
+  if [ -n "$EXPECTED_APK_CERT_SHA256" ] || [ -n "$EXPECTED_APK_CERT_SHA1" ]; then
+    log "APK 签名指纹校验通过（基线来源: ${SIGNATURE_BASELINE_SOURCE}）"
+  else
+    log "未配置期望签名指纹且未发现历史基线，已确认 APK 签名有效（跳过指纹比对）"
+  fi
+}
+
 verify_arm64_apk() {
   local apk_file="$APP_DIR/build/app/outputs/flutter-apk/app-${FLAVOR}-release.apk"
   local apk_entries apk_size
@@ -298,11 +639,14 @@ verify_arm64_apk() {
 
   apk_size="$(stat -c '%s' "$apk_file")"
   log "APK ABI 校验通过: arm64-v8a，${apk_size} 字节"
+  verify_apk_signature "$apk_file"
 }
 
 log "目标版本: ${VERSION}+${BUILD_NUMBER}，flavor=${FLAVOR}，ABI=arm64-v8a"
 log "JAVA_TOOL_OPTIONS=$JAVA_TOOL_OPTIONS_VALUE"
 log "GRADLE_OPTS=$GRADLE_OPTS_VALUE"
+
+prepare_apk_signature_baseline
 
 stage=$SECONDS
 if [ "$RUN_CLEAN" -eq 1 ]; then

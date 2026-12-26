@@ -42,13 +42,61 @@ export async function readContinuous(previous: number, read: (afterSeq:number) =
 
 import { randomUUID } from "node:crypto";
 import {
+  BOTGROUP_COALESCE_MAX_ITEMS,
+  BOTGROUP_COALESCE_WINDOW_MS,
   BOTGROUP_DEFAULT_AUTONOMOUS_HOPS,
   BOTGROUP_MAX_DELIVERY_BATCH,
   BOTGROUP_MAX_PINGPONG_LIMIT,
   BOTGROUP_PINGPONG_LIMIT,
 } from "./botgroup-types.js";
+import {
+  canCoalesceDeliveryItems,
+  clampCoalesceWindowMs,
+  CoalesceWindowManager,
+  createBotGroupSchedulingMetrics,
+  type BotGroupSchedulingMetrics,
+  type BotGroupWaveAutoForwardSpec,
+} from "./botgroup-scheduling-coalesce.js";
 
 const MAX_RETAINED_IDLE_CHAINS = 8;
+
+export interface BotGroupSequentialFollowUp {
+  botId: string;
+  handle: string;
+  name: string;
+  subTask: string;
+}
+
+export interface BotGroupAutoForwardWaveEvent {
+  groupId: string;
+  generation: number;
+  parallelWaveId: string;
+  synthesizerBotId: string;
+  spec: BotGroupWaveAutoForwardSpec;
+  completedBotIds: string[];
+  hop: number;
+  scope?: DeliveryScope;
+}
+
+export type BotGroupAutoForwardWaveResult =
+  | {
+      ok: true;
+      task: string;
+      fromName?: string;
+      fromHandle?: string;
+      scope?: DeliveryScope;
+      sourceMessageSeq?: number;
+    }
+  | { ok: false; reason: string };
+
+export interface BotGroupDeliveryCoordinatorOptions {
+  /** Bot 交棒短合并窗口时长（ms，默认 1000，上限 3000，传 0 关闭延迟窗口供单测直跑）。 */
+  coalesceWindowMs?: number;
+  /** 可选外部共享的调度提效指标计数器。 */
+  metrics?: BotGroupSchedulingMetrics;
+  /** WP2：当带 onAllSettled 的并行波次满足同步直推条件时，回调服务层做 Ledger 校验、创建下跳波次并广播 stage_event。 */
+  onAutoForwardWave?: (event: BotGroupAutoForwardWaveEvent) => Promise<BotGroupAutoForwardWaveResult>;
+}
 
 export interface BotGroupAllPassedEvent {
   groupId: string;
@@ -104,6 +152,10 @@ export interface BotGroupDeliveryItem {
   failedBotIds?: string[];
   /** 本轮并行中选择 [PASS] 跳过未发言的成员 botId 列表（供 Fan-in 收口人核对是否遗漏分工）。 */
   passedBotIds?: string[];
+  /** 当预设 onAllSettled 自动直推因不满足安全条件而回退标准汇总时，透传给收口人的简短回退原因。 */
+  autoForwardFallbackReason?: string;
+  /** WP3：多 @ 轻量语义分拆判定为顺序接力时，透传给首位成员的下游接棒链提示。 */
+  sequentialFollowUps?: BotGroupSequentialFollowUp[];
   createdAt: string;
 }
 
@@ -162,6 +214,8 @@ export interface PreparedHandoffsReservation {
   reservedHopCount: number;
   reservedPairKeys: string[];
   reservedWaveTargets: Array<{ waveId: string; targetBotId: string }>;
+  /** 可选波次收尾自动直推声明（仅当 accepted.length >= 2 时生效）。 */
+  onAllSettled?: BotGroupWaveAutoForwardSpec;
 }
 
 interface TodoDelivery {
@@ -236,6 +290,7 @@ interface DeliveryWaveState {
   deferredAskUserBotIds: Set<string>;
   synthesized: boolean;
   allPassedNotified: boolean;
+  onAllSettled?: BotGroupWaveAutoForwardSpec;
 }
 
 /** 群级投递宿主：管理各成员独立队列、活跃 worker 以及可并行共存的多条协作链。 */
@@ -250,6 +305,8 @@ interface GroupDeliveryHost {
   activeWorkerGenerations: Map<string, Set<number>>;
   /** 单成员定向打断标记（`${botId}@${generation}`），不影响群内其他正在运行的成员。 */
   cancelledWorkerRuns: Set<string>;
+  /** 等待短合并窗口到期或提前 flush 的 waiter 清理回调（保证 waitIdle 精确等待且零悬挂）。 */
+  coalesceWaitResolvers: Map<string, () => void>;
   activePromises: Set<Promise<void>>;
 }
 
@@ -272,6 +329,10 @@ export type DeliveryBatchExecutor = (ctx: {
  */
 export class BotGroupDeliveryCoordinator {
   private readonly hosts = new Map<string, GroupDeliveryHost>();
+  private readonly coalesceWindows = new CoalesceWindowManager();
+  private readonly coalesceWindowMs: number;
+  readonly metrics: BotGroupSchedulingMetrics;
+  private readonly onAutoForwardWave?: (event: BotGroupAutoForwardWaveEvent) => Promise<BotGroupAutoForwardWaveResult>;
 
   constructor(
     private readonly executor: DeliveryBatchExecutor,
@@ -280,7 +341,23 @@ export class BotGroupDeliveryCoordinator {
     private readonly onAllPassed?: (event: BotGroupAllPassedEvent) => Promise<void> | void,
     private readonly onQueueChanged?: (groupId: string) => void,
     private readonly onGuardBlocked?: (event: BotGroupDeliveryGuardEvent) => Promise<void> | void,
-  ) {}
+    options?: BotGroupDeliveryCoordinatorOptions,
+  ) {
+    this.coalesceWindowMs = clampCoalesceWindowMs(options?.coalesceWindowMs ?? BOTGROUP_COALESCE_WINDOW_MS);
+    this.metrics = options?.metrics ?? createBotGroupSchedulingMetrics();
+    this.onAutoForwardWave = options?.onAutoForwardWave;
+  }
+
+  /** 释放全部短合并窗口定时器，供服务销毁或测试收尾调用，避免定时器泄漏。 */
+  dispose(): void {
+    this.coalesceWindows.dispose();
+    for (const host of this.hosts.values()) {
+      for (const resolve of host.coalesceWaitResolvers.values()) {
+        resolve();
+      }
+      host.coalesceWaitResolvers.clear();
+    }
+  }
 
   private ensureHost(groupId: string): GroupDeliveryHost {
     let host = this.hosts.get(groupId);
@@ -293,6 +370,7 @@ export class BotGroupDeliveryCoordinator {
         activeWorkerTasks: new Map(),
         activeWorkerGenerations: new Map(),
         cancelledWorkerRuns: new Set(),
+        coalesceWaitResolvers: new Map(),
         activePromises: new Set(),
       };
       this.hosts.set(groupId, host);
@@ -316,11 +394,23 @@ export class BotGroupDeliveryCoordinator {
     return this.getActiveChain(groupId, generation)?.chain.maxHops;
   }
 
-  /** 返回扣除已消耗与在途预留后的真实剩余跳数，供工具层、仲裁器与预留器统一口径。 */
+  /** 统计指定链当前已在队列中等待（含合并窗口期）的唯一目标跳数，防止窗口期内突破 maxHops。 */
+  private countQueuedHopsForChain(host: GroupDeliveryHost, generation: number): number {
+    let count = 0;
+    for (const queue of host.queuesByBot.values()) {
+      if (queue.some((item) => item.generation === generation)) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  /** 返回扣除已消耗、队列待执行与在途预留后的真实剩余跳数，供工具层、仲裁器与预留器统一口径。 */
   getRemainingHops(groupId: string, generation: number): number | undefined {
-    const chain = this.getActiveChain(groupId, generation)?.chain;
-    if (!chain) return undefined;
-    return Math.max(0, chain.maxHops - chain.hopsConsumed - chain.reservedHops);
+    const found = this.getActiveChain(groupId, generation);
+    if (!found) return undefined;
+    const { host, chain } = found;
+    return Math.max(0, chain.maxHops - chain.hopsConsumed - this.countQueuedHopsForChain(host, generation) - chain.reservedHops);
   }
 
   private pairKey(botA: string, botB: string): string {
@@ -342,6 +432,8 @@ export class BotGroupDeliveryCoordinator {
       defaultSynthesizerBotId?: string;
       sourceMessageSeq?: number;
       todo?: TodoDelivery;
+      taskByBotId?: ReadonlyMap<string, string>;
+      sequentialFollowUps?: BotGroupSequentialFollowUp[];
     },
   ): { generation: number; items: BotGroupDeliveryItem[] } {
     host.nextGeneration += 1;
@@ -409,7 +501,7 @@ export class BotGroupDeliveryCoordinator {
         fromType: "user",
         fromName: input.senderName,
         targetBotId,
-        task: input.content,
+        task: input.taskByBotId?.get(targetBotId) ?? input.content,
         hop: 1,
         ...(input.synthesisRetry ? { ...input.synthesisRetry, recoveryOnly:true, isSynthesis:true, fromType:"system" as const,
           parallelWaveId:input.scope?.waveKey, waitForLeadOnPass:false } : {}),
@@ -418,6 +510,9 @@ export class BotGroupDeliveryCoordinator {
           : {}),
         ...(parallelWaveId ? { parallelWaveId } : {}),
         ...(peerBotIds && peerBotIds.length > 0 ? { peerBotIds, synthesizerBotId } : {}),
+        ...(input.sequentialFollowUps && input.sequentialFollowUps.length > 0 && targetBotId === input.targetBotIds[0]
+          ? { sequentialFollowUps: input.sequentialFollowUps }
+          : {}),
         createdAt: nowIso,
       };
       items.push(item);
@@ -426,7 +521,8 @@ export class BotGroupDeliveryCoordinator {
 
     if (items.length > 0) this.onQueueChanged?.(input.groupId);
     for (const item of items) {
-      this.ensureWorkerRunning(input.groupId, item.targetBotId);
+      // 人类消息与系统恢复消息绝不进入合并延迟窗口；若目标正等待 Bot 窗口则立即提前 flush。
+      this.flushOrStartWorkerImmediate(input.groupId, item.targetBotId);
     }
 
     this.pruneIdleChains(host);
@@ -436,6 +532,7 @@ export class BotGroupDeliveryCoordinator {
   private createWaveState(
     participantBotIds: readonly string[],
     synthesizerBotId?: string,
+    onAllSettled?: BotGroupWaveAutoForwardSpec,
   ): DeliveryWaveState {
     return {
       participantBotIds: new Set(participantBotIds),
@@ -446,6 +543,7 @@ export class BotGroupDeliveryCoordinator {
       deferredAskUserBotIds: new Set(),
       synthesized: false,
       allPassedNotified: false,
+      ...(onAllSettled ? { onAllSettled } : {}),
     };
   }
 
@@ -466,6 +564,8 @@ export class BotGroupDeliveryCoordinator {
     fanInEnabled?: boolean;
     defaultSynthesizerBotId?: string;
     sourceMessageSeq?: number;
+    taskByBotId?: ReadonlyMap<string, string>;
+    sequentialFollowUps?: BotGroupSequentialFollowUp[];
   }): { generation: number; items: BotGroupDeliveryItem[] } {
     const host = this.ensureHost(input.groupId);
     return this.createAndEnqueueChain(host, input);
@@ -487,8 +587,11 @@ export class BotGroupDeliveryCoordinator {
     fanInEnabled?: boolean;
     defaultSynthesizerBotId?: string;
     sourceMessageSeq?: number;
+    taskByBotId?: ReadonlyMap<string, string>;
+    sequentialFollowUps?: BotGroupSequentialFollowUp[];
   }): { generation: number; items: BotGroupDeliveryItem[] } {
     const host = this.ensureHost(input.groupId);
+    this.cancelGroupCoalesceWindows(input.groupId, host);
     for (const chain of host.chains.values()) {
       this.finishTodo(chain, false);
       chain.cancelled = true;
@@ -592,6 +695,7 @@ export class BotGroupDeliveryCoordinator {
     groupId: string,
     expectedGeneration: number,
     handoffs: EnqueueHandoffInput[],
+    onAllSettled?: BotGroupWaveAutoForwardSpec,
   ): PreparedHandoffsReservation {
     const found = this.getActiveChain(groupId, expectedGeneration);
     if (!found) {
@@ -607,7 +711,7 @@ export class BotGroupDeliveryCoordinator {
         reservedWaveTargets: [],
       };
     }
-    const { chain } = found;
+    const { host, chain } = found;
 
     const accepted: BotGroupDeliveryItem[] = [];
     const skippedDuplicateTargets: string[] = [];
@@ -617,6 +721,7 @@ export class BotGroupDeliveryCoordinator {
     let blockedReason: EnqueueHandoffResult["blockedReason"];
     let blockedDetail: string | undefined;
     const nowIso = this.now().toISOString();
+    const queuedHops = this.countQueuedHopsForChain(host, expectedGeneration);
 
     for (const h of handoffs) {
       if (h.fromBotId === h.targetBotId) continue;
@@ -638,7 +743,7 @@ export class BotGroupDeliveryCoordinator {
       }
       seenBatchPairs.add(batchPair);
 
-      if (chain.hopsConsumed + chain.reservedHops + accepted.length >= chain.maxHops) {
+      if (chain.hopsConsumed + queuedHops + chain.reservedHops + accepted.length >= chain.maxHops) {
         blockedReason = "max_hops";
         blockedDetail = `本轮自主协作已达最大接力步数上限（${chain.maxHops} 步），已自动收敛暂停。`;
         break;
@@ -709,6 +814,7 @@ export class BotGroupDeliveryCoordinator {
       reservedHopCount: accepted.length,
       reservedPairKeys,
       reservedWaveTargets,
+      ...(onAllSettled && accepted.length >= 2 ? { onAllSettled } : {}),
     };
   }
 
@@ -764,7 +870,7 @@ export class BotGroupDeliveryCoordinator {
         const senderId = accepted[0]!.fromBotId;
         const siblingIds = accepted.map((item) => item.targetBotId);
         const waveId = accepted[0]?.scope?.waveKey ?? `wave_${randomUUID().slice(0, 8)}`;
-        chain.parallelWaves.set(waveId, this.createWaveState(siblingIds, senderId));
+        chain.parallelWaves.set(waveId, this.createWaveState(siblingIds, senderId, reservation.onAllSettled));
         for (const item of accepted) {
           const peers = siblingIds.filter((id) => id !== item.targetBotId);
           item.peerBotIds = peers;
@@ -793,7 +899,7 @@ export class BotGroupDeliveryCoordinator {
 
     if (queuedItems.length > 0) this.onQueueChanged?.(reservation.groupId);
     for (const item of queuedItems) {
-      this.ensureWorkerRunning(reservation.groupId, item.targetBotId);
+      this.scheduleOrStartBotWorker(reservation.groupId, host, item);
     }
     return accepted;
   }
@@ -824,8 +930,9 @@ export class BotGroupDeliveryCoordinator {
     groupId: string,
     expectedGeneration: number,
     handoffs: EnqueueHandoffInput[],
+    onAllSettled?: BotGroupWaveAutoForwardSpec,
   ): EnqueueHandoffResult {
-    const reservation = this.prepareHandoffs(groupId, expectedGeneration, handoffs);
+    const reservation = this.prepareHandoffs(groupId, expectedGeneration, handoffs, onAllSettled);
     const committed = this.commitPreparedHandoffs(reservation);
     return {
       accepted: committed,
@@ -926,6 +1033,7 @@ export class BotGroupDeliveryCoordinator {
   interruptGroup(groupId: string): void {
     const host = this.hosts.get(groupId);
     if (!host) return;
+    this.cancelGroupCoalesceWindows(groupId, host);
     for (const chain of host.chains.values()) {
       this.finishTodo(chain, false);
       chain.cancelled = true;
@@ -944,6 +1052,7 @@ export class BotGroupDeliveryCoordinator {
   interruptBot(groupId: string, botId: string): boolean {
     const host = this.hosts.get(groupId);
     if (!host) return false;
+    this.cancelBotCoalesceWindow(groupId, host, botId);
     let touched = false;
     for (const gen of [...(host.activeWorkerGenerations.get(botId) ?? []), ...(host.queuesByBot.get(botId) ?? []).map(i => i.generation)]) {
       const chain = host.chains.get(gen);
@@ -1029,7 +1138,10 @@ export class BotGroupDeliveryCoordinator {
     for (const chain of host.chains.values()) if (chain.scope?.taskId === taskId) { this.finishTodo(chain, false); chain.cancelled = true; }
     for (const [bot, queue] of host.queuesByBot) {
       for (let i=queue.length-1;i>=0;i--) if (queue[i]?.scope?.taskId === taskId) queue.splice(i,1);
-      if (!queue.length) host.queuesByBot.delete(bot);
+      if (!queue.length) {
+        host.queuesByBot.delete(bot);
+        this.cancelBotCoalesceWindow(groupId, host, bot);
+      }
     }
     this.onQueueChanged?.(groupId);
   }
@@ -1038,6 +1150,7 @@ export class BotGroupDeliveryCoordinator {
     const host = this.hosts.get(groupId);
     if (!host) return false;
     if (host.activeWorkers.size > 0) return true;
+    if (this.coalesceWindows.hasPendingForGroup(groupId)) return true;
     for (const q of host.queuesByBot.values()) {
       if (q.length > 0) return true;
     }
@@ -1079,6 +1192,114 @@ export class BotGroupDeliveryCoordinator {
     this.onQueueChanged?.(groupId);
   }
 
+  private cancelBotCoalesceWindow(groupId: string, host: GroupDeliveryHost, botId: string): void {
+    this.coalesceWindows.cancelBot(groupId, botId);
+    const resolver = host.coalesceWaitResolvers.get(botId);
+    if (resolver) {
+      host.coalesceWaitResolvers.delete(botId);
+      resolver();
+    }
+  }
+
+  private cancelGroupCoalesceWindows(groupId: string, host: GroupDeliveryHost): void {
+    this.coalesceWindows.cancelGroup(groupId);
+    for (const resolve of host.coalesceWaitResolvers.values()) {
+      resolve();
+    }
+    host.coalesceWaitResolvers.clear();
+  }
+
+  private flushOrStartWorkerImmediate(groupId: string, targetBotId: string): void {
+    const host = this.hosts.get(groupId);
+    if (!host) return;
+    if (this.coalesceWindows.hasPending(groupId, targetBotId)) {
+      this.coalesceWindows.flushNow(groupId, targetBotId);
+      return;
+    }
+    this.ensureWorkerRunning(groupId, targetBotId);
+  }
+
+  /**
+   * 仅对空闲目标的 Bot 交棒启用短合并窗口（默认 1000ms）：
+   * - 目标已在运行：新项已入队，本轮结束自动被 drainBotQueue 吸收；
+   * - 队列已满（>= BOTGROUP_COALESCE_MAX_ITEMS）或同链无其他活跃同伴：立即 flush 启动；
+   * - 同链尚有其他并行同伴在途：挂起单次短窗口（不顺延）吸收即将到达的兄弟交棒。
+   */
+  private scheduleOrStartBotWorker(
+    groupId: string,
+    host: GroupDeliveryHost,
+    triggerItem: BotGroupDeliveryItem,
+  ): void {
+    const targetBotId = triggerItem.targetBotId;
+    if (host.activeWorkers.has(targetBotId)) return;
+    const queue = host.queuesByBot.get(targetBotId);
+    const queueLen = queue?.length ?? 0;
+    const shouldDelay =
+      this.coalesceWindowMs > 0
+      && triggerItem.fromType === "bot"
+      && !triggerItem.isSynthesis
+      && !triggerItem.todo
+      && !triggerItem.recoveryOnly
+      && queueLen < BOTGROUP_COALESCE_MAX_ITEMS
+      && this.hasOtherActiveWorkersForChain(host, triggerItem.generation, targetBotId);
+
+    if (!shouldDelay) {
+      this.flushOrStartWorkerImmediate(groupId, targetBotId);
+      return;
+    }
+    if (this.coalesceWindows.hasPending(groupId, targetBotId)) return;
+    let resolveWait!: () => void;
+    const waitPromise = new Promise<void>((resolve) => {
+      resolveWait = resolve;
+    });
+    const tracked = waitPromise.finally(() => {
+      host.activePromises.delete(tracked);
+    });
+    host.activePromises.add(tracked);
+    host.coalesceWaitResolvers.set(targetBotId, resolveWait);
+    const scheduled = this.coalesceWindows.schedule(groupId, targetBotId, this.coalesceWindowMs, () => {
+      const done = host.coalesceWaitResolvers.get(targetBotId);
+      if (done) {
+        host.coalesceWaitResolvers.delete(targetBotId);
+        done();
+      }
+      this.ensureWorkerRunning(groupId, targetBotId);
+    });
+    if (!scheduled) {
+      host.coalesceWaitResolvers.delete(targetBotId);
+      resolveWait();
+      this.ensureWorkerRunning(groupId, targetBotId);
+    }
+  }
+
+  private hasOtherActiveWorkersForChain(
+    host: GroupDeliveryHost,
+    generation: number,
+    excludeBotId: string,
+  ): boolean {
+    for (const [botId, activeGens] of host.activeWorkerGenerations.entries()) {
+      if (botId !== excludeBotId && activeGens.has(generation)) return true;
+    }
+    return false;
+  }
+
+  private flushCoalesceWindowsForSettledPeers(groupId: string, host: GroupDeliveryHost): void {
+    if (!this.coalesceWindows.hasPendingForGroup(groupId)) return;
+    for (const [botId, queue] of host.queuesByBot.entries()) {
+      if (!this.coalesceWindows.hasPending(groupId, botId)) continue;
+      if (queue.length === 0) {
+        this.cancelBotCoalesceWindow(groupId, host, botId);
+        continue;
+      }
+      const hasPeerStillRunning = queue.some((item) =>
+        this.hasOtherActiveWorkersForChain(host, item.generation, botId),
+      );
+      if (!hasPeerStillRunning || queue.length >= BOTGROUP_COALESCE_MAX_ITEMS) {
+        this.coalesceWindows.flushNow(groupId, botId);
+      }
+    }
+  }
+
   private ensureWorkerRunning(groupId: string, targetBotId: string): void {
     const host = this.hosts.get(groupId);
     if (!host) return;
@@ -1090,16 +1311,28 @@ export class BotGroupDeliveryCoordinator {
       .finally(() => {
         host.activeWorkers.delete(targetBotId);
         host.activePromises.delete(workerPromise);
+        // 若同链其他并行同伴已全部结束，立即提前 flush 等待窗口中的下游 worker，不空等剩余毫秒。
+        this.flushCoalesceWindowsForSettledPeers(groupId, host);
         // 若收尾瞬间恰好有新项入队，立刻续跑避免漏消费。
         const q = host.queuesByBot.get(targetBotId);
-        if (q && q.length > 0) {
+        if (q && q.length > 0 && !this.coalesceWindows.hasPending(groupId, targetBotId)) {
           this.ensureWorkerRunning(groupId, targetBotId);
           return;
         }
         // 检查所有尚未收敛的活跃链，仅当某条链自身的全部并发分支与排队项都清空时触发该链的 Fan-in 收口或全员 PASS 兜底。
         for (const chain of host.chains.values()) {
           if (!chain.cancelled) {
-            void this.settleChainConvergence(groupId, host, chain);
+            let convergePromise!: Promise<void>;
+            convergePromise = this.settleChainConvergence(groupId, host, chain)
+              .catch(() => undefined)
+              .finally(() => {
+                host.activePromises.delete(convergePromise);
+                this.pruneIdleChains(host);
+                if (!this.isGroupBusy(groupId)) {
+                  this.onGroupIdle?.(groupId);
+                }
+              });
+            host.activePromises.add(convergePromise);
           }
         }
         this.pruneIdleChains(host);
@@ -1138,11 +1371,11 @@ export class BotGroupDeliveryCoordinator {
    * 2. 多角色并行认领汇合：管理员消息由 >=2 位成员同时认领并均已完成分析时，自动唤醒群 Lead（或首位认领者）综合全组意见给出总思路；
    * 3. 全员 [PASS] 兜底：若本链全部被唤醒成员均 [PASS] 跳过且 0 人给出实质回应，优先兜底唤醒未参与跳过的 Lead 接管处理。
    */
-  private tryEnqueueFanInSynthesis(
+  private async tryEnqueueFanInSynthesis(
     groupId: string,
     host: GroupDeliveryHost,
     chain: DeliveryChainState,
-  ): boolean {
+  ): Promise<boolean> {
     if (chain.cancelled || !chain.fanInEnabled || chain.askedUser) return false;
     if (this.isChainBusy(host, chain.generation)) return false;
     if (chain.hopsConsumed >= chain.maxHops) {
@@ -1240,7 +1473,7 @@ export class BotGroupDeliveryCoordinator {
       const failedOthers = [...wave.failedBotIds].filter((id) => id !== synthesizerBotId);
       const passedOthers = [...wave.passedBotIds].filter((id) => id !== synthesizerBotId);
       const isAllPassedFallback = completedOthers.length === 0 && failedOthers.length === 0;
-      if (!chain.scope && !isAllPassedFallback && chain.lastSpeakerBotId === synthesizerBotId) {
+      if (!chain.scope && !isAllPassedFallback && !wave.onAllSettled && chain.lastSpeakerBotId === synthesizerBotId) {
         wave.synthesized = true;
         continue;
       }
@@ -1266,6 +1499,93 @@ export class BotGroupDeliveryCoordinator {
       for (const id of deferredAskUserBotIds) {
         chain.deferredAskUserBotIds.delete(id);
       }
+
+      // WP2：当并行派发声明了 onAllSettled 时，严格校验 6 项确定性直推条件；任一不满足 100% 无缝回退标准 Fan-in 收口。
+      let autoForwardFallbackReason: string | undefined;
+      if (wave.onAllSettled) {
+        const spec = wave.onAllSettled;
+        const pKey = this.pairKey(synthesizerBotId, spec.toBotId);
+        const nextPairCount = (chain.pairCounts.get(pKey) ?? 0) + 1;
+        if (failedOthers.length > 0) {
+          autoForwardFallbackReason = "部分并行分支执行失败";
+        } else if (passedOthers.length > 0 || completedOthers.length < otherParticipants.length) {
+          autoForwardFallbackReason = "部分并行分支跳过未产出";
+        } else if (deferredAskUserBotIds.length > 0 || chain.askedUser) {
+          autoForwardFallbackReason = "存在待收口合并的拍板建议";
+        } else if (
+          spec.toBotId === synthesizerBotId
+          || wave.participantBotIds.has(spec.toBotId)
+          || chain.hopsConsumed + this.countQueuedHopsForChain(host, chain.generation) + chain.reservedHops >= chain.maxHops
+          || nextPairCount > chain.maxPingPongRounds * 2
+        ) {
+          autoForwardFallbackReason = "触发目标或防失控护栏限制";
+        } else {
+          // 同步先锁 synthesized 并预占 1 个 reservedHops，防止 await 回调或同轮多波次并发穿透 maxHops；
+          // 成功后先 pushToBotQueue 再释放 reservedHops（无缝交接给 countQueuedHopsForChain 与 drainBotQueue.hopsConsumed）。
+          wave.synthesized = true;
+          chain.reservedHops += 1;
+          const nextHop = chain.maxHopReached + 1;
+          let forwardResult: BotGroupAutoForwardWaveResult;
+          try {
+            if (this.onAutoForwardWave) {
+              try {
+                forwardResult = await this.onAutoForwardWave({
+                  groupId,
+                  generation: chain.generation,
+                  parallelWaveId,
+                  synthesizerBotId,
+                  spec,
+                  completedBotIds: completedOthers,
+                  hop: nextHop,
+                  scope: chain.scope && { ...chain.scope, waveKey: parallelWaveId },
+                });
+              } catch {
+                forwardResult = { ok: false, reason: "直推回调异常" };
+              }
+            } else {
+              forwardResult = {
+                ok: true,
+                task: spec.task,
+                fromName: "专家组直推",
+                scope: chain.scope && { ...chain.scope, waveKey: parallelWaveId },
+              };
+            }
+
+            if (forwardResult.ok && !chain.cancelled) {
+              chain.pairCounts.set(pKey, nextPairCount);
+              chain.maxHopReached = Math.max(chain.maxHopReached, nextHop);
+              this.metrics.autoForwardedWaveCount += 1;
+              const directItem: BotGroupDeliveryItem = {
+                id: `dlv_fwd_${randomUUID().slice(0, 8)}`,
+                groupId,
+                generation: chain.generation,
+                scope: forwardResult.scope,
+                fromType: "bot",
+                fromBotId: synthesizerBotId,
+                fromName: forwardResult.fromName ?? "专家组直推",
+                ...(forwardResult.fromHandle ? { fromHandle: forwardResult.fromHandle } : {}),
+                targetBotId: spec.toBotId,
+                task: forwardResult.task,
+                hop: nextHop,
+                ...(typeof forwardResult.sourceMessageSeq === "number"
+                  ? { sourceMessageSeq: forwardResult.sourceMessageSeq }
+                  : {}),
+                createdAt: this.now().toISOString(),
+              };
+              this.pushToBotQueue(host, directItem);
+              synthesizersToWake.add(spec.toBotId);
+              triggered = true;
+              continue;
+            }
+          } finally {
+            chain.reservedHops = Math.max(0, chain.reservedHops - 1);
+          }
+          if (chain.cancelled) return triggered;
+          autoForwardFallbackReason = forwardResult.ok ? "任务已取消" : forwardResult.reason;
+        }
+        this.metrics.autoForwardFallbackCount += 1;
+      }
+
       wave.synthesized = true;
       const item: BotGroupDeliveryItem = {
         id: `dlv_syn_${randomUUID().slice(0, 8)}`,
@@ -1283,6 +1603,7 @@ export class BotGroupDeliveryCoordinator {
         ...(deferredAskUserBotIds.length > 0 ? { deferredAskUserBotIds } : {}),
         ...(failedOthers.length > 0 ? { failedBotIds: failedOthers } : {}),
         ...(passedOthers.length > 0 ? { passedBotIds: passedOthers } : {}),
+        ...(autoForwardFallbackReason ? { autoForwardFallbackReason } : {}),
         parallelWaveId,
         createdAt: this.now().toISOString(),
       };
@@ -1292,8 +1613,8 @@ export class BotGroupDeliveryCoordinator {
     }
     if (triggered) {
       this.onQueueChanged?.(groupId);
-      for (const synthesizerBotId of synthesizersToWake) {
-        this.ensureWorkerRunning(groupId, synthesizerBotId);
+      for (const targetBotId of synthesizersToWake) {
+        this.flushOrStartWorkerImmediate(groupId, targetBotId);
       }
     }
     return triggered;
@@ -1338,7 +1659,7 @@ export class BotGroupDeliveryCoordinator {
     chain: DeliveryChainState,
   ): Promise<void> {
     if (chain.cancelled) return;
-    if (this.tryEnqueueFanInSynthesis(groupId, host, chain)) return;
+    if (await this.tryEnqueueFanInSynthesis(groupId, host, chain)) return;
     if (
       !chain.askedUser
       && !this.isChainBusy(host, chain.generation)
@@ -1373,8 +1694,8 @@ export class BotGroupDeliveryCoordinator {
       }
 
       const batch: BotGroupDeliveryItem[] = [];
-      let firstIsSynthesis = false;
-      while (queue.length > 0 && batch.length < BOTGROUP_MAX_DELIVERY_BATCH) {
+      let currentTaskChars = 0;
+      while (queue.length > 0 && batch.length < BOTGROUP_COALESCE_MAX_ITEMS) {
         const head = queue[0]!;
         const headChain = host.chains.get(head.generation);
         if (!headChain || headChain.cancelled) {
@@ -1382,18 +1703,26 @@ export class BotGroupDeliveryCoordinator {
           continue;
         }
         if (batch.length === 0) {
-          firstIsSynthesis = Boolean(head.isSynthesis);
           batch.push(queue.shift()!);
+          currentTaskChars += head.task.length;
           continue;
         }
-        // 汇总收口轮（isSynthesis）独占单批处理，常规排队任务支持跨协作链合并批消费。
+        // WP1 智能队列合并：在严格边界（同任务 scope、非特殊独占轮、批上限 4、总字数 6000、来源边界）内合并多条 Bot 交棒或显式追问。
         const first = batch[0]!;
-        const compatible = !!head.supplement && !!batchKey(first) && batchKey(first) === batchKey(head);
+        const firstChain = host.chains.get(first.generation);
+        const compatible =
+          !headChain.todo
+          && !firstChain?.todo
+          && canCoalesceDeliveryItems(first, head, batch.length, currentTaskChars);
         if ((first.shadow || head.shadow) && !compatible) this.shadowSplits++;
-        if (first.todo || head.todo || headChain.todo || host.chains.get(first.generation)?.todo || firstIsSynthesis || head.isSynthesis || ((first.scope || head.scope) && !compatible)) {
+        if (!compatible) {
           break;
         }
         batch.push(queue.shift()!);
+        currentTaskChars += head.task.length;
+      }
+      if (batch.length > 1) {
+        this.metrics.coalescedDeliveryCount += batch.length - 1;
       }
       if (queue.length === 0) host.queuesByBot.delete(targetBotId);
       this.onQueueChanged?.(groupId);

@@ -1,4 +1,6 @@
 import '../../l10n/app_text.dart';
+import 'package:rcodex_protocol/models/message_quote_ref.dart';
+import 'package:rcodex_protocol/models/session_returned_attachment.dart';
 import '../../models/chat_message.dart';
 import '../../models/gateway_event.dart';
 import '../../models/generated_chat_image.dart';
@@ -39,6 +41,54 @@ void handleSessionLifecycle(
         eventType: event.type,
         scheduleRunResult: result,
       ),
+    );
+    return;
+  }
+
+  if (event.type == 'session-returned-attachments') {
+    final batch = SessionReturnedAttachmentsBatch.tryFromPayload(event.payload);
+    if (batch == null || batch.isEmpty) {
+      return;
+    }
+    ChatMessageModel? existing;
+    final turnId = batch.turnId?.trim() ?? '';
+    if (turnId.isNotEmpty) {
+      for (final message in orderedMessages.reversed) {
+        if (message.isAssistant && message.turnId == turnId) {
+          existing = message;
+          break;
+        }
+      }
+    }
+    if (existing == null) {
+      for (final message in orderedMessages.reversed) {
+        if (message.isAssistant) {
+          existing = message;
+          break;
+        }
+      }
+    }
+    final messageId =
+        existing?.id ??
+        'returned-attachments-${turnId.isNotEmpty ? turnId : event.timestamp}';
+    upsertMessage(
+      messageMap: messageMap,
+      orderedMessages: orderedMessages,
+      message:
+          (existing ??
+                  ChatMessageModel(
+                    id: messageId,
+                    type: 'assistant',
+                    text: '',
+                    timestamp: event.timestamp,
+                    isComplete: true,
+                    eventType: event.type,
+                    turnId: turnId.isEmpty ? null : turnId,
+                  ))
+              .copyWith(
+                returnedAttachments: batch.attachments,
+                returnedAttachmentsTruncatedCount: batch.truncatedCount,
+              ),
     );
     return;
   }
@@ -131,6 +181,7 @@ void handleSessionLifecycle(
     final workspaceFileRefs = parseWorkspaceFileRefs(
       event.payload?['workspaceFileRefs'],
     );
+    final quote = MessageQuoteRef.tryFromJson(event.payload?['quote']);
     if (prompt.isEmpty) {
       return;
     }
@@ -150,6 +201,7 @@ void handleSessionLifecycle(
         isComplete: true,
         attachments: attachments,
         workspaceFileRefs: workspaceFileRefs,
+        quote: quote,
       ),
     );
     return;

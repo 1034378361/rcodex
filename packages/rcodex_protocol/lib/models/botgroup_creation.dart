@@ -73,7 +73,9 @@ class BotGroupAiDraftMemberModel {
   const BotGroupAiDraftMemberModel({
     required this.mode,
     this.existingBotId,
-    required this.role,
+    this.isLead = false,
+    this.canWriteFiles = false,
+    this.capabilities,
     required this.handle,
     required this.focus,
     this.newBotDraft,
@@ -81,7 +83,9 @@ class BotGroupAiDraftMemberModel {
 
   final String mode; // 'reuse' | 'create'
   final String? existingBotId;
-  final String role;
+  final bool isLead;
+  final bool canWriteFiles;
+  final List<String>? capabilities;
   final String handle;
   final String focus;
   final TaskBotAiDraftModel? newBotDraft;
@@ -95,14 +99,32 @@ class BotGroupAiDraftMemberModel {
     final mode = rawMode == 'reuse' && (existingId?.isNotEmpty ?? false)
         ? 'reuse'
         : 'create';
+    final rawCaps = json['capabilities'];
+    final capabilities = rawCaps is List
+        ? rawCaps
+              .map((e) => e?.toString().trim() ?? '')
+              .where((e) => e.isNotEmpty)
+              .toList(growable: false)
+        : null;
+    final legacyRole = json['role']?.toString().trim().toLowerCase();
+    final isLead = json['isLead'] is bool
+        ? json['isLead'] as bool
+        : legacyRole == 'lead';
+    final canWriteFiles = json['canWriteFiles'] is bool
+        ? json['canWriteFiles'] as bool
+        : capabilities != null
+        ? capabilities.contains('code.write')
+        : (legacyRole == 'dev' ||
+              legacyRole == 'developer' ||
+              legacyRole == 'ops');
     return BotGroupAiDraftMemberModel(
       mode: mode,
       existingBotId: (existingId != null && existingId.isNotEmpty)
           ? existingId
           : null,
-      role: json['role']?.toString().trim().isNotEmpty == true
-          ? json['role'].toString().trim()
-          : 'specialist',
+      isLead: isLead,
+      canWriteFiles: canWriteFiles,
+      capabilities: capabilities,
       handle: json['handle']?.toString().trim() ?? '',
       focus: json['focus']?.toString().trim() ?? '',
       newBotDraft: newDraftRaw is Map
@@ -185,14 +207,18 @@ class BotGroupAiDraftResult {
 class BotGroupAiCommitMemberPayload {
   const BotGroupAiCommitMemberPayload.reuse({
     required this.botId,
-    required this.role,
+    this.isLead = false,
+    this.canWriteFiles = false,
+    this.capabilities,
     this.handle,
     this.focus,
   }) : mode = 'reuse',
        bot = null;
 
   const BotGroupAiCommitMemberPayload.create({
-    required this.role,
+    this.isLead = false,
+    this.canWriteFiles = false,
+    this.capabilities,
     required this.bot,
     this.handle,
     this.focus,
@@ -201,7 +227,9 @@ class BotGroupAiCommitMemberPayload {
 
   final String mode;
   final String? botId;
-  final String role;
+  final bool isLead;
+  final bool canWriteFiles;
+  final List<String>? capabilities;
   final String? handle;
   final String? focus;
   final TaskBotCreatePayload? bot;
@@ -212,7 +240,9 @@ class BotGroupAiCommitMemberPayload {
     return {
       'mode': mode,
       if (mode == 'reuse' && botId != null) 'botId': botId,
-      'role': role,
+      'isLead': isLead,
+      'canWriteFiles': canWriteFiles,
+      if (capabilities != null) 'capabilities': capabilities,
       if (trimmedHandle != null && trimmedHandle.isNotEmpty)
         'handle': trimmedHandle,
       if (trimmedFocus != null && trimmedFocus.isNotEmpty)
@@ -364,7 +394,9 @@ class OrgBlueprintMemberPreviewModel {
     required this.memberKey,
     this.roleTemplateId,
     required this.name,
-    required this.role,
+    this.isLead = false,
+    this.canWriteFiles = false,
+    this.capabilities,
     required this.handle,
     this.focus = '',
     this.avatar = const TaskBotAvatarConfig(),
@@ -375,27 +407,45 @@ class OrgBlueprintMemberPreviewModel {
   final String memberKey;
   final String? roleTemplateId;
   final String name;
-  final String role;
+  final bool isLead;
+  final bool canWriteFiles;
+  final List<String>? capabilities;
   final String handle;
   final String focus;
   final TaskBotAvatarConfig avatar;
   final String? description;
   final List<String> recommendedSkills;
 
-  bool get isLead => role == 'lead';
-
   factory OrgBlueprintMemberPreviewModel.fromJson(Map<String, dynamic> json) {
     final rawSkills = json['recommendedSkills'];
     final rawTemplateId = json['roleTemplateId']?.toString().trim();
+    final rawCaps = json['capabilities'];
+    final capabilities = rawCaps is List
+        ? rawCaps
+              .map((e) => e?.toString().trim() ?? '')
+              .where((e) => e.isNotEmpty)
+              .toList(growable: false)
+        : null;
+    final legacyRole = json['role']?.toString().trim().toLowerCase();
+    final isLead = json['isLead'] is bool
+        ? json['isLead'] as bool
+        : legacyRole == 'lead';
+    final canWriteFiles = json['canWriteFiles'] is bool
+        ? json['canWriteFiles'] as bool
+        : capabilities != null
+        ? capabilities.contains('code.write')
+        : (legacyRole == 'dev' ||
+              legacyRole == 'developer' ||
+              legacyRole == 'ops');
     return OrgBlueprintMemberPreviewModel(
       memberKey: json['memberKey']?.toString().trim() ?? '',
       roleTemplateId: (rawTemplateId != null && rawTemplateId.isNotEmpty)
           ? rawTemplateId
           : null,
       name: json['name']?.toString().trim() ?? '',
-      role: json['role']?.toString().trim().isNotEmpty == true
-          ? json['role'].toString().trim()
-          : 'specialist',
+      isLead: isLead,
+      canWriteFiles: canWriteFiles,
+      capabilities: capabilities,
       handle: json['handle']?.toString().trim() ?? '',
       focus: json['focus']?.toString().trim() ?? '',
       avatar: TaskBotAvatarConfig.fromJson(

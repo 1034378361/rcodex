@@ -41,6 +41,7 @@ export interface LazyFileTreeProps<T extends LazyTreeEntry> {
   onToggleDir: (dirPath: string) => void
   onSelectFile: (entry: T) => void
   onRetryDir: (dirPath: string) => void
+  onLoadMoreDir?: (dirPath: string) => void
   renderFileIcon: (entry: T) => React.ReactNode
   renderFileMeta?: (entry: T) => React.ReactNode
   renderFileAction?: (entry: T) => React.ReactNode
@@ -58,6 +59,7 @@ export function LazyFileTree<T extends LazyTreeEntry>({
   onToggleDir,
   onSelectFile,
   onRetryDir,
+  onLoadMoreDir,
   renderFileIcon,
   renderFileMeta,
   renderFileAction,
@@ -118,6 +120,35 @@ export function LazyFileTree<T extends LazyTreeEntry>({
           )
         }
 
+        if (row.kind === "load-more") {
+          return (
+            <div
+              key={row.key}
+              className="flex items-center gap-1.5 px-2 py-1 text-[11px] text-muted-foreground"
+            >
+              <TreeIndentGuides depth={row.depth} />
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                disabled={row.loading}
+                onClick={() => onLoadMoreDir?.(row.parentPath)}
+                className="ml-4 h-6 gap-1.5 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+              >
+                {row.loading && <Spinner className="size-3" />}
+                {row.loading ? (
+                  <span>加载中…</span>
+                ) : (
+                  <>
+                    <span>加载更多</span>
+                    <span className="tabular-nums">({row.loaded}/{row.total})</span>
+                  </>
+                )}
+              </Button>
+            </div>
+          )
+        }
+
         if (row.kind === "truncated") {
           return (
             <div
@@ -134,17 +165,23 @@ export function LazyFileTree<T extends LazyTreeEntry>({
         const isDir = entry.type === "directory"
 
         if (isDir) {
+          const isHighlighted = highlight === entry.path
           return (
             <div
               key={row.key}
               data-upload-dir={entry.path}
-              aria-selected={uploadDir === entry.path}
+              ref={isHighlighted ? (el) => { el?.scrollIntoView({ block: "nearest" }) } : undefined}
+              aria-selected={uploadDir === entry.path || isHighlighted}
               role="treeitem"
               aria-expanded={isExpanded}
               aria-level={depth + 1}
               title={entry.path}
-              className={cn("flex w-full items-center rounded-lg px-2 text-left text-xs transition-colors hover:bg-accent/65",
-                (hoverDir ?? uploadDir) === entry.path && "bg-accent ring-1 ring-primary/50")}
+              className={cn(
+                "flex w-full items-center rounded-lg px-2 text-left text-xs transition-colors motion-reduce:transition-none hover:bg-accent/65",
+                isHighlighted
+                  ? "bg-primary/10 ring-1 ring-primary/35"
+                  : (hoverDir ?? uploadDir) === entry.path && "bg-accent ring-1 ring-primary/50"
+              )}
             >
               <TreeIndentGuides depth={depth} />
               <button type="button" aria-label={(isExpanded ? "折叠 " : "展开 ") + entry.name}

@@ -14,6 +14,7 @@ import {
 import {
   BOTGROUP_MAX_DELEGATES_PER_TURN,
   BOTGROUP_MAX_MENTIONS_PER_TURN,
+  hasWriteFilesCapability,
   isBotGroupProgressMessage,
   parseBotGroupAskUserStatus,
   type BotGroupClaimRecord,
@@ -29,8 +30,10 @@ export { isSilentPassOutput };
 
 const AUTO_ROUTE_TIMEOUT_MS = 15_000;
 const STEER_INTENT_TIMEOUT_MS = 5_000;
+const MULTI_MENTION_SPLIT_TIMEOUT_MS = 3_000;
 const AUTO_HANDOFF_TIMEOUT_MS = 10_000;
 const MAX_CLAIM_NOTE_CHARS = 120;
+const MAX_MULTI_MENTION_SUBTASK_CHARS = 400;
 const MAX_AUTO_HANDOFF_TASK_CHARS = 320;
 const MAX_AUTO_ASK_USER_QUESTION_CHARS = 360;
 const MAX_ROUTE_GUIDELINES_CHARS = 480;
@@ -72,6 +75,14 @@ export interface RouteDecision {
   /** 针对在途忙碌目标成员的投递意图判定（仅当目标含忙碌成员时填充）。 */
   deliveryIntents?: Record<string, BotGroupDeliveryIntent>;
   deliveryDecisionSource?: BotGroupDeliveryDecisionSource;
+  /** WP3：单条人类消息显式 @ >= 2 位成员时，由轻量路由模型语义分拆出的协作模式。 */
+  mentionSplitMode?: "parallel" | "sequential";
+  /** WP3：按成员 botId 精准拆分后的子任务文本（仅多 @ 轻量分拆成功时填充）。 */
+  taskByBotId?: Record<string, string>;
+  /** WP3：sequential 模式下排在首位成员之后的预设接棒链。 */
+  sequentialFollowUps?: Array<{ botId: string; handle: string; name: string; subTask: string }>;
+  /** WP3：多 @ 轻量分拆触发但 Fail-Open 回退（未配置/超时/异常/格式不合法）时置 true，便于指标统计。 */
+  mentionSplitFallback?: boolean;
 }
 
 export function isSpecClarificationOutput(text: string): boolean {
@@ -169,7 +180,7 @@ export function normalizeLayeredClaims(
 
   const nonLead = claims.filter((c) => {
     const member = memberById.get(c.botId.toLowerCase());
-    return member && member.role !== "lead";
+    return member && !member.isLead;
   });
   if (nonLead.length > 0 && nonLead.length < claims.length) {
     return nonLead;
@@ -481,13 +492,138 @@ function formatStaticMemberRoster(
       const parts = [
         `botId=${m.botId}`,
         `昵称=${name}`,
-        `角色=${m.role}`,
+        `身份=${m.isLead ? "群负责人" : "成员"}`,
+        `权限=${hasWriteFilesCapability(m.capabilities) ? "可改文件" : "只读"}`,
         `专长=${m.focus || "通用"}`,
       ];
       if (desc) parts.push(`简介=${desc.slice(0, 72)}`);
       return `- ${parts.join(" | ")}`;
     })
     .join("\n");
+}
+
+const MULTI_MENTION_SPLIT_INSTRUCTIONS = [
+  "你是协作群的「多 @ 轻量任务分拆器」。管理员在一条消息中显式 @ 了多位成员。",
+  "请结合各位成员的角色与专长，用语义理解拆解每位成员各自负责的子任务，并判断这些子任务应该「parallel（并行独立同时干）」还是「sequential（存在严格上下游依赖，须先 A 后 B 顺序接力）」。",
+  "严格仅输出单个 JSON 对象，禁止任何解释或 Markdown 代码块：",
+  '{"mode":"parallel","assignments":[{"botId":"成员botId","subTask":"该成员聚焦执行的清晰子任务（<=400字）"}]}',
+  "规则：",
+  "1. assignments 中每个 botId 必须精确来自下方被 @ 成员列表且不得重复；",
+  "2. 若多位成员处理同一需求的不同视角或无强先后依赖，选 parallel 并为所有被 @ 成员分配清晰无重叠的 subTask；",
+  "3. 仅当消息明确要求先由某人完成前置步骤再交给下一人（如“先让A查完再让B改”），选 sequential 并按先后顺序列出 assignments；",
+  "4. 不要替未提及的成员分配任务，也不要遗漏管理员的核心约束与背景信息。",
+].join("\n");
+
+export interface MultiMentionSplitResult {
+  mode: "parallel" | "sequential";
+  assignments: Array<{ botId: string; subTask: string }>;
+}
+
+function parseMultiMentionSplitJson(
+  rawText: string,
+  mentionedBotIds: readonly string[],
+): MultiMentionSplitResult | undefined {
+  const parsed = parseLenientJsonObject(rawText);
+  if (!parsed) return undefined;
+  const mode = parsed.mode === "parallel" || parsed.mode === "sequential" ? parsed.mode : undefined;
+  if (!mode || !Array.isArray(parsed.assignments)) return undefined;
+
+  const allowedByLower = new Map<string, string>();
+  for (const id of mentionedBotIds) {
+    allowedByLower.set(id.toLowerCase(), id);
+  }
+  const seen = new Set<string>();
+  const assignments: Array<{ botId: string; subTask: string }> = [];
+  for (const item of parsed.assignments) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const rawId = typeof rec.botId === "string" ? rec.botId.trim() : "";
+    const canonicalId = allowedByLower.get(rawId.toLowerCase());
+    if (!canonicalId || seen.has(canonicalId)) continue;
+    const subTask = typeof rec.subTask === "string"
+      ? rec.subTask.replace(/\s+/g, " ").trim().slice(0, MAX_MULTI_MENTION_SUBTASK_CHARS)
+      : "";
+    if (!subTask) continue;
+    seen.add(canonicalId);
+    assignments.push({ botId: canonicalId, subTask });
+  }
+  // 必须完整覆盖全部被 @ 成员，避免极少数模型输出遗漏某位成员；覆盖不全直接 Fail-Open 回退全员并发。
+  if (assignments.length !== mentionedBotIds.length) return undefined;
+  return { mode, assignments };
+}
+
+/**
+ * WP3：单条人类消息显式 @ >= 2 位成员时的轻量 LLM 语义分拆（零正则拆字，<= 3s 硬超时，100% Fail-Open）。
+ */
+export async function splitMultiMentionTasks(input: {
+  group: BotGroupConfig;
+  globalSettings?: BotGroupGlobalSettings;
+  content: string;
+  mentionedMembers: readonly BotGroupMemberBinding[];
+  memberNamesByBotId?: ReadonlyMap<string, string>;
+  memberDescriptionsByBotId?: ReadonlyMap<string, string>;
+  providers?: TaskBotCuratorProviderAccess;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  onUsage?: (record: LightweightLlmUsageRecord) => void;
+}): Promise<MultiMentionSplitResult | undefined> {
+  if (input.mentionedMembers.length < 2) return undefined;
+  const candidateRouteConfigs = resolveCandidateRouteConfigs(input.group, input.globalSettings);
+  if (candidateRouteConfigs.length === 0 || !input.providers) return undefined;
+
+  const mentionedBotIds = input.mentionedMembers.map((m) => m.botId);
+  const rosterText = formatStaticMemberRoster(
+    input.mentionedMembers,
+    input.memberNamesByBotId,
+    input.memberDescriptionsByBotId,
+  );
+  const prompt = [
+    `群：${input.group.name}`,
+    "本次被 @ 的成员列表：",
+    rosterText,
+    `管理员消息：${sliceHeadTail(input.content, USER_MESSAGE_HEAD_CHARS, USER_MESSAGE_TAIL_CHARS)}`,
+  ].join("\n");
+
+  const controller = new AbortController();
+  const timeoutMs = Math.min(input.timeoutMs ?? MULTI_MENTION_SPLIT_TIMEOUT_MS, MULTI_MENTION_SPLIT_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    for (const routeConfig of candidateRouteConfigs) {
+      if (controller.signal.aborted) break;
+      const provider = input.providers.get(routeConfig.providerConfigId);
+      const model = routeConfig.model || provider?.defaultModel;
+      if (!provider?.baseUrl || !model) continue;
+      try {
+        const output = await callLightweightProviderText({
+          telemetry: {
+            sourceType: "router",
+            operation: "group_route",
+            sourceLabel: input.group.name || "协作群路由",
+            locationDetail: `${input.group.name} · 多@任务分拆`,
+            jumpTarget: { kind: "botgroup", id: input.group.id },
+          },
+          provider,
+          model,
+          reasoningEffort: routeConfig.reasoningEffort,
+          instructions: MULTI_MENTION_SPLIT_INSTRUCTIONS,
+          userPrompt: prompt,
+          maxTokens: 320,
+          temperature: 0.1,
+          userAgent: "rCodex-Gateway/botgroup-router",
+          signal: controller.signal,
+          fetchImpl: input.fetchImpl,
+          onUsage: forwardRouterUsage(input.onUsage, "botgroup-router"),
+        });
+        const parsed = parseMultiMentionSplitJson(output, mentionedBotIds);
+        if (parsed) return parsed;
+      } catch {
+        if (controller.signal.aborted) break;
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  return undefined;
 }
 
 /** 显式 @ 且存在忙碌可 steer 目标时，用轻量模型以 5s 上限做极简 steer/queue 意图研判。 */
@@ -988,27 +1124,115 @@ export async function routeGroupMessage(input: {
     const steerableBusyIds = !forceInterrupt && deliveryMode !== "queue" && busyBotSummaries
       ? mentioned.botIds.filter((id) => busyBotSummaries.get(id)?.canSteer === true)
       : [];
-    const mentionDecision = steerableBusyIds.length > 0
-      ? await classifyExplicitMentionDeliveryIntents({
-          group,
-          globalSettings,
-          content,
-          steerableBusyIds,
-          recentTasks: input.recentTasks,
-          busyBotSummaries: busyBotSummaries!,
-          memberNamesByBotId,
-          recentMessages,
-          providers: input.providers,
-          fetchImpl: input.fetchImpl,
-          timeoutMs: input.timeoutMs,
-          onUsage: input.onUsage,
-        })
-      : undefined;
+    const mentionedMembers = mentioned.botIds
+      .map((id) => memberById.get(id.toLowerCase()))
+      .filter((m): m is BotGroupMemberBinding => Boolean(m));
+    const shouldTryMultiMentionSplit = mentionedMembers.length >= 2;
+    const [mentionDecision, splitResult] = await Promise.all([
+      steerableBusyIds.length > 0
+        ? classifyExplicitMentionDeliveryIntents({
+            group,
+            globalSettings,
+            content,
+            steerableBusyIds,
+            recentTasks: input.recentTasks,
+            busyBotSummaries: busyBotSummaries!,
+            memberNamesByBotId,
+            recentMessages,
+            providers: input.providers,
+            fetchImpl: input.fetchImpl,
+            timeoutMs: input.timeoutMs,
+            onUsage: input.onUsage,
+          })
+        : Promise.resolve(undefined),
+      shouldTryMultiMentionSplit
+        ? splitMultiMentionTasks({
+            group,
+            globalSettings,
+            content,
+            mentionedMembers,
+            memberNamesByBotId,
+            memberDescriptionsByBotId,
+            providers: input.providers,
+            fetchImpl: input.fetchImpl,
+            timeoutMs: input.timeoutMs,
+            onUsage: input.onUsage,
+          })
+        : Promise.resolve(undefined),
+    ]);
+
+    if (splitResult) {
+      const taskByBotId: Record<string, string> = {};
+      for (const assignment of splitResult.assignments) {
+        taskByBotId[assignment.botId] = assignment.subTask;
+      }
+      if (splitResult.mode === "sequential") {
+        const firstAssignment = splitResult.assignments[0]!;
+        const firstMember = memberById.get(firstAssignment.botId.toLowerCase());
+        const sequentialFollowUps = splitResult.assignments.slice(1).map((a) => {
+          const member = memberById.get(a.botId.toLowerCase());
+          return {
+            botId: a.botId,
+            handle: member?.handle ?? a.botId,
+            name: memberNamesByBotId?.get(a.botId)?.trim() || member?.handle || a.botId,
+            subTask: a.subTask,
+          };
+        });
+        const targetBotIds = [firstAssignment.botId];
+        return {
+          targetBotIds,
+          matchedHandles: firstMember ? [firstMember.handle] : mentioned.handles.slice(0, 1),
+          claims: [],
+          reason: "mention",
+          mentionSplitMode: "sequential",
+          taskByBotId,
+          sequentialFollowUps,
+          ...(mentionDecision?.continueTaskRootSeq ? { continueTaskRootSeq: mentionDecision.continueTaskRootSeq } : {}),
+          ...(mentionMatchedAskSeq !== undefined ? { matchedAskSeq: mentionMatchedAskSeq } : {}),
+          ...buildDeliveryDecisionFields({
+            targetBotIds,
+            busyBotIds,
+            busyBotSummaries,
+            forceInterrupt,
+            deliveryMode,
+            defaultSteerableIntent: "steer",
+            llmIntents: mentionDecision?.intents,
+          }),
+        };
+      }
+      // parallel 模式：为所有被 @ 成员补充未显式覆盖的原始任务，保证不漏派。
+      for (const botId of mentioned.botIds) {
+        if (!taskByBotId[botId]) {
+          taskByBotId[botId] = content;
+        }
+      }
+      return {
+        targetBotIds: mentioned.botIds,
+        matchedHandles: mentioned.handles,
+        claims: [],
+        reason: "mention",
+        mentionSplitMode: "parallel",
+        taskByBotId,
+        ...(mentionDecision?.continueTaskRootSeq ? { continueTaskRootSeq: mentionDecision.continueTaskRootSeq } : {}),
+        ...(mentionMatchedAskSeq !== undefined ? { matchedAskSeq: mentionMatchedAskSeq } : {}),
+        ...buildDeliveryDecisionFields({
+          targetBotIds: mentioned.botIds,
+          busyBotIds,
+          busyBotSummaries,
+          forceInterrupt,
+          deliveryMode,
+          defaultSteerableIntent: "steer",
+          llmIntents: mentionDecision?.intents,
+        }),
+      };
+    }
+
     return {
       targetBotIds: mentioned.botIds,
       matchedHandles: mentioned.handles,
       claims: [],
       reason: "mention",
+      ...(shouldTryMultiMentionSplit ? { mentionSplitFallback: true } : {}),
       ...(mentionDecision?.continueTaskRootSeq ? { continueTaskRootSeq: mentionDecision.continueTaskRootSeq } : {}),
       ...(mentionMatchedAskSeq !== undefined ? { matchedAskSeq: mentionMatchedAskSeq } : {}),
       ...buildDeliveryDecisionFields({
@@ -1023,7 +1247,7 @@ export async function routeGroupMessage(input: {
     };
   }
 
-  const leadMember = availableMembers.find((m) => m.role === "lead") ?? availableMembers[0]!;
+  const leadMember = availableMembers.find((m) => m.isLead) ?? availableMembers[0]!;
   const singlePendingAsk = allPendingAsks.length === 1 ? allPendingAsks[0]! : undefined;
   const singlePendingMember = singlePendingAsk ? memberById.get(singlePendingAsk.botId.toLowerCase()) : undefined;
 
@@ -1050,6 +1274,34 @@ export async function routeGroupMessage(input: {
       matchedAskSeq: singlePendingAsk.messageSeq,
       ...buildDeliveryDecisionFields({
         targetBotIds: [singlePendingMember.botId],
+        busyBotIds,
+        busyBotSummaries,
+        forceInterrupt,
+        deliveryMode,
+        defaultSteerableIntent: "queue",
+      }),
+    };
+  }
+
+  // 1.8 单成员群零风险确定性快通道：仅 1 个可用成员且无多卡待拍板消歧时，直接 0ms 返回该唯一成员，
+  // 避免无谓 LLM 路由等待（绝不触碰多成员 LLM 路由 Prompt 与缓存逻辑）。
+  if (availableMembers.length === 1 && allPendingAsks.length < 2) {
+    const soleMember = availableMembers[0]!;
+    const soleName = memberNamesByBotId?.get(soleMember.botId)?.trim() || soleMember.handle;
+    return {
+      targetBotIds: [soleMember.botId],
+      matchedHandles: [soleMember.handle],
+      claims: [
+        {
+          botId: soleMember.botId,
+          handle: soleMember.handle,
+          name: soleName,
+          note: "",
+        },
+      ],
+      reason: "claim",
+      ...buildDeliveryDecisionFields({
+        targetBotIds: [soleMember.botId],
         busyBotIds,
         busyBotSummaries,
         forceInterrupt,
@@ -1368,7 +1620,7 @@ export type AutonomousPostTurnInput = {
   group: BotGroupConfig;
   speakerBotId: string;
   speakerName: string;
-  speakerRole: string;
+  speakerIsLead?: boolean;
   speakerContent: string;
   availableMembers: BotGroupMemberBinding[];
   memberNamesByBotId?: ReadonlyMap<string, string>;
@@ -1441,7 +1693,7 @@ export async function evaluateAutonomousNextTurn(
     `当前接力步数：${input.currentHop}/${input.maxHops}`,
     `当前可接棒候选成员（不含刚发言者）：${eligibleSummary}`,
     historyText ? `近期对话背景：\n${historyText}` : "",
-    `刚完成发言的成员：${input.speakerName}（角色=${input.speakerRole}）`,
+    `刚完成发言的成员：${input.speakerName}${input.speakerIsLead ? "（群负责人）" : ""}`,
     `本条发言内容（长文保留首尾关键段落）：\n${sliceHeadTail(input.speakerContent, AUTO_HANDOFF_SPEAKER_HEAD_CHARS, AUTO_HANDOFF_SPEAKER_TAIL_CHARS, "\n…（中间省略）…\n")}`,
   ]
     .filter(Boolean)

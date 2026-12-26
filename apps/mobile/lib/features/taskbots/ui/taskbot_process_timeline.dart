@@ -10,13 +10,14 @@ import '../../../models/taskbot_process.dart';
 import '../../../theme/app_motion.dart';
 import '../../../theme/app_theme_tokens.dart';
 import '../../../di/app_scope.dart';
+import '../../../utils/interaction_time_formatter.dart';
 import '../../../widgets/motion/neon_shimmer_text.dart';
 import '../../../widgets/taskbots/taskbot_avatar.dart';
 
 part 'taskbot_process_header.dart';
 part 'taskbot_process_row.dart';
 
-/// 同源左引导线时间轴容器（对齐 20dp 头像圆心 X=12dp）。
+/// 单轨左引导线时间轴容器（精准对准 20dp 智能体头像圆心，收细降透融入双主题与聊天壁纸）。
 class TaskBotTimelineContainer extends StatelessWidget {
   const TaskBotTimelineContainer({
     super.key,
@@ -32,20 +33,21 @@ class TaskBotTimelineContainer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       margin: EdgeInsets.only(
-        left: inSheet ? 5 : 11.5,
+        left: inSheet ? 5 : 9.5,
         top: 2,
-        bottom: inSheet ? 4 : 8,
+        bottom: inSheet ? 4 : 6,
       ),
-      padding: EdgeInsets.only(left: inSheet ? 12 : 13, top: 2, bottom: 2),
+      padding: EdgeInsets.only(left: inSheet ? 10 : 11, top: 1, bottom: 1),
       decoration: BoxDecoration(
         border: Border(
           left: BorderSide(
             color: live
-                ? tokens.primary.withValues(alpha: 0.28)
-                : tokens.border,
-            width: live ? 1.5 : 1.0,
+                ? tokens.primary.withValues(alpha: isDark ? 0.30 : 0.24)
+                : tokens.textMuted.withValues(alpha: isDark ? 0.22 : 0.18),
+            width: live ? 1.25 : 1.0,
           ),
         ),
       ),
@@ -89,6 +91,7 @@ class _TaskBotProcessViewState extends State<TaskBotProcessView> {
   late bool _expanded = !widget.showHeader || widget.live;
   bool _userOverriddenInLive = false;
   bool _retrying = false;
+  final Set<String> _expandedRowIds = <String>{};
 
   @override
   void initState() {
@@ -99,6 +102,9 @@ class _TaskBotProcessViewState extends State<TaskBotProcessView> {
   @override
   void didUpdateWidget(TaskBotProcessView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.turn.turnId != widget.turn.turnId) {
+      _expandedRowIds.clear();
+    }
     if (!widget.showHeader) {
       _expanded = true;
     } else if (oldWidget.live != widget.live ||
@@ -112,6 +118,14 @@ class _TaskBotProcessViewState extends State<TaskBotProcessView> {
     if (!widget.live && (oldWidget.live || oldWidget.turn != widget.turn)) {
       widget.turn.ensureArchive();
     }
+  }
+
+  void _toggleRowExpanded(String itemId) {
+    setState(() {
+      if (!_expandedRowIds.remove(itemId)) {
+        _expandedRowIds.add(itemId);
+      }
+    });
   }
 
   void _toggleExpanded() {
@@ -208,6 +222,9 @@ class _TaskBotProcessViewState extends State<TaskBotProcessView> {
       }
 
       final summary = TaskBotProcessSummary.fromItems(rows);
+      final archivedElapsed = widget.live
+          ? null
+          : TaskBotProcessItem.computeArchivedDuration(rows);
       final latestLiveTextIndex = widget.live
           ? rows.lastIndexWhere((r) => r.kind == 'text')
           : -1;
@@ -227,6 +244,8 @@ class _TaskBotProcessViewState extends State<TaskBotProcessView> {
                         latestLiveTextIndex < start + 24
                     ? latestLiveTextIndex - start
                     : null,
+                expandedRowIds: _expandedRowIds,
+                onToggleRow: _toggleRowExpanded,
               ),
             if (widget.turn.failed)
               Padding(
@@ -255,10 +274,15 @@ class _TaskBotProcessViewState extends State<TaskBotProcessView> {
             expanded: _expanded,
             hasError: summary.hasError || widget.turn.failed,
             startedAt: widget.startedAt,
+            archivedElapsed: archivedElapsed,
             nowProvider: widget.nowProvider,
             onToggle: _toggleExpanded,
             onDetails: widget.onDetails,
             titleBuilder: (elapsed) => summary.buildHeaderTitle(
+              fallbackTitle: widget.fallbackTitle,
+              elapsed: elapsed,
+            ),
+            titlePartsBuilder: (elapsed) => summary.buildHeaderParts(
               fallbackTitle: widget.fallbackTitle,
               elapsed: elapsed,
             ),

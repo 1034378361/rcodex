@@ -6,6 +6,7 @@ import {
   BotIcon,
   BrainCircuitIcon,
   CalendarClockIcon,
+  FolderOpenIcon,
   KanbanIcon,
   MessageSquareIcon,
   MoreHorizontalIcon,
@@ -26,6 +27,7 @@ import {
 import { AccountUserAvatar } from "@/components/account-user-avatar"
 import { HealthQuotaPopover } from "@/components/health-quota-popover"
 import { ConsoleErrorBoundary } from "@/components/console-error-boundary"
+import { BuiltinToolSlot } from "@/components/plugins/builtin-tool-slots"
 import { AppStatusBar } from "@/components/quota-status-bar"
 import {
   SidebarFooterPluginTriggers,
@@ -62,6 +64,7 @@ export type ConsoleNavView =
   | "taskbots"
   | "botgroups"
   | "task-board"
+  | "files"
   | "templates"
   | "memory"
   | "skills"
@@ -163,6 +166,21 @@ export function AppShell({
       return true
     }
   })
+  React.useEffect(() => {
+    const sync = () => {
+      try {
+        setQuotaBarVisible(window.localStorage.getItem("rcodexConsoleQuotaBar") !== "0")
+      } catch {
+        // 忽略存储异常
+      }
+    }
+    window.addEventListener("rcodex:quota-bar-change", sync)
+    window.addEventListener("storage", sync)
+    return () => {
+      window.removeEventListener("rcodex:quota-bar-change", sync)
+      window.removeEventListener("storage", sync)
+    }
+  }, [])
   const isQuotaBarVisible = showQuotaBar ?? quotaBarVisible
   const accountUsername = profile?.username || "admin"
   // 无历史偏好且宽屏 (>=1280px) 时首访默认展开导轨，帮助建立图标-标签映射；手动折叠后持久记忆
@@ -237,6 +255,11 @@ export function AppShell({
           dotAriaLabel: board.dotAriaLabel,
           dotTooltip: board.dotTooltip,
         },
+        {
+          id: "files",
+          label: "本地文件",
+          icon: FolderOpenIcon,
+        },
       ],
     },
     {
@@ -274,13 +297,13 @@ export function AppShell({
         { id: "usage", label: "用量", icon: BarChart3Icon },
         {
           id: "system",
-          label: "系统管理",
+          label: "设置",
           icon: SettingsIcon,
           dot: Boolean(hasGatewayUpdate),
           dotTooltip: hasGatewayUpdate
             ? gatewayUpdateVersion
-              ? `系统管理（发现新版本 v${gatewayUpdateVersion}）`
-              : "系统管理（有可用更新）"
+              ? `设置（发现新版本 v${gatewayUpdateVersion}）`
+              : "设置（有可用更新）"
             : undefined,
         },
       ],
@@ -529,6 +552,9 @@ export function AppShell({
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>
+              <BuiltinToolSlot slot="dev.sidebar.nav" activeShell="dev" />
+            </SidebarMenuItem>
+            <SidebarMenuItem>
               <HealthQuotaPopover gatewayVersion={gatewayVersion} />
             </SidebarMenuItem>
             <SidebarMenuItem>
@@ -545,6 +571,13 @@ export function AppShell({
                   } catch {
                     // 忽略存储异常
                   }
+                  window.dispatchEvent(
+                    new CustomEvent("rcodex:quota-bar-change", { detail: { visible: next } })
+                  )
+                }}
+                onOpenAppearance={() => {
+                  onSelectView("system")
+                  window.location.hash = "#system/appearance"
                 }}
               />
             </SidebarMenuItem>

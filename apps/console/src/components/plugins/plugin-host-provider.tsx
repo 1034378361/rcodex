@@ -99,7 +99,7 @@ const QUICK_NAV_ITEMS: QuickNavCommand[] = [
   { id: "nav:automation", label: "定时任务", view: "automation", keywords: "automation cron", icon: CalendarClockIcon },
   { id: "nav:memory", label: "记忆", view: "memory", keywords: "memory", icon: BrainCircuitIcon },
   { id: "nav:providers", label: "模型服务", view: "providers", keywords: "providers models", icon: SlidersHorizontalIcon },
-  { id: "nav:system", label: "系统管理", view: "system", keywords: "system settings", icon: SettingsIcon },
+  { id: "nav:system", label: "设置", view: "system", keywords: "system settings 设置 系统管理", icon: SettingsIcon },
 ]
 
 function isEditableElementFocused(target: EventTarget | null): boolean {

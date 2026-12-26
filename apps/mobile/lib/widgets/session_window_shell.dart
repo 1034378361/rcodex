@@ -40,11 +40,33 @@ class SessionWindowShellState extends State<SessionWindowShell> {
     }
   }
 
+  late final _appearance = AppScope.read(context).appearanceSettings;
+
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final next = AppWindowLayout.of(context).useSplitPane;
+  void initState() {
+    super.initState();
+    _appearance.addListener(_syncSplitMode);
+  }
+
+  @override
+  void dispose() {
+    _appearance.removeListener(_syncSplitMode);
+    super.dispose();
+  }
+
+  bool _shouldUseSplit(AppWindowLayout window) =>
+      window.size.width >= 600 && _appearance.wideSplitSidebarEnabled;
+
+  void _syncSplitMode() {
+    if (!mounted) return;
+    final next = _shouldUseSplit(AppWindowLayout.read(context));
     if (next == split) return;
+    setState(() {
+      _applySplitTransition(next);
+    });
+  }
+
+  void _applySplitTransition(bool next) {
     split = next;
     if (!split) {
       collapsed = false;
@@ -63,6 +85,14 @@ class SessionWindowShellState extends State<SessionWindowShell> {
         setState(() => closing = false);
       });
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = _shouldUseSplit(AppWindowLayout.of(context));
+    if (next == split) return;
+    _applySplitTransition(next);
   }
 
   @override

@@ -1,7 +1,9 @@
 import 'input_request.dart';
+import 'message_quote_ref.dart';
 import 'message_usage.dart';
 import 'session_attachment.dart';
 import 'session_plan_snapshot.dart';
+import 'session_returned_attachment.dart';
 
 export 'message_usage.dart';
 

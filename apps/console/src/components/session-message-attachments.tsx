@@ -10,6 +10,7 @@ import {
 import { cn } from "@/lib/utils"
 import { getActiveRemoteNode, subscribeRemoteNodeSelection } from "@/lib/remote-node-selection"
 import { sessionsApi, type SessionMessageAttachment } from "@/lib/sessions-api"
+import { isOfficeTaskBotPreviewable } from "@/lib/office-taskbot-preview-helpers"
 
 const MAX_IMAGE_CACHE_ENTRIES = 60
 const sessionImageCache = new Map<string, string>()
@@ -56,10 +57,12 @@ function SessionImageThumb({
   sessionId,
   attachment,
   onPreview,
+  officeMarkupEnabled = false,
 }: {
   sessionId: string
   attachment: SessionMessageAttachment
   onPreview: (url: string, name: string) => void
+  officeMarkupEnabled?: boolean
 }) {
   const cacheKey = `${sessionId}::${attachment.relativePath}`
   const [src, setSrc] = React.useState<string | null>(() => getCachedImageUrl(cacheKey) ?? null)
@@ -125,9 +128,15 @@ function SessionImageThumb({
             loading="lazy"
             className="h-full w-auto max-w-full object-contain"
           />
-          <span className="pointer-events-none absolute right-1.5 bottom-1.5 inline-flex size-6 items-center justify-center rounded-md bg-background/92 text-foreground opacity-0 shadow-xs transition-opacity group-hover:opacity-100">
-            <ZoomInIcon className="size-3.5" />
-          </span>
+          {officeMarkupEnabled ? (
+            <span className="pointer-events-none absolute right-1.5 bottom-1.5 inline-flex items-center rounded-md bg-background/95 px-2 py-0.5 text-[11px] font-medium text-foreground shadow-xs ring-1 ring-border/70">
+              预览 / 标记
+            </span>
+          ) : (
+            <span className="pointer-events-none absolute right-1.5 bottom-1.5 inline-flex size-6 items-center justify-center rounded-md bg-background/92 text-foreground opacity-0 shadow-xs transition-opacity group-hover:opacity-100">
+              <ZoomInIcon className="size-3.5" />
+            </span>
+          )}
         </>
       ) : (
         <span className="flex items-center gap-1.5 px-3 text-xs text-muted-foreground">
@@ -145,6 +154,7 @@ export function SessionMessageAttachments({
   align = "end",
   onPreviewImage,
   onOpenFile,
+  onOpenOfficeAttachment,
   onLocateFile,
 }: {
   sessionId: string
@@ -152,6 +162,7 @@ export function SessionMessageAttachments({
   align?: "start" | "end"
   onPreviewImage: (url: string, name: string) => void
   onOpenFile?: (source: FileViewerSource, req: FileOpenActionRequest) => void
+  onOpenOfficeAttachment?: (attachment: SessionMessageAttachment) => void
   onLocateFile?: (relativePath: string) => void
 }) {
   if (!attachments || attachments.length === 0) return null
@@ -172,7 +183,14 @@ export function SessionMessageAttachments({
               key={att.id}
               sessionId={sessionId}
               attachment={att}
-              onPreview={onPreviewImage}
+              officeMarkupEnabled={Boolean(onOpenOfficeAttachment)}
+              onPreview={(url, name) => {
+                if (onOpenOfficeAttachment) {
+                  onOpenOfficeAttachment(att)
+                  return
+                }
+                onPreviewImage(url, name)
+              }}
             />
           ))}
         </div>
@@ -185,6 +203,30 @@ export function SessionMessageAttachments({
           )}
         >
           {files.map((att) => {
+            if (onOpenOfficeAttachment && isOfficeTaskBotPreviewable(att.originalName)) {
+              return (
+                <button
+                  key={att.id}
+                  type="button"
+                  onClick={() => onOpenOfficeAttachment(att)}
+                  className="flex max-w-72 items-center gap-2 rounded-xl border border-border/60 bg-muted/40 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/75 max-sm:min-h-[44px]"
+                  title={`预览与标记 ${att.originalName}`}
+                >
+                  <FileIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                    {att.originalName}
+                  </span>
+                  {att.size > 0 && (
+                    <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                      {formatBytes(att.size)}
+                    </span>
+                  )}
+                  <span className="shrink-0 text-[11px] font-medium text-primary">
+                    预览 / 标记
+                  </span>
+                </button>
+              )
+            }
             if (onOpenFile && att.relativePath) {
               const source = createSessionFileSource({
                 sessionId,

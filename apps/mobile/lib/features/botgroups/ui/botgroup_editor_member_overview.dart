@@ -6,8 +6,8 @@ extension _MemberOverview on _BotGroupEditorSheetState {
     BotGroupManualMemberDraftItem item,
   ) {
     final tokens = context.appThemeTokens;
-    final isLead = item.role == 'lead';
-    final canWrite = _c.hasWorkspace && isWritableMemberRole(item.role);
+    final isLead = item.isLead;
+    final canWrite = !isLead && _c.hasWorkspace && item.canWriteFiles;
     final label = isLead
         ? context.tr('负责人')
         : canWrite
@@ -44,7 +44,7 @@ extension _MemberOverview on _BotGroupEditorSheetState {
   Widget _memberList(List<BotGroupManualMemberDraftItem> selected) {
     final t = context.appThemeTokens;
     final lead = selected.where((m) => m.isLead).firstOrNull;
-    final count = selected.where((m) => isWritableMemberRole(m.role)).length;
+    final count = selected.where((m) => !m.isLead && m.canWriteFiles).length;
     final over = selected.length > botGroupMaxMembers;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

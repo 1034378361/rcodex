@@ -40,10 +40,14 @@ class WidgetSummaryClient(private val context: Context) {
         )
     }
 
-    fun fetchSummary(config: WidgetAuthConfig): WidgetSummary {
+    internal fun endpoints(config: WidgetAuthConfig): List<String> {
         val lanReachable = config.connectionMode == CONNECTION_MODE_AUTO_LAN &&
-            config.lanBaseUrl?.let(::probeGateway) == true
-        val candidates = widgetSummaryCandidates(config, lanReachable)
+            config.lanBaseUrl?.let { runCatching { probeGateway(it) }.getOrDefault(false) } == true
+        return widgetSummaryCandidates(config, lanReachable)
+    }
+
+    fun fetchSummary(config: WidgetAuthConfig): WidgetSummary {
+        val candidates = endpoints(config)
         var lastError: Exception? = null
 
         for ((index, baseUrl) in candidates.withIndex()) {
@@ -157,7 +161,7 @@ class WidgetSummaryClient(private val context: Context) {
         @Volatile
         private var e2eeClient: RelayE2eeNativeClient? = null
 
-        private fun sharedE2eeClient(context: Context): RelayE2eeNativeClient {
+        internal fun sharedE2eeClient(context: Context): RelayE2eeNativeClient {
             return e2eeClient ?: synchronized(this) {
                 e2eeClient ?: RelayE2eeNativeClient(
                     pinLookup = { gatewayId ->

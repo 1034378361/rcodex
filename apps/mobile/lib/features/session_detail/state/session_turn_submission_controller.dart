@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'session_turn_recovery.dart';
 import 'package:rcodex_protocol/models/remote_session.dart';
 import 'package:rcodex_protocol/models/session_attachment.dart';
+import 'package:rcodex_protocol/models/session_followup_queue.dart';
 import '../../../models/chat_message.dart';
 import 'package:rcodex_protocol/models/workspace_file_reference.dart';
 import '../../../services/gateway_api_exception.dart';
@@ -105,23 +106,31 @@ class SessionTurnSubmissionController extends SessionTurnRecovery {
       live.syncLiveRefreshState(forceStart: !live.socketConnected);
       unawaited(data.syncWakelockState());
 
-      final updatedSession = isSteering
-          ? await data.gatewayApi.steerSession(
+      final submittedQuote = data.activeQuote;
+      final steerResult = isSteering
+          ? await data.gatewayApi.steerSessionWithReceipt(
               data.config,
               sessionId: data.initialSession.id,
-              // 中途引导接口要求非空正文，普通续聊保留用户原始空正文。
+              // 中途追问接口要求非空正文，普通续聊保留用户原始空正文。
               prompt: prompt.isEmpty ? AppText.current('请查看附带的附件并处理。') : prompt,
               clientUserMessageId: data.pendingPromptMessageId,
-              deliveryMode: data.session.provider == 'pi-agent'
+              deliveryMode: data.session.isQueueDefaultMidTurn
+                  ? 'followUp'
+                  : data.session.provider == 'pi-agent'
                   ? 'steer'
                   : null,
+              quote: submittedQuote,
               attachments: uploadedAttachments,
               workspaceFileRefs: pendingWorkspaceFileRefs,
             )
+          : null;
+      final updatedSession = steerResult != null
+          ? steerResult.session
           : await data.gatewayApi.continueSession(
               data.config,
               sessionId: data.initialSession.id,
               prompt: prompt,
+              quote: submittedQuote,
               attachments: uploadedAttachments,
               workspaceFileRefs: pendingWorkspaceFileRefs,
               model: data.session.modelOverride,
@@ -133,10 +142,27 @@ class SessionTurnSubmissionController extends SessionTurnRecovery {
       if (readPrompt().trim() == prompt) {
         clearPrompt();
       }
+      if (submittedQuote != null && identical(data.activeQuote, submittedQuote)) {
+        data.clearActiveQuote();
+      }
       final nextSession = reconcileRemoteSessionSnapshot(
         data.session,
         updatedSession,
       );
+      if (steerResult?.queuedInput case final queued?) {
+        // 已入队追问由输入区上方排队条承接，移除乐观气泡避免与排队条重复。
+        if (submittedPromptMessageId != null) {
+          data.conversationStore.removeOptimisticMessage(
+            submittedPromptMessageId,
+          );
+        }
+        if (data.pendingWorkingMessageId != null) {
+          data.conversationStore.removeOptimisticMessage(
+            data.pendingWorkingMessageId!,
+          );
+        }
+        data.recordQueuedInput(queued);
+      }
       final acceptedSteeringMessageId = isSteering
           ? data.pendingWorkingMessageId
           : null;
@@ -382,4 +408,81 @@ class SessionTurnSubmissionController extends SessionTurnRecovery {
       }
     }
   }
+
+  final SingleFlightGate _queueMutationGate = SingleFlightGate();
+  bool queueMutating = false;
+
+  /// 取消单条排队追问（加防重入锁）。
+  Future<void> cancelQueuedInput(String queueId) =>
+      _queueMutationGate.run(() async {
+        if (!mounted || queueId.trim().isEmpty) return;
+        change(() => queueMutating = true);
+        try {
+          final result = await data.gatewayApi.cancelQueuedSessionInput(
+            data.config,
+            sessionId: data.initialSession.id,
+            queueId: queueId,
+          );
+          if (!mounted) return;
+          data.replaceFollowUpQueueItems(result.queue);
+        } catch (error) {
+          if (!mounted) return;
+          showError(data.friendlyErrorMessage(error));
+        } finally {
+          if (mounted) change(() => queueMutating = false);
+        }
+      });
+
+  /// 原子立即发送指定排队项（走服务端 `POST /queued-inputs/:queueId/send-now`，保留完整原文与附件；失败保留原队列项）。
+  Future<void> interruptAndSendQueued(QueuedInputSummary item) =>
+      _queueMutationGate.run(() async {
+        if (!mounted || item.queueId.trim().isEmpty) return;
+        change(() => queueMutating = true);
+        try {
+          final res = await data.gatewayApi.sendQueuedSessionInputNow(
+            data.config,
+            sessionId: data.initialSession.id,
+            queueId: item.queueId,
+          );
+          if (!mounted) return;
+          final nextSession = reconcileRemoteSessionSnapshot(
+            data.session,
+            res.session,
+          );
+          change(() {
+            data.session = nextSession;
+          });
+          data.replaceFollowUpQueueItems(res.queue);
+          data.onChanged(data.session);
+          live.syncLiveRefreshState(forceStart: !live.socketConnected);
+        } catch (error) {
+          if (!mounted) return;
+          showError(data.friendlyErrorMessage(error));
+        } finally {
+          if (mounted) change(() => queueMutating = false);
+        }
+      });
+
+  /// 暂停态一键清空全部未发排队项（加防重入锁）。
+  Future<void> clearPausedQueue() => _queueMutationGate.run(() async {
+    final items = data.followUpQueue?.items ?? const <QueuedInputSummary>[];
+    if (!mounted || items.isEmpty) return;
+    change(() => queueMutating = true);
+    try {
+      for (final item in items) {
+        if (!mounted) return;
+        try {
+          await data.gatewayApi.cancelQueuedSessionInput(
+            data.config,
+            sessionId: data.initialSession.id,
+            queueId: item.queueId,
+          );
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      data.replaceFollowUpQueueItems(const []);
+    } finally {
+      if (mounted) change(() => queueMutating = false);
+    }
+  });
 }

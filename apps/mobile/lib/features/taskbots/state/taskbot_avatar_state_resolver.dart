@@ -120,8 +120,18 @@ String resolveTaskBotAvatarStateKey({
     return 'thinking';
   }
 
-  if (thread?.status == 'error') {
+  final normalizedStatus = thread?.status.trim().toLowerCase() ?? '';
+  if (normalizedStatus == 'error' || normalizedStatus == 'failed') {
     return 'error';
+  }
+  if (const {
+    'interrupted',
+    'cancelled',
+    'canceled',
+    'stopped',
+    'aborted',
+  }.contains(normalizedStatus)) {
+    return 'idle';
   }
 
   if (lastCompletedAt != null &&

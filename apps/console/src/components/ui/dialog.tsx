@@ -24,15 +24,22 @@ function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
 function DialogOverlay({
   className,
   staticPresentation = false,
+  disableBlur = false,
   ...props
-}: DialogPrimitive.Backdrop.Props & { staticPresentation?: boolean }) {
+}: DialogPrimitive.Backdrop.Props & {
+  staticPresentation?: boolean
+  /** 禁用背景模糊滤镜，改用纯色暗幕。 */
+  disableBlur?: boolean
+}) {
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={cn(
         "fixed inset-0 isolate z-50 bg-black/10 dark:bg-black/50",
-        !staticPresentation &&
-          "duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        disableBlur
+          ? "bg-black/35 dark:bg-black/62"
+          : !staticPresentation &&
+              "duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
         className
       )}
       {...props}
@@ -45,19 +52,25 @@ function DialogContent({
   children,
   showCloseButton = true,
   staticPresentation = false,
+  disableBlur = false,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
   /** 大面积预览时同时关闭背景模糊和进出动画，保留模态交互。 */
   staticPresentation?: boolean
+  /** 仅关闭背景模糊滤镜，保留常规进出动画。 */
+  disableBlur?: boolean
 }) {
   return (
     <DialogPortal>
-      <DialogOverlay staticPresentation={staticPresentation} />
+      <DialogOverlay
+        staticPresentation={staticPresentation}
+        disableBlur={disableBlur}
+      />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-5 text-sm text-popover-foreground ring-1 ring-foreground/10 outline-none sm:max-w-sm dark:shadow-2xl dark:ring-foreground/18",
+          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-5 text-sm text-popover-foreground ring-1 ring-foreground/10 outline-none sm:max-w-sm dark:shadow-2xl dark:ring-foreground/18",
           !staticPresentation &&
             "duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className

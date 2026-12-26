@@ -209,7 +209,7 @@ export const ProviderCard = React.memo(function ProviderCard({
                 e.stopPropagation()
                 onOpenExtensions()
               }}
-              className="relative z-10 shrink-0 cursor-pointer text-[11px] font-medium text-info-foreground tabular-nums underline-offset-2 hover:underline"
+              className="relative z-10 inline-flex shrink-0 cursor-pointer items-center text-[11px] font-medium text-info-foreground tabular-nums underline-offset-2 hover:underline max-sm:min-h-[44px] max-sm:px-1.5"
             >
               {isEnglish ? (
                 <span data-i18n-ignore="true">Ext({extCategoryCount})</span>
@@ -231,7 +231,7 @@ export const ProviderCard = React.memo(function ProviderCard({
               onTestConnection()
             }}
             className={cn(
-              "h-6 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground",
+              "h-6 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground max-sm:min-h-[44px] max-sm:px-2.5",
               testFeedback?.ok && "text-success hover:text-success"
             )}
           >
@@ -252,7 +252,7 @@ export const ProviderCard = React.memo(function ProviderCard({
                   size="icon-xs"
                   aria-label="更多操作"
                   onClick={(e) => e.stopPropagation()}
-                  className="size-6 text-muted-foreground hover:text-foreground"
+                  className="size-6 text-muted-foreground hover:text-foreground max-sm:size-11"
                 />
               }
             >
@@ -368,7 +368,7 @@ export const PresetProviderCard = React.memo(function PresetProviderCard({
           href={preset.keyUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground hover:underline hover:underline-offset-2"
+          className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground hover:underline hover:underline-offset-2 max-sm:min-h-[44px]"
         >
           <span>获取 Key</span>
           <ExternalLinkIcon className="size-2.5" />
@@ -381,7 +381,7 @@ export const PresetProviderCard = React.memo(function PresetProviderCard({
               variant="ghost"
               size="xs"
               onClick={() => onManageProvider(connectedProviders[0]!)}
-              className="h-6 px-2 text-[11.5px] text-muted-foreground hover:text-foreground"
+              className="h-6 px-2 text-[11.5px] text-muted-foreground hover:text-foreground max-sm:min-h-[44px] max-sm:px-3"
             >
               管理
             </Button>
@@ -392,7 +392,7 @@ export const PresetProviderCard = React.memo(function PresetProviderCard({
               onClick={() => onQuickEnable(preset)}
               title="再添一个"
               aria-label={`再添一个 ${preset.name}`}
-              className="size-6 bg-card"
+              className="size-6 bg-card max-sm:size-11"
             >
               <PlusIcon className="size-3" />
             </Button>
@@ -403,7 +403,7 @@ export const PresetProviderCard = React.memo(function PresetProviderCard({
             variant="secondary"
             size="xs"
             onClick={() => onQuickEnable(preset)}
-            className="h-6 bg-secondary px-2 text-[11.5px] transition-colors hover:bg-primary hover:text-primary-foreground"
+            className="h-6 bg-secondary px-2 text-[11.5px] transition-colors hover:bg-primary hover:text-primary-foreground max-sm:min-h-[44px] max-sm:px-3"
           >
             填 Key
           </Button>

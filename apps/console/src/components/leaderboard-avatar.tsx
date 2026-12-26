@@ -32,9 +32,11 @@ function Photo({ path }: { path: string }) {
 export function LeaderboardAvatar({
   user,
   top,
+  className,
 }: {
   user: LeaderboardIdentity
   top: boolean
+  className?: string
 }) {
   const { presets } = useAccountPresetAvatars(user.avatarMode === "preset")
   const preset =
@@ -50,7 +52,8 @@ export function LeaderboardAvatar({
       aria-hidden
       className={cn(
         "relative inline-grid shrink-0 place-items-center overflow-hidden rounded-full border border-border bg-muted text-xs font-medium text-muted-foreground",
-        top ? "size-8" : "size-7"
+        top ? "size-8" : "size-7",
+        className
       )}
     >
       {preset ? (

@@ -17,7 +17,30 @@ export type ProviderType =
   | "pi-agent"
   | "deepseek-harness"
   | "antigravity"
-  | "deveco-code";
+  | "deveco-code"
+  | "voice-service";
+
+export type ProviderServiceCategory = "llm" | "voice";
+export type VoiceServiceProtocol = "volcengine" | "bailian" | "openai-compatible";
+export type ChatProviderType = Exclude<ProviderType, "voice-service">;
+
+/** 非密钥类语音协议配置（允许在 Summary 中回传给前端回显）。 */
+export interface VoiceServiceExtraConfig {
+  /** 火山语音 AppID（X-Api-App-Id / X-Api-App-Key）；新版单 Key 模式可留空。 */
+  appId?: string;
+  /** 火山 TTS Resource ID（如 seed-tts-2.0 / seed-tts-1.0）。 */
+  ttsResourceId?: string;
+  /** 火山 ASR Resource ID（如 volc.bigasr.auc_turbo / volc.seedasr.auc）。 */
+  asrResourceId?: string;
+  /** 火山经典集群标识（可选兼容字段）。 */
+  cluster?: string;
+  /** 默认识别模型（如 qwen3-asr-flash / FunAudioLLM/SenseVoiceSmall）。 */
+  defaultAsrModel?: string;
+  /** 默认播报模型（如 doubao-seed-tts-2.0 / qwen3-tts-flash）。 */
+  defaultTtsModel?: string;
+  /** 默认音色 ID（支持任意官方或自定义复刻音色 ID）。 */
+  defaultVoiceId?: string;
+}
 
 export type ProviderModelsSource = "manual" | "remote";
 
@@ -114,6 +137,16 @@ export interface DevecoCodeProviderConfig extends BaseProviderConfig {
   apiKey?: never;
 }
 
+/** 独立语音服务 Provider（apiKey 与 voiceSecrets 严禁明文下发）。 */
+export interface VoiceServiceProviderConfig extends BaseProviderConfig {
+  type: "voice-service";
+  voiceProtocol: VoiceServiceProtocol;
+  baseUrl: string;
+  apiKey?: string;
+  voiceSecrets?: Record<string, string>;
+  voiceConfig: VoiceServiceExtraConfig;
+}
+
 export type StoredProviderConfig =
   | CodexProviderConfig
   | OpenAiCompatibleProviderConfig
@@ -121,7 +154,8 @@ export type StoredProviderConfig =
   | PiAgentProviderConfig
   | DeepSeekHarnessProviderConfig
   | AntigravityProviderConfig
-  | DevecoCodeProviderConfig;
+  | DevecoCodeProviderConfig
+  | VoiceServiceProviderConfig;
 
 // ---------------------------------------------------------------------------
 // Summary — sent to the client (apiKey replaced by hasApiKey)
@@ -130,7 +164,8 @@ export type StoredProviderConfig =
 export interface BaseProviderConfigSummary {
   id: string;
   type: ProviderType;
-  sessionProvider: SessionProvider;
+  serviceCategory: ProviderServiceCategory;
+  sessionProvider?: SessionProvider;
   displayName: string;
   enabled: boolean;
   baseUrl?: string;
@@ -200,6 +235,15 @@ export interface DevecoCodeProviderConfigSummary extends BaseProviderConfigSumma
   type: "deveco-code";
 }
 
+export interface VoiceServiceProviderConfigSummary extends BaseProviderConfigSummary {
+  type: "voice-service";
+  serviceCategory: "voice";
+  voiceProtocol: VoiceServiceProtocol;
+  baseUrl: string;
+  hasVoiceSecret: boolean;
+  voiceConfig: VoiceServiceExtraConfig;
+}
+
 export type ProviderConfigSummary =
   | CodexProviderConfigSummary
   | OpenAiCompatibleProviderConfigSummary
@@ -207,7 +251,8 @@ export type ProviderConfigSummary =
   | PiAgentProviderConfigSummary
   | DeepSeekHarnessProviderConfigSummary
   | AntigravityProviderConfigSummary
-  | DevecoCodeProviderConfigSummary;
+  | DevecoCodeProviderConfigSummary
+  | VoiceServiceProviderConfigSummary;
 
 // ---------------------------------------------------------------------------
 // Input — raw client input for create/update
@@ -247,6 +292,12 @@ export interface ProviderConfigInput {
   authToken?: unknown;
   clearAuthToken?: unknown;
   plugins?: unknown;
+
+  // voice-service fields
+  voiceProtocol?: unknown;
+  voiceConfig?: unknown;
+  voiceSecrets?: unknown;
+  clearVoiceSecrets?: unknown;
 }
 
 // ---------------------------------------------------------------------------
@@ -258,6 +309,10 @@ export interface ProviderConfigTestResult {
   models?: string[];
   version?: string;
   message?: string;
+  details?: {
+    asr?: { ok: boolean; latencyMs: number; message: string };
+    tts?: { ok: boolean; latencyMs: number; message: string };
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -268,10 +323,12 @@ export function buildProviderConfigSummary(
   config: StoredProviderConfig,
 ): ProviderConfigSummary {
   const requiresApiKey = providerTypeRequiresApiKey(config.type);
+  const serviceCategory: ProviderServiceCategory = config.type === "voice-service" ? "voice" : "llm";
   const base: BaseProviderConfigSummary = {
     id: config.id,
     type: config.type,
-    sessionProvider: providerTypeToSessionProvider(config.type),
+    serviceCategory,
+    ...(isChatProviderType(config.type) ? { sessionProvider: providerTypeToSessionProvider(config.type) } : {}),
     displayName: config.displayName,
     enabled: config.enabled,
     baseUrl: config.baseUrl,
@@ -339,6 +396,19 @@ export function buildProviderConfigSummary(
       return { ...base, type: "antigravity" };
     case "deveco-code":
       return { ...base, type: "deveco-code" };
+    case "voice-service":
+      return {
+        ...base,
+        type: "voice-service",
+        serviceCategory: "voice",
+        voiceProtocol: config.voiceProtocol,
+        baseUrl: config.baseUrl,
+        hasVoiceSecret: Boolean(
+          config.voiceSecrets
+          && Object.values(config.voiceSecrets).some((v) => typeof v === "string" && v.trim().length > 0),
+        ),
+        voiceConfig: cloneVoiceServiceExtraConfig(config.voiceConfig),
+      };
   }
 }
 
@@ -505,19 +575,120 @@ export function isValidProviderType(value: unknown): value is ProviderType {
     value === "pi-agent" ||
     value === "deepseek-harness" ||
     value === "antigravity" ||
-    value === "deveco-code"
+    value === "deveco-code" ||
+    value === "voice-service"
   );
+}
+
+/** 守卫：仅允许对话类 Provider 进入模型目录与会话运行时，彻底隔离 voice-service。 */
+export function isChatProviderType(type: ProviderType): type is ChatProviderType {
+  return type !== "voice-service";
+}
+
+export function isValidVoiceServiceProtocol(value: unknown): value is VoiceServiceProtocol {
+  return value === "volcengine" || value === "bailian" || value === "openai-compatible";
+}
+
+export function defaultVoiceServiceBaseUrl(protocol: VoiceServiceProtocol): string {
+  switch (protocol) {
+    case "volcengine":
+      return "https://openspeech.bytedance.com";
+    case "bailian":
+      return "https://dashscope.aliyuncs.com";
+    case "openai-compatible":
+      return "https://api.openai.com/v1";
+  }
+}
+
+const VOICE_EXTRA_CONFIG_FIELDS = new Set<keyof VoiceServiceExtraConfig>([
+  "appId",
+  "ttsResourceId",
+  "asrResourceId",
+  "cluster",
+  "defaultAsrModel",
+  "defaultTtsModel",
+  "defaultVoiceId",
+]);
+
+const MAX_VOICE_EXTRA_FIELD_LENGTH = 128;
+
+export function cloneVoiceServiceExtraConfig(raw: VoiceServiceExtraConfig | undefined): VoiceServiceExtraConfig {
+  if (!raw || typeof raw !== "object") return {};
+  const result: VoiceServiceExtraConfig = {};
+  for (const key of VOICE_EXTRA_CONFIG_FIELDS) {
+    const val = raw[key];
+    if (typeof val === "string" && val.trim().length > 0) {
+      result[key] = val.trim().slice(0, MAX_VOICE_EXTRA_FIELD_LENGTH);
+    }
+  }
+  return result;
+}
+
+/** 严格按白名单清洗 voiceConfig，拒绝未知键，每个字符串 trim 且长度 ≤ 128。 */
+export function normalizeVoiceServiceConfig(raw: unknown): VoiceServiceExtraConfig {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("invalid_voice_service_config");
+  }
+  const obj = raw as Record<string, unknown>;
+  const result: VoiceServiceExtraConfig = {};
+  for (const [key, val] of Object.entries(obj)) {
+    if (!VOICE_EXTRA_CONFIG_FIELDS.has(key as keyof VoiceServiceExtraConfig)) {
+      throw new Error("voice_service_config_field_unknown");
+    }
+    if (val === undefined || val === null || val === "") continue;
+    if (typeof val !== "string") {
+      throw new Error("invalid_voice_service_config");
+    }
+    const trimmed = val.trim();
+    if (trimmed.length > MAX_VOICE_EXTRA_FIELD_LENGTH) {
+      throw new Error("voice_service_config_field_too_long");
+    }
+    if (trimmed.length > 0) {
+      result[key as keyof VoiceServiceExtraConfig] = trimmed;
+    }
+  }
+  return result;
+}
+
+export function normalizeVoiceServiceSecrets(raw: unknown): Record<string, string> | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("invalid_voice_service_secrets");
+  }
+  const result: Record<string, string> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanKey = key.trim();
+    if (!cleanKey || cleanKey.length > 64 || !/^[a-zA-Z0-9_.-]+$/.test(cleanKey)) {
+      throw new Error("invalid_voice_service_secrets");
+    }
+    if (val === undefined || val === null || val === "") continue;
+    if (typeof val !== "string" || val.trim().length > MAX_PROVIDER_API_KEY_LENGTH) {
+      throw new Error("invalid_voice_service_secrets");
+    }
+    const trimmed = val.trim();
+    if (trimmed.length > 0) {
+      result[cleanKey] = trimmed;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
 }
 
 export function providerTypeToSessionProvider(
   type: ProviderType,
 ): SessionProvider {
+  if (type === "voice-service") {
+    throw new Error("voice_service_not_chat_provider");
+  }
   return type === "openai-compatible" ? "codex" : type;
 }
 
 export function isProviderRuntimeEnabled(
   config: StoredProviderConfig,
 ): boolean {
+  if (config.type === "voice-service") {
+    return config.enabled && Boolean(config.apiKey?.trim()) && Boolean(config.baseUrl.trim());
+  }
   if (config.type === "openai-compatible") {
     return config.enabled && Boolean(config.baseUrl.trim());
   }
@@ -568,6 +739,18 @@ export function cloneStoredProviderConfig(
       baseUrl: undefined, apiKey: undefined,
       // 模型目录由 CLI 刷新写回，保存时必须保留，否则默认模型会被清空
       models: [...config.models], defaultModel: config.defaultModel, modelsSource: config.modelsSource };
+    case "voice-service": return {
+      ...base,
+      type: "voice-service",
+      inheritedDefault: undefined,
+      voiceProtocol: config.voiceProtocol,
+      baseUrl: config.baseUrl,
+      ...(config.voiceSecrets ? { voiceSecrets: { ...config.voiceSecrets } } : {}),
+      voiceConfig: cloneVoiceServiceExtraConfig(config.voiceConfig),
+      models: [],
+      defaultModel: "",
+      modelsSource: "manual",
+    };
   }
 }
 
@@ -576,6 +759,7 @@ const PROVIDER_INPUT_FIELDS = new Set([
   "enabled", "command", "homePath", "defaultModel", "permissionMode", "autoApprove", "modelProvider",
   "thinkingLevel", "sessionDir", "trustMode", "approvedTools", "plugins", "authToken", "clearAuthToken",
   "modelApi", "modelCompat", "modelDefinitions",
+  "voiceProtocol", "voiceConfig", "voiceSecrets", "clearVoiceSecrets",
 ]);
 
 /** 已删除字段与其他未知输入一律拒绝，不为旧请求提供隐藏适配。 */
@@ -602,5 +786,7 @@ export function providerTypeLabel(type: ProviderType): string {
       return "Antigravity CLI";
     case "deveco-code":
       return "DevEco Code";
+    case "voice-service":
+      return "语音服务";
   }
 }

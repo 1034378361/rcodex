@@ -21,7 +21,6 @@ import {
   type BotGroupHandoverCapsule,
   type BotGroupMemberBinding,
   type BotGroupMessage,
-  type BotGroupRole,
 } from "./botgroup-types.js";
 import {
   canMemberCommitLocal,
@@ -34,29 +33,22 @@ import {
   canMemberWriteCode,
 } from "./botgroup-write-guard.js";
 
-const ROLE_LABELS: Record<BotGroupRole, string> = {
-  lead: "技术负责人（Lead）",
-  dev: "研发工程师（Dev）",
-  ops: "运维发布（Ops）",
-  reviewer: "评审/测试（Reviewer）",
-  specialist: "领域专家（Specialist）",
-};
-
-export function roleDisplayLabel(role: BotGroupRole): string {
-  return ROLE_LABELS[role] ?? role;
-}
-
 function buildBotPersonaBlock(
   bot: TaskBotConfig,
   member: BotGroupMemberBinding,
   botHomeDir: string,
   coreFiles: TaskBotCoreFiles,
   knowledgeFiles: TaskBotKnowledgeFileMeta[],
+  isCodeRepoGroup: boolean,
+  canWriteCode: boolean,
   compactMemory = false,
   supportsMemoryTools = true,
 ): string {
+  const permissionLabel = isCodeRepoGroup
+    ? (canWriteCode ? "可修改工作区文件" : "只读（禁止修改工作区源码）")
+    : "协作与交付";
   const sections: string[] = [
-    `你是协作群中的成员「${bot.name}」（handle: @${member.handle}，角色：${roleDisplayLabel(member.role)}）。`,
+    `你是协作群中的成员「${bot.name}」（handle: @${member.handle}${member.isLead ? "，群负责人" : ""}，工作区权限：${permissionLabel}）。`,
   ];
   if (member.focus) {
     sections.push(`你在本群的专注领域：${member.focus}`);
@@ -99,11 +91,16 @@ function formatRoster(
   nameByBotId: Map<string, string>,
   currentBotId?: string,
 ): string {
+  const isCodeRepoGroup = Boolean(group.workspacePath?.trim());
   return group.members
     .map((m) => {
       const name = nameByBotId.get(m.botId) ?? m.botId;
       const selfTag = currentBotId && m.botId === currentBotId ? "（你自己）" : "";
-      return `- @${m.handle} (${name})${selfTag} — 角色：${roleDisplayLabel(m.role)}${m.focus ? `；职能专长：${m.focus}` : ""}`;
+      const leadTag = m.isLead ? " [群负责人]" : "";
+      const permTag = isCodeRepoGroup
+        ? (canMemberWriteCode(m, group.capabilityPolicyMode) ? " [可改文件]" : " [只读]")
+        : "";
+      return `- @${m.handle} (${name})${selfTag}${leadTag}${permTag}${m.focus ? ` — ${m.focus}` : ""}`;
     })
     .join("\n");
 }
@@ -288,7 +285,7 @@ function formatGroupMessagesWithDecayBudget(
     const msg = windowMessages[i]!;
     const distFromEnd = windowMessages.length - 1 - i;
     const isRecent = distFromEnd < options.recentCount;
-    const roleTag = msg.senderRole ? `[${msg.senderRole}]` : "";
+    const roleTag = msg.senderIsLead ? "[负责人]" : "";
     const contentText = options.foldFileLinks ? compactGroupMessagePathsForPrompt(msg.content) : msg.content;
     let line: string;
 
@@ -426,7 +423,7 @@ export function formatRecentGroupMessages(
   let total = 0;
   for (let i = meaningful.length - 1; i >= 0; i -= 1) {
     const msg = meaningful[i]!;
-    const roleTag = msg.senderRole ? `[${msg.senderRole}]` : "";
+    const roleTag = msg.senderIsLead ? "[负责人]" : "";
     const snippet = msg.content.length > maxPerMessageChars
       ? `${msg.content.slice(0, maxPerMessageChars)}…`
       : msg.content;
@@ -587,19 +584,10 @@ export function buildGroupChatStaticInstructions(input: {
   /** 当前运行时是否挂载 rcodex_botgroup 标准动作工具。 */
   botGroupActionToolsEnabled?: boolean;
 }): string {
-  const persona = buildBotPersonaBlock(
-    input.bot,
-    input.member,
-    input.botHomeDir,
-    input.coreFiles,
-    input.knowledgeFiles,
-    Boolean(input.compactMemory),
-    input.supportsMemoryTools !== false,
-  );
   const autonomousEnabled = input.group.orchestration.autonomousEnabled !== false;
   const hasOtherMembers = input.group.members.some((m) => m.botId !== input.member.botId);
   const isCodeRepoGroup = Boolean(input.group.workspacePath?.trim());
-  const policyMode = input.group.capabilityPolicyMode ?? "shadow";
+  const policyMode = input.group.capabilityPolicyMode ?? "enforced";
   const canWriteCode = canMemberWriteCode(input.member, policyMode);
   const canCommitLocal = canMemberCommitLocal(input.member, policyMode);
   const canPushFeature = canMemberPushFeature(input.member, policyMode);
@@ -608,6 +596,17 @@ export function buildGroupChatStaticInstructions(input: {
   const canExecuteTest = canMemberExecuteTest(input.member, policyMode);
   const canDelegate = canMemberDelegate(input.member, policyMode);
   const canRequestApproval = canMemberRequestApproval(input.member, policyMode);
+  const persona = buildBotPersonaBlock(
+    input.bot,
+    input.member,
+    input.botHomeDir,
+    input.coreFiles,
+    input.knowledgeFiles,
+    isCodeRepoGroup,
+    canWriteCode,
+    Boolean(input.compactMemory),
+    input.supportsMemoryTools !== false,
+  );
   const isImplementerRole = canWriteCode;
   const deliveryCapabilitiesLabel = [
     canPushFeature ? "推送特性分支（`git.push_feature`）" : "",
@@ -616,7 +615,7 @@ export function buildGroupChatStaticInstructions(input: {
   const hasDeliveryWithoutWrite = !canWriteCode && Boolean(deliveryCapabilitiesLabel);
   const isReadOnlyReviewer = !canWriteCode && !canPushFeature && !canCreatePr && canReviewCode;
   const isReadOnlyTester = !canWriteCode && !canPushFeature && !canCreatePr && !canReviewCode && canExecuteTest;
-  const resourceScopeNote = policyMode === "enforced" && input.member.resourceScopes !== undefined
+  const resourceScopeNote = input.member.resourceScopes !== undefined
     ? input.member.resourceScopes.length === 0
       ? "- **受限资源作用域（零授权）**：当前成员 `resourceScopes` 为空数组，严禁对任何仓库/分支/路径执行写入操作。"
       : `- **受限资源作用域**：仅允许在 \`${input.member.resourceScopes.join("`、`")}\` 授权范围内操作，越界写入将被系统拦截并回退。`
@@ -644,29 +643,29 @@ export function buildGroupChatStaticInstructions(input: {
           ].filter(Boolean).join("\n")
           : hasDeliveryWithoutWrite
             ? [
-              `- **交付权限边界（可${deliveryCapabilitiesLabel}，禁改源码）**：你属于 ${roleDisplayLabel(input.member.role)}，当前策略允许在核验通过后执行 ${deliveryCapabilitiesLabel}，但未授权修改工作树生产源码（无 \`code.write\`${canCommitLocal ? "" : "、无 `git.commit_local`"}）；发现源码缺陷请定位并 \`delegate\` 给群内研发落地。`,
+              `- **交付权限边界（可${deliveryCapabilitiesLabel}，禁改源码）**：当前策略允许你在核验通过后执行 ${deliveryCapabilitiesLabel}，但未授权修改工作树生产源码（无 \`code.write\`${canCommitLocal ? "" : "、无 `git.commit_local`"}）；发现源码缺陷请定位并 \`delegate\` 给群内可改文件成员落地。`,
               input.deliverablesDir
                 ? `- **专属交付目录**：核查报告或发布说明可写入独立交付目录 \`${input.deliverablesDir}\`。`
                 : "",
             ].filter(Boolean).join("\n")
             : isReadOnlyReviewer
               ? [
-                `- **只读代码评审红线（系统层已启守卫）**：你当前仅具备只读评审权限（\`code.review\`，${roleDisplayLabel(input.member.role)}，显式排除 \`code.write\` 与 \`git.commit_local\`），可在工作树内**只读**查阅源码与 diff，**严禁修改源码、执行项目构建或执行 git commit**；发现缺陷请给出精准要点并 \`delegate\` 给群内研发修复。`,
-                "- **牵头派单精简与提交置顶纪律**：向研发派发 `delegate` 任务时，**严禁**以“避免并发争锁/等统一合入”为由要求研发暂不 commit 或先别提交；派单 `task` 须精简聚焦，并将「自测通过后立即本地 `git commit` + 下游交棒目标」**置顶**放在 `task` 最前部。",
+                `- **只读代码评审红线（系统层已启守卫）**：你当前仅具备只读评审权限（\`code.review\`，显式排除 \`code.write\` 与 \`git.commit_local\`），可在工作树内**只读**查阅源码与 diff，**严禁修改源码、执行项目构建或执行 git commit**；发现缺陷请给出精准要点并 \`delegate\` 给群内可改文件成员修复。`,
+                "- **牵头派单精简与提交置顶纪律**：向可改文件成员派发 `delegate` 任务时，**严禁**以“避免并发争锁/等统一合入”为由要求暂不 commit 或先别提交；派单 `task` 须精简聚焦，并将「自测通过后立即本地 `git commit` + 下游交棒目标」**置顶**放在 `task` 最前部。",
                 input.deliverablesDir
                   ? `- **专属交付目录（评审报告 / 架构方案）**：请将评审报告与方案文档写入独立交付目录 \`${input.deliverablesDir}\`。`
                   : "",
               ].filter(Boolean).join("\n")
               : isReadOnlyTester
                 ? [
-                  `- **独立测试验证红线（可 \`test.execute\`，禁改源码）**：你当前具备独立测试执行权限（\`test.execute\`，${roleDisplayLabel(input.member.role)}），可在工作树内运行测试与性能校验命令，但未授权修改源码或提交代码（无 \`code.write\` / \`git.commit_local\`）；发现缺陷请附复现路径并 \`delegate\` 给研发修复。`,
+                  `- **独立测试验证红线（可 \`test.execute\`，禁改源码）**：你当前具备独立测试执行权限（\`test.execute\`），可在工作树内运行测试与性能校验命令，但未授权修改源码或提交代码（无 \`code.write\` / \`git.commit_local\`）；发现缺陷请附复现路径并 \`delegate\` 给可改文件成员修复。`,
                   input.deliverablesDir
                     ? `- **专属交付目录（测试报告 / 验活截图）**：请将测试报告写入独立交付目录 \`${input.deliverablesDir}\`。`
                     : "",
                 ].filter(Boolean).join("\n")
                 : [
-                  `- **非研发只读代码红线（系统层已启守卫）**：你属于非研发职能（${roleDisplayLabel(input.member.role)}），可在当前代码仓工作树内**只读**查阅源码与定位问题，但**严禁修改、创建、删除工作树内的任何生产源码或配置文件，严禁执行项目构建或提交代码**（即使管理员要求“快速微调/不出高保真稿”，也只能给出精准修改要点并 \`delegate\` 给群内研发落地；越权修改会被系统自动回退）。`,
-                  "- **牵头派单精简与提交置顶纪律**：向研发派发 `delegate` 任务时，**严禁**以“避免并发争锁/等统一合入”为由要求研发暂不 commit 或先别提交；派单 `task` 须精简聚焦（长规格先落盘再传精确路径），并将「自测通过后立即本地 `git commit` + 下游交棒目标」**置顶**放在 `task` 最前部。",
+                  `- **只读协作成员代码红线（系统层已启守卫）**：你当前为工作区只读成员（未授予 \`code.write\` 权限），可在当前代码仓工作树内**只读**查阅源码与定位问题，但**严禁修改、创建、删除工作树内的任何生产源码或配置文件，严禁执行项目构建或提交代码**（即使管理员要求“快速微调/不出高保真稿”，也只能给出精准修改要点并 \`delegate\` 给群内可改文件成员落地；越权修改会被系统自动回退）。`,
+                  "- **牵头派单精简与提交置顶纪律**：向可改文件成员派发 `delegate` 任务时，**严禁**以“避免并发争锁/等统一合入”为由要求暂不 commit 或先别提交；派单 `task` 须精简聚焦（长规格先落盘再传精确路径），并将「自测通过后立即本地 `git commit` + 下游交棒目标」**置顶**放在 `task` 最前部。",
                   input.deliverablesDir
                     ? `- **专属交付目录（交互稿 / 视觉原型 / PRD / 报告）**：请将 HTML 交互稿、视觉原型、PRD 或评审文档直接写入独立交付目录 \`${input.deliverablesDir}\`（位于 Git 工作树之外），管理员可在群文件「交付物」标签页直接预览下载。`
                     : "",
@@ -726,8 +725,8 @@ export function buildGroupChatStaticInstructions(input: {
             ? "- 直奔问题与目标文件，禁止开局通读无关长流程 skill 或重复全仓扫描；常规回复控制在 200~400 字内，结论先行。自测通过后立即仅针对本次改动（含新增文件）执行本地 `git commit` 并附提交号，未 commit 前不宣称完成，禁自 `git push`。"
             : "- 直奔问题与目标文件，完成修改与验证后交由具备本地提交权限的成员执行 `git commit`，禁自 `git push`。"
           : hasDeliveryWithoutWrite
-            ? `- 你当前具备 ${deliveryCapabilitiesLabel} 交付权限，但未授权修改工作树生产源码；核查发现源码问题请交由群内研发落地。`
-            : `- 你属于非研发职能（${roleDisplayLabel(input.member.role)}），仅可只读查阅代码，严禁修改工作树源码或执行构建；交付物请写入独立交付目录${input.deliverablesDir ? `（\`${input.deliverablesDir}\`）` : ""}。`,
+            ? `- 你当前具备 ${deliveryCapabilitiesLabel} 交付权限，但未授权修改工作树生产源码；核查发现源码问题请交由群内可改文件成员落地。`
+            : `- 你当前为工作区只读成员（未授予 \`code.write\` 权限），仅可只读查阅代码，严禁修改工作树源码或执行构建；交付物请写入独立交付目录${input.deliverablesDir ? `（\`${input.deliverablesDir}\`）` : ""}。`,
         "- 需要读文件或执行命令时，严禁仅输出“先看/现在跑/接下来…”等旁白，必须同回合调用工具拿到结果后再汇报。",
         "- 若问题与你的职责无关或无实质补充，只输出 `[PASS]`。",
       ]
@@ -774,8 +773,10 @@ export function buildGroupChatTurnPrompt(input: {
   messages: BotGroupMessage[];
   rollingSummary?: string;
   nameByBotId?: ReadonlyMap<string, string>;
+  memberFocusByBotId?: ReadonlyMap<string, string>;
   memoryContextBlock?: string;
   handoverCapsule?: BotGroupHandoverCapsule;
+  recentWorkHintBlock?: string;
 }): string {
   const sections: string[] = [];
 
@@ -881,10 +882,14 @@ export function buildGroupChatTurnPrompt(input: {
       : passedNames.length > 0
         ? `## 专家组并行分支已结束（部分成员跳过），请核查分工完整度并收口${participantsText}`
         : `## 专家组并行分析已齐备，请汇总收口${participantsText}`;
+    const autoForwardFallbackNote = synthesisDelivery.autoForwardFallbackReason
+      ? `（注：原预设自动直推因「${synthesisDelivery.autoForwardFallbackReason}」已安全回退由你汇总收口。）`
+      : "";
     sections.push(
       [
         heading,
         `管理员原始需求：${synthesisDelivery.task}`,
+        ...(autoForwardFallbackNote ? [autoForwardFallbackNote] : []),
         "请基于以上群内各位专家已经输出的全部专项分析、建议与文档路径，完成总收口并直接面向管理员汇报：",
         "1. 整合多方结论，提炼一套清晰、去重且可落地的**总体优化思路与分阶段优先级（P0/P1/P2）**；",
         `2. 如有需要管理员拍板的方向/范围取舍，在结尾附 \`ask_user\` 动作块给出 2~3 个清晰选项${deferredAskNote}；`,
@@ -910,17 +915,39 @@ export function buildGroupChatTurnPrompt(input: {
     }
   }
   if (parallelPeerIds.size > 0) {
-    const peerNames = [...parallelPeerIds].map((id) => input.nameByBotId?.get(id) ?? id);
+    const peerLabels = [...parallelPeerIds].map((id) => {
+      const name = input.nameByBotId?.get(id) ?? id;
+      const focus = input.memberFocusByBotId?.get(id)?.replace(/\s+/g, " ").trim();
+      return focus ? `${name}（专注：${focus.slice(0, 48)}）` : name;
+    });
     const synthesizerName = synthesizerBotId
       ? (input.nameByBotId?.get(synthesizerBotId) ?? synthesizerBotId)
       : "群负责人";
     sections.push(
       [
         "## 本轮协同状态（COLLABORATION_STATE）",
-        `- 与你同步并行作业的队友：${peerNames.join("、")}（他们正在同一轮独立处理同一需求；全部完成后系统会自动交由 **${synthesizerName}** 统一汇总收口）。`,
-        "- 并行协同约束：",
-        "  1. 专注输出你自身职能的专业结论，**严禁**在 `botgroup-action` 中重复 `delegate` 给上述已在并行中的队友，也不要在并行阶段各自绕过收口人向下游重复交棒（应等待全组收口后再统一单次派发）；",
+        `- 与你同步并行作业的队友：${peerLabels.join("、")}（他们正在同一轮独立处理同一需求；全部完成后系统会自动交由 **${synthesizerName}** 统一汇总收口）。`,
+        "- 并行协同与职责互斥约束：",
+        "  1. 严格聚焦自身职能范围，**严禁**替上述已在并行中的队友越界产出其专长部分，也**严禁**在 `botgroup-action` 中重复 `delegate` 给他们，或绕过收口人提前向下游重复交棒（应等待全组收口后再统一单次派发）；",
         "  2. 本轮属于多人并行分析阶段，如需管理员拍板请把建议与取舍写在正文中由收口人统一汇总，**不要抢先发 `ask_user` 动作块**造成多头拍板。",
+      ].join("\n"),
+    );
+  }
+
+  if (input.recentWorkHintBlock?.trim()) {
+    sections.push(input.recentWorkHintBlock.trim());
+  }
+
+  const sequentialFollowUps = input.deliveries.find((d) => d.sequentialFollowUps && d.sequentialFollowUps.length > 0)?.sequentialFollowUps;
+  if (sequentialFollowUps && sequentialFollowUps.length > 0) {
+    const chainLines = sequentialFollowUps.map(
+      (step, idx) => `  ${idx + 1}. @${step.handle}（${step.name}）：${step.subTask}`,
+    );
+    sections.push(
+      [
+        "## 预设下游接棒链（sequential）",
+        "管理员本条消息存在明确的前后依赖，由你先行完成本步；完成后请直接通过 `botgroup_delegate` 交棒下一环（无需等管理员二次转达）：",
+        ...chainLines,
       ].join("\n"),
     );
   }

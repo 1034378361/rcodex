@@ -194,6 +194,7 @@ const Map<String, String> leaderboardEnglish = <String, String>{
       'Avatar thumbnail exceeds 32 KiB. Please choose a simpler image.',
   '当前服务端暂未启用匿名统计设置。':
       'Anonymous telemetry settings are not enabled on this server.',
+  '查看个人统计': 'View personal stats',
 };
 
 /// 排行榜领域参数化与稳定 ID 映射工具（不翻译用户昵称，未知项回退通用文案）。
@@ -414,6 +415,16 @@ abstract final class LeaderboardText {
 
   static String locateMeRank(int rank) {
     return AppText.isCurrentEnglish ? 'Find Me · #$rank' : '定位我 · #$rank';
+  }
+
+  /// 抽屉排行榜入口无障碍朗读标签（S1 带今日排名，S2~S6 仅播报入口名）。
+  static String drawerLeaderboardSemantics(int? rank) {
+    if (rank != null && rank > 0) {
+      return AppText.isCurrentEnglish
+          ? "Leaderboard, today's rank $rank"
+          : '排行榜，今日排名第 $rank 名';
+    }
+    return AppText.current('排行榜');
   }
 
   static String unlockedBadgeToast({

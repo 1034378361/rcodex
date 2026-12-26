@@ -1,14 +1,11 @@
 import * as React from "react"
 import {
   CheckIcon,
-  DownloadIcon,
   FolderIcon,
   FolderOpenIcon,
-  SearchIcon,
   XIcon,
 } from "lucide-react"
 import { WorkspaceDirectoryPicker } from "@/components/workspace-directory-picker"
-import { ModelBrandIcon } from "@/components/model-brand-icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -19,14 +16,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import {
   InputGroup,
@@ -34,21 +23,15 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { cn } from "@/lib/utils"
 import {
-  normalizeImportableThreadGroups,
-  type NormalizedImportableThreadGroup,
-  type NormalizedImportableThreadItem,
-} from "@/lib/importable-threads"
-import {
   sessionsApi,
-  type ImportableThreadItem,
   type SessionInputRequest,
-  type SessionSummaryItem,
 } from "@/lib/sessions-api"
+
+export { ImportThreadsDialog } from "@/components/import-threads-dialog"
 
 export type InputRequestSubmitHandler = (
   requestId: string,
@@ -344,181 +327,6 @@ export function SessionInputRequestCard({
         </Button>
       </CardFooter>
     </Card>
-  )
-}
-
-/**
- * 导入本地 CLI（Codex / Claude Code / Antigravity 等）历史线程弹窗。
- */
-export function ImportThreadsDialog({
-  open,
-  onOpenChange,
-  onImported,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  onImported: (session: SessionSummaryItem) => void
-}) {
-  const [loading, setLoading] = React.useState(false)
-  const [query, setQuery] = React.useState("")
-  const [groups, setGroups] = React.useState<NormalizedImportableThreadGroup[]>([])
-  const [importingId, setImportingId] = React.useState("")
-
-  const loadThreads = React.useCallback(async () => {
-    setLoading(true)
-    try {
-      const resp = await sessionsApi.listImportableThreads()
-      setGroups(normalizeImportableThreadGroups(resp))
-    } catch (err) {
-      toast.add({
-        title: "读取可导入历史会话失败",
-        description: err instanceof Error ? err.message : "请稍后重试",
-        type: "error",
-      })
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  React.useEffect(() => {
-    if (open) void loadThreads()
-  }, [open, loadThreads])
-
-  const filteredGroups = React.useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return groups
-      .map((g) => ({
-        ...g,
-        items: g.items.filter(
-          (item) =>
-            !q ||
-            (item.title || "").toLowerCase().includes(q) ||
-            (item.preview || "").toLowerCase().includes(q) ||
-            (item.workspacePath || "").toLowerCase().includes(q) ||
-            (item.threadId || "").toLowerCase().includes(q)
-        ),
-      }))
-      .filter((g) => g.items.length > 0)
-  }, [groups, query])
-
-  async function handleImport(item: NormalizedImportableThreadItem | ImportableThreadItem) {
-    const threadId = String(item.threadId ?? ("id" in item ? item.id : "") ?? "").trim()
-    if (!threadId) {
-      toast.add({
-        title: "导入会话失败",
-        description: "缺少会话线程标识，请刷新列表后重试",
-        type: "error",
-      })
-      return
-    }
-    if (importingId) return
-    setImportingId(threadId)
-    try {
-      const resp = await sessionsApi.importSession({
-        threadId,
-        provider: item.provider,
-        title: item.title,
-      })
-      if (resp.session) {
-        toast.add({ title: "会话已导入", type: "success" })
-        onOpenChange(false)
-        onImported(resp.session)
-      }
-    } catch (err) {
-      toast.add({
-        title: "导入会话失败",
-        description: err instanceof Error ? err.message : "请稍后重试",
-        type: "error",
-      })
-    } finally {
-      setImportingId("")
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>导入本地 CLI 历史会话</DialogTitle>
-          <DialogDescription>
-            将本机 Codex、Claude Code 等 CLI 中的历史线程接入控制台继续对话。
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="relative">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索标题、目录或线程 ID…"
-            className="h-8 pl-8 text-xs"
-          />
-        </div>
-
-        <ScrollArea className="max-h-88 pr-2">
-          {loading ? (
-            <div className="flex items-center justify-center py-12 text-xs text-muted-foreground">
-              <Spinner className="mr-2 size-4" />
-              正在扫描本机历史线程…
-            </div>
-          ) : filteredGroups.length === 0 ? (
-            <div className="py-12 text-center text-xs text-muted-foreground">
-              暂无可导入的本机历史会话
-            </div>
-          ) : (
-            <div className="flex flex-col gap-4">
-              {filteredGroups.map((g) => (
-                <div key={g.key} className="flex flex-col gap-1.5">
-                  <div className="flex items-center gap-1.5 px-1 text-xs font-semibold text-muted-foreground">
-                    <ModelBrandIcon provider={g.provider} providerLabel={g.label} size={14} />
-                    <span className="truncate">{g.label}</span>
-                    <span className="tabular-nums opacity-70">({g.items.length})</span>
-                  </div>
-                  {g.items.slice(0, 40).map((item) => {
-                    const busy = importingId === item.threadId
-                    return (
-                      <div
-                        key={`${g.key}:${item.threadId}`}
-                        className="flex items-center justify-between gap-3 rounded-xl bg-muted/40 px-3 py-2.5"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-xs font-medium">
-                            {item.title || item.preview || item.threadId}
-                          </div>
-                          <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-                            {item.workspacePath || item.threadId}
-                          </div>
-                        </div>
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant={item.alreadyImported ? "ghost" : "secondary"}
-                          disabled={Boolean(importingId)}
-                          onClick={() => handleImport(item)}
-                        >
-                          {busy ? (
-                            <Spinner className="size-3" />
-                          ) : (
-                            <DownloadIcon className="size-3" />
-                          )}
-                          {item.alreadyImported ? "打开" : "导入"}
-                        </Button>
-                      </div>
-                    )
-                  })}
-                </div>
-              ))}
-            </div>
-          )}
-        </ScrollArea>
-
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            关闭
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }
 

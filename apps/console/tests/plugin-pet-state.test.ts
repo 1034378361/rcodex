@@ -16,7 +16,9 @@ import {
   isPluginWidgetAnchor,
   isPluginWidgetSize,
   petSizeLabel,
+  petDimensions,
   resolveRenderedPetSize,
+  resolvePetCharacter,
 } from "../src/lib/plugin-pet-preferences.ts"
 import {
   resolveBotGroupRailBadge,
@@ -33,9 +35,12 @@ const base = {
   sleepReady: false,
 }
 
-test("状态优先级：断线/失败 > 审批 > 并发 > 单任务 > 排队 > 完成 > 休眠 > 待机", () => {
+test("状态优先级：断线 > 审批 > 并发 > 单任务 > 排队 > 失败 > 完成 > 休眠 > 待机", () => {
   assert.equal(resolvePluginPetState({ ...base, disconnected: true, pendingApprovalCount: 3 }), "failed")
-  assert.equal(resolvePluginPetState({ ...base, failureActive: true, pendingApprovalCount: 3 }), "failed")
+  assert.equal(resolvePluginPetState({ ...base, failureActive: true, pendingApprovalCount: 3 }), "approval")
+  assert.equal(resolvePluginPetState({ ...base, failureActive: true, runningCount: 1 }), "running")
+  assert.equal(resolvePluginPetState({ ...base, failureActive: true, queuedCount: 1 }), "thinking")
+  assert.equal(resolvePluginPetState({ ...base, failureActive: true }), "failed")
   assert.equal(resolvePluginPetState({ ...base, pendingApprovalCount: 1, runningCount: 2 }), "approval")
   assert.equal(resolvePluginPetState({ ...base, runningCount: 2, queuedCount: 1 }), "burst")
   assert.equal(resolvePluginPetState({ ...base, runningCount: 1, queuedCount: 1 }), "running")
@@ -315,4 +320,53 @@ test("buildTaskBotLiveStatsPatch 精确映射发送中、对话运行与审批�
   })
   assert.equal(petSignals.pendingApprovalCount, 2)
   assert.equal(petSignals.approvalTargetView, "botgroups")
+})
+
+test("桌宠角色随插件设置切换并兼容旧清单及失效选项", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.resolve(
+    import.meta.dirname, "../../../plugins/rcodex.cowgirl-pet/rcodex-plugin.json"
+  ), "utf8"))
+  const widget = manifest.contributes.widgets[0]
+  const choices = manifest.settingsSchema.find((field: { key: string }) => field.key === "character")
+  assert.deepEqual(choices.options, Object.keys(widget.characters))
+  assert.equal(choices.options.length, 7)
+  for (const id of [...choices.options, "fox", "classic"]) {
+    const active = resolvePetCharacter(widget, id)
+    assert.equal(active, id)
+    const portrait = id !== "classic" && !id.endsWith("-q")
+    assert.equal(petDimensions("md", widget.characters[active].aspectRatio).height, portrait ? 224 : 108)
+    for (const state of Object.keys(widget.states)) {
+      assert.equal(widget.characters[active].states[state].asset,
+        `./assets/${id === "classic" ? "" : id + "/"}${state}.${id === "classic" ? "webp" : "gif"}`)
+    }
+  }
+  assert.equal(resolvePetCharacter(widget, "constructor"), "classic")
+  assert.equal(resolvePetCharacter(widget, undefined), "classic")
+  assert.equal(resolvePetCharacter({ ...widget, characters: undefined }, "fox"), "")
+})
+
+test("经典桌宠保留横框，成熟立绘按三档尺寸等比展示", () => {
+  const sizes = ["sm", "md", "lg"] as const
+  assert.deepEqual(sizes.map(size => petDimensions(size)), [
+    { width: 144, height: 81 }, { width: 192, height: 108 }, { width: 240, height: 135 },
+  ])
+  assert.deepEqual(sizes.map(size => petDimensions(size, "portrait")), [
+    { width: 120, height: 160 }, { width: 168, height: 224 }, { width: 216, height: 288 },
+  ])
+  assert.deepEqual(petDimensions(resolveRenderedPetSize("lg", 1024), "portrait"), { width: 168, height: 224 })
+})
+
+test("群成员全退仍等待台账结算，排队、拍板和最终失败各自独立", () => {
+  function derive(taskStatus: "running" | "waiting" | "failed", queuedWorkerCount = 0) {
+    return deriveConsolePetSignals({
+      disconnected: false, sessionRunningCount: 0, sessionQueuedCount: 0,
+      pendingSessionApprovalCount: 0, pendingMemoryApprovalCount: 0, failurePulse: 0,
+      bots: [], groups: [{ id: "g", stats: { runningWorkerCount: 0, queuedWorkerCount, taskStatus } }],
+    })
+  }
+  assert.equal(derive("running").runningCount, 1)
+  assert.deepEqual(derive("running").activeGroupIds, ["g"])
+  assert.equal(derive("running", 1).runningCount, 0)
+  assert.equal(derive("waiting").pendingApprovalCount, 1)
+  assert.equal(derive("failed").groupResults?.get("g"), "failed")
 })

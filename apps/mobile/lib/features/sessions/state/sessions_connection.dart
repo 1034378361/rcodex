@@ -100,6 +100,7 @@ extension SessionsConnection on SessionsShellController {
     unawaited(_widgetRefreshService.refreshNow());
     unawaited(_dependencies.accountProfile.refreshIfStale(input.config));
     unawaited(home.loadSessions());
+    unawaited(catalog.loadBots());
   }
 
   void _syncP2pTunnelLifecycle() {
@@ -176,6 +177,9 @@ extension SessionsConnection on SessionsShellController {
         if (!recentlyRefreshed) {
           unawaited(home.loadSessions());
         }
+        if (socketDisconnected || !catalog.botsLoaded) {
+          unawaited(catalog.loadBots());
+        }
       }
     });
     // 列表只需要状态和通知，正文由详情连接接收，避免重复传输与解码。
@@ -206,9 +210,8 @@ extension SessionsConnection on SessionsShellController {
         if (catalog.loadingBots && event.payload?['reason'] == 'pin') {
           catalog.pinRefreshQueued = true;
         }
-        if (catalog.botsLoaded) {
-          unawaited(catalog.loadBots());
-        }
+        // 即使尚未打开抽屉，收到智能体实时更新事件也立即同步最新活跃态快照，避免列表丢失运行状态。
+        unawaited(catalog.loadBots());
         return;
       }
 

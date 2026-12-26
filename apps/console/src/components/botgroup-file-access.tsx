@@ -18,9 +18,15 @@ import {
   type BotGroupFileLink,
 } from "@/lib/botgroup-file-source"
 import { copyTextToClipboard } from "@/lib/clipboard-files"
-import { GatewayApiError, isAbortError } from "@/lib/gateway-api"
-import { platformApi } from "@/lib/platform-api"
+import {
+  extractSuggestedDirectory,
+  formatFileAccessErrorToast,
+  pathTailName,
+  type FileAccessEntryType,
+} from "@/lib/file-access-errors"
+import { isAbortError } from "@/lib/gateway-api"
 import { useI18n } from "@/lib/i18n"
+import { platformApi } from "@/lib/platform-api"
 
 export type OpenResolvedGroupFile = (
   link: BotGroupFileLink,
@@ -32,65 +38,57 @@ type AccessPrompt = {
   epoch: number
   fileName: string
   root: string
+  entryType: FileAccessEntryType
   authorize: () => Promise<void>
 }
 
-function suggestedDirectory(error: unknown) {
-  if (
-    !(error instanceof GatewayApiError) ||
-    error.status !== 403 ||
-    error.code !== "botgroup_external_root_not_allowed"
-  )
-    return
-  const root = error.details?.suggestedRoot
-  // 只接受服务端给出的明确目录，不从消息文本、文件名或错误提示反推权限。
-  if (
-    typeof root !== "string" ||
-    !root.trim() ||
-    !/^(?:\/|[a-z]:[/\\]|\\\\)/i.test(root) ||
-    /^(?:[a-z]:)?[/\\]*$/i.test(root.trim()) ||
-    /[\r\n\0]/.test(root)
-  )
-    return
-  const name = error.details?.fileName
-  return { root, fileName: typeof name === "string" ? name.trim() : "" }
+export interface ExternalFileAccessTask<TResolved> {
+  fileName: string
+  resolve: (signal: AbortSignal) => Promise<TResolved>
+  onResolved: (resolved: TResolved) => Promise<void> | void
+  onAfterAuthorize?: () => void
 }
 
-export function useBotGroupFileAccess(
-  groupId: string | undefined,
-  openResolved: OpenResolvedGroupFile
-) {
+/**
+ * 三端（协作群 / 智能体单聊 / 普通会话）统一外部文件与目录访问 Hook：
+ * - 绑定 requestEpoch + AbortController + 节点/鉴权作用域，严格防快点串显与跨节点误授权；
+ * - 命中 403 *_external_root_not_allowed（含合法 suggestedRoot）弹出统一授权确认弹窗，授权后自动重试 1 次；
+ * - 其余异常按 6 类精确错误码映射为面向用户的人话 Toast。
+ */
+export function useExternalFileAccess(scopeKey: string | undefined) {
   const requests = useRequestEpoch()
   const [prompt, setPrompt] = React.useState<AccessPrompt | null>(null)
+
   React.useLayoutEffect(() => {
     setPrompt(null)
     return requests.cancel
-  }, [groupId, requests])
+  }, [scopeKey, requests])
 
-  const openGroupFile = React.useCallback(
-    (link: BotGroupFileLink, action?: FileOpenActionRequest) => {
-      if (!groupId || link.groupId !== groupId) return
+  const runAccess = React.useCallback(
+    <TResolved,>(task: ExternalFileAccessTask<TResolved>) => {
+      if (!scopeKey) return
       const request = requests.begin()
       const sameScope = captureGroupFileScope()
       const current = () => request.isCurrent() && sameScope()
       setPrompt(null)
 
-      async function open(allowPrompt: boolean) {
+      async function attempt(allowPrompt: boolean) {
         let resolving = true
         try {
-          const resolved = await link.resolve()
+          const resolved = await task.resolve(request.signal)
           if (!current()) return
           resolving = false
-          await openResolved(link, resolved, action)
+          await task.onResolved(resolved)
         } catch (error) {
           if (!current() || isAbortError(error)) return
           const suggestion =
-            resolving && allowPrompt && suggestedDirectory(error)
+            resolving && allowPrompt ? extractSuggestedDirectory(error) : null
           if (suggestion) {
             setPrompt({
               epoch: request.epoch,
               root: suggestion.root,
-              fileName: suggestion.fileName || link.fileName,
+              fileName: suggestion.fileName || task.fileName,
+              entryType: suggestion.entryType,
               authorize: async () => {
                 if (!request.isCurrent()) return
                 if (!sameScope()) {
@@ -101,30 +99,25 @@ export function useBotGroupFileAccess(
                 if (!request.isCurrent()) return
                 setPrompt(null)
                 if (!sameScope()) return
-                invalidateBotGroupFile(link.groupId, link.href)
-                // 仅重试一次，继续原先的查看方式；再次拒绝时直接提示原因。
-                await open(false)
+                task.onAfterAuthorize?.()
+                // 授权后仅自动重试 1 次，避免死循环。
+                await attempt(false)
               },
             })
             return
           }
-          toast.add({
-            title: `无法打开「${link.fileName}」`,
-            description:
-              error instanceof Error
-                ? error.message
-                : "请确认该文件仍位于当前群目录内",
-            type: "error",
-          })
+          toast.add(formatFileAccessErrorToast(error, task.fileName))
         }
       }
-      void open(true)
+
+      void attempt(true)
     },
-    [groupId, requests, openResolved]
+    [scopeKey, requests]
   )
 
   return {
-    openGroupFile,
+    runAccess,
+    cancelAccess: requests.cancel,
     accessDialog: prompt && (
       <FileAccessDialog
         key={prompt.epoch}
@@ -136,6 +129,28 @@ export function useBotGroupFileAccess(
       />
     ),
   }
+}
+
+export function useBotGroupFileAccess(
+  groupId: string | undefined,
+  openResolved: OpenResolvedGroupFile
+) {
+  const { runAccess, accessDialog } = useExternalFileAccess(groupId)
+
+  const openGroupFile = React.useCallback(
+    (link: BotGroupFileLink, action?: FileOpenActionRequest) => {
+      if (!groupId || link.groupId !== groupId) return
+      runAccess({
+        fileName: link.fileName,
+        resolve: () => link.resolve(),
+        onResolved: (resolved) => openResolved(link, resolved, action),
+        onAfterAuthorize: () => invalidateBotGroupFile(link.groupId, link.href),
+      })
+    },
+    [groupId, openResolved, runAccess]
+  )
+
+  return { openGroupFile, accessDialog }
 }
 
 function FileAccessDialog({
@@ -150,6 +165,12 @@ function FileAccessDialog({
   const lock = React.useRef(false)
   const [error, setError] = React.useState("")
   const [copied, setCopied] = React.useState(false)
+
+  const isDirectory = prompt.entryType === "directory"
+  const tailName = pathTailName(prompt.root)
+  const showSubName =
+    Boolean(prompt.fileName) && (!isDirectory || prompt.fileName !== tailName)
+
   const authorize = async () => {
     if (lock.current) return
     lock.current = true
@@ -165,6 +186,7 @@ function FileAccessDialog({
       )
     }
   }
+
   return (
     <Dialog
       open
@@ -177,10 +199,16 @@ function FileAccessDialog({
         className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
       >
         <DialogHeader>
-          <DialogTitle>允许访问此目录及其子目录？</DialogTitle>
-          <DialogDescription className="break-all">
-            {prompt.fileName}
-          </DialogDescription>
+          <DialogTitle>
+            {isDirectory
+              ? "允许访问此目录以浏览文件夹？"
+              : "允许访问此目录以打开文件？"}
+          </DialogTitle>
+          {showSubName && (
+            <DialogDescription className="break-all">
+              {prompt.fileName}
+            </DialogDescription>
+          )}
         </DialogHeader>
         <code
           dir="ltr"
@@ -188,6 +216,9 @@ function FileAccessDialog({
         >
           {prompt.root}
         </code>
+        <p className="text-xs text-muted-foreground">
+          授权后将以只读方式浏览该目录及其子目录
+        </p>
         {error && (
           <p role="alert" className="text-sm break-words text-destructive">
             {t(error)}
@@ -212,7 +243,8 @@ function FileAccessDialog({
             取消
           </Button>
           <Button disabled={busy} onClick={authorize}>
-            {busy && <Spinner />}授权该目录并打开
+            {busy && <Spinner />}
+            {isDirectory ? "授权并浏览" : "授权并打开"}
           </Button>
         </DialogFooter>
       </DialogContent>

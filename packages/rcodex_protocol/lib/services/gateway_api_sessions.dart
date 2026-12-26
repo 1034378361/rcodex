@@ -218,6 +218,7 @@ mixin _GatewayApiSessions on _GatewayApiBase {
     required String prompt,
     List<SessionAttachmentModel> attachments = const [],
     List<WorkspaceFileReferenceModel> workspaceFileRefs = const [],
+    MessageQuoteRef? quote,
     String? model,
     String? reasoningEffort,
     String? serviceTier,
@@ -239,6 +240,7 @@ mixin _GatewayApiSessions on _GatewayApiBase {
             'workspaceFileRefs': workspaceFileRefs
                 .map((item) => item.toJson())
                 .toList(),
+          if (quote != null) 'quote': quote.toJson(),
           if (model != null && model.trim().isNotEmpty) 'model': model.trim(),
           if (reasoningEffort != null && reasoningEffort.trim().isNotEmpty)
             'reasoningEffort': reasoningEffort.trim(),
@@ -625,6 +627,31 @@ mixin _GatewayApiSessions on _GatewayApiBase {
     required String prompt,
     String? clientUserMessageId,
     String? deliveryMode,
+    MessageQuoteRef? quote,
+    List<SessionAttachmentModel> attachments = const [],
+    List<WorkspaceFileReferenceModel> workspaceFileRefs = const [],
+  }) async {
+    final result = await steerSessionWithReceipt(
+      config,
+      sessionId: sessionId,
+      prompt: prompt,
+      clientUserMessageId: clientUserMessageId,
+      deliveryMode: deliveryMode,
+      quote: quote,
+      attachments: attachments,
+      workspaceFileRefs: workspaceFileRefs,
+    );
+    return result.session;
+  }
+
+  /// 支持 PATROL-78 排队追问回执与 PATROL-60 引用透传的插话/入队接口（兼容旧版仅返回 session）。
+  Future<SteerSessionResult> steerSessionWithReceipt(
+    AuthConfig config, {
+    required String sessionId,
+    required String prompt,
+    String? clientUserMessageId,
+    String? deliveryMode,
+    MessageQuoteRef? quote,
     List<SessionAttachmentModel> attachments = const [],
     List<WorkspaceFileReferenceModel> workspaceFileRefs = const [],
   }) async {
@@ -640,6 +667,7 @@ mixin _GatewayApiSessions on _GatewayApiBase {
           'prompt': prompt,
           'clientUserMessageId': ?clientUserMessageId,
           'deliveryMode': ?deliveryMode,
+          if (quote != null) 'quote': quote.toJson(),
           if (attachments.isNotEmpty)
             'attachments': attachments.map((item) => item.toJson()).toList(),
           if (workspaceFileRefs.isNotEmpty)
@@ -651,16 +679,125 @@ mixin _GatewayApiSessions on _GatewayApiBase {
       retryPrimaryOnFailure: false,
     );
     if (response.statusCode != 200) {
-      throw _responseException(response, '插话失败');
+      throw _responseException(response, '发送追问失败');
     }
 
     final json = _tryDecodeJsonObject(response.body);
     if (json == null) {
-      throw Exception(ProtocolText.current('网关返回了无法识别的会话插话结果。'));
+      throw Exception(ProtocolText.current('网关返回了无法识别的会话追问结果。'));
     }
 
-    return RemoteSessionModel.fromJson(
+    final session = RemoteSessionModel.fromJson(
       (json['session'] as Map).cast<String, dynamic>(),
+    );
+    final rawQueued = json['queuedInput'];
+    QueuedInputSummary? queuedInput;
+    if (rawQueued is Map) {
+      final map = rawQueued.cast<String, dynamic>();
+      final qid = map['queueId']?.toString().trim() ?? '';
+      if (qid.isNotEmpty) {
+        queuedInput = QueuedInputSummary(
+          queueId: qid,
+          clientUserMessageId: clientUserMessageId,
+          promptPreview:
+              (map['promptPreview']?.toString().trim().isNotEmpty == true)
+              ? map['promptPreview'].toString().trim()
+              : prompt.trim(),
+          attachmentCount: attachments.length,
+          createdAt: map['createdAt']?.toString() ?? '',
+          position: (map['position'] as num?)?.toInt(),
+        );
+      }
+    }
+    return SteerSessionResult(session: session, queuedInput: queuedInput);
+  }
+
+  /// 取消指定排队追问（PATROL-78：`DELETE /sessions/:id/queued-inputs/:queueId`）。
+  Future<CancelQueuedInputResult> cancelQueuedSessionInput(
+    AuthConfig config, {
+    required String sessionId,
+    required String queueId,
+  }) async {
+    final encodedSessionId = Uri.encodeComponent(sessionId);
+    final encodedQueueId = Uri.encodeComponent(queueId);
+    final response = await _withResolvedConfig(
+      config,
+      (effectiveConfig) => _gatewayHttpClient.delete(
+        GatewayEndpoint.buildHttpUri(
+          effectiveConfig,
+          '/sessions/$encodedSessionId/queued-inputs/$encodedQueueId',
+        ),
+        headers: _headers(effectiveConfig),
+      ),
+      retryPrimaryOnFailure: false,
+    );
+    if (response.statusCode != 200) {
+      throw _responseException(response, '取消排队失败');
+    }
+    final json = _tryDecodeJsonObject(response.body);
+    final rawQueue = json?['queue'];
+    final items = <QueuedInputSummary>[];
+    if (rawQueue is List) {
+      for (final entry in rawQueue) {
+        if (entry is Map) {
+          final parsed = QueuedInputSummary.fromJson(
+            entry.cast<String, dynamic>(),
+          );
+          if (parsed.queueId.isNotEmpty) items.add(parsed);
+        }
+      }
+    }
+    return CancelQueuedInputResult(
+      cancelled: json?['cancelled'] != false,
+      queue: List<QueuedInputSummary>.unmodifiable(items),
+    );
+  }
+
+  /// 原子立即发送指定排队追问（PATROL-78：`POST /sessions/:id/queued-inputs/:queueId/send-now`）。
+  /// 由服务端保留完整原文、附件与工作区引用，避免客户端用截断 preview 重发或丢消息。
+  Future<SendQueuedInputNowResult> sendQueuedSessionInputNow(
+    AuthConfig config, {
+    required String sessionId,
+    required String queueId,
+  }) async {
+    final encodedSessionId = Uri.encodeComponent(sessionId);
+    final encodedQueueId = Uri.encodeComponent(queueId);
+    final response = await _withResolvedConfig(
+      config,
+      (effectiveConfig) => _gatewayHttpClient.post(
+        GatewayEndpoint.buildHttpUri(
+          effectiveConfig,
+          '/sessions/$encodedSessionId/queued-inputs/$encodedQueueId/send-now',
+        ),
+        headers: _headers(effectiveConfig),
+      ),
+      retryPrimaryOnFailure: false,
+    );
+    if (response.statusCode != 200) {
+      throw _responseException(response, '立即发送失败');
+    }
+    final json = _tryDecodeJsonObject(response.body);
+    if (json == null || json['session'] is! Map) {
+      throw Exception(ProtocolText.current('网关返回了无法识别的立即发送结果。'));
+    }
+    final session = RemoteSessionModel.fromJson(
+      (json['session'] as Map).cast<String, dynamic>(),
+    );
+    final rawQueue = json['queue'];
+    final items = <QueuedInputSummary>[];
+    if (rawQueue is List) {
+      for (final entry in rawQueue) {
+        if (entry is Map) {
+          final parsed = QueuedInputSummary.fromJson(
+            entry.cast<String, dynamic>(),
+          );
+          if (parsed.queueId.isNotEmpty) items.add(parsed);
+        }
+      }
+    }
+    return SendQueuedInputNowResult(
+      session: session,
+      queue: List<QueuedInputSummary>.unmodifiable(items),
     );
   }
 }

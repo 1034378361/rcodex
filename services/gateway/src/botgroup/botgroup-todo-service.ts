@@ -118,7 +118,7 @@ export class BotGroupTodoService {
       );
       body = { ...body, attachments: live };
     }
-    return this.files.run(id, async (f, save) => {
+    return this.files.run(id, async (f, save, archiveDone) => {
       const r = await this.p.runtime(group);
       if (method === "GET") {
         const items = f.items.filter(
@@ -136,6 +136,10 @@ export class BotGroupTodoService {
           leadBotName: r.lead?.name,
         };
       }
+      // 达热上限新建待办时，优先将最旧 done 项自动滚动归档至冷卷，不直接因已完成积压报 409。
+      if (method === "POST" && !key && f.items.length >= this.files.maxTodos) {
+        await archiveDone(f.items.length - this.files.maxTodos + 1);
+      }
       const result = edit(
         f,
         method,
@@ -143,6 +147,7 @@ export class BotGroupTodoService {
         body,
         this.p.now().toISOString(),
         !!r.lead,
+        this.files.maxTodos,
       );
       await save();
       return { ...this.summary(f, r, true), ...result };

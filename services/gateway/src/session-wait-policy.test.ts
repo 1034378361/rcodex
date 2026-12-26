@@ -28,8 +28,8 @@ import {
 import { TaskBotService, type TaskBotSessionManager } from "./taskbot-service.js";
 import { TaskBotStore } from "./taskbot-store.js";
 
-const IDLE_MS = 15 * 60_000;
-const CAP_MS = 16 * 60_000;
+const IDLE_MS = 60 * 60_000;
+const CAP_MS = 61 * 60_000;
 const APPROVAL_MS = 30 * 60_000;
 
 class TimedSessions implements TaskBotSessionManager {
@@ -227,17 +227,31 @@ test("共享策略：审批中取消会立刻清理等待，不再触发超时�
   assert.deepEqual(sessions.interrupts, []);
 });
 
-test("共享策略：有预算的任务仍可因等待审批过久而超时", async (context) => {
+test("共享策略：默认等待人工审批不限时，显式传入 approvalTimeoutMs 时仍可超时中断", async (context) => {
   mockTime(context);
   const sessions = new TimedSessions();
   sessions.status("waiting-approval");
-  const terminal = waitForSessionWithPolicy(sessions, sessions.id, CAP_MS);
-  const rejected = assert.rejects(terminal, (error: unknown) =>
+  const unlimited = waitForSessionWithPolicy(sessions, sessions.id, CAP_MS);
+  await setImmediate();
+  context.mock.timers.tick(APPROVAL_MS * 2);
+  assert.deepEqual(sessions.interrupts, []);
+  const resumed = sessions.nextWait();
+  sessions.status("running");
+  await resumed;
+  sessions.status("completed");
+  assert.equal((await unlimited).status, "completed");
+
+  const boundedSessions = new TimedSessions();
+  boundedSessions.status("waiting-approval");
+  const bounded = waitForSessionWithPolicy(boundedSessions, boundedSessions.id, CAP_MS, {
+    approvalTimeoutMs: APPROVAL_MS,
+  });
+  const rejected = assert.rejects(bounded, (error: unknown) =>
     formatSessionWaitTimeoutError(error) === "等待人工审批超时，已发起中断。");
   await setImmediate();
   context.mock.timers.tick(APPROVAL_MS);
   await rejected;
-  assert.deepEqual(sessions.interrupts, [sessions.id]);
+  assert.deepEqual(boundedSessions.interrupts, [boundedSessions.id]);
 });
 
 test("共享策略：中断请求挂起时仍由超时策略结算", async (context) => {

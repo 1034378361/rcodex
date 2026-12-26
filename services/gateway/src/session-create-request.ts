@@ -83,6 +83,7 @@ export function parseStartSessionBody(value: unknown): StartSessionRequest {
     && value.args.every((item) => typeof item === "string")
     ? value.args as string[]
     : undefined;
+  const officePlanMode = value.officePlanMode === true ? { officePlanMode: true } : {};
 
   if (sessionType === "assistant") {
     const provider = parseProvider(value.provider);
@@ -94,6 +95,7 @@ export function parseStartSessionBody(value: unknown): StartSessionRequest {
     }
     return {
       ...draft,
+      ...officePlanMode,
       sessionType,
       workspacePath: undefined,
       prompt,
@@ -112,6 +114,7 @@ export function parseStartSessionBody(value: unknown): StartSessionRequest {
   }
   return {
     ...draft,
+    ...officePlanMode,
     sessionType,
     workspacePath,
     prompt,

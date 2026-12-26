@@ -5,7 +5,8 @@ import '../app_anchored_menu.dart';
 import '../app_anchored_menu_items.dart';
 import '../app_toast.dart';
 
-export '../../models/session_attachment.dart' show SessionAddAction;
+export '../../models/session_attachment.dart'
+    show SessionAddAction, kMaxSessionAttachments;
 
 Future<SessionAddAction?> showAttachmentMenu(
   BuildContext anchor, {
@@ -14,7 +15,7 @@ Future<SessionAddAction?> showAttachmentMenu(
   bool canAttach = true,
 }) {
   if (remaining <= 0) {
-    AppToast.show(anchor, anchor.tr('单条消息最多附带 5 个附件'));
+    AppToast.show(anchor, anchor.tr('单条消息最多附带 20 个附件'));
     return Future.value();
   }
   if (!canAttach) return Future.value();
@@ -40,7 +41,7 @@ class SessionAddSheet extends StatelessWidget {
     super.key,
     required this.canAttach,
     this.showWorkspaceReference = true,
-    this.remaining = 5,
+    this.remaining = kMaxSessionAttachments,
   });
   final bool canAttach, showWorkspaceReference;
   final int remaining;
@@ -70,7 +71,7 @@ class AppAttachmentPickerSheet extends StatelessWidget {
     ];
     return AppAnchoredMenuList(
       children: [
-        if (remaining < 5)
+        if (remaining < kMaxSessionAttachments)
           AppAnchoredMenuHeader(
             context.tr('还可添加 N 个').replaceFirst('N', '$remaining'),
           ),

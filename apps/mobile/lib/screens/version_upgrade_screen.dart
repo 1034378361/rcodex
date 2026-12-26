@@ -10,6 +10,7 @@ import '../l10n/app_text.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../services/token_usage_poster_share_service.dart';
 import '../theme/app_theme_tokens.dart';
 import '../widgets/app_brand_mark.dart';
 import '../widgets/app_modal_bottom_sheet.dart';
@@ -18,6 +19,7 @@ import '../widgets/app_floating_app_bar.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/settings_scaffold.dart';
 import '../widgets/settings_ui.dart';
+import '../widgets/wecom_community_sheet.dart';
 import 'document_viewer_screen.dart';
 
 class VersionUpgradeScreen extends StatefulWidget {
@@ -27,12 +29,16 @@ class VersionUpgradeScreen extends StatefulWidget {
     this.gatewayApi = const GatewayApi(),
     this.updateManifestApi,
     this.appUpdateService,
+    this.wecomShareService,
+    this.wecomImageProviderBuilder,
   });
 
   final GatewayNamespace? namespace;
   final GatewayApi gatewayApi;
   final UpdateManifestApi? updateManifestApi;
   final AppUpdateService? appUpdateService;
+  final TokenUsagePosterShareService? wecomShareService;
+  final WecomQrImageProviderBuilder? wecomImageProviderBuilder;
 
   @override
   State<VersionUpgradeScreen> createState() => _VersionUpgradeScreenState();
@@ -61,6 +67,26 @@ class _VersionUpgradeScreenState extends State<VersionUpgradeScreen>
   static const site = 'https://rcodex.org';
   late final _package = PackageInfo.fromPlatform();
   bool _copying = false;
+  bool _openingWecomSheet = false;
+
+  Future<void> _openWecomCommunitySheet() async {
+    if (_openingWecomSheet) return;
+    setState(() => _openingWecomSheet = true);
+    try {
+      await showWecomCommunitySheet(
+        context,
+        onOpenWebsite: () => _launch(site),
+        shareService: widget.wecomShareService,
+        imageProviderBuilder: widget.wecomImageProviderBuilder,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _openingWecomSheet = false);
+      } else {
+        _openingWecomSheet = false;
+      }
+    }
+  }
 
   Future<void> _launch(
     String url, {
@@ -381,9 +407,33 @@ class _VersionUpgradeScreenState extends State<VersionUpgradeScreen>
           builder: (context, _) => _updates(context),
         ),
         const SettingsSectionGap(),
-        SettingsSectionLabel(context.tr('官方与开源')),
+        SettingsSectionLabel(context.tr('社群与资源')),
         SettingsPanel(
           children: [
+            SettingsActionRow(
+              icon: Icons.groups_outlined,
+              title: context.tr('官方交流群'),
+              subtitle: context.tr('微信 / 企业微信扫码加入'),
+              subtitleMaxLines: 1,
+              showChevron: false,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.qr_code_2_rounded,
+                    size: 17,
+                    color: context.appThemeTokens.textMuted,
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+              onTap: _openingWecomSheet ? null : _openWecomCommunitySheet,
+            ),
             _external(Icons.language_rounded, '官方网站', site),
             _external(
               Icons.code_rounded,

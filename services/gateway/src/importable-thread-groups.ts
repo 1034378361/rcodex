@@ -1,5 +1,6 @@
 import type { ImportableThreadSummary } from "./codex-session-import.js";
 import {
+  isChatProviderType,
   isProviderRuntimeEnabled,
   MAX_PROVIDER_CONFIGS,
   providerTypeToSessionProvider,
@@ -28,7 +29,8 @@ export type ImportableThreadSourceState =
   | "available"
   | "empty"
   | "unsupported"
-  | "disabled";
+  | "disabled"
+  | "error";
 
 export interface ImportableThreadSourceStatus {
   provider: SessionProvider;
@@ -37,12 +39,19 @@ export interface ImportableThreadSourceStatus {
   status: ImportableThreadSourceState;
   itemCount: number;
   message?: string;
+  durationMs?: number;
+}
+
+export interface ImportableThreadSourceDiagnostic {
+  error?: string;
+  durationMs?: number;
 }
 
 interface ImportableThreadGroupOptions {
   groupLimit?: number;
   perGroupLimit?: number;
   providers?: readonly StoredProviderConfig[];
+  sourceDiagnostics?: Partial<Record<SessionProvider, ImportableThreadSourceDiagnostic>>;
 }
 
 export function buildImportableThreadGroups(
@@ -102,6 +111,7 @@ export function buildGroupedImportCatalog(
     sources: buildImportableThreadSourceStatuses(
       sortedThreads,
       options.providers ?? [],
+      options.sourceDiagnostics,
     ),
   };
 }
@@ -117,10 +127,11 @@ const IMPORT_SOURCE_ORDER: readonly SessionProvider[] = [
 function buildImportableThreadSourceStatuses(
   threads: readonly ImportableThreadSummary[],
   providers: readonly StoredProviderConfig[],
+  sourceDiagnostics?: Partial<Record<SessionProvider, ImportableThreadSourceDiagnostic>>,
 ): ImportableThreadSourceStatus[] {
   const enabledProviders = new Set<SessionProvider>(["codex"]);
   for (const provider of providers.slice(0, MAX_PROVIDER_CONFIGS)) {
-    if (isProviderRuntimeEnabled(provider)) {
+    if (isChatProviderType(provider.type) && isProviderRuntimeEnabled(provider)) {
       enabledProviders.add(providerTypeToSessionProvider(provider.type));
     }
   }
@@ -146,7 +157,13 @@ function buildImportableThreadSourceStatuses(
       || provider === "antigravity";
     const enabled = enabledProviders.has(provider);
     const itemCount = supported ? itemCounts.get(provider) ?? 0 : 0;
-    if (!enabled) {
+    const diagnostic = sourceDiagnostics?.[provider];
+    const durationField =
+      typeof diagnostic?.durationMs === "number" && Number.isFinite(diagnostic.durationMs)
+        ? { durationMs: Math.max(0, Math.round(diagnostic.durationMs)) }
+        : {};
+
+    if (!enabled && !diagnostic?.error) {
       return {
         provider,
         enabled: false,
@@ -154,6 +171,7 @@ function buildImportableThreadSourceStatuses(
         status: "disabled",
         itemCount,
         message: `${importSourceLabel(provider)} Provider 未启用。`,
+        ...durationField,
       };
     }
     if (!supported) {
@@ -164,6 +182,18 @@ function buildImportableThreadSourceStatuses(
         status: "unsupported",
         itemCount: 0,
         message: `当前不支持导入 ${importSourceLabel(provider)} 的外部历史会话。`,
+        ...durationField,
+      };
+    }
+    if (diagnostic?.error && itemCount === 0) {
+      return {
+        provider,
+        enabled: true,
+        supported: true,
+        status: "error",
+        itemCount: 0,
+        message: diagnostic.error,
+        ...durationField,
       };
     }
     if (itemCount === 0) {
@@ -174,6 +204,7 @@ function buildImportableThreadSourceStatuses(
         status: "empty",
         itemCount: 0,
         message: `当前没有可导入的 ${importSourceLabel(provider)} 历史会话。`,
+        ...durationField,
       };
     }
     return {
@@ -182,6 +213,8 @@ function buildImportableThreadSourceStatuses(
       supported: true,
       status: "available",
       itemCount,
+      ...(diagnostic?.error ? { message: diagnostic.error } : {}),
+      ...durationField,
     };
   });
 }

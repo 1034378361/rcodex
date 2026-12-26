@@ -11,6 +11,7 @@ import {
 } from "@/lib/file-content-source"
 import type { BotGroupAttachment } from "@/lib/gateway-api"
 import { isHtmlFileName } from "@/lib/html-artifact-links"
+import { isOfficeTaskBotPreviewable } from "@/lib/office-taskbot-preview-helpers"
 import { cn } from "@/lib/utils"
 
 export function formatBotAttachmentSize(bytes?: number): string {
@@ -93,6 +94,7 @@ function BotImageThumbnail({
   loadImageUrl,
   downloadAttachment,
   onPreview,
+  officeMarkupEnabled = false,
 }: {
   scopeId: string
   attachment: BotGroupAttachment
@@ -100,6 +102,7 @@ function BotImageThumbnail({
   loadImageUrl: (scopeId: string, attachmentId: string) => Promise<string>
   downloadAttachment: (scopeId: string, attachmentId: string) => Promise<Blob>
   onPreview: (url: string, name: string) => void
+  officeMarkupEnabled?: boolean
 }) {
   const [blobUrl, setBlobUrl] = React.useState(() =>
     getCachedImageUrl(scopeId, attachment.id)
@@ -156,6 +159,11 @@ function BotImageThumbnail({
         loading="lazy"
         className="max-h-52 max-w-64 object-cover"
       />
+      {officeMarkupEnabled && (
+        <span className="pointer-events-none absolute right-1.5 bottom-1.5 inline-flex items-center rounded-md bg-background/95 px-2 py-0.5 text-[11px] font-medium text-foreground shadow-xs ring-1 ring-border/70">
+          预览 / 标记
+        </span>
+      )}
     </button>
   )
 }
@@ -172,6 +180,7 @@ export function BotMessageAttachments({
   downloadAttachment,
   onPreviewImage,
   onOpenFile,
+  onOpenOfficeAttachment,
   onLocateAttachment,
 }: {
   scopeId: string
@@ -184,6 +193,7 @@ export function BotMessageAttachments({
   downloadAttachment: (scopeId: string, attachmentId: string) => Promise<Blob>
   onPreviewImage: (url: string, name: string) => void
   onOpenFile?: (source: FileViewerSource, req: FileOpenActionRequest) => void
+  onOpenOfficeAttachment?: (attachment: BotGroupAttachment) => void
   onLocateAttachment?: (att: BotGroupAttachment) => void
 }) {
   const images = attachments.filter(isBotImageAttachment)
@@ -211,7 +221,20 @@ export function BotMessageAttachments({
               getCachedImageUrl={getCachedImageUrl}
               loadImageUrl={loadImageUrl}
               downloadAttachment={downloadAttachment}
-              onPreview={onPreviewImage}
+              officeMarkupEnabled={Boolean(
+                onOpenOfficeAttachment &&
+                  (isOfficeTaskBotPreviewable(att.originalName) || isBotImageAttachment(att))
+              )}
+              onPreview={(url, name) => {
+                if (
+                  onOpenOfficeAttachment &&
+                  (isOfficeTaskBotPreviewable(att.originalName) || isBotImageAttachment(att))
+                ) {
+                  onOpenOfficeAttachment(att)
+                  return
+                }
+                onPreviewImage(url, name)
+              }}
             />
           ))}
         </div>
@@ -224,6 +247,30 @@ export function BotMessageAttachments({
           )}
         >
           {files.map((att) => {
+            if (onOpenOfficeAttachment && isOfficeTaskBotPreviewable(att.originalName)) {
+              return (
+                <button
+                  key={att.id}
+                  type="button"
+                  onClick={() => onOpenOfficeAttachment(att)}
+                  className="flex max-w-72 items-center gap-2 rounded-xl border border-border/60 bg-muted/40 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/75 max-sm:min-h-[44px]"
+                  title={`预览 ${att.originalName}`}
+                >
+                  <FileIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                    {att.originalName}
+                  </span>
+                  {att.size > 0 && (
+                    <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                      {formatBotAttachmentSize(att.size)}
+                    </span>
+                  )}
+                  <span className="shrink-0 text-[11px] font-medium text-primary">
+                    预览 / 标记
+                  </span>
+                </button>
+              )
+            }
             if (onOpenFile) {
               const src: FileViewerSource = {
                 sourceKey: `${sourcePrefix}:${scopeId}:${att.id}`,

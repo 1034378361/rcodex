@@ -305,18 +305,17 @@ test("BotGroup Write Guard: reverts unauthorized non-dev source edits while pres
       sessions.finishTurn(devSessionId, "研发完成。");
       await service.waitForIdle();
 
-      // concurrent.ts 应被完整保留未回退，且产生了未回退告警
+      // concurrent.ts 应被完整保留未回退，且并发研发/运维期间不再向群公屏刷 writeGuard 误报 stage_event
       assert.equal(await fs.readFile(path.join(repoDir, "concurrent.ts"), "utf8"), "export const c = 1;\n");
       const tl3 = await service.getTimeline("guard-group");
       const guardAlerts = tl3.messages.filter((m) => m.meta?.writeGuard);
-      assert.equal(guardAlerts.length, 2);
-      const secondGuard = guardAlerts[1]!.meta!.writeGuard as {
+      assert.equal(guardAlerts.length, 1);
+      const firstGuard = guardAlerts[0]!.meta!.writeGuard as {
         reverted: boolean;
         hadConcurrentImplementer: boolean;
       };
-      assert.equal(secondGuard.reverted, false);
-      assert.equal(secondGuard.hadConcurrentImplementer, true);
-      assert.match(guardAlerts[1]!.content, /并发作业未自动回退/);
+      assert.equal(firstGuard.reverted, true);
+      assert.equal(firstGuard.hadConcurrentImplementer, false);
     } finally {
       service.dispose();
     }

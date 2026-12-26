@@ -1,3 +1,4 @@
+import { mergeTurnMetrics } from "./botgroup-session-audit.js";
 import { compactBranch } from "./botgroup-synthesis.js";
 import { readPolicy } from "../storage-governance-policy.js";
 import { readOverlay, replaceSegmentFile, appendOverlay, archivePattern, clearActive, readSegment as readTextOrUndefined, writeArchive } from "./botgroup-message-segments.js";
@@ -11,6 +12,7 @@ import {
   MESSAGE_INDEX_FILE,
 } from "./botgroup-message-file-references.js";
 import {
+  applyCanWriteFilesToggle,
   assertValidGroupId,
   BOTGROUP_DEFAULT_PAGE_LIMIT,
   BOTGROUP_MAX_GROUPS,
@@ -25,22 +27,26 @@ import {
   BOTGROUP_REBUILD_DETAIL_MAX_CHARS,
   BOTGROUP_SESSION_REBUILD_REASONS,
   BotGroupValidationError,
+  defaultCapabilitiesForMember,
   isBotGroupProgressMessage,
   mapWithConcurrency,
+  migrateLegacyRoleToCapabilities,
   normalizeMemberHandle,
   normalizeBotGroupCapabilities,
   normalizeBotGroupResourceScopes,
   normalizeBotGroupSpecialties,
   parseBotGroupCapabilityPolicyMode,
   parseBotGroupPolicyVersion,
-  parseBotGroupRole,
+  parseLegacyBotGroupRole,
   parseBotGroupWorktreeMode,
+  parseBotGroupWorkspaceMode,
   parseGlobalSettings,
   parseOrchestrationConfig,
   slugifyGroupId,
   truncateUtf8,
   type BotGroupAskChangeItem,
   type BotGroupAskUserStatus,
+  type BotGroupCapability,
   type BotGroupConfig,
   type BotGroupGlobalSettings,
   type BotGroupMemberBinding,
@@ -48,6 +54,7 @@ import {
   type BotGroupMessage,
   type BotGroupMessageIndex,
   type BotGroupMessageUsage,
+  type BotGroupPauseState,
   type BotGroupPendingAskItem,
   type BotGroupSessionHistoryRecord,
   type BotGroupSessionRebuildReason,
@@ -127,7 +134,20 @@ function parseNdjsonMessages(raw: string): BotGroupMessage[] {
     const trimmed = line.trim();
     if (!trimmed) continue;
     try {
-      result.push(JSON.parse(trimmed) as BotGroupMessage);
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      // 读历史消息无损兼容：senderIsLead = msg.senderIsLead ?? (msg.senderRole === "lead")，同时剥离旧 senderRole。
+      const senderIsLead = typeof parsed.senderIsLead === "boolean"
+        ? parsed.senderIsLead
+        : parsed.senderRole === "lead";
+      if ("senderRole" in parsed) {
+        delete parsed.senderRole;
+      }
+      if (senderIsLead) {
+        parsed.senderIsLead = true;
+      } else {
+        delete parsed.senderIsLead;
+      }
+      result.push(parsed as unknown as BotGroupMessage);
     } catch {
       // 跳过异常中断导致的残缺尾行，保证单条坏记录不影响整群历史可读性。
     }
@@ -377,38 +397,60 @@ function defaultMessageIndex(nowIso: string): BotGroupMessageIndex {
 }
 
 /**
- * 严格校验已落盘成员权限扩展字段：
- * 非法能力键、非数组 capabilities/resourceScopes 或非法 policyVersion 必须抛校验错拒绝生效，禁止静默降级或丢权。
+ * 严格校验并迁移已落盘成员配置：
+ * - 兼容读取存量 group.json 中的旧 role 字段并一次性映射为 isLead + capabilities；
+ * - 若存量成员已有显式 capabilities（含 [] 零授权），严格原样保留绝不扩权；
+ * - 非法能力键、非数组 capabilities/resourceScopes 或非法 policyVersion 必须抛校验错拒绝生效。
  */
-function normalizeStoredMember(raw: BotGroupMemberBinding): BotGroupMemberBinding {
-  const specialties = normalizeBotGroupSpecialties(raw.specialties, true);
-  const capabilities = normalizeBotGroupCapabilities(raw.capabilities, true);
-  const resourceScopes = normalizeBotGroupResourceScopes(raw.resourceScopes, true);
-  const policyVersion = parseBotGroupPolicyVersion(raw.policyVersion, true);
+function normalizeStoredMember(raw: unknown): BotGroupMemberBinding {
+  const rec = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const legacyRole = parseLegacyBotGroupRole(rec.role, false);
+  const isLead = typeof rec.isLead === "boolean" ? rec.isLead : legacyRole === "lead";
+  const specialties = normalizeBotGroupSpecialties(rec.specialties, true);
+  const explicitCapabilities = normalizeBotGroupCapabilities(rec.capabilities, true);
+  const resourceScopes = normalizeBotGroupResourceScopes(rec.resourceScopes, true);
+  const policyVersion = parseBotGroupPolicyVersion(rec.policyVersion, true);
+  let capabilities: BotGroupCapability[];
+  if (explicitCapabilities !== undefined) {
+    capabilities = explicitCapabilities;
+  } else if (typeof rec.canWriteFiles === "boolean") {
+    capabilities = defaultCapabilitiesForMember(isLead, rec.canWriteFiles);
+  } else if (legacyRole) {
+    capabilities = migrateLegacyRoleToCapabilities(legacyRole);
+  } else {
+    capabilities = defaultCapabilitiesForMember(isLead, false);
+  }
   return {
-    botId: raw.botId,
-    role: raw.role,
-    handle: raw.handle,
-    focus: raw.focus,
+    botId: String(rec.botId ?? ""),
+    isLead,
+    handle: String(rec.handle ?? ""),
+    focus: String(rec.focus ?? ""),
     ...(specialties ? { specialties } : {}),
-    ...(capabilities !== undefined ? { capabilities } : {}),
+    capabilities,
     ...(resourceScopes !== undefined ? { resourceScopes } : {}),
     ...(policyVersion !== undefined ? { policyVersion } : {}),
   };
 }
 
-/** 兼容读取历史上曾落盘旧字段（如 deployProfile / 旧编排字段）的 group.json；策略字段非法时直接拒绝生效。 */
+/** 兼容读取历史上曾落盘旧字段（如 deployProfile / shadow / 旧编排字段）的 group.json；策略字段非法时直接拒绝生效。 */
 function normalizeStoredGroupConfig(raw: BotGroupConfig | undefined): BotGroupConfig | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const capabilityPolicyMode =
+  const parsedPolicyMode =
     raw.capabilityPolicyMode !== undefined
       ? parseBotGroupCapabilityPolicyMode(raw.capabilityPolicyMode)
       : undefined;
+  // 读兼容 shadow（统一按显式 capabilities 生效），写路径不再落盘 shadow。
+  const capabilityPolicyMode = parsedPolicyMode === "enforced" ? "enforced" : undefined;
+  const workspaceMode = raw.workspaceMode !== undefined
+    ? parseBotGroupWorkspaceMode(raw.workspaceMode, "git_repo")
+    : undefined;
+  const isOfficeDocOnly = workspaceMode === "office_doc_only";
   return {
     id: raw.id,
     name: raw.name,
     description: raw.description ?? "",
-    ...(raw.workspacePath
+    ...(workspaceMode ? { workspaceMode } : {}),
+    ...(!isOfficeDocOnly && raw.workspacePath
       ? {
           workspacePath: raw.workspacePath,
           ...(raw.worktreeMode !== undefined
@@ -436,11 +478,11 @@ function normalizeMembers(
   existingMembers?: readonly BotGroupMemberBinding[],
 ): BotGroupMemberBinding[] {
   if (!Array.isArray(rawMembers) || rawMembers.length === 0) {
-    throw new BotGroupValidationError("研发群至少需要包含 1 名成员", "botgroup_members_required", 400);
+    throw new BotGroupValidationError("协作群至少需要包含 1 名成员", "botgroup_members_required", 400);
   }
   if (rawMembers.length > BOTGROUP_MAX_MEMBERS) {
     throw new BotGroupValidationError(
-      `单个研发群最多允许 ${BOTGROUP_MAX_MEMBERS} 名成员`,
+      `单个协作群最多允许 ${BOTGROUP_MAX_MEMBERS} 名成员`,
       "botgroup_too_many_members",
       400,
     );
@@ -463,8 +505,22 @@ function normalizeMembers(
     }
     seenBotIds.add(botId);
 
-    const role = parseBotGroupRole(item.role);
-    if (role === "lead") leadCount += 1;
+    const prev = existingByBotId.get(botId);
+    const legacyRole = item.role !== undefined ? parseLegacyBotGroupRole(item.role, true) : undefined;
+    const isLead = typeof item.isLead === "boolean"
+      ? item.isLead
+      : legacyRole !== undefined
+        ? legacyRole === "lead"
+        : (prev?.isLead ?? false);
+    if (isLead) leadCount += 1;
+
+    if (item.canWriteFiles !== undefined && typeof item.canWriteFiles !== "boolean") {
+      throw new BotGroupValidationError(
+        "成员 canWriteFiles 必须是布尔值",
+        "botgroup_invalid_can_write_files",
+        400,
+      );
+    }
 
     let handle = normalizeMemberHandle(item.handle, botId);
     const lowerHandle = handle.toLowerCase();
@@ -473,27 +529,51 @@ function normalizeMembers(
     }
     usedHandles.add(handle.toLowerCase());
 
-    // 旧客户端全量更新成员列表时可能未携带新权限扩展字段，必须保留该成员既有显式授权，防止只读 dev 恢复写权限。
-    const prev = existingByBotId.get(botId);
     const specialties = item.specialties !== undefined
       ? normalizeBotGroupSpecialties(item.specialties, true)
       : prev?.specialties;
-    const capabilities = item.capabilities !== undefined
-      ? normalizeBotGroupCapabilities(item.capabilities, true)
-      : prev?.capabilities;
     const resourceScopes = item.resourceScopes !== undefined
       ? normalizeBotGroupResourceScopes(item.resourceScopes, true)
       : prev?.resourceScopes;
     const policyVersion = item.policyVersion !== undefined
       ? parseBotGroupPolicyVersion(item.policyVersion, true)
       : prev?.policyVersion;
+
+    // 契约 2.2 节确定性优先级与防扩权逻辑：
+    let capabilities: BotGroupCapability[];
+    if (item.capabilities !== undefined) {
+      // 分支 A：显式传入 capabilities（含 [] 零授权），若与 canWriteFiles 冲突则 Fail-Closed 报 400。
+      const parsedCaps = normalizeBotGroupCapabilities(item.capabilities, true)!;
+      if (typeof item.canWriteFiles === "boolean" && item.canWriteFiles !== parsedCaps.includes("code.write")) {
+        throw new BotGroupValidationError(
+          `成员 ${botId} 的 capabilities 与 canWriteFiles 存在冲突`,
+          "botgroup_conflicting_write_capability",
+          400,
+        );
+      }
+      capabilities = parsedCaps;
+    } else if (typeof item.canWriteFiles === "boolean") {
+      // 分支 B：未传 capabilities，显式传入 canWriteFiles 开关。
+      capabilities = prev
+        ? applyCanWriteFilesToggle(prev.capabilities, item.canWriteFiles)
+        : defaultCapabilitiesForMember(isLead, item.canWriteFiles);
+    } else if (prev) {
+      // 分支 C（更新既有成员）：强制原样保留既有 capabilities（含 [] 零授权），严禁依据 legacy role 扩权。
+      capabilities = [...prev.capabilities];
+    } else if (legacyRole) {
+      // 分支 C（新建成员且带旧 role）：按迁移表一次性推导。
+      capabilities = migrateLegacyRoleToCapabilities(legacyRole);
+    } else {
+      capabilities = defaultCapabilitiesForMember(isLead, false);
+    }
+
     members.push({
       botId,
-      role,
+      isLead,
       handle,
       focus: String(item.focus ?? "").trim().slice(0, 300),
       ...(specialties ? { specialties } : {}),
-      ...(capabilities !== undefined ? { capabilities } : {}),
+      capabilities,
       ...(resourceScopes !== undefined ? { resourceScopes } : {}),
       ...(policyVersion !== undefined ? { policyVersion } : {}),
     });
@@ -501,7 +581,7 @@ function normalizeMembers(
 
   if (leadCount !== 1) {
     throw new BotGroupValidationError(
-      "每个研发群必须且只能指定 1 名 Lead 成员",
+      "每个协作群必须且只能指定 1 名群负责人",
       "botgroup_lead_required",
       400,
     );
@@ -515,7 +595,7 @@ export interface AppendGroupMessageInput {
   senderType: "user" | "bot" | "system";
   senderBotId?: string;
   senderName: string;
-  senderRole?: BotGroupMessage["senderRole"];
+  senderIsLead?: boolean;
   senderModel?: string;
   senderReasoningEffort?: string;
   senderAvatar?: BotGroupMessage["senderAvatar"];
@@ -763,7 +843,11 @@ export class BotGroupStore {
       groupId = `${baseId}-${randomBytes(2).toString("hex")}`;
     }
 
-    const resolvedWorkspace = input.workspacePath?.trim()
+    const workspaceMode = input.workspaceMode !== undefined
+      ? parseBotGroupWorkspaceMode(input.workspaceMode, "git_repo")
+      : undefined;
+    const isOfficeDocOnly = workspaceMode === "office_doc_only";
+    const resolvedWorkspace = !isOfficeDocOnly && input.workspacePath?.trim()
       ? path.resolve(input.workspacePath.trim())
       : undefined;
     const sourceBlueprintId =
@@ -776,6 +860,7 @@ export class BotGroupStore {
       id: groupId,
       name,
       description: String(input.description ?? "").trim().slice(0, 500),
+      ...(workspaceMode ? { workspaceMode } : {}),
       ...(resolvedWorkspace
         ? {
             workspacePath: resolvedWorkspace,
@@ -786,7 +871,9 @@ export class BotGroupStore {
       ...(sourceBlueprintId ? { sourceBlueprintId } : {}),
       ...(managedDataRoot ? { managedDataRoot } : {}),
       ...(input.capabilityPolicyMode !== undefined
-        ? { capabilityPolicyMode: parseBotGroupCapabilityPolicyMode(input.capabilityPolicyMode) }
+        ? (parseBotGroupCapabilityPolicyMode(input.capabilityPolicyMode) === "enforced"
+            ? { capabilityPolicyMode: "enforced" as const }
+            : {})
         : {}),
       members: normalizeMembers(input.members),
       orchestration: parseOrchestrationConfig(input.orchestration),
@@ -820,11 +907,17 @@ export class BotGroupStore {
       throw new BotGroupValidationError("研发群名称必填且不能超过 80 字符", "botgroup_invalid_name", 400);
     }
 
-    let workspacePath = existing.workspacePath;
-    if (input.workspacePath === null) {
-      workspacePath = undefined;
-    } else if (typeof input.workspacePath === "string") {
-      workspacePath = input.workspacePath.trim() ? path.resolve(input.workspacePath.trim()) : undefined;
+    const nextWorkspaceMode = input.workspaceMode !== undefined
+      ? parseBotGroupWorkspaceMode(input.workspaceMode, existing.workspaceMode ?? "git_repo")
+      : existing.workspaceMode;
+    const isOfficeDocOnly = nextWorkspaceMode === "office_doc_only";
+    let workspacePath = isOfficeDocOnly ? undefined : existing.workspacePath;
+    if (!isOfficeDocOnly) {
+      if (input.workspacePath === null) {
+        workspacePath = undefined;
+      } else if (typeof input.workspacePath === "string") {
+        workspacePath = input.workspacePath.trim() ? path.resolve(input.workspacePath.trim()) : undefined;
+      }
     }
 
     const nextWorktreeMode = workspacePath
@@ -840,12 +933,15 @@ export class BotGroupStore {
       description: input.description !== undefined
         ? String(input.description).trim().slice(0, 500)
         : existing.description,
+      ...(nextWorkspaceMode ? { workspaceMode: nextWorkspaceMode } : {}),
       ...(workspacePath ? { workspacePath, worktreeMode: nextWorktreeMode } : { workspacePath: undefined, worktreeMode: undefined }),
       enabled: input.enabled !== undefined ? Boolean(input.enabled) : existing.enabled,
       ...(input.capabilityPolicyMode !== undefined
-        ? { capabilityPolicyMode: parseBotGroupCapabilityPolicyMode(input.capabilityPolicyMode) }
-        : existing.capabilityPolicyMode !== undefined
-          ? { capabilityPolicyMode: existing.capabilityPolicyMode }
+        ? (parseBotGroupCapabilityPolicyMode(input.capabilityPolicyMode) === "enforced"
+            ? { capabilityPolicyMode: "enforced" as const }
+            : {})
+        : existing.capabilityPolicyMode === "enforced"
+          ? { capabilityPolicyMode: "enforced" as const }
           : {}),
       members: input.members !== undefined
         ? normalizeMembers(input.members, existing.members)
@@ -1254,7 +1350,7 @@ export class BotGroupStore {
         senderType: input.senderType,
         ...(input.senderBotId ? { senderBotId: input.senderBotId } : {}),
         senderName: input.senderName,
-        ...(input.senderRole ? { senderRole: input.senderRole } : {}),
+        ...(input.senderIsLead ? { senderIsLead: true } : {}),
         ...(input.senderModel ? { senderModel: input.senderModel } : {}),
         ...(input.senderReasoningEffort ? { senderReasoningEffort: input.senderReasoningEffort } : {}),
         ...(input.senderAvatar ? { senderAvatar: input.senderAvatar } : {}),
@@ -1749,6 +1845,30 @@ export class BotGroupStore {
     });
   }
 
+  /** O(1) 原子写入或清空群停摆状态（挂于 messages.index.json，重启不丢）。 */
+  async setPauseState(
+    groupId: string,
+    pauseState: BotGroupPauseState | null,
+    nowIso = new Date().toISOString(),
+  ): Promise<BotGroupPauseState | null> {
+    const validGroupId = assertValidGroupId(groupId);
+    return this.enqueueGroupWrite(validGroupId, async () => {
+      const group = await this.getGroup(validGroupId);
+      if (!group) return null;
+      const dir = this.groupDir(validGroupId);
+      const index = await this.readIndex(validGroupId);
+      if (pauseState) {
+        index.pauseState = { ...pauseState };
+      } else {
+        delete index.pauseState;
+      }
+      index.updatedAt = nowIso;
+      this.backfilledIndexByGroup.delete(validGroupId);
+      await this.persistIndex(dir, index);
+      return pauseState ? { ...pauseState } : null;
+    });
+  }
+
   private async maybeRotateActiveSegment(
     dir: string,
     activePath: string,
@@ -2130,17 +2250,19 @@ export class BotGroupStore {
     const valid: BotGroupSessionHistoryRecord[] = [];
     for (const item of raw) {
       if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-      const rec = item as Partial<BotGroupSessionHistoryRecord>;
+      const rec = item as Partial<BotGroupSessionHistoryRecord> & { botRole?: unknown };
       const sessionId = typeof rec.sessionId === "string" ? rec.sessionId.trim() : "";
       const botId = typeof rec.botId === "string" ? rec.botId.trim() : "";
       if (!sessionId || !botId || seen.has(sessionId)) continue;
       seen.add(sessionId);
+      const botIsLead = typeof rec.botIsLead === "boolean" ? rec.botIsLead : rec.botRole === "lead";
       valid.push({
+        ...mergeTurnMetrics(rec),
         sessionId,
         botId,
         ...(typeof rec.botName === "string" && rec.botName.trim() ? { botName: rec.botName.trim() } : {}),
         ...(typeof rec.botHandle === "string" && rec.botHandle.trim() ? { botHandle: rec.botHandle.trim() } : {}),
-        ...(rec.botRole ? { botRole: rec.botRole } : {}),
+        ...(botIsLead ? { botIsLead: true } : {}),
         provider: rec.provider ?? "codex",
         ...(typeof rec.providerConfigId === "string" && rec.providerConfigId.trim()
           ? { providerConfigId: rec.providerConfigId.trim() }
@@ -2216,11 +2338,12 @@ export class BotGroupStore {
         : existing?.handoverCapsuleChars;
 
       const merged: BotGroupSessionHistoryRecord = {
+        ...mergeTurnMetrics(existing, input),
         sessionId,
         botId: input.botId || existing?.botId || "",
         ...((input.botName ?? existing?.botName) ? { botName: input.botName ?? existing?.botName } : {}),
         ...((input.botHandle ?? existing?.botHandle) ? { botHandle: input.botHandle ?? existing?.botHandle } : {}),
-        ...((input.botRole ?? existing?.botRole) ? { botRole: input.botRole ?? existing?.botRole } : {}),
+        ...((input.botIsLead ?? existing?.botIsLead) ? { botIsLead: true } : {}),
         provider: input.provider || existing?.provider || "codex",
         ...((input.providerConfigId ?? existing?.providerConfigId)
           ? { providerConfigId: input.providerConfigId ?? existing?.providerConfigId }

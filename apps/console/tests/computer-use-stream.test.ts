@@ -1,6 +1,9 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { ComputerUseStream } from "../src/lib/computer-use-stream.ts"
+import {
+  buildComputerUseStreamUrl,
+  ComputerUseStream,
+} from "../src/lib/computer-use-stream.ts"
 import {
   computerUseCoordinate,
   isComputerUseAvailable,
@@ -506,4 +509,35 @@ test("确认已超过5秒但定时器尚未调度时，迟到ACK仍不能解锁"
   })
   assert.equal(s.socket.closeCode, 4002)
   assert.equal(s.stream.sendInput({ type: "type", text: "y" }), false)
+})
+
+test("伴随 VNC 模式传 framesEnabled=false 时 URL 附加 frames=0，降级 JPEG 时不带 frames=0", (t) => {
+  const prevWindow = Object.getOwnPropertyDescriptor(globalThis, "window")
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      location: {
+        origin: "https://relay.rcodex.org",
+        pathname: "/gw-1234567890abcdef/console/",
+      },
+      localStorage: {
+        getItem: () => "tok-test",
+        setItem: () => {},
+        removeItem: () => {},
+      },
+    },
+  })
+  t.after(() => {
+    if (prevWindow) Object.defineProperty(globalThis, "window", prevWindow)
+    else Reflect.deleteProperty(globalThis, "window")
+  })
+
+  const vncCompanionUrl = new URL(buildComputerUseStreamUrl("session-1", false))
+  assert.equal(vncCompanionUrl.searchParams.get("frames"), "0")
+
+  const jpegFallbackUrl = new URL(buildComputerUseStreamUrl("session-1", true))
+  assert.equal(jpegFallbackUrl.searchParams.has("frames"), false)
+
+  const defaultUrl = new URL(buildComputerUseStreamUrl("session-1"))
+  assert.equal(defaultUrl.searchParams.has("frames"), false)
 })

@@ -8,11 +8,61 @@ typedef TaskBotProcessReader =
 
 /// 只保留 Gateway 投影的公开说明和步骤标题。
 class TaskBotProcessItem {
-  const TaskBotProcessItem(this.id, this.kind, this.text, this.status);
+  const TaskBotProcessItem(
+    this.id,
+    this.kind,
+    this.text,
+    this.status, {
+    this.at,
+    this.detail,
+  });
   final String id;
   final String kind;
   final String text;
   final String status;
+  final String? at;
+  final String? detail;
+
+  static final _whitespaceRe = RegExp(r'\s+');
+  static final _redundantToolPrefixRe = RegExp(
+    r'^tool\s+',
+    caseSensitive: false,
+  );
+
+  /// 纯展示层单行标题清洗：压平换行与连续空白、剥离 tool 行冗余 `Tool ` 前缀、还原 `\"` 为 `"`（不污染原始 detail）。
+  static String compactDisplayTitle(String kind, String raw) {
+    var cleaned = raw.replaceAll(_whitespaceRe, ' ').trim();
+    if (kind == 'tool') {
+      cleaned = cleaned.replaceFirst(_redundantToolPrefixRe, '').trimLeft();
+    }
+    if (cleaned.contains(r'\"')) {
+      cleaned = cleaned.replaceAll(r'\"', '"');
+    }
+    return cleaned;
+  }
+
+  /// 归档态总耗时：取所有步骤首尾有效 `at` 时间戳差值；无有效时间戳或差值 < 1s 返回 null。
+  static Duration? computeArchivedDuration(
+    Iterable<TaskBotProcessItem> items,
+  ) {
+    DateTime? earliest;
+    DateTime? latest;
+    for (final item in items) {
+      final rawAt = item.at;
+      if (rawAt == null || rawAt.trim().isEmpty) continue;
+      final parsed = DateTime.tryParse(rawAt.trim());
+      if (parsed == null) continue;
+      if (earliest == null || parsed.isBefore(earliest)) {
+        earliest = parsed;
+      }
+      if (latest == null || parsed.isAfter(latest)) {
+        latest = parsed;
+      }
+    }
+    if (earliest == null || latest == null) return null;
+    final diff = latest.difference(earliest);
+    return diff >= const Duration(seconds: 1) ? diff : null;
+  }
 }
 
 class TaskBotProcess extends ChangeNotifier {
@@ -104,6 +154,11 @@ class TaskBotProcess extends ChangeNotifier {
       if (next != seq + 1 || id.isEmpty) throw const FormatException();
       seq = next;
       final kind = event['kind'] as String;
+      final rawAt = event['at'];
+      final parsedAt = rawAt is String && rawAt.trim().isNotEmpty
+          ? rawAt.trim()
+          : null;
+      final prev = updates[id] ?? _items[id];
       if (kind == 'text') {
         // 同页的增量一次拼接，避免逐字反复复制长正文。
         final buffer = buffers.putIfAbsent(
@@ -118,13 +173,20 @@ class TaskBotProcess extends ChangeNotifier {
           kind,
           '',
           event['phase'] as String? ?? 'unknown',
+          at: parsedAt ?? prev?.at,
         );
       } else if (const {'command', 'tool', 'file'}.contains(kind)) {
+        final rawDetail = event['detail'];
+        final parsedDetail = rawDetail is String && rawDetail.trim().isNotEmpty
+            ? rawDetail
+            : null;
         updates[id] = TaskBotProcessItem(
           id,
           kind,
           event['title'] as String,
           event['status'] as String,
+          at: parsedAt ?? prev?.at,
+          detail: parsedDetail ?? prev?.detail,
         );
       }
     }
@@ -141,6 +203,7 @@ class TaskBotProcess extends ChangeNotifier {
               item.kind,
               buffers[item.id]!.toString(),
               item.status,
+              at: item.at,
             )
           : item;
     }

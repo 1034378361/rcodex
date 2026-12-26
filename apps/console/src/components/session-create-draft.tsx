@@ -1,7 +1,7 @@
 import { useI18n } from "@/lib/i18n"
 import { sessionsApi } from "@/lib/sessions-api"
 import { FirstTurnDraft, type DraftStage } from "@/lib/session-first-turn"
-import { appendSessionPendingFiles } from "@/lib/session-attachment-input"
+import { appendSessionPendingFiles, MAX_SESSION_ATTACHMENTS } from "@/lib/session-attachment-input"
 import { resolveDropPayload } from "@/lib/desktop-folder-drop"
 import {
   extractClipboardFiles,
@@ -182,7 +182,7 @@ export function SessionCreateDraft({
       result.oversizedCount
         ? t("部分附件超过 20 MB，已跳过")
         : result.truncatedCount
-          ? t("每条消息最多添加 5 个附件")
+          ? t(`每条消息最多添加 ${MAX_SESSION_ATTACHMENTS} 个附件`)
           : ""
     )
     setFiles(result.nextFiles)
@@ -479,7 +479,7 @@ export function SessionCreateDraft({
                   >
                     <PaperclipIcon />
                   </TooltipTrigger>
-                  <TooltipContent>{t("添加图片或文件（最多 5 个）")}</TooltipContent>
+                  <TooltipContent>{t("添加图片或文件（最多 20 个）")}</TooltipContent>
                 </Tooltip>
                 <ModelPickerPopover
                   catalog={catalog}

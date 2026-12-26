@@ -67,6 +67,9 @@ class TaskBotChatMessage {
     this.attachments = const [],
     this.createdAt,
     this.plan,
+    this.quote,
+    this.returnedAttachments = const [],
+    this.returnedAttachmentsTruncatedCount = 0,
   });
 
   final List<TaskBotGroupDispatchProposal> groupDispatches;
@@ -89,6 +92,9 @@ class TaskBotChatMessage {
   final List<SessionAttachmentModel> attachments;
   final String? createdAt;
   final SessionPlanSnapshotModel? plan;
+  final MessageQuoteRef? quote;
+  final List<SessionReturnedAttachment> returnedAttachments;
+  final int returnedAttachmentsTruncatedCount;
 
   bool get isUser => role == 'user';
 
@@ -137,6 +143,15 @@ class TaskBotChatMessage {
           : const [],
       createdAt: json['createdAt']?.toString(),
       plan: SessionPlanSnapshotModel.tryParse(json['plan']),
+      quote: MessageQuoteRef.tryFromJson(json['quote']),
+      returnedAttachments: SessionReturnedAttachment.parseList(
+        json['returnedAttachments'],
+      ),
+      returnedAttachmentsTruncatedCount:
+          (json['returnedAttachmentsTruncatedCount'] is num &&
+              (json['returnedAttachmentsTruncatedCount'] as num) > 0)
+          ? (json['returnedAttachmentsTruncatedCount'] as num).toInt()
+          : 0,
     );
   }
 }

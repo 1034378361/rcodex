@@ -1,6 +1,8 @@
 import { ComputerUseError } from "../computer-use/computer-use-errors.js";
 import { vmLimits, type CreateVmInput, type VmCapabilities, type VmInstance, type VmResourceLimits, type VmRuntime } from "./vm-runtime.js";
 import { SshVmAgentTransport, type RemoteVmHostProbeResult, type SshVmAgentOptions } from "./ssh-vm-agent-transport.js";
+const PERSISTENT_SPACE_ID_RE = /^bot-[A-Za-z0-9][A-Za-z0-9_-]{1,96}$/;
+
 export interface RemoteVmLease { vmId: string; persistent: boolean }
 export interface RemoteVmLeaseCapabilities {
   available: boolean;
@@ -52,17 +54,26 @@ export class RemoteVmRuntime implements VmRuntime {
     }
   }
   async create(input: CreateVmInput): Promise<VmInstance> {
-    if (input.persistentBrowserSpaceId) throw new ComputerUseError("COMPUTER_USE_UNAVAILABLE");
+    if (input.persistentBrowserSpaceId !== undefined && !PERSISTENT_SPACE_ID_RE.test(input.persistentBrowserSpaceId)) {
+      throw new ComputerUseError("COMPUTER_USE_NOT_FOUND");
+    }
     if (this.closed || this.instances.size >= 1 || this.queued.size >= 1) throw new ComputerUseError("COMPUTER_USE_BUSY");
     this.queued.add(input.ownerId);
     try {
-      const capability = await this.capabilities(); if (!capability.available) throw new ComputerUseError("COMPUTER_USE_UNAVAILABLE");
+      const capability = await this.capabilities();
+      if (!capability.available) throw new ComputerUseError("COMPUTER_USE_UNAVAILABLE");
+      // 远端 VM 明确支持 persistentProfile 时放行持久化空间；不支持时继续拒绝，避免静默退化为临时会话
+      if (input.persistentBrowserSpaceId && !capability.persistentProfile) {
+        throw new ComputerUseError("COMPUTER_USE_UNAVAILABLE");
+      }
       const lease = await this.options.provider.lease(input);
       if (this.closed || !lease.vmId || lease.persistent !== false) {
         await this.safeRelease(lease.vmId);
         throw new ComputerUseError("COMPUTER_USE_VM_FAILED");
       }
-      const vm = { id: lease.vmId, status: "created" as const, persistent: false }; this.instances.set(vm.id, vm); return { ...vm };
+      const vm = { id: lease.vmId, status: "created" as const, persistent: Boolean(input.persistentBrowserSpaceId) };
+      this.instances.set(vm.id, vm);
+      return { ...vm };
     } finally { this.queued.delete(input.ownerId); }
   }
   async start(id: string): Promise<VmInstance> { const vm = this.get(id); if (vm.status === "running") return { ...vm }; if (vm.status !== "created" && vm.status !== "stopped") throw new ComputerUseError("COMPUTER_USE_BUSY"); try { await this.options.provider.start(id); vm.status = "running"; return { ...vm }; } catch { await this.safeRelease(id); throw new ComputerUseError("COMPUTER_USE_VM_FAILED"); } }
@@ -77,6 +88,9 @@ export class RemoteVmRuntime implements VmRuntime {
     options?: { persistentBrowserSpaceId?: string; incognito?: boolean },
   ): SshVmAgentTransport {
     this.get(vmId);
+    if (options?.persistentBrowserSpaceId !== undefined && !PERSISTENT_SPACE_ID_RE.test(options.persistentBrowserSpaceId)) {
+      throw new ComputerUseError("COMPUTER_USE_NOT_FOUND");
+    }
     if (this.closed || this.channel) throw new ComputerUseError("COMPUTER_USE_BUSY");
     return this.channel = new SshVmAgentTransport({
       ...this.options.agent,

@@ -54,15 +54,22 @@ class _DraftAttachmentButtonState extends State<DraftAttachmentButton> {
       for (final file in files) {
         final path = file.path;
         if (draft.remaining == 0) {
-          c.error = '单条消息最多附带 5 个附件';
+          c.error = '单条消息最多附带 20 个附件';
           break;
         }
-        if (path == null || path.isEmpty || file.sizeBytes > 20 * 1024 * 1024) {
-          c.error = file.sizeBytes > 20 * 1024 * 1024
+        if (path == null ||
+            path.isEmpty ||
+            file.sizeBytes > kMaxSingleAttachmentBytes) {
+          c.error = file.sizeBytes > kMaxSingleAttachmentBytes
               ? (AppText.isCurrentEnglish
                     ? 'File exceeds 20 MB'
                     : '附件不能超过 20 MB')
               : '无法读取所选文件';
+          continue;
+        }
+        if (draft.totalAttachmentBytes + file.sizeBytes >
+            kMaxTotalTurnAttachmentBytes) {
+          c.error = '单轮附件总大小不能超过 100 MB';
           continue;
         }
         draft.addAttachments([

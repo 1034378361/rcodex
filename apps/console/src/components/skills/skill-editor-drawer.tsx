@@ -1,5 +1,11 @@
 import * as React from "react"
 import { UploadIcon } from "lucide-react"
+import {
+  SkillBundleImportTab,
+  type SkillBundleImportHandle,
+  type SkillBundleImportStateSnapshot,
+} from "@/components/skills/skill-bundle-import-tab"
+import { SkillCompanionFilesTab } from "@/components/skills/skill-companion-files-tab"
 import { ConfirmAlertDialog } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
@@ -23,11 +29,13 @@ import {
 } from "@/lib/skill-center-api"
 
 export type SkillEditorMode = "create" | "edit" | "import"
+export type SkillEditorEditTab = "rules" | "files"
 
 interface SkillEditorDrawerProps {
   open: boolean
   mode: SkillEditorMode
   skill: SkillCenterSkillView | null
+  initialTab?: SkillEditorEditTab
   onOpenChange: (open: boolean) => void
   onSaved: (item: SkillCenterSkillView) => void
 }
@@ -45,10 +53,12 @@ export function SkillEditorDrawer({
   open,
   mode,
   skill,
+  initialTab = "rules",
   onOpenChange,
   onSaved,
 }: SkillEditorDrawerProps) {
-  const [importSource, setImportSource] = React.useState<"markdown" | "git">("markdown")
+  const [importSource, setImportSource] = React.useState<"bundle" | "markdown" | "git">("bundle")
+  const [editTab, setEditTab] = React.useState<SkillEditorEditTab>("rules")
   const [name, setName] = React.useState("")
   const [skillId, setSkillId] = React.useState("")
   const [idEdited, setIdEdited] = React.useState(false)
@@ -61,7 +71,17 @@ export function SkillEditorDrawer({
   const [saving, setSaving] = React.useState(false)
   const [confirmDiscardOpen, setConfirmDiscardOpen] = React.useState(false)
   const fileInputRef = React.useRef<HTMLInputElement | null>(null)
+  const bundleRef = React.useRef<SkillBundleImportHandle | null>(null)
+  const [bundleState, setBundleState] = React.useState<SkillBundleImportStateSnapshot>({
+    hasPreview: false,
+    previewing: false,
+    committing: false,
+    canSubmit: false,
+  })
   const [initialSnapshot, setInitialSnapshot] = React.useState("")
+
+  const companionCount = mode === "edit" && skill ? skill.companionFileCount ?? 0 : 0
+  const showEditTabs = mode === "edit" && Boolean(skill) && companionCount > 0
 
   React.useEffect(() => {
     if (!open) return
@@ -71,6 +91,7 @@ export function SkillEditorDrawer({
       const nextName = skill.name || skill.id
       const nextDesc = skill.description || ""
       const nextMd = skill.markdown || DEFAULT_SKILL_TEMPLATE
+      setEditTab(initialTab === "files" && (skill.companionFileCount ?? 0) > 0 ? "files" : "rules")
       setName(nextName)
       setSkillId(skill.id)
       setIdEdited(true)
@@ -88,13 +109,13 @@ export function SkillEditorDrawer({
           repoUrl: "",
           gitRef: "",
           subdir: "",
-          importSource: "markdown",
         })
       )
       return
     }
     const nextMd = mode === "create" ? DEFAULT_SKILL_TEMPLATE : ""
-    setImportSource("markdown")
+    setImportSource("bundle")
+    setEditTab("rules")
     setName("")
     setSkillId("")
     setIdEdited(false)
@@ -112,10 +133,9 @@ export function SkillEditorDrawer({
         repoUrl: "",
         gitRef: "",
         subdir: "",
-        importSource: "markdown",
       })
     )
-  }, [open, mode, skill])
+  }, [open, mode, skill, initialTab])
 
   const currentSnapshot = JSON.stringify({
     name,
@@ -125,12 +145,14 @@ export function SkillEditorDrawer({
     repoUrl,
     gitRef,
     subdir,
-    importSource,
   })
-  const isDirty = open && currentSnapshot !== initialSnapshot
+  const isFormDirty = open && currentSnapshot !== initialSnapshot
+  const isBundleMode = mode === "import" && importSource === "bundle"
+  const isBusy = saving || (isBundleMode && bundleState.committing)
+  const isDirty = isBundleMode ? bundleState.hasPreview : isFormDirty
 
   const requestClose = () => {
-    if (saving) return
+    if (isBusy) return
     if (isDirty) {
       setConfirmDiscardOpen(true)
       return
@@ -166,6 +188,10 @@ export function SkillEditorDrawer({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isBundleMode) {
+      await bundleRef.current?.submitCommit()
+      return
+    }
     if (saving) return
 
     const trimmedName = name.trim()
@@ -234,6 +260,7 @@ export function SkillEditorDrawer({
   }
 
   const title = mode === "edit" ? "编辑技能" : mode === "import" ? "导入技能" : "新建技能"
+  const inCompanionFilesTab = showEditTabs && editTab === "files"
 
   return (
     <>
@@ -245,8 +272,8 @@ export function SkillEditorDrawer({
       >
         <SheetContent
           side="right"
-          showCloseButton={!saving}
-          className="flex w-full flex-col gap-0 p-0 sm:max-w-[440px]"
+          showCloseButton={!isBusy}
+          className="flex w-full flex-col gap-0 p-0 sm:max-w-[540px]"
         >
           <SheetHeader className="border-b border-border px-5 py-4">
             <SheetTitle className="text-sm font-semibold">{title}</SheetTitle>
@@ -258,24 +285,63 @@ export function SkillEditorDrawer({
                 <Tabs
                   value={importSource}
                   onValueChange={(v) => {
-                    if (v === "markdown" || v === "git") {
+                    if (v === "bundle" || v === "markdown" || v === "git") {
                       setImportSource(v)
                       setError("")
                     }
                   }}
                 >
-                  <TabsList className="w-full">
-                    <TabsTrigger value="markdown" className="flex-1 text-xs">
-                      本地 Markdown
+                  <TabsList className="w-full rounded-xl bg-muted p-1">
+                    <TabsTrigger value="bundle" className="flex-1 rounded-lg text-xs">
+                      技能包
                     </TabsTrigger>
-                    <TabsTrigger value="git" className="flex-1 text-xs">
+                    <TabsTrigger value="markdown" className="flex-1 rounded-lg text-xs">
+                      单文件 Markdown
+                    </TabsTrigger>
+                    <TabsTrigger value="git" className="flex-1 rounded-lg text-xs">
                       Git 仓库
                     </TabsTrigger>
                   </TabsList>
                 </Tabs>
               )}
 
-              {mode === "import" && importSource === "git" ? (
+              {showEditTabs && (
+                <Tabs
+                  value={editTab}
+                  onValueChange={(v) => {
+                    if (v === "rules" || v === "files") setEditTab(v)
+                  }}
+                >
+                  <TabsList className="w-full rounded-xl bg-muted p-1">
+                    <TabsTrigger value="rules" className="relative flex-1 rounded-lg text-xs">
+                      <span>规则与信息</span>
+                      {isFormDirty && (
+                        <span
+                          aria-label="有未保存修改"
+                          className="ml-1.5 inline-block size-1.5 rounded-full bg-warning"
+                        />
+                      )}
+                    </TabsTrigger>
+                    <TabsTrigger value="files" className="flex-1 rounded-lg text-xs">
+                      附属文件（{companionCount}）
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
+              )}
+
+              {inCompanionFilesTab && skill ? (
+                <SkillCompanionFilesTab skillId={skill.id} active={open && inCompanionFilesTab} />
+              ) : isBundleMode ? (
+                <SkillBundleImportTab
+                  ref={bundleRef}
+                  open={open && isBundleMode}
+                  onStateChange={setBundleState}
+                  onCommitted={(item) => {
+                    onOpenChange(false)
+                    onSaved(item)
+                  }}
+                />
+              ) : mode === "import" && importSource === "git" ? (
                 <FieldGroup className="gap-3.5">
                   <Field>
                     <FieldLabel className="text-xs">仓库地址</FieldLabel>
@@ -390,17 +456,60 @@ export function SkillEditorDrawer({
                 </FieldGroup>
               )}
 
-              {error && <FieldError>{error}</FieldError>}
+              {!isBundleMode && !inCompanionFilesTab && error && <FieldError>{error}</FieldError>}
             </div>
 
-            <SheetFooter className="flex-row justify-end gap-2 border-t border-border px-5 py-3.5">
-              <Button type="button" variant="outline" size="sm" disabled={saving} onClick={requestClose}>
-                取消
-              </Button>
-              <Button type="submit" size="sm" disabled={saving}>
-                {saving && <Spinner data-icon="inline-start" />}
-                {mode === "import" ? "导入" : "保存"}
-              </Button>
+            <SheetFooter className="flex-row items-center justify-between gap-2 border-t border-border px-5 py-3.5">
+              {inCompanionFilesTab ? (
+                <>
+                  <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                    {isFormDirty && (
+                      <>
+                        <span>规则有未保存修改</span>
+                        <button
+                          type="button"
+                          onClick={() => setEditTab("rules")}
+                          className="cursor-pointer font-medium text-foreground underline-offset-2 hover:underline"
+                        >
+                          返回保存
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  <Button type="button" variant="outline" size="sm" onClick={requestClose}>
+                    关闭
+                  </Button>
+                </>
+              ) : (
+                <div className="flex w-full justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isBusy}
+                    onClick={requestClose}
+                  >
+                    取消
+                  </Button>
+                  {isBundleMode ? (
+                    bundleState.hasPreview && (
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={!bundleState.canSubmit || bundleState.committing}
+                      >
+                        {bundleState.committing && <Spinner data-icon="inline-start" />}
+                        确认导入
+                      </Button>
+                    )
+                  ) : (
+                    <Button type="submit" size="sm" disabled={saving}>
+                      {saving && <Spinner data-icon="inline-start" />}
+                      {mode === "import" ? "导入" : mode === "edit" ? "保存更改" : "保存"}
+                    </Button>
+                  )}
+                </div>
+              )}
             </SheetFooter>
           </form>
         </SheetContent>
@@ -409,13 +518,18 @@ export function SkillEditorDrawer({
       <ConfirmAlertDialog
         open={confirmDiscardOpen}
         onOpenChange={setConfirmDiscardOpen}
-        title="放弃未保存的更改？"
-        description="离开后当前编辑内容将会丢失。"
+        title={isBundleMode ? "放弃本次导入？" : "放弃未保存的更改？"}
+        description={
+          isBundleMode
+            ? "离开后当前技能包预检结果将会清空。"
+            : "离开后当前编辑内容将会丢失。"
+        }
         cancelLabel="继续编辑"
-        confirmLabel="放弃更改"
+        confirmLabel={isBundleMode ? "放弃" : "放弃更改"}
         destructive
         onConfirm={() => {
           setConfirmDiscardOpen(false)
+          bundleRef.current?.reset()
           onOpenChange(false)
         }}
       />

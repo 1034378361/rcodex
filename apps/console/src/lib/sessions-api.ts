@@ -10,6 +10,20 @@ import {
 } from "./gateway-api.ts"
 import { formatApprovalResolvedLabel } from "./session-approval-display.ts"
 import {
+  parseMessageQuoteRef,
+  type MessageQuoteRef,
+} from "./message-quote.ts"
+import {
+  parseSessionReturnedAttachments,
+  type SessionReturnedAttachment,
+} from "./session-returned-attachments.ts"
+import {
+  parseQueuedInputSummary,
+  type QueuedInputSummary,
+  type SessionMidTurnInputMode,
+  type SessionSteerDeliveryMode,
+} from "./session-followup-queue.ts"
+import {
   extractLegacyDshToolDeltaStep,
   isLegacyDshReasoningChunk,
   normalizeLegacyDshFlatToolItem,
@@ -22,6 +36,7 @@ export interface SessionSummaryItem {
   computerUseSessionId?: string
   id: string
   provider: string
+  midTurnInputMode?: SessionMidTurnInputMode
   providerConfigId?: string
   providerDisplayName?: string
   sessionType?: string
@@ -81,6 +96,7 @@ export interface RawSessionEventEntry {
   message?: {
     type?: string
     sessionId?: string
+    requestId?: string
     timestamp?: string
     payload?: Record<string, unknown>
   }
@@ -145,16 +161,62 @@ export interface SessionInputRequest {
   createdAt?: string
 }
 
+export type ImportableThreadSourceStatus =
+  | "available"
+  | "empty"
+  | "unsupported"
+  | "disabled"
+  | "error"
+
+export interface ImportableThreadSourceSummary {
+  provider: string
+  enabled: boolean
+  supported: boolean
+  status: ImportableThreadSourceStatus
+  itemCount: number
+  durationMs?: number
+  message?: string
+}
+
 export interface ImportableThreadItem {
   threadId?: string
   id?: string
   provider: string
+  accountId?: string
   title?: string
   preview?: string
   workspacePath?: string
   updatedAt?: string
   createdAt?: string
   alreadyImported?: boolean
+  existingSessionId?: string
+  workspaceAuthorized?: boolean
+  canResume?: boolean
+  hasReplayableHistory?: boolean
+}
+
+export type SessionImportJobStatus =
+  | "queued"
+  | "reading"
+  | "persisting"
+  | "completed"
+  | "failed"
+
+export interface SessionImportJob {
+  id: string
+  threadId: string
+  provider: string
+  accountId?: string
+  title?: string
+  authorizeWorkspace?: boolean
+  status: SessionImportJobStatus
+  progress: number
+  bytesRead?: number
+  totalBytes?: number
+  session?: SessionSummaryItem
+  error?: string
+  createdAt?: string
+  updatedAt?: string
 }
 
 export interface WorkspaceGitEntry {
@@ -329,9 +391,18 @@ export interface TimelineRenderItem {
   planCompleted?: boolean
   /** 用户消息附带的图片/文件附件元数据。 */
   attachments?: SessionMessageAttachment[]
+  /** 单轮办公「先出方案」瞬态标记（来自后端 session-user-input 事件元数据）。 */
+  officePlanMode?: boolean
   /** 本轮沉淀记忆与召回溯源（轻量内联胶囊用）。 */
   memoryCapture?: MemoryTurnCapturedEvent
   memoryTrace?: MemoryRecallTrace
+  /** 被引用消息快照（PATROL-60 统一引用回复）。 */
+  quote?: MessageQuoteRef
+  /** 后端权威引用定位键（不含 u-/a- 渲染前缀与合成指纹）。 */
+  quoteMessageId?: string
+  /** 本轮结构化返回附件（PATROL-80）。 */
+  returnedAttachments?: SessionReturnedAttachment[]
+  returnedAttachmentsTruncatedCount?: number
 }
 
 /** 紧凑国际耗时格式（对齐 App 与旧版 Console：9s / 1m 23s / 1h 2m）。 */
@@ -966,16 +1037,23 @@ export function buildSessionTimeline(
     ts: string,
     turnId?: string,
     attachments: SessionMessageAttachment[] = [],
-    hasExplicitId = true
+    hasExplicitId = true,
+    officePlanMode = false,
+    quote?: MessageQuoteRef,
+    quoteMessageId?: string
   ) => {
     const clean = text.trim()
     if (!clean && attachments.length === 0) return
+    const resolvedQuoteId = (quoteMessageId || ts || "").trim() || undefined
     const dedup = `${ts.slice(0, 16)}:${clean.slice(0, 100)}`
     const prev = userItemByDedup.get(dedup)
     if (prev) {
       if (attachments.length > 0 && (!prev.attachments || prev.attachments.length === 0)) {
         prev.attachments = attachments
       }
+      if (officePlanMode) prev.officePlanMode = true
+      if (quote && !prev.quote) prev.quote = quote
+      if (resolvedQuoteId && !prev.quoteMessageId) prev.quoteMessageId = resolvedQuoteId
       return
     }
     flushTrace(ts)
@@ -1000,6 +1078,9 @@ export function buildSessionTimeline(
       timestamp: ts,
       turnId: turnId || currentTurnId || undefined,
       ...(attachments.length > 0 ? { attachments } : {}),
+      ...(officePlanMode ? { officePlanMode: true } : {}),
+      ...(quote ? { quote } : {}),
+      ...(resolvedQuoteId ? { quoteMessageId: resolvedQuoteId } : {}),
     }
     userItemByDedup.set(dedup, node)
     items.push(node)
@@ -1010,17 +1091,22 @@ export function buildSessionTimeline(
     text: string,
     ts: string,
     streaming = false,
-    turnId?: string
+    turnId?: string,
+    quoteMessageId?: string
   ) => {
     const clean = text.trim()
     if (!clean) return
     const resolvedTurnId = turnId || currentTurnId || undefined
+    const resolvedQuoteId = (quoteMessageId || resolvedTurnId || ts || "").trim() || undefined
     const existing = agentMsgByItemId.get(itemId)
     if (existing) {
       existing.content = clean
       existing.streaming = streaming
       if (ts) existing.timestamp = ts
       if (resolvedTurnId) existing.turnId = resolvedTurnId
+      if (resolvedQuoteId && !existing.quoteMessageId) {
+        existing.quoteMessageId = resolvedQuoteId
+      }
       return
     }
     flushTrace(ts)
@@ -1031,6 +1117,7 @@ export function buildSessionTimeline(
       timestamp: ts,
       streaming,
       turnId: resolvedTurnId,
+      ...(resolvedQuoteId ? { quoteMessageId: resolvedQuoteId } : {}),
     }
     agentMsgByItemId.set(itemId, node)
     items.push(node)
@@ -1171,7 +1258,70 @@ export function buildSessionTimeline(
         readStr(payload.text) ||
         extractTextFromBlocks(payload.content)
       const attachments = normalizeSessionAttachments(payload.attachments)
-      pushUserMessage(key, text, ts, undefined, attachments, Boolean(explicitKey))
+      const quote = parseMessageQuoteRef(payload.quote) ?? undefined
+      const authoritativeUserQuoteId =
+        readStr(payload.clientUserMessageId) || readStr(msg.requestId) || ts
+      pushUserMessage(
+        key,
+        text,
+        ts,
+        undefined,
+        attachments,
+        Boolean(explicitKey),
+        payload.officePlanMode === true,
+        quote,
+        authoritativeUserQuoteId
+      )
+      continue
+    }
+
+    if (type === "session-returned-attachments") {
+      const parsedAttachments = parseSessionReturnedAttachments(payload.attachments)
+      if (parsedAttachments.length > 0) {
+        const eventTurnId = readStr(payload.turnId) || currentTurnId || undefined
+        const truncatedCount =
+          typeof payload.truncatedCount === "number" &&
+          Number.isFinite(payload.truncatedCount) &&
+          payload.truncatedCount > 0
+            ? Math.floor(payload.truncatedCount)
+            : 0
+        // 优先挂载到同回合最后一条助手消息，无同回合时挂载到最近一条助手消息
+        let target: TimelineRenderItem | undefined
+        if (eventTurnId) {
+          for (let j = items.length - 1; j >= 0; j--) {
+            if (items[j].kind === "assistant" && items[j].turnId === eventTurnId) {
+              target = items[j]
+              break
+            }
+          }
+        }
+        if (!target) {
+          for (let j = items.length - 1; j >= 0; j--) {
+            if (items[j].kind === "assistant") {
+              target = items[j]
+              break
+            }
+          }
+        }
+        if (target) {
+          target.returnedAttachments = parsedAttachments
+          if (truncatedCount > 0) {
+            target.returnedAttachmentsTruncatedCount = truncatedCount
+          }
+        } else {
+          items.push({
+            id: `a-ret-${eventTurnId || key}`,
+            kind: "assistant",
+            content: "",
+            timestamp: ts,
+            turnId: eventTurnId,
+            returnedAttachments: parsedAttachments,
+            ...(truncatedCount > 0
+              ? { returnedAttachmentsTruncatedCount: truncatedCount }
+              : {}),
+          })
+        }
+      }
       continue
     }
 
@@ -1363,7 +1513,9 @@ export function buildSessionTimeline(
       if (delta) {
         const nextText = (streamingMsgByItemId.get(itemId) || "") + delta
         streamingMsgByItemId.set(itemId, nextText)
-        pushAssistantMessage(itemId, nextText, ts, true, turnScope)
+        const authoritativeAssistantQuoteId =
+          readStr(jp.itemId) || readStr(jp.turnId) || turnScope || readStr(msg.requestId) || ts
+        pushAssistantMessage(itemId, nextText, ts, true, turnScope, authoritativeAssistantQuoteId)
       }
       continue
     }
@@ -1438,7 +1590,17 @@ export function buildSessionTimeline(
       if (itemType === "userMessage") {
         const text = readStr(item.text) || extractTextFromBlocks(item.content)
         const explicitItemId = readStr(item.id)
-        pushUserMessage(explicitItemId || key, text, ts, undefined, [], Boolean(explicitItemId || explicitKey))
+        pushUserMessage(
+          explicitItemId || key,
+          text,
+          ts,
+          undefined,
+          [],
+          Boolean(explicitItemId || explicitKey),
+          false,
+          undefined,
+          explicitItemId || readStr(msg.requestId) || ts
+        )
         continue
       }
 
@@ -1446,12 +1608,15 @@ export function buildSessionTimeline(
         const text = readStr(item.text) || extractTextFromBlocks(item.content)
         if (text.trim()) {
           streamingMsgByItemId.delete(itemId)
+          const authoritativeAssistantQuoteId =
+            readStr(item.id) || turnScope || readStr(msg.requestId) || ts
           pushAssistantMessage(
             itemId,
             text,
             ts,
             !isCompleted,
-            turnScope
+            turnScope,
+            authoritativeAssistantQuoteId
           )
         }
         continue
@@ -1575,7 +1740,16 @@ export function buildSessionTimeline(
     ) {
       const text = readStr(jp.text) || readStr(payload.text)
       if (text.trim()) {
-        pushAssistantMessage(readStr(jp.itemId) || key, text, ts, false)
+        const authoritativeAssistantQuoteId =
+          readStr(jp.itemId) || readStr(jp.turnId) || currentTurnId || readStr(msg.requestId) || ts
+        pushAssistantMessage(
+          readStr(jp.itemId) || key,
+          text,
+          ts,
+          false,
+          undefined,
+          authoritativeAssistantQuoteId
+        )
       }
       continue
     }
@@ -1955,6 +2129,7 @@ export const sessionsApi = {
     permissionMode?: string
     workspacePath?: string
     sessionType?: "development" | "assistant"
+    officePlanMode?: boolean
   }) =>
     requestJson<{ session: SessionSummaryItem }>("/sessions", {
       method: "POST",
@@ -1993,6 +2168,11 @@ export const sessionsApi = {
         worktreePath?: string
         line?: number
         column?: number
+        entryType?: "file" | "directory"
+        accessMode?: "referenced-readonly"
+        rootPath?: string
+        scope?: string
+        readonly?: boolean
       }
     }>(`/sessions/${encodeURIComponent(sessionId)}/files/resolve?${qs.toString()}`, { signal })
     return resp.file
@@ -2041,18 +2221,61 @@ export const sessionsApi = {
     sessionId: string,
     prompt: string,
     isRunning = false,
-    attachments: unknown[] = []
+    attachments: unknown[] = [],
+    options?: {
+      officePlanMode?: boolean
+      deliveryMode?: SessionSteerDeliveryMode
+      quote?: MessageQuoteRef
+    }
   ) =>
-    requestJson<{ ok?: boolean }>(
+    requestJson<{
+      ok?: boolean
+      session?: SessionSummaryItem
+      queuedInput?: QueuedInputSummary
+    }>(
       `/sessions/${encodeURIComponent(sessionId)}/${isRunning ? "steer" : "turns"}`,
       {
         method: "POST",
         body: JSON.stringify({
           prompt,
           ...(attachments.length > 0 ? { attachments } : {}),
+          ...(options?.officePlanMode === true ? { officePlanMode: true } : {}),
+          ...(isRunning && options?.deliveryMode ? { deliveryMode: options.deliveryMode } : {}),
+          ...(options?.quote ? { quote: options.quote } : {}),
         }),
       }
     ),
+  cancelQueuedInput: async (sessionId: string, queueId: string) => {
+    const res = await requestJson<{ cancelled?: boolean; queue?: unknown[] }>(
+      `/sessions/${encodeURIComponent(sessionId)}/queued-inputs/${encodeURIComponent(queueId)}`,
+      { method: "DELETE" }
+    )
+    const queue: QueuedInputSummary[] = []
+    if (Array.isArray(res?.queue)) {
+      for (const entry of res.queue) {
+        const parsed = parseQueuedInputSummary(entry)
+        if (parsed) queue.push(parsed)
+      }
+    }
+    return { cancelled: res?.cancelled !== false, queue }
+  },
+  sendQueuedInputNow: async (sessionId: string, queueId: string) => {
+    const res = await requestJson<{
+      session?: SessionSummaryItem
+      queue?: unknown[]
+    }>(
+      `/sessions/${encodeURIComponent(sessionId)}/queued-inputs/${encodeURIComponent(queueId)}/send-now`,
+      { method: "POST" }
+    )
+    const queue: QueuedInputSummary[] = []
+    if (Array.isArray(res?.queue)) {
+      for (const entry of res.queue) {
+        const parsed = parseQueuedInputSummary(entry)
+        if (parsed) queue.push(parsed)
+      }
+    }
+    return { session: res?.session, queue }
+  },
   interrupt: (sessionId: string) =>
     requestJson<{ ok?: boolean }>(`/sessions/${encodeURIComponent(sessionId)}/interrupt`, {
       method: "POST",
@@ -2136,7 +2359,7 @@ export const sessionsApi = {
         }),
       }
     ),
-  listImportableThreads: () =>
+  listImportableThreads: (signal?: AbortSignal) =>
     requestJson<{
       groups?: Array<{
         provider?: string
@@ -2146,24 +2369,108 @@ export const sessionsApi = {
         items?: ImportableThreadItem[]
       }>
       threads?: ImportableThreadItem[]
+      sources?: ImportableThreadSourceSummary[]
     }>("/importable-threads", {
       headers: { "X-Rcodex-Import-View": "groups" },
+      signal,
     }),
-  importSession: (input: { threadId: string; provider: string; title?: string }) =>
-    requestJson<{ session?: SessionSummaryItem }>("/sessions/import", {
+  importSession: (
+    input: {
+      threadId: string
+      provider: string
+      accountId?: string
+      title?: string
+      authorizeWorkspace?: boolean
+      async?: boolean
+    },
+    signal?: AbortSignal
+  ) =>
+    requestJson<{ session?: SessionSummaryItem; job?: SessionImportJob }>("/sessions/import", {
       method: "POST",
       body: JSON.stringify(input),
+      signal,
     }),
-  listFilesystemRoots: () =>
-    requestJson<{ roots?: string[]; defaultRoot?: string; allowedRoots?: string[]; configuredRoots?: string[] }>(
-      "/filesystem/roots"
+  getSessionImportJob: (jobId: string, signal?: AbortSignal) =>
+    requestJson<{ job: SessionImportJob }>(
+      `/sessions/import-jobs/${encodeURIComponent(jobId)}`,
+      { signal }
     ),
-  addFilesystemRoot: (path: string) =>
-    requestJson<{ path: string; roots?: string[]; defaultRoot?: string }>("/filesystem/roots", {
+  listFilesystemRoots: () =>
+    requestJson<{
+      roots?: string[]
+      defaultRoot?: string
+      allowedRoots?: string[]
+      configuredRoots?: string[]
+      items?: Array<{
+        path: string
+        label: string
+        kind: "configured" | "added" | "builtin_tmp" | "builtin_agy" | "builtin_codex" | "builtin_claude"
+        removable: boolean
+        writable: boolean
+      }>
+    }>("/filesystem/roots"),
+  getFilesystemPlaces: (signal?: AbortSignal) =>
+    requestJson<{
+      places: Array<{
+        id: string
+        label: string
+        path: string
+        section: "common" | "storage"
+        icon: "home" | "desktop" | "documents" | "downloads" | "drive"
+      }>
+      defaultPath: string
+      platform: string
+    }>("/filesystem/places", { signal }),
+  addFilesystemRoot: (path: string, label?: string) => {
+    const trimmedLabel = typeof label === "string" ? label.trim() : ""
+    return requestJson<{
+      path: string
+      roots?: string[]
+      defaultRoot?: string
+      items?: Array<{
+        path: string
+        label: string
+        kind: "configured" | "added" | "builtin_tmp" | "builtin_agy" | "builtin_codex" | "builtin_claude"
+        removable: boolean
+        writable: boolean
+      }>
+    }>("/filesystem/roots", {
       method: "POST",
+      body: JSON.stringify(trimmedLabel ? { path, label: trimmedLabel } : { path }),
+    })
+  },
+  removeFilesystemRoot: (path: string) =>
+    requestJson<{
+      path: string
+      roots?: string[]
+      defaultRoot?: string
+      items?: Array<{
+        path: string
+        label: string
+        kind: "configured" | "added" | "builtin_tmp" | "builtin_agy" | "builtin_codex" | "builtin_claude"
+        removable: boolean
+        writable: boolean
+      }>
+    }>("/filesystem/roots", {
+      method: "DELETE",
       body: JSON.stringify({ path }),
     }),
-  listHostDir: async (dirPath: string, directoriesOnly = false, options?: { allowOutsideRoots?: boolean }) => {
+  searchWorkspaceFiles: (workspacePath: string, query: string, signal?: AbortSignal) => {
+    const qs = new URLSearchParams({ workspacePath, query })
+    return requestJson<{
+      results?: Array<{
+        name: string
+        path: string
+        size?: number
+        modifiedAt?: string
+      }>
+    }>(`/filesystem/workspace/search?${qs.toString()}`, { signal })
+  },
+  listHostDir: async (
+    dirPath: string,
+    directoriesOnly = false,
+    options?: { allowOutsideRoots?: boolean; signal?: AbortSignal }
+  ) => {
     const qs = new URLSearchParams({ path: dirPath })
     if (directoriesOnly) qs.set("directoriesOnly", "1")
     if (directoriesOnly && options?.allowOutsideRoots === true) qs.set("allowOutsideRoots", "1")
@@ -2173,7 +2480,7 @@ export const sessionsApi = {
       entries?: unknown[]
       truncated?: boolean
       isWithinAllowedRoots?: boolean
-    }>(`/filesystem/list?${qs.toString()}`)
+    }>(`/filesystem/list?${qs.toString()}`, { signal: options?.signal })
     return {
       path: resp.path,
       parentPath: resp.parentPath ?? null,
@@ -2184,18 +2491,38 @@ export const sessionsApi = {
   },
   uploadWorkspaceFile: (workspacePath: string, item: FileUpload) =>
     uploadDirectoryFile("/filesystem/workspace/upload", { workspacePath }, item),
-  listWorkspaceDir: async (workspacePath: string, relativePath = "", signal?: AbortSignal) => {
+  listWorkspaceDir: async (
+    workspacePath: string,
+    relativePath = "",
+    signal?: AbortSignal,
+    options?: { sort?: "mtime" | "name"; offset?: number; limit?: number; refresh?: boolean },
+  ) => {
     const qs = new URLSearchParams({ workspacePath })
     if (relativePath) qs.set("path", relativePath)
+    if (options?.sort) qs.set("sort", options.sort)
+    if (options?.offset !== undefined && options.offset > 0) qs.set("offset", String(options.offset))
+    if (options?.limit !== undefined && options.limit > 0) qs.set("limit", String(options.limit))
+    if (options?.refresh) qs.set("refresh", "1")
     const resp = await requestJson<{
       path?: string
       parentPath?: string | null
       entries?: unknown[]
+      totalCount?: number
+      truncated?: boolean
+      hasMore?: boolean
+      nextOffset?: number | null
+      sort?: "mtime" | "name"
     }>(`/filesystem/workspace/list?${qs.toString()}`, { signal })
+    const entries = normalizeDirectoryEntries(resp.entries)
     return {
       path: resp.path ?? relativePath,
       parentPath: resp.parentPath ?? null,
-      entries: normalizeDirectoryEntries(resp.entries),
+      entries,
+      totalCount: typeof resp.totalCount === "number" ? resp.totalCount : entries.length,
+      truncated: Boolean(resp.truncated ?? resp.hasMore),
+      hasMore: Boolean(resp.hasMore ?? resp.truncated),
+      nextOffset: typeof resp.nextOffset === "number" ? resp.nextOffset : null,
+      sort: resp.sort === "name" ? ("name" as const) : ("mtime" as const),
     }
   },
   readWorkspaceFile: async (workspacePath: string, relativePath: string, signal?: AbortSignal) => {

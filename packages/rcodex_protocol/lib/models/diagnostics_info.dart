@@ -227,6 +227,8 @@ class GatewayUpdateInfoModel {
     required this.upgradeDocUrl,
     required this.lastCheckedAt,
     required this.errorMessage,
+    this.releaseHighlights = const <String>[],
+    this.releaseNotesUrl = '',
   });
 
   final String latestVersion;
@@ -236,6 +238,34 @@ class GatewayUpdateInfoModel {
   final String lastCheckedAt;
   final String errorMessage;
 
+  /// 服务端下发的版本更新要点（纯文本数组，已去空过滤）。
+  final List<String> releaseHighlights;
+
+  /// 完整发行说明链接（仅放行 http/https 协议，拦截 javascript:/file: 等非法协议）。
+  final String releaseNotesUrl;
+
+  static String sanitizeHttpUrl(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return '';
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || !uri.hasScheme) return '';
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') return '';
+    if (uri.host.isEmpty) return '';
+    return uri.toString();
+  }
+
+  static List<String> parseReleaseHighlights(Object? raw) {
+    if (raw is! List) return const <String>[];
+    final items = <String>[];
+    for (final entry in raw) {
+      if (entry is! String) continue;
+      final text = entry.trim();
+      if (text.isNotEmpty) items.add(text);
+    }
+    return List<String>.unmodifiable(items);
+  }
+
   factory GatewayUpdateInfoModel.fromJson(Map<String, dynamic> json) {
     return GatewayUpdateInfoModel(
       latestVersion: json['latestVersion'] as String? ?? '',
@@ -244,6 +274,8 @@ class GatewayUpdateInfoModel {
       upgradeDocUrl: json['upgradeDocUrl'] as String? ?? '',
       lastCheckedAt: json['lastCheckedAt'] as String? ?? '',
       errorMessage: json['errorMessage'] as String? ?? '',
+      releaseHighlights: parseReleaseHighlights(json['releaseHighlights']),
+      releaseNotesUrl: sanitizeHttpUrl(json['releaseNotesUrl'] as String?),
     );
   }
 }

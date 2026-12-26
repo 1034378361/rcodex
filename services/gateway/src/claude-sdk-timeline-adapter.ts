@@ -592,9 +592,12 @@ export class ClaudeSdkTimelineAdapter {
       events.push(...this.translatePermissionDenied(denial, context, state, `${sourceId}-denial-${index}`, true));
     }
     const usage = asRecord(raw.usage);
-    const inputTokens = readInteger(usage, ["input_tokens"]) ?? 0;
+    const uncachedInputTokens = readInteger(usage, ["input_tokens"]) ?? 0;
+    const cacheCreationInputTokens = readInteger(usage, ["cache_creation_input_tokens"]) ?? 0;
     const cachedInputTokens = readInteger(usage, ["cache_read_input_tokens"]) ?? 0;
     const outputTokens = readInteger(usage, ["output_tokens"]) ?? 0;
+    // 与 UsageLedger 契约对齐：Anthropic 原生 input_tokens 不含缓存读写，inputTokens 须统计含缓存的总输入量。
+    const inputTokens = uncachedInputTokens + cacheCreationInputTokens + cachedInputTokens;
     const totalTokens = inputTokens + outputTokens;
     if (totalTokens > 0) {
       events.push({

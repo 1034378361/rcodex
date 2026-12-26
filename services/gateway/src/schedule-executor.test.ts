@@ -681,8 +681,8 @@ test("重启恢复运行记录只等待原会话而不重复创建", async () =>
   assert.equal(recovered.sessionId, "existing-session");
 });
 
-test("全局最多同时执行两个 LLM 定时任务", async () => {
-  const definitions = ["one", "two", "three"].map((id) =>
+test("全局最多同时执行八个 LLM 定时任务", async () => {
+  const definitions = Array.from({ length: 9 }, (_, i) => `s${i + 1}`).map((id) =>
     schedule("assistant", { id: `schedule-${id}` })
   );
   const store = new ScheduleStore({ schedules: definitions });
@@ -718,10 +718,10 @@ test("全局最多同时执行两个 LLM 定时任务", async () => {
 
   const pending = runs.map((item) => executor.execute(item.id));
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(maxActive, 2);
+  assert.equal(maxActive, 8);
   releases.splice(0).forEach((release) => release());
   await new Promise((resolve) => setImmediate(resolve));
   releases.splice(0).forEach((release) => release());
   await Promise.all(pending);
-  assert.equal(maxActive, 2);
+  assert.equal(maxActive, 8);
 });

@@ -317,6 +317,7 @@ for (const computerStream of [false, true]) test(`GatewayRelayClient ${computerS
   let observedAuthHeader = "";
   let observedForwardedFor = "";
   let observedWsPath = "";
+  let observedWsProtocol = "";
 
   const loopbackServer = http.createServer((req, res) => {
     if (req.url === "/healthz") {
@@ -363,9 +364,13 @@ for (const computerStream of [false, true]) test(`GatewayRelayClient ${computerS
     res.writeHead(404);
     res.end();
   });
-  const loopbackWs = new WebSocketServer({ server: loopbackServer });
+  const loopbackWs = new WebSocketServer({
+    server: loopbackServer,
+    handleProtocols: (protocols) => (protocols.has("binary") ? "binary" : false),
+  });
   loopbackWs.on("connection", (ws, req) => {
     observedWsPath = req.url ?? "";
+    observedWsProtocol = ws.protocol;
     ws.on("message", (data, isBinary) => {
       ws.send(`loopback-echo:${Buffer.from(data as Buffer).toString("utf8")}`, { binary: isBinary });
     });
@@ -753,6 +758,85 @@ for (const computerStream of [false, true]) test(`GatewayRelayClient ${computerS
     assert.equal(notModifiedRpcRes.statusCode, 304);
     assert.equal(notModifiedRpcRes.bodyBase64, "");
     assert.equal(notModifiedRpcRes.headers.etag, 'W/"e2ee-test-etag"');
+
+    // E2EE VNC 子协议透传（["binary"]）+ !opened 收到 close 优雅收口（不报 1008 e2ee_ws_open_expected）
+    if (computerStream) {
+      const vncNonceBytes = new Uint8Array(randomBytes(16));
+      const vncNonce = toBase64Url(vncNonceBytes);
+      const vncKeys = await webCryptoDeriveKeyBlock({
+        ikm,
+        salt: vncNonceBytes,
+        info: `${RELAY_E2EE_PROTOCOL_TAG}|ws-keys|${gatewayId}|${session.sessionId}`,
+      });
+      const encryptVncC2g = async (seq: number, payload: Record<string, unknown>) => {
+        const aad = buildEnvelopeAad({ kind: "ws-c2g", gatewayId, sessionId: session.sessionId, streamNonce: vncNonce, seq });
+        const cipher = new Uint8Array(await subtle.encrypt(
+          { name: "AES-GCM", iv: buildIv(vncKeys.c2gIvSalt, seq), additionalData: aad },
+          vncKeys.c2gKey,
+          new TextEncoder().encode(JSON.stringify(payload)),
+        ));
+        return Buffer.from(JSON.stringify({ seq, ciphertextBase64: Buffer.from(cipher).toString("base64") }), "utf8").toString("base64");
+      };
+      observedWsProtocol = "";
+      gatewaySocket!.send(JSON.stringify({
+        version: GATEWAY_RELAY_PROTOCOL_VERSION,
+        type: "stream-open",
+        streamId: "stream-e2ee-vnc-1",
+        payload: { path: `/e2ee/ws?sessionId=${session.sessionId}&streamNonce=${vncNonce}`, headers: {} },
+      }));
+      gatewaySocket!.send(JSON.stringify({
+        version: GATEWAY_RELAY_PROTOCOL_VERSION,
+        type: "stream-data",
+        streamId: "stream-e2ee-vnc-1",
+        payload: {
+          binary: false,
+          dataBase64: await encryptVncC2g(1, {
+            type: "open",
+            path: "/computer-use/sessions/task-e2ee/vnc",
+            headers: { "sec-websocket-protocol": "binary" },
+            protocols: ["binary"],
+          }),
+        },
+      }));
+      const vncReady = await nextStreamFrame();
+      assert.equal(vncReady.type, "stream-data");
+      assert.equal(observedWsPath, "/computer-use/sessions/task-e2ee/vnc");
+      assert.equal(observedWsProtocol, "binary");
+
+      // 客户端在 !opened 态发送 close 帧 -> 优雅关闭，不得返回 1008 e2ee_ws_open_expected
+      const earlyNonceBytes = new Uint8Array(randomBytes(16));
+      const earlyNonce = toBase64Url(earlyNonceBytes);
+      const earlyKeys = await webCryptoDeriveKeyBlock({
+        ikm,
+        salt: earlyNonceBytes,
+        info: `${RELAY_E2EE_PROTOCOL_TAG}|ws-keys|${gatewayId}|${session.sessionId}`,
+      });
+      const earlyAad = buildEnvelopeAad({ kind: "ws-c2g", gatewayId, sessionId: session.sessionId, streamNonce: earlyNonce, seq: 1 });
+      const earlyCipher = new Uint8Array(await subtle.encrypt(
+        { name: "AES-GCM", iv: buildIv(earlyKeys.c2gIvSalt, 1), additionalData: earlyAad },
+        earlyKeys.c2gKey,
+        new TextEncoder().encode(JSON.stringify({ type: "close", code: 1000, reason: "cancelled_before_open" })),
+      ));
+      gatewaySocket!.send(JSON.stringify({
+        version: GATEWAY_RELAY_PROTOCOL_VERSION,
+        type: "stream-open",
+        streamId: "stream-e2ee-early-close",
+        payload: { path: `/e2ee/ws?sessionId=${session.sessionId}&streamNonce=${earlyNonce}`, headers: {} },
+      }));
+      gatewaySocket!.send(JSON.stringify({
+        version: GATEWAY_RELAY_PROTOCOL_VERSION,
+        type: "stream-data",
+        streamId: "stream-e2ee-early-close",
+        payload: {
+          binary: false,
+          dataBase64: Buffer.from(JSON.stringify({ seq: 1, ciphertextBase64: Buffer.from(earlyCipher).toString("base64") }), "utf8").toString("base64"),
+        },
+      }));
+      const earlyCloseFrame = await nextStreamFrame();
+      assert.equal(earlyCloseFrame.type, "stream-close");
+      assert.equal(earlyCloseFrame.streamId, "stream-e2ee-early-close");
+      assert.deepEqual(earlyCloseFrame.payload, { code: 1000, reason: "cancelled_before_open" });
+    }
   } finally {
     await client.stop();
     await new Promise<void>((resolve) => relayServer.close(() => resolve()));

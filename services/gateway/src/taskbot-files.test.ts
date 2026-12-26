@@ -491,14 +491,14 @@ test("拒绝其他会话、隐藏文件、目录枚举、登记本、路径穿�
   h.sessions.set("ordinary", { provider: "antigravity", providerSessionId: "convOther" } as RemoteSession);
   await fs.writeFile(path.join(h.root, "a.html"), "ok");
   await fs.writeFile(h.registry, '{"version":1,"entries":[]}');
-  await check(await h.resolve(path.dirname(h.root)));
+  await check(await h.resolve(path.dirname(h.root)), "taskbot_sensitive_path_forbidden");
   await check(await h.resolve(h.root + "/../convA/a.html"));
   await check(await h.resolve("file://" + h.root + "/%2e%2e/convA/a.html"));
   for (const id of ["convOther", "random", "convB"]) {
-    await check(await h.resolve(path.join(h.root, "..", id, "a.html")));
+    await check(await h.resolve(path.join(h.root, "..", id, "a.html")), "taskbot_sensitive_path_forbidden");
     await check(await h.read("__session_artifacts__/default/" + id + "/a.html"));
   }
-  await check(await h.resolve(path.join(h.root, "a.html"), "repo-dev"));
+  await check(await h.resolve(path.join(h.root, "a.html"), "repo-dev"), "taskbot_sensitive_path_forbidden");
   await check(await h.read(h.virtual + "a.html", "/download", "repo-dev"));
   for (const sub of [".system_generated/logs/transcript.jsonl", ".tempmediaStorage/a", ".user_uploaded/a", "dir/.env"]) {
     await check(await h.resolve(path.join(h.root, sub)), "taskbot_file_forbidden");
@@ -608,4 +608,96 @@ test("未绑定智能体仅允许本机专属托管产物，拒绝跨助手、.g
   await fs.rename(dir, dir + "-saved");
   await fs.symlink(outsideRoot, dir, "dir");
   assert.equal((await read("report.md")).status, 403);
+});
+
+test("智能体单聊 builtinReadonlyRoots 打通 /tmp 与 AGY brain 只读解析预览下载，并严守防线", async t => {
+  const { store, allowedRoot, outsideRoot } = await createHarness(t);
+  const botId = "solo-analyst";
+  const dataDir = path.dirname(outsideRoot);
+  const tmpRoot = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-taskbot-tmp-")));
+  t.after(() => fs.rm(tmpRoot, { recursive: true, force: true }));
+  const brainDir = path.join(dataDir, "antigravity-profiles", "acct-rb", ".gemini", "antigravity-cli", "brain");
+  const convDir = path.join(brainDir, "conv-rb");
+  await fs.mkdir(convDir, { recursive: true });
+  const brainDoc = path.join(convDir, "notes.md");
+  const brainEnv = path.join(convDir, ".env");
+  const brainHtml = path.join(convDir, "report.html");
+  const tmpDoc = path.join(tmpRoot, "tmp-preview.txt");
+  const tmpCred = path.join(tmpRoot, "providers.json");
+  const tmpLink = path.join(tmpRoot, "evil-link.txt");
+  await fs.writeFile(brainDoc, "# AGY 笔记\n内容");
+  await fs.writeFile(brainEnv, "TOKEN=1");
+  await fs.writeFile(brainHtml, "<script>alert(1)</script>");
+  await fs.writeFile(tmpDoc, "hello tmp");
+  await fs.writeFile(tmpCred, "{}");
+  await fs.symlink(tmpCred, tmpLink);
+  const outerGemini = path.join(dataDir, "antigravity-profiles", "acct-rb", ".gemini", "antigravity-cli", "settings.json");
+  await fs.writeFile(outerGemini, "{}");
+
+  const builtinReadonlyRoots = [tmpRoot, brainDir];
+  const service = new TaskBotService({ store, sessions: createNoSessionManager() });
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    const handled = await handleTaskBotFileRoute({
+      method: req.method ?? "GET",
+      pathname: url.pathname,
+      searchParams: url.searchParams,
+      authorized: req.headers.authorization === "Bearer bot-token",
+      req,
+      res,
+      service,
+      allowedFilesystemRoots: [allowedRoot],
+      builtinReadonlyRoots,
+      dataDir,
+    });
+    if (!handled) {
+      res.statusCode = 404;
+      res.end("not found");
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === "object");
+  const base = `http://127.0.0.1:${addr.port}/taskbots/${botId}/workspace-files`;
+  const get = (suffix: string) => fetch(`${base}/${suffix}`, { headers: { Authorization: "Bearer bot-token" } });
+
+  // 1) AGY brain 文档可直接 resolve -> content -> download（含行号）
+  const rBrain = await get(`resolve?href=${encodeURIComponent("file://" + brainDoc + "#L2")}`);
+  assert.equal(rBrain.status, 200);
+  const { file: brainFile } = await rBrain.json() as { file: { scope: string; relativePath: string; line: number; absolutePath?: string } };
+  assert.equal(brainFile.scope, "home");
+  assert.equal(brainFile.line, 2);
+  assert.equal(brainFile.absolutePath, undefined);
+  assert.match(brainFile.relativePath, /^__builtin_readonly__\/[a-f0-9]{16}\/conv-rb\/notes\.md$/);
+  const cBrain = await get(`content?scope=home&path=${encodeURIComponent(brainFile.relativePath)}`);
+  assert.equal(cBrain.status, 200);
+  assert.equal(await cBrain.text(), "# AGY 笔记\n内容");
+  assert.equal(cBrain.headers.get("x-content-type-options"), "nosniff");
+
+  // 2) /tmp 普通文件可直接 resolve + content
+  const rTmp = await get(`resolve?href=${encodeURIComponent(tmpDoc)}`);
+  assert.equal(rTmp.status, 200);
+  const { file: tmpFile } = await rTmp.json() as { file: { relativePath: string } };
+  const cTmp = await get(`content?scope=home&path=${encodeURIComponent(tmpFile.relativePath)}`);
+  assert.equal(cTmp.status, 200);
+  assert.equal(await cTmp.text(), "hello tmp");
+
+  // 3) HTML 下载强制 sandbox CSP + nosniff + attachment
+  const rHtml = await get(`resolve?href=${encodeURIComponent("file://" + brainHtml)}`);
+  assert.equal(rHtml.status, 200);
+  const { file: htmlFile } = await rHtml.json() as { file: { relativePath: string } };
+  const dHtml = await get(`download?scope=home&path=${encodeURIComponent(htmlFile.relativePath)}&inline=1`);
+  assert.equal(dHtml.status, 200);
+  assert.equal(dHtml.headers.get("content-security-policy"), "sandbox");
+  assert.equal(dHtml.headers.get("x-content-type-options"), "nosniff");
+  assert.match(dHtml.headers.get("content-disposition") ?? "", /^attachment;/);
+
+  // 4) 敏感文件、.gemini 外层、符号链接、目录列表与 workspace 作用域越权全部 403
+  for (const blocked of [brainEnv, tmpCred, tmpLink, outerGemini]) {
+    const res = await get(`resolve?href=${encodeURIComponent("file://" + blocked)}`);
+    assert.equal(res.status, 403, blocked);
+  }
+  assert.equal((await get(`content?scope=workspace&path=${encodeURIComponent(tmpFile.relativePath)}`)).status, 403);
+  assert.equal((await fetch(`${base}?scope=home&path=__builtin_readonly__`, { headers: { Authorization: "Bearer bot-token" } })).status, 403);
 });

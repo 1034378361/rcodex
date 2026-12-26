@@ -28,6 +28,10 @@ import {
 import type { PluginWidgetSize } from "@/lib/plugins-api"
 
 interface PluginPetMenuProps {
+  character: string
+  characters: [string, { label: string }][]
+  savingCharacter: boolean
+  onCharacterChange: (value: string) => void
   title: string
   summary: string
   size: PluginWidgetSize
@@ -63,6 +67,7 @@ function PetSizeRadioItems(props: {
 }
 
 export function PluginPetDropdownMenuContent({
+  character, characters, savingCharacter, onCharacterChange,
   title,
   summary,
   size,
@@ -93,6 +98,21 @@ export function PluginPetDropdownMenuContent({
           onSizeChange={onSizeChange}
         />
       </DropdownMenuGroup>
+      {characters.length > 1 && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>角色</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={character} onValueChange={onCharacterChange}>
+              {characters.map(([id, item]) => (
+                <DropdownMenuRadioItem key={id} value={id} disabled={savingCharacter} closeOnClick>
+                  {item.label}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuGroup>
+        </>
+      )}
       <DropdownMenuSeparator />
       <DropdownMenuGroup>
         <DropdownMenuCheckboxItem
@@ -127,6 +147,7 @@ export function PluginPetDropdownMenuContent({
 }
 
 export function PluginPetContextMenuContent({
+  character, characters, savingCharacter, onCharacterChange,
   title,
   summary,
   size,
@@ -157,6 +178,21 @@ export function PluginPetContextMenuContent({
           onSizeChange={onSizeChange}
         />
       </ContextMenuGroup>
+      {characters.length > 1 && (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuGroup>
+            <ContextMenuLabel>角色</ContextMenuLabel>
+            <ContextMenuRadioGroup value={character} onValueChange={onCharacterChange}>
+              {characters.map(([id, item]) => (
+                <ContextMenuRadioItem key={id} value={id} disabled={savingCharacter} closeOnClick>
+                  {item.label}
+                </ContextMenuRadioItem>
+              ))}
+            </ContextMenuRadioGroup>
+          </ContextMenuGroup>
+        </>
+      )}
       <ContextMenuSeparator />
       <ContextMenuGroup>
         <ContextMenuCheckboxItem

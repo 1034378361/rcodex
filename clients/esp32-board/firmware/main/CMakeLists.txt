@@ -5,6 +5,7 @@ idf_component_register(
         "board_settings.c"
         "board_power.c"
         "board_ui.c"
+        "board_ui_fx.c"
         "board_ui_pixel.c"
         "board_ui_pages.c"
         "board_provisioning.c"

@@ -22,7 +22,7 @@ import {
   extractApprovalEventFromServerMessage,
 } from "./botgroup/botgroup-live.js";
 import { BotGroupStore } from "./botgroup/botgroup-store.js";
-import type { BotGroupLiveMemberActivity } from "./botgroup/botgroup-types.js";
+import { BotGroupValidationError, type BotGroupLiveMemberActivity } from "./botgroup/botgroup-types.js";
 import type { StartSessionRequest } from "./codex-session-manager.js";
 import type { ServerMessage } from "./protocol.js";
 import type { RemoteSession } from "./session.js";
@@ -241,7 +241,7 @@ test("BotGroupService 群聊跨群与全局并发设置支持持久化、热更�
       (error: unknown) => (error as { code?: string }).code === "botgroup_invalid_concurrency",
     );
     await assert.rejects(
-      env.service.updateGlobalSettings({ maxGlobalConcurrency: 33 }),
+      env.service.updateGlobalSettings({ maxGlobalConcurrency: 65 }),
       (error: unknown) => (error as { code?: string }).code === "botgroup_invalid_concurrency",
     );
     await assert.rejects(
@@ -1034,7 +1034,8 @@ test("BotGroupService.listGroups 消除跨群与跨成员 N+1 读取并保持成
     const view3 = views.find((v) => v.id === g3.id);
     assert.ok(view1 && view2 && view3);
     assert.deepEqual(view1.members.map((m) => m.botId), ["lead-shared", "dev-shared", "ops-shared"]);
-    assert.ok(view1.diversityHint, "同模型 Lead/Dev 应保留 diversityHint");
+    assert.equal(view1.diversityHint, undefined, "含异构模型可改文件成员时不应误报 diversityHint");
+    assert.ok(view2.diversityHint, "群负责人与全部可用可改文件成员同模型时应保留 diversityHint");
     assert.equal(view2.members[2]?.available, false);
     assert.equal(view2.members[2]?.unavailableReason, "关联的智能体已被删除");
     assert.equal(view3.members.length, 2);
@@ -2571,139 +2572,259 @@ test("enforced 模式并发竞态：隐式 matchedAskSeq 进锁前已被核销�
   await service.waitForIdle();
 });
 
-test("enforced 汇总轮撞上 botgroup_ledger_full 时降级保正文不吞回复，且不发出 synthesis_failed", async (t) => {
-  const { BOTGROUP_LEDGER_MAX_TASK_INTENTS } = await import("./botgroup/botgroup-task-ledger.js");
-  let turnCount = 0;
+test("PATROL-68：断连/重启中断后输入「继续」自动接续、连点幂等不重复派单，失效编号安全开新波次", async (t) => {
+  let releaseTurn = () => {};
+  let notifyTurnStarted = () => {};
+  const turnStarted = new Promise<void>((resolve) => {
+    notifyTurnStarted = resolve;
+  });
+  let holdTurn = false;
   const env = await setupEnv(async () => {
-    turnCount += 1;
-    if (turnCount <= 2) return `分支分析完成 #${turnCount}。`;
-    // 第 3 次是 Lead 汇总轮：在返回前把台账填满到硬上限（全部不可压缩在途意图），触发 recordDispatchIntentsAtomic 报 botgroup_ledger_full
-    const ledger = env.service.ledger(groupId);
-    const task = Object.values((await ledger.read()).tasks)[0]!;
-    const activeWave = task.intents[0]!.waveKey;
-    await ledger.update(task.identity.taskId, undefined, (rec) => {
-      while (rec.intents.length < BOTGROUP_LEDGER_MAX_TASK_INTENTS) {
-        rec.intents.push({
-          intentId: `pad-${rec.intents.length}`,
-          waveKey: activeWave,
-          sourceTurnId: "pad",
-          targetBotId: "qa-gemini",
-          hop: 1,
-          delivery: "queue",
-          status: "dispatched",
-          createdAt: rec.createdAt,
-          updatedAt: rec.updatedAt,
-        });
-      }
-    });
-    return [
-      "已完成 M1 退出门禁终审汇总收口：代码与架构门禁正式 PASS，报告已落盘。",
-      "```botgroup-action",
-      JSON.stringify({ action: "delegate", handoffs: [{ to: "@qa", task: "请执行 M1 真库端到端验收" }] }),
-      "```",
-    ].join("\n");
+    if (holdTurn) {
+      notifyTurnStarted();
+      await new Promise<void>((resolve) => {
+        releaseTurn = resolve;
+      });
+    }
+    return "续跑完成";
   });
   t.after(env.cleanup);
-  const { service } = env;
+  const { service, botGroupStore: store } = env;
   const g = await service.createGroup({
-    name: "台账满保正文测试",
+    name: "断连恢复续跑群",
     workspacePath: env.repoDir,
-    orchestration: { taskIsolationMode: "enforced", autonomousEnabled: true },
-    members: [
-      { botId: "lead-claude", role: "lead", handle: "lead" },
-      { botId: "qa-gemini", role: "reviewer", handle: "qa" },
-    ],
+    orchestration: { taskIsolationMode: "enforced" },
+    members: [{ botId: "lead-claude", role: "lead", handle: "lead" }],
   });
-  const groupId = g.id;
-  await service.sendGroupMessage(g.id, { content: "@lead @qa 并行分析并汇总交棒" });
+  const ledger = service.ledger(g.id);
+  await ledger.recoverGroup();
+
+  // 1. 构造网关重启后被标记为 interrupted_by_restart 的未完成任务
+  const root = await store.appendMessage(g.id, {
+    senderType: "user",
+    senderName: "管理员",
+    kind: "chat",
+    content: "排查后端缺陷",
+  });
+  const task = await ledger.createTask(
+    { groupId: g.id, origin: "human", taskId: `${g.id}:${root.seq}`, rootSeq: root.seq },
+    ["lead-claude"],
+    root.id,
+    "lead-claude",
+  );
+  await service.initializeLedger(g.id);
+  const afterRecover = await ledger.getTask(task.identity.taskId);
+  assert.equal(afterRecover?.status, "interrupted_by_restart");
+
+  // 2. 仅回复「继续」（不带 #编号），应自动锁定被中断任务并开始续跑；
+  //    在途执行期间连点两次「继续」，应触发幂等保护不重复派单也不抛 503
+  holdTurn = true;
+  const firstContinue = await service.sendGroupMessage(g.id, { content: "继续" });
+  assert.equal(firstContinue.routedBotIds.length, 1);
+  await turnStarted;
+
+  const dup1 = await service.sendGroupMessage(g.id, { content: "继续" });
+  const dup2 = await service.sendGroupMessage(g.id, { content: `继续推进 #${root.seq}` });
+  assert.deepEqual(dup1.routedBotIds, []);
+  assert.deepEqual(dup2.routedBotIds, []);
+  assert.equal(dup1.routeReason, "continue_idempotent");
+  assert.equal(dup2.routeReason, "continue_idempotent");
+
+  // 放行执行直至闭环完成，验证全程仅派发 1 次，无重复波次
+  holdTurn = false;
+  releaseTurn();
   await service.waitForIdle();
+  assert.equal(env.sessions.calls.length, 1);
+  const settled = await ledger.getTask(task.identity.taskId);
+  assert.equal(settled?.status, "completed");
 
-  const { messages } = await service.getTimeline(g.id);
-  const synthesisMsg = messages.find((m) => m.senderBotId === "lead-claude" && m.meta?.synthesis === true);
-  assert.ok(synthesisMsg, "汇总正文必须完整落盘发到群聊，不能被 botgroup_ledger_full 吞掉");
-  assert.match(synthesisMsg.content, /M1 退出门禁终审汇总收口/);
-  assert.match(synthesisMsg.content, /任务台账容量已满/);
-  assert.equal(synthesisMsg.meta?.dispatchPausedReason, "botgroup_ledger_full");
-  assert.equal(synthesisMsg.meta?.handoffs, undefined);
-  assert.equal(messages.some((m) => m.meta?.failureReason === "synthesis_failed"), false);
-
-  // 状态机核验：任务必须置 needs_attention（attentionReason="botgroup_ledger_full"），汇总波次已 settled，不误标 completed
-  const afterTask = Object.values((await service.ledger(g.id).read()).tasks)[0]!;
-  assert.equal(afterTask.status, "needs_attention");
-  assert.equal(afterTask.attentionReason, "botgroup_ledger_full");
-  const afterWave = Object.values(afterTask.waves)[0]!;
-  assert.equal(afterWave.synthesisState, "settled");
-  assert.equal(afterWave.synthesisResultSeq, synthesisMsg.seq);
-  const synIntent = afterTask.intents.find((i) => i.intentId === afterWave.synthesisIntentId);
-  assert.equal(synIntent?.status, "completed");
+  // 3. 对已终态任务再发「继续推进 #旧编号」，应给清晰中文提示并安全开启新波次完成闭环
+  await service.sendGroupMessage(g.id, { content: `继续推进 #${root.seq}` });
+  await service.waitForIdle();
+  assert.equal(env.sessions.calls.length, 2);
+  const msgs = (await store.queryMessages(g.id, { limit: 30 })).messages;
+  assert.ok(
+    msgs.some((m) => m.senderType === "system" && m.content.includes(`原任务 #${root.seq}已完成`) && m.content.includes("开启新波次")),
+    "应提示原任务已完成并开启新波次",
+  );
+  const allTasks = Object.values((await ledger.read()).tasks);
+  assert.equal(allTasks.length, 2);
+  assert.ok(allTasks.every((item) => item.status === "completed"));
 });
 
-test("enforced 汇总轮在无其他在途意图且台账逼近字节/结果上限时，保正文、置 needs_attention 且零幽灵 synthesis_failed", async (t) => {
-  const { BOTGROUP_LEDGER_MAX_BYTES, BOTGROUP_LEDGER_MAX_RESULT_SEQS } = await import("./botgroup/botgroup-task-ledger.js");
-  // 验证两种极限余量：
-  // 1) 余量 900B：recordDispatchIntentsAtomic(reserve=true) 触发 botgroup_ledger_full，post-append 落账成功置 needs_attention；
-  // 2) 余量 20B：post-append 落账写入 evidence 时再次触发 botgroup_ledger_full，仍安全收口且零幽灵 synthesis_failed。
-  for (const headroomBytes of [900, 20]) {
-    let turnCount = 0;
-    const env = await setupEnv(async () => {
-      turnCount += 1;
-      if (turnCount <= 2) return `并行分支结论 #${turnCount}。`;
-      const ledger = env.service.ledger(groupId);
-      const padTaskId = `${groupId}:99` as const;
-      await ledger.createTask({ groupId, rootSeq: 99, taskId: padTaskId, origin: "human" }, ["qa-gemini"], "pad-root");
-      const currentTask = (await ledger.read()).tasks[`${groupId}:1`]!;
-      await ledger.update(currentTask.identity.taskId, undefined, (rec, file) => {
-        let nextSeq = 1000;
-        while (rec.resultMessageSeqs.length < BOTGROUP_LEDGER_MAX_RESULT_SEQS) {
-          rec.resultMessageSeqs.push(nextSeq++);
-        }
-        const padTask = file.tasks[padTaskId]!;
-        padTask.status = "completed";
-        for (const intent of padTask.intents) intent.status = "completed";
-        padTask.attentionReason = "";
-        const baseBytes = Buffer.byteLength(JSON.stringify(file));
-        const padChars = Math.max(0, BOTGROUP_LEDGER_MAX_BYTES - baseBytes - headroomBytes);
-        padTask.attentionReason = "x".repeat(padChars);
-      });
-      return [
-        "已完成双分支终审汇总，报告已落盘。",
-        "```botgroup-action",
-        JSON.stringify({ action: "delegate", handoffs: [{ to: "@qa", task: "继续下一阶段验证" }] }),
-        "```",
-      ].join("\n");
-    });
-    t.after(env.cleanup);
-    const { service } = env;
-    const g = await service.createGroup({
-      name: `台账字节极限保正文-${headroomBytes}`,
-      workspacePath: env.repoDir,
-      orchestration: { taskIsolationMode: "enforced", autonomousEnabled: true },
-      members: [
-        { botId: "lead-claude", role: "lead", handle: "lead" },
-        { botId: "qa-gemini", role: "reviewer", handle: "qa" },
-      ],
-    });
-    const groupId = g.id;
-    await service.sendGroupMessage(g.id, { content: "@lead @qa 并行分析并汇总交棒" });
-    await service.waitForIdle();
+test("PATROL-41：停摆态三通道同步、三级互斥、POST /resume 幂等/409/400 与顺延硬上限防死循环", async (t) => {
+  let holdTurn = false;
+  let releaseTurn = () => {};
+  let notifyTurnStarted = () => {};
+  let turnStarted = new Promise<void>((r) => { notifyTurnStarted = r; });
 
-    const { messages } = await service.getTimeline(g.id);
-    const synthesisMsg = messages.find((m) => m.senderBotId === "lead-claude" && m.meta?.synthesis === true);
-    assert.ok(synthesisMsg, `余量 ${headroomBytes}B 时汇总正文仍必须完整落盘广播`);
-    assert.match(synthesisMsg.content, /已完成双分支终审汇总/);
-    assert.match(synthesisMsg.content, /任务台账容量已满/);
-    assert.equal(synthesisMsg.meta?.dispatchPausedReason, "botgroup_ledger_full");
-    assert.equal(synthesisMsg.meta?.handoffs, undefined);
-    // 严禁落入外层 catch 追加矛盾的幽灵 synthesis_failed 系统卡片
-    assert.equal(messages.some((m) => m.meta?.failureReason === "synthesis_failed"), false);
-    const afterTask = (await service.ledger(g.id).read()).tasks[`${g.id}:1`]!;
-    // 严禁被误结算为 completed
-    assert.notEqual(afterTask.status, "completed");
-    if (headroomBytes === 900) {
-      assert.equal(afterTask.status, "needs_attention");
-      assert.equal(afterTask.attentionReason, "botgroup_ledger_full");
-      const afterWave = Object.values(afterTask.waves)[0]!;
-      assert.equal(afterWave.synthesisState, "settled");
+  const env = await setupEnv(async () => {
+    if (holdTurn) {
+      notifyTurnStarted();
+      await new Promise<void>((resolve) => {
+        releaseTurn = resolve;
+      });
     }
+    return "已继续完成";
+  });
+  t.after(env.cleanup);
+  const { service, botGroupStore: store } = env;
+
+  const g = await service.createGroup({
+    name: "停摆状态卡测试群",
+    workspacePath: env.repoDir,
+    orchestration: { taskIsolationMode: "enforced" },
+    members: [{ botId: "lead-claude", role: "lead", handle: "lead" }],
+  });
+
+  const pauseEvents: Array<unknown> = [];
+  const unsub = service.subscribe(g.id, (ev) => {
+    if (ev.type === "pause_updated") pauseEvents.push(ev.payload);
+  });
+  t.after(unsub);
+
+  const postResume = (body: Record<string, unknown> = {}) => handleBotGroupRoute({
+    method: "POST",
+    pathname: `/botgroups/${g.id}/resume`,
+    authorized: true,
+    searchParams: new URLSearchParams(),
+    readBody: async () => body,
+  }, service);
+
+  // 1. 重启恢复自动写入 interrupted_recovery 停摆态并广播 pause_updated
+  const ledger = service.ledger(g.id);
+  await ledger.recoverGroup();
+  const root = await store.appendMessage(g.id, {
+    senderType: "user",
+    senderName: "管理员",
+    kind: "chat",
+    content: "执行多步排查",
+  });
+  await ledger.createTask(
+    { groupId: g.id, origin: "human", taskId: `${g.id}:${root.seq}`, rootSeq: root.seq },
+    ["lead-claude"],
+    root.id,
+    "lead-claude",
+  );
+  await service.initializeLedger(g.id);
+
+  const viewAfterRecover = await service.getGroup(g.id);
+  const initialPause = viewAfterRecover?.stats.pauseState;
+  assert.ok(initialPause, "重启恢复后 stats.pauseState 必须存在");
+  assert.equal(initialPause?.reason, "interrupted_recovery");
+  assert.equal(initialPause?.taskRootSeq, root.seq);
+  assert.equal(initialPause?.canContinue, true);
+  assert.ok(pauseEvents.some((p) => (p as { pauseState?: { reason?: string } }).pauseState?.reason === "interrupted_recovery"));
+
+  // 2. 三级互斥：存在 pendingAsk 时，服务端 buildPublicView 不得透出 pauseState
+  const askMsg = await store.appendMessage(g.id, {
+    senderType: "bot",
+    senderBotId: "lead-claude",
+    senderName: "Lead",
+    kind: "chat",
+    content: "请选择方案",
+    meta: { askUser: true, askUserStatus: "pending", askUserQuestion: "请选择方案" },
+  });
+  const viewWithAsk = await service.getGroup(g.id);
+  assert.equal(viewWithAsk?.stats.pendingAskCount, 1);
+  assert.equal(Object.hasOwn(viewWithAsk!.stats, "pauseState"), true, "stats 必须始终显式携带 pauseState 键");
+  assert.equal(viewWithAsk?.stats.pauseState, null, "存在 pendingAsk 时三级互斥输出 pauseState: null");
+  const resumeBlockedByAsk = await postResume({ pauseId: initialPause!.id });
+  assert.equal(resumeBlockedByAsk?.status, 400);
+  assert.equal((resumeBlockedByAsk?.body as { error?: string }).error, "botgroup_resume_not_allowed");
+  await service.dismissAskUser(g.id, askMsg.seq);
+  const viewAfterDismiss = await service.getGroup(g.id);
+  assert.equal(viewAfterDismiss?.stats.pauseState?.id, initialPause?.id, "待拍板消除后应恢复展示停摆态");
+
+  // 3. 并发双击 POST /resume：只有 1 个成功返回 200，另一个立即被 resumingGroupIds 互斥锁拦截返 409
+  holdTurn = true;
+  turnStarted = new Promise<void>((r) => { notifyTurnStarted = r; });
+  const [r1, r2] = await Promise.all([
+    postResume({ pauseId: initialPause!.id }),
+    postResume({ pauseId: initialPause!.id }),
+  ]);
+  const statuses = [r1?.status, r2?.status].sort();
+  assert.deepEqual(statuses, [200, 409], "并发双击 /resume 必须 1 成功 1 拦截 409");
+  const okRes = r1?.status === 200 ? r1 : r2;
+  const conflictRes = r1?.status === 409 ? r1 : r2;
+  assert.equal((okRes?.body as { resumed?: boolean; pauseState?: unknown }).resumed, true);
+  assert.equal((okRes?.body as { pauseState?: unknown }).pauseState, null);
+  assert.equal((conflictRes?.body as { error?: string }).error, "botgroup_already_running");
+  await turnStarted;
+
+  const busyResume = await postResume({ pauseId: initialPause!.id });
+  assert.equal(busyResume?.status, 409);
+  assert.equal((busyResume?.body as { error?: string }).error, "botgroup_already_running");
+
+  holdTurn = false;
+  releaseTurn();
+  await service.waitForIdle();
+
+  // 4. 已核销的 pauseId 再次调用 /resume 幂等返回 200 alreadyResumed
+  const idempotentResume = await postResume({ pauseId: initialPause!.id });
+  assert.equal(idempotentResume?.status, 200);
+  assert.equal((idempotentResume?.body as { alreadyResumed?: boolean }).alreadyResumed, true);
+
+  // 5. all_passed 停摆态返回 400 botgroup_resume_not_allowed
+  await store.setPauseState(g.id, {
+    id: "pause_999_all_passed",
+    reason: "all_passed",
+    summary: "当前成员均已跳过本轮，请 @指定成员 或补充具体说明后继续",
+    canContinue: false,
+    pausedAt: new Date().toISOString(),
+  });
+  const blockedAllPassed = await postResume({ pauseId: "pause_999_all_passed" });
+  assert.equal(blockedAllPassed?.status, 400);
+  assert.equal((blockedAllPassed?.body as { error?: string }).error, "botgroup_resume_not_allowed");
+
+  // 6. hop_limit 达最大顺延次数（3 次）时返回 400 防真死循环
+  await store.setPauseState(g.id, {
+    id: "pause_1000_hop_limit",
+    reason: "hop_limit",
+    summary: "已达连续顺延上限",
+    extensionCount: 3,
+    canContinue: true,
+    pausedAt: new Date().toISOString(),
+  });
+  const blockedLimit = await postResume({ pauseId: "pause_1000_hop_limit" });
+  assert.equal(blockedLimit?.status, 400);
+  assert.equal((blockedLimit?.body as { error?: string }).error, "botgroup_resume_not_allowed");
+
+  // 7. sendGroupMessage 抛错时必须保留原 pauseState 且不消耗顺延配额，允许用户重试恢复
+  await store.setPauseState(g.id, {
+    id: "pause_1001_hop_limit",
+    reason: "hop_limit",
+    summary: "本轮协作已达自动推进上限",
+    extensionCount: 2,
+    canContinue: true,
+    pausedAt: new Date().toISOString(),
+  });
+  const origSend = service.sendGroupMessage.bind(service);
+  let failOnce = true;
+  (service as unknown as { sendGroupMessage: typeof service.sendGroupMessage }).sendGroupMessage = (async (...args: Parameters<typeof service.sendGroupMessage>) => {
+    if (failOnce) {
+      failOnce = false;
+      throw new BotGroupValidationError("模拟短暂异常", "botgroup_ledger_unavailable", 503);
+    }
+    return origSend(...args);
+  }) as typeof service.sendGroupMessage;
+  try {
+    const failedResume = await postResume({ pauseId: "pause_1001_hop_limit" });
+    assert.equal(failedResume?.status, 503);
+    const afterFailView = await service.getGroup(g.id);
+    assert.equal(afterFailView?.stats.pauseState?.id, "pause_1001_hop_limit", "失败时必须保留原 pauseState 供重试");
+
+    const retryResume = await postResume({ pauseId: "pause_1001_hop_limit" });
+    assert.equal(retryResume?.status, 200);
+    assert.equal((retryResume?.body as { resumed?: boolean }).resumed, true);
+    await service.waitForIdle();
+  } finally {
+    (service as unknown as { sendGroupMessage: typeof service.sendGroupMessage }).sendGroupMessage = origSend;
   }
+
+  // 8. resetGroupContext 自动清空 pauseState，stats 显式输出 pauseState: null
+  await service.resetGroupContext(g.id);
+  const viewAfterReset = await service.getGroup(g.id);
+  assert.equal(Object.hasOwn(viewAfterReset!.stats, "pauseState"), true);
+  assert.equal(viewAfterReset?.stats.pauseState, null);
 });

@@ -1,0 +1,4 @@
+*
+!dist/vm-agent-runtime/rcodex-guest.cjs
+!docker/sandbox-browser/
+!docker/sandbox-browser/**

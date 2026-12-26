@@ -112,7 +112,9 @@ export function loadBuiltinTemplateCatalog(
       category: normalized.category,
       tags: normalized.tags,
       avatar: normalized.avatar,
-      recommendedRole: normalized.recommendedRole,
+      ...(normalized.defaultIsLead !== undefined ? { defaultIsLead: normalized.defaultIsLead } : {}),
+      ...(normalized.defaultCanWriteFiles !== undefined ? { defaultCanWriteFiles: normalized.defaultCanWriteFiles } : {}),
+      ...(normalized.defaultCapabilities !== undefined ? { defaultCapabilities: normalized.defaultCapabilities } : {}),
       defaultHandle: normalized.defaultHandle,
       defaultFocus: normalized.defaultFocus,
       executionMode: normalized.executionMode,
@@ -154,7 +156,24 @@ export function loadBuiltinTemplateCatalog(
         memberKey: rec.memberKey ?? baseRole.defaultHandle,
         roleTemplateId: baseRole.id,
         name: rec.name ?? baseRole.name,
-        role: rec.role ?? baseRole.recommendedRole,
+        ...(rec.isLead !== undefined
+          ? { isLead: rec.isLead }
+          : rec.role !== undefined
+            ? { role: rec.role }
+            : baseRole.defaultIsLead !== undefined
+              ? { isLead: baseRole.defaultIsLead }
+              : { isLead: false }),
+        ...(rec.capabilities !== undefined
+          ? { capabilities: rec.capabilities }
+          : rec.canWriteFiles !== undefined
+            ? { canWriteFiles: rec.canWriteFiles }
+            : rec.role !== undefined
+              ? {}
+              : baseRole.defaultCapabilities !== undefined
+                ? { capabilities: baseRole.defaultCapabilities }
+                : baseRole.defaultCanWriteFiles !== undefined
+                  ? { canWriteFiles: baseRole.defaultCanWriteFiles }
+                  : {}),
         handle: rec.handle ?? baseRole.defaultHandle,
         focus: rec.focus ?? baseRole.defaultFocus,
         description: rec.description ?? baseRole.description,
@@ -194,7 +213,9 @@ export function loadBuiltinTemplateCatalog(
         memberKey: m.memberKey,
         ...(m.roleTemplateId ? { roleTemplateId: m.roleTemplateId } : {}),
         name: m.name,
-        role: m.role,
+        isLead: m.isLead,
+        ...(m.canWriteFiles !== undefined ? { canWriteFiles: m.canWriteFiles } : {}),
+        ...(m.capabilities !== undefined ? { capabilities: m.capabilities } : {}),
         handle: m.handle,
         focus: m.focus,
         avatar: m.avatar,

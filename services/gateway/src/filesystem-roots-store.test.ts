@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { FILESYSTEM_ROOT_LIMITS, FilesystemRootsStore } from "./filesystem-roots-store.js";
+import { discoverFilesystemPlaces } from "./filesystem-places.js";
 import { handleFilesystemRootsRoute } from "./filesystem-roots-route.js";
 import { JsonBodyReadError, readJsonBody } from "./http-json-body.js";
 import { PassThrough } from "node:stream";
@@ -29,7 +30,11 @@ test("只持久化新增根，0600 原子文件，重启合并且保留空格和
   await store.load();
   assert.equal((await store.add(configured)).path, configured);
   await assert.rejects(fs.stat(file), { code: "ENOENT" });
-  assert.deepEqual(await store.add(extra), { roots: [configured, extra], defaultRoot: configured, path: extra });
+  const addedExtra = await store.add(extra);
+  assert.deepEqual(addedExtra.roots, [configured, extra]);
+  assert.equal(addedExtra.defaultRoot, configured);
+  assert.equal(addedExtra.path, extra);
+  assert.ok(addedExtra.items.some((item) => item.path === extra && item.kind === "added" && item.removable && item.writable));
   assert.deepEqual(shared, [configured, extra]);
   assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), { version: 1, roots: [extra] });
   if (process.platform !== "win32") assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
@@ -68,16 +73,18 @@ test("POST 后共享 config/会话浅拷贝、目录授权、Undo 和两类 Git 
   assert.equal((await history.load({ workspacePath: extra })).state, "not-repository");
 });
 
-test("并发添加不丢更新，别名/重复幂等，32 个新增上限不限制配置根", async (t) => {
+test("并发添加不丢更新，别名/重复幂等，128 个新增上限不限制配置根", async (t) => {
   const { configured, extra, file, base } = await fixture(t);
   const alias = path.join(base, "alias"); await fs.symlink(extra, alias, "dir");
   const store = new FilesystemRootsStore(file, [configured]); await store.load();
   await Promise.all([store.add(extra), store.add(alias), store.add(extra + path.sep)]);
-  const additions = Array.from({ length: 31 }, (_, index) => path.join(base, String(index)));
+  const additions = Array.from({ length: 127 }, (_, index) => path.join(base, String(index)));
   await Promise.all(additions.map((root) => fs.mkdir(root)));
-  await Promise.all(additions.map((root) => store.add(root)));
-  assert.equal(store.snapshot().roots.length, 33);
-  assert.equal(JSON.parse(await fs.readFile(file, "utf8")).roots.length, 32);
+  for (let offset = 0; offset < additions.length; offset += FILESYSTEM_ROOT_LIMITS.pending) {
+    await Promise.all(additions.slice(offset, offset + FILESYSTEM_ROOT_LIMITS.pending).map((root) => store.add(root)));
+  }
+  assert.equal(store.snapshot().roots.length, 129);
+  assert.equal(JSON.parse(await fs.readFile(file, "utf8")).roots.length, 128);
   const overflow = path.join(base, "overflow"); await fs.mkdir(overflow);
   await assert.rejects(store.add(overflow), /filesystem_roots_limit/);
   assert.equal((await store.add(alias)).path, extra);
@@ -85,7 +92,7 @@ test("并发添加不丢更新，别名/重复幂等，32 个新增上限不限�
   const child = path.join(extra, "child"); await fs.mkdir(child);
   const persisted = await fs.readFile(file, "utf8");
   assert.deepEqual(await store.add(child), { ...store.snapshot(), path: child });
-  assert.equal(store.snapshot().roots.length, 33);
+  assert.equal(store.snapshot().roots.length, 129);
   assert.equal(await fs.readFile(file, "utf8"), persisted);
 });
 
@@ -185,10 +192,37 @@ test("roots 路由认证、body 8KiB 上限、错误脱敏和成功发布", asyn
     readBody: async () => { reads++; return { path: extra }; } };
   const run = (override: Partial<typeof request> = {}) => handleFilesystemRootsRoute({ ...request, ...override }, store, (root) => published.push(root));
   assert.equal((await run())?.statusCode, 401); assert.equal(reads, 0);
-  assert.deepEqual((await run({ authorized: true, method: "GET" }))?.body, { roots: [configured], defaultRoot: configured });
-  assert.equal((await run({ authorized: true, method: "DELETE" }))?.statusCode, 405);
+  const getBody = (await run({ authorized: true, method: "GET" }))?.body as {
+    roots: string[]; defaultRoot: string; items: Array<{ path: string; kind: string; removable: boolean; writable: boolean }>;
+  };
+  assert.deepEqual(getBody.roots, [configured]);
+  assert.equal(getBody.defaultRoot, configured);
+  assert.ok(getBody.items.some((item) => item.path === configured && item.kind === "configured" && !item.removable && item.writable));
+  assert.ok(getBody.items.some((item) => item.kind === "builtin_tmp" && !item.removable && !item.writable));
+  assert.equal((await run({ authorized: true, method: "PUT" }))?.statusCode, 405);
   assert.equal((await run({ authorized: true }))?.statusCode, 200);
   assert.deepEqual(published, [extra]);
+  const unpublished: string[] = [];
+  const del = (override: Partial<typeof request> & { searchParams?: URLSearchParams }) =>
+    handleFilesystemRootsRoute({ ...request, method: "DELETE", authorized: true, ...override }, store,
+      (root) => published.push(root), (root) => unpublished.push(root));
+  // 配置根与系统内置目录不可删除（403 filesystem_root_protected）。
+  const blockedConfigured = await del({ readBody: async () => ({ path: configured }) });
+  assert.equal(blockedConfigured?.statusCode, 403);
+  assert.equal((blockedConfigured?.body as { error: string }).error, "filesystem_root_protected");
+  const blockedTmp = await del({ searchParams: new URLSearchParams({ path: os.tmpdir() }) });
+  assert.equal(blockedTmp?.statusCode, 403);
+  assert.equal((blockedTmp?.body as { error: string }).error, "filesystem_root_protected");
+  // 动态添加的目录支持 body 或 query 删除，并触发 unpublish。
+  const removedByBody = await del({ readBody: async () => ({ path: extra }) });
+  assert.equal(removedByBody?.statusCode, 200);
+  assert.deepEqual((removedByBody?.body as { roots: string[] }).roots, [configured]);
+  assert.deepEqual(unpublished, [extra]);
+  assert.equal((await run({ authorized: true }))?.statusCode, 200);
+  const removedByQuery = await del({ searchParams: new URLSearchParams({ path: extra }) });
+  assert.equal(removedByQuery?.statusCode, 200);
+  assert.deepEqual((removedByQuery?.body as { roots: string[] }).roots, [configured]);
+  assert.deepEqual(unpublished, [extra, extra]);
   for (const [code, status] of [["invalid_json_body", 400], ["request_body_too_large", 413]] as const) {
     assert.equal((await run({ authorized: true, readBody: async () => { throw new JsonBodyReadError(code); } }))?.statusCode, status);
   }
@@ -251,4 +285,176 @@ test("重启仅对目录 ENOENT 告警跳过并保留磁盘记录；悬空 symli
   const denied = new FilesystemRootsStore(file, [configured], { access: async () => { throw new Error("EACCES"); } });
   await assert.rejects(denied.load(), /filesystem_roots_storage_failed/);
   assert.deepEqual(denied.snapshot().roots, [configured]);
+});
+
+test("getBuiltinReadonlyRoots 动态感知运行期新建 AGY 槽位目录并支持 10s 短 TTL 缓存与 snapshot 同源刷新", async (t) => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-roots-builtin-ttl-"));
+  t.after(async () => {
+    await fs.rm(base, { recursive: true, force: true });
+  });
+  const dataDir = path.join(base, "data");
+  const configured = path.join(base, "workspace");
+  await fs.mkdir(dataDir, { recursive: true });
+  await fs.mkdir(configured, { recursive: true });
+
+  let currentMs = 1_000_000;
+  const store = new FilesystemRootsStore(path.join(dataDir, "roots.json"), [configured], {
+    dataDir,
+    builtinCacheTtlMs: 10_000,
+    now: () => currentMs,
+  });
+  await store.load();
+
+  const newBrainDir = path.join(
+    dataDir,
+    "antigravity-profiles",
+    "acct-runtime-new",
+    ".gemini",
+    "antigravity-cli",
+    "brain",
+  );
+  const initialRoots = store.getBuiltinReadonlyRoots();
+  assert.equal(initialRoots.includes(newBrainDir), false);
+
+  // 运行期新建 AGY 槽位 brain 目录：TTL 内命中缓存，snapshot() 立即刷新缓存保证列表与鉴权 100% 同源。
+  await fs.mkdir(newBrainDir, { recursive: true });
+  const realNewBrainDir = await fs.realpath(newBrainDir);
+  assert.equal(store.getBuiltinReadonlyRoots().includes(realNewBrainDir), false);
+
+  const snap = store.snapshot();
+  assert.equal(snap.items.some((item) => item.path === realNewBrainDir), true);
+  assert.equal(store.getBuiltinReadonlyRoots().includes(realNewBrainDir), true);
+
+  // 超过 10s TTL 后自动重扫感知第二个运行期新建槽位目录。
+  const secondBrainDir = path.join(
+    dataDir,
+    "antigravity-profiles",
+    "acct-runtime-second",
+    ".gemini",
+    "antigravity-cli",
+    "brain",
+  );
+  await fs.mkdir(secondBrainDir, { recursive: true });
+  const realSecondBrainDir = await fs.realpath(secondBrainDir);
+  currentMs += 11_000;
+  assert.equal(store.getBuiltinReadonlyRoots().includes(realSecondBrainDir), true);
+});
+
+test("GET /filesystem/places 要求认证并按 OS 探测常用位置、按 realpath 去重及过滤敏感目录", async (t) => {
+  const { configured, extra, file, base } = await fixture(t);
+  const fakeHome = path.join(base, "home");
+  const desktop = path.join(fakeHome, "Desktop");
+  const documents = path.join(fakeHome, "Documents");
+  const sshDir = path.join(fakeHome, ".ssh");
+  await fs.mkdir(desktop, { recursive: true });
+  await fs.mkdir(documents, { recursive: true });
+  await fs.mkdir(sshDir, { recursive: true });
+  // 创建指向 desktop 的软链作为 configured root，验证按 realpath 去重
+  const desktopLink = path.join(base, "desktop-link");
+  await fs.symlink(desktop, desktopLink, "dir");
+
+  const store = new FilesystemRootsStore(file, [configured]);
+  await store.load();
+
+  // 未认证返回 401
+  const unauth = await handleFilesystemRootsRoute(
+    { method: "GET", pathname: "/filesystem/places", authorized: false, readBody: async () => ({}) },
+    store,
+    () => undefined,
+  );
+  assert.equal(unauth?.statusCode, 401);
+
+  // 非 GET 返回 405
+  const wrongMethod = await handleFilesystemRootsRoute(
+    { method: "POST", pathname: "/filesystem/places", authorized: true, readBody: async () => ({}) },
+    store,
+    () => undefined,
+  );
+  assert.equal(wrongMethod?.statusCode, 405);
+
+  // 认证后返回 places / defaultPath / platform
+  const ok = await handleFilesystemRootsRoute(
+    { method: "GET", pathname: "/filesystem/places", authorized: true, readBody: async () => ({}) },
+    store,
+    () => undefined,
+  );
+  assert.equal(ok?.statusCode, 200);
+  const body = ok?.body as { places: Array<{ path: string; section: string }>; defaultPath: string; platform: string };
+  assert.equal(Array.isArray(body.places), true);
+  assert.equal(body.platform, process.platform);
+
+  // 直接校验 discoverFilesystemPlaces：常用位置、去重、过滤敏感目录（.ssh）
+  const probed = discoverFilesystemPlaces({
+    platform: "linux",
+    homedir: fakeHome,
+    configuredRoots: [desktopLink, sshDir, extra],
+  });
+  const realHome = await fs.realpath(fakeHome);
+  const realDesktop = await fs.realpath(desktop);
+  const realExtra = await fs.realpath(extra);
+  const realSsh = await fs.realpath(sshDir);
+  assert.equal(probed.defaultPath, realHome);
+  assert.equal(probed.places.filter((p) => p.path === realDesktop).length, 1);
+  assert.equal(probed.places.some((p) => p.path === realExtra && p.section === "storage"), true);
+  assert.equal(probed.places.some((p) => p.path === realSsh), false);
+});
+
+test("POST /filesystem/roots 支持自定义 label 持久化、超长 400、更新、移除清理、旧文件兼容与敏感路径 403", async (t) => {
+  const { configured, extra, file, base } = await fixture(t);
+  const sshDir = path.join(base, ".ssh");
+  await fs.mkdir(sshDir, { recursive: true });
+
+  // 1. 旧版无 labels 的 filesystem-roots.json 100% 兼容
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, JSON.stringify({ version: 1, roots: [extra] }));
+  const legacyStore = new FilesystemRootsStore(file, [configured]);
+  await legacyStore.load();
+  const legacyExtraItem = legacyStore.snapshot().items.find((i) => i.path === extra);
+  assert.equal(legacyExtraItem?.label, path.basename(extra));
+
+  // 2. 对已有根提交新 label 可更新显示名称，并持久化到 labels
+  const updatedRes = await handleFilesystemRootsRoute(
+    { method: "POST", pathname: "/filesystem/roots", authorized: true, readBody: async () => ({ path: extra, label: "  我的工作盘\u0007 " }) },
+    legacyStore,
+    () => undefined,
+  );
+  assert.equal(updatedRes?.statusCode, 200);
+  const updatedItems = (updatedRes?.body as { items: Array<{ path: string; label: string }> }).items;
+  assert.equal(updatedItems.find((i) => i.path === extra)?.label, "我的工作盘");
+
+  // 3. 重启重新加载后保留自定义 label
+  const reloaded = new FilesystemRootsStore(file, [configured]);
+  await reloaded.load();
+  assert.equal(reloaded.snapshot().items.find((i) => i.path === extra)?.label, "我的工作盘");
+
+  // 4. label 超 64 字符或非字符串返回 400 filesystem_root_label_invalid
+  for (const badLabel of ["a".repeat(65), 123, { name: "x" }]) {
+    const res = await handleFilesystemRootsRoute(
+      { method: "POST", pathname: "/filesystem/roots", authorized: true, readBody: async () => ({ path: extra, label: badLabel }) },
+      reloaded,
+      () => undefined,
+    );
+    assert.equal(res?.statusCode, 400);
+    assert.equal((res?.body as { error: string }).error, "filesystem_root_label_invalid");
+  }
+
+  // 5. 敏感目录返回 403 filesystem_root_sensitive
+  const sensitiveRes = await handleFilesystemRootsRoute(
+    { method: "POST", pathname: "/filesystem/roots", authorized: true, readBody: async () => ({ path: sshDir }) },
+    reloaded,
+    () => undefined,
+  );
+  assert.equal(sensitiveRes?.statusCode, 403);
+  assert.equal((sensitiveRes?.body as { error: string }).error, "filesystem_root_sensitive");
+
+  // 6. 移除目录时同步清理对应的 labels 键
+  const removedRes = await handleFilesystemRootsRoute(
+    { method: "DELETE", pathname: "/filesystem/roots", authorized: true, readBody: async () => ({ path: extra }) },
+    reloaded,
+    () => undefined,
+  );
+  assert.equal(removedRes?.statusCode, 200);
+  const persistedDoc = JSON.parse(await fs.readFile(file, "utf8")) as { roots: string[]; labels?: Record<string, string> };
+  assert.deepEqual(persistedDoc.roots, []);
+  assert.equal(persistedDoc.labels?.[extra], undefined);
 });

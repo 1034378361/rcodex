@@ -1,12 +1,14 @@
 import type { ComputerAction, DisplaySize } from "../computer-use/computer-action.js";
 import { parseComputerAction } from "../computer-use/computer-action.js";
 import { ComputerUseError } from "../computer-use/computer-use-errors.js";
+import { parseBrowserSemanticCommand, type BrowserSemanticCommand, type BrowserSemanticResult } from "./guest-cdp-semantic.js";
 import { parseVmStreamFrame, type ScreenFrame } from "./vm-stream-protocol.js";
 export interface VmAgentTransport {
   readonly disconnected?: AbortSignal;
-  readonly kind: "virtio-serial" | "ssh-stdio";
-  // 凭据只由 Task 4 的通道实现持有；动作禁止进入错误或日志。
+  readonly kind: "virtio-serial" | "ssh-stdio" | "docker-stdio";
+  // 凭据只由 Task 4 的通道实现持有；动作与敏感凭据禁止进入错误或日志。
   request(action: ComputerAction, signal: AbortSignal): Promise<unknown>;
+  semantic?(command: BrowserSemanticCommand, signal: AbortSignal): Promise<BrowserSemanticResult>;
   health(signal: AbortSignal): Promise<boolean>;
   close(): Promise<void>;
 }
@@ -15,6 +17,7 @@ export interface VmExecutor {
   health(signal: AbortSignal): Promise<boolean>;
   execute(action: ComputerAction, signal: AbortSignal): Promise<void>;
   screenshot(signal: AbortSignal): Promise<ScreenFrame>;
+  semantic?(command: BrowserSemanticCommand, signal: AbortSignal): Promise<BrowserSemanticResult>;
 }
 export class VmAgentClient implements VmExecutor {
   get disconnected() { return this.transport.disconnected; }
@@ -35,5 +38,17 @@ export class VmAgentClient implements VmExecutor {
       if (frame.type !== "screen-frame" || frame.sessionId !== this.channelSessionId) throw new Error();
       return { ...frame, sessionId: this.sessionId };
     } catch { throw new ComputerUseError("COMPUTER_USE_VM_FAILED"); }
+  }
+  async semantic(command: BrowserSemanticCommand, signal: AbortSignal): Promise<BrowserSemanticResult> {
+    if (!this.transport.semantic) {
+      throw new ComputerUseError("COMPUTER_USE_UNAVAILABLE");
+    }
+    const validated = parseBrowserSemanticCommand(command);
+    try {
+      return await this.transport.semantic(validated, signal);
+    } catch (error) {
+      if (error instanceof ComputerUseError) throw error;
+      throw new ComputerUseError("COMPUTER_USE_VM_FAILED");
+    }
   }
 }

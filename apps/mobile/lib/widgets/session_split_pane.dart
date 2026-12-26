@@ -33,11 +33,19 @@ class _SessionSplitPaneState extends State<SessionSplitPane>
     vsync: this,
     value: target,
   );
+  static const double minPaneWidth = 240;
+  static const double maxPaneWidth = 440;
+  static const double defaultPaneWidth = 300;
+  static const double minMainPaneWidth = 360;
+
   double? raw;
   bool get armed => raw != null && raw! < 160;
-  double get maximum => math.min(420, widget.window.size.width - 340);
+  double get maximum => math.max(
+    minPaneWidth,
+    math.min(maxPaneWidth, widget.window.size.width - minMainPaneWidth),
+  );
   double get target => widget.visible
-      ? (preference.width ?? widget.window.sidePaneWidth).clamp(220.0, maximum)
+      ? (preference.width ?? defaultPaneWidth).clamp(minPaneWidth, maximum)
       : 0;
 
   @override
@@ -91,18 +99,23 @@ class _SessionSplitPaneState extends State<SessionSplitPane>
       AppHaptics.tick();
     }
     // 收起按手指位移判定，阻尼仅作用于视觉宽度，反向拖动沿原路径返回。
-    position.value = next >= 220 ? next : 220 - (220 - next) * .45;
+    position.value = next >= minPaneWidth
+        ? next
+        : minPaneWidth - (minPaneWidth - next) * .45;
   }
 
   void finish(double? velocity) {
     if (raw == null) return;
     final width = raw!;
     setState(() => raw = null);
-    if (velocity != null && (width < 160 || (velocity < -650 && width < 240))) {
+    if (velocity != null &&
+        (width < 160 || (velocity < -650 && width < minPaneWidth))) {
       widget.collapse();
       return;
     }
-    if (velocity != null) preference.save(width.clamp(220.0, maximum));
+    if (velocity != null) {
+      preference.save(width.clamp(minPaneWidth, maximum));
+    }
     settle();
   }
 
@@ -110,7 +123,7 @@ class _SessionSplitPaneState extends State<SessionSplitPane>
     if (raw != null || !widget.visible) return;
     AppHaptics.tick();
     preference.save(
-      step == null ? null : (target + step).clamp(220.0, maximum),
+      step == null ? null : (target + step).clamp(minPaneWidth, maximum),
     );
     settle();
   }
@@ -129,7 +142,7 @@ class _SessionSplitPaneState extends State<SessionSplitPane>
       animation: position,
       builder: (context, _) {
         final width = position.value;
-        final fade = ((220 - (raw ?? width)) / 60).clamp(0.0, 1.0);
+        final fade = ((minPaneWidth - (raw ?? width)) / 60).clamp(0.0, 1.0);
         final preview = armed;
         final dragging = raw != null;
         return Stack(
@@ -147,8 +160,8 @@ class _SessionSplitPaneState extends State<SessionSplitPane>
                         : ClipRect(
                             child: OverflowBox(
                               alignment: Alignment.centerRight,
-                              minWidth: math.max(220, width),
-                              maxWidth: math.max(220, width),
+                              minWidth: math.max(minPaneWidth, width),
+                              maxWidth: math.max(minPaneWidth, width),
                               child: AnimatedOpacity(
                                 duration:
                                     preview && !AppMotion.isReduced(context)
@@ -170,10 +183,10 @@ class _SessionSplitPaneState extends State<SessionSplitPane>
             ),
             if (widget.visible)
               Positioned(
-                left: width - 13,
+                left: width - 12,
                 top: 0,
                 bottom: 0,
-                width: 26,
+                width: 24,
                 child: SessionSplitDivider(
                   maximum: maximum,
                   width: width,

@@ -2,8 +2,8 @@ import type { CodexSessionManager } from "../codex-session-manager.js";
 import type { RemoteSession } from "../session.js";
 import { SessionTerminalWaitTimeoutError } from "./session-event-publisher.js";
 
-const DEFAULT_TURN_IDLE_TIMEOUT_MS = 15 * 60 * 1_000;
-const DEFAULT_APPROVAL_WAIT_TIMEOUT_MS = 30 * 60 * 1_000;
+const DEFAULT_TURN_IDLE_TIMEOUT_MS = 60 * 60 * 1_000;
+const DEFAULT_APPROVAL_WAIT_TIMEOUT_MS: number | undefined = undefined;
 const INTERRUPT_REQUEST_TIMEOUT_MS = 5_000;
 const TIMEOUT_CODE = "session_terminal_wait_timeout";
 
@@ -71,7 +71,15 @@ export async function waitForSessionWithPolicy(
   sessions: SessionWaitManager,
   sessionId: string,
   maxWallClockMs: number,
-  { abortSignal, beforeInterrupt }: { abortSignal?: AbortSignal; beforeInterrupt?: () => void } = {},
+  {
+    abortSignal,
+    beforeInterrupt,
+    approvalTimeoutMs = DEFAULT_APPROVAL_WAIT_TIMEOUT_MS,
+  }: {
+    abortSignal?: AbortSignal;
+    beforeInterrupt?: () => void;
+    approvalTimeoutMs?: number;
+  } = {},
 ): Promise<RemoteSession> {
   const idleTimeoutMs = Math.min(DEFAULT_TURN_IDLE_TIMEOUT_MS, maxWallClockMs);
   let remainingMs = maxWallClockMs;
@@ -86,9 +94,9 @@ export async function waitForSessionWithPolicy(
       if (elapsedMs >= remainingMs) {
         throw new SessionTerminalWaitTimeoutError("wall_clock", elapsedMs, remainingMs);
       }
-      // 审批前扣除本段执行时间；审批结束后新开一段空闲计时。
+      // 审批前扣除本段执行时间；审批结束后新开一段空闲计时，默认不限时等待人工审批。
       remainingMs -= elapsedMs;
-      await waitForApprovalResolution(sessions, sessionId, abortSignal, DEFAULT_APPROVAL_WAIT_TIMEOUT_MS);
+      await waitForApprovalResolution(sessions, sessionId, abortSignal, approvalTimeoutMs);
     }
   } catch (error) {
     if (!(error instanceof Error) || error.message !== TIMEOUT_CODE) throw error;

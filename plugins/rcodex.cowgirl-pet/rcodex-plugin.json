@@ -3,7 +3,7 @@
   "pluginApi": 1,
   "id": "rcodex.cowgirl-pet",
   "name": "小牛娘桌宠",
-  "version": "1.0.0",
+  "version": "1.2.1",
   "description": "用轻量动画陪伴 Console 工作流，并在审批、运行、完成或异常时提供一眼可辨的状态提示。",
   "engines": {
     "gateway": ">=2.0.0"
@@ -58,6 +58,278 @@
           "idle": {
             "asset": "./assets/idle.webp"
           }
+        },
+        "defaultCharacter": "classic",
+        "characters": {
+          "classic": {
+            "label": "经典小牛娘",
+            "states": {
+              "failed": {
+                "asset": "./assets/failed.webp",
+                "bubbles": ["出错了，快看看", "连接断开了"],
+                "minDwellMs": 6000
+              },
+              "approval": {
+                "asset": "./assets/approval.webp",
+                "bubbles": ["有项确认等你拍板"]
+              },
+              "completed": {
+                "asset": "./assets/completed.webp",
+                "bubbles": ["任务搞定啦"],
+                "minDwellMs": 3500
+              },
+              "burst": {
+                "asset": "./assets/burst.webp",
+                "bubbles": ["火力全开搬砖中"],
+                "minDwellMs": 1500
+              },
+              "running": {
+                "asset": "./assets/running.webp",
+                "minDwellMs": 1500
+              },
+              "thinking": {
+                "asset": "./assets/thinking.webp",
+                "minDwellMs": 1500
+              },
+              "sleep": {
+                "asset": "./assets/sleep.webp"
+              },
+              "idle": {
+                "asset": "./assets/idle.webp"
+              }
+            }
+          },
+          "fox": {
+            "aspectRatio": "portrait",
+            "label": "橘焰狐娘",
+            "states": {
+              "failed": {
+                "asset": "./assets/fox/failed.gif",
+                "bubbles": ["哎呀断线了，快来看看"],
+                "minDwellMs": 6000
+              },
+              "approval": {
+                "asset": "./assets/fox/approval.gif",
+                "bubbles": ["有件事等你拍板哟"]
+              },
+              "completed": {
+                "asset": "./assets/fox/completed.gif",
+                "bubbles": ["漂亮，搞定收工！"],
+                "minDwellMs": 3500
+              },
+              "burst": {
+                "asset": "./assets/fox/burst.gif",
+                "bubbles": ["键盘都敲热了！"],
+                "minDwellMs": 1500
+              },
+              "running": {
+                "asset": "./assets/fox/running.gif",
+                "minDwellMs": 1500
+              },
+              "thinking": {
+                "asset": "./assets/fox/thinking.gif",
+                "minDwellMs": 1500
+              },
+              "sleep": {
+                "asset": "./assets/fox/sleep.gif"
+              },
+              "idle": {
+                "asset": "./assets/fox/idle.gif"
+              }
+            }
+          },
+          "deer": {
+            "aspectRatio": "portrait",
+            "label": "霜枝鹿娘",
+            "states": {
+              "failed": {
+                "asset": "./assets/deer/failed.gif",
+                "bubbles": ["出了点小状况，一起排查吧"],
+                "minDwellMs": 6000
+              },
+              "approval": {
+                "asset": "./assets/deer/approval.gif",
+                "bubbles": ["这里需要你确认一下"]
+              },
+              "completed": {
+                "asset": "./assets/deer/completed.gif",
+                "bubbles": ["整理好啦，记进笔记咯"],
+                "minDwellMs": 3500
+              },
+              "burst": {
+                "asset": "./assets/deer/burst.gif",
+                "bubbles": ["灵感涌上来啦"],
+                "minDwellMs": 1500
+              },
+              "running": {
+                "asset": "./assets/deer/running.gif",
+                "minDwellMs": 1500
+              },
+              "thinking": {
+                "asset": "./assets/deer/thinking.gif",
+                "minDwellMs": 1500
+              },
+              "sleep": {
+                "asset": "./assets/deer/sleep.gif"
+              },
+              "idle": {
+                "asset": "./assets/deer/idle.gif"
+              }
+            }
+          },
+          "cow-maid": {
+            "aspectRatio": "portrait",
+            "label": "暖乳牛娘",
+            "states": {
+              "failed": {
+                "asset": "./assets/cow-maid/failed.gif",
+                "bubbles": ["电线扯断啦，快帮我看看"],
+                "minDwellMs": 6000
+              },
+              "approval": {
+                "asset": "./assets/cow-maid/approval.gif",
+                "bubbles": ["有项确认等你拍板哦"]
+              },
+              "completed": {
+                "asset": "./assets/cow-maid/completed.gif",
+                "bubbles": ["任务端上桌啦"],
+                "minDwellMs": 3500
+              },
+              "burst": {
+                "asset": "./assets/cow-maid/burst.gif",
+                "bubbles": ["火力全开忙碌中"],
+                "minDwellMs": 1500
+              },
+              "running": {
+                "asset": "./assets/cow-maid/running.gif",
+                "minDwellMs": 1500
+              },
+              "thinking": {
+                "asset": "./assets/cow-maid/thinking.gif",
+                "minDwellMs": 1500
+              },
+              "sleep": {
+                "asset": "./assets/cow-maid/sleep.gif"
+              },
+              "idle": {
+                "asset": "./assets/cow-maid/idle.gif"
+              }
+            }
+          },
+          "fox-q": {
+            "label": "橘焰狐娘（Q版）",
+            "states": {
+              "failed": {
+                "asset": "./assets/fox-q/failed.gif",
+                "bubbles": ["哎呀断线了，快来看看"],
+                "minDwellMs": 6000
+              },
+              "approval": {
+                "asset": "./assets/fox-q/approval.gif",
+                "bubbles": ["有件事等你拍板哟"]
+              },
+              "completed": {
+                "asset": "./assets/fox-q/completed.gif",
+                "bubbles": ["漂亮，搞定收工！"],
+                "minDwellMs": 3500
+              },
+              "burst": {
+                "asset": "./assets/fox-q/burst.gif",
+                "bubbles": ["键盘都敲热了！"],
+                "minDwellMs": 1500
+              },
+              "running": {
+                "asset": "./assets/fox-q/running.gif",
+                "minDwellMs": 1500
+              },
+              "thinking": {
+                "asset": "./assets/fox-q/thinking.gif",
+                "minDwellMs": 1500
+              },
+              "sleep": {
+                "asset": "./assets/fox-q/sleep.gif"
+              },
+              "idle": {
+                "asset": "./assets/fox-q/idle.gif"
+              }
+            }
+          },
+          "deer-q": {
+            "label": "霜枝鹿娘（Q版）",
+            "states": {
+              "failed": {
+                "asset": "./assets/deer-q/failed.gif",
+                "bubbles": ["出了点小状况，一起排查吧"],
+                "minDwellMs": 6000
+              },
+              "approval": {
+                "asset": "./assets/deer-q/approval.gif",
+                "bubbles": ["这里需要你确认一下"]
+              },
+              "completed": {
+                "asset": "./assets/deer-q/completed.gif",
+                "bubbles": ["整理好啦，记进笔记咯"],
+                "minDwellMs": 3500
+              },
+              "burst": {
+                "asset": "./assets/deer-q/burst.gif",
+                "bubbles": ["灵感涌上来啦"],
+                "minDwellMs": 1500
+              },
+              "running": {
+                "asset": "./assets/deer-q/running.gif",
+                "minDwellMs": 1500
+              },
+              "thinking": {
+                "asset": "./assets/deer-q/thinking.gif",
+                "minDwellMs": 1500
+              },
+              "sleep": {
+                "asset": "./assets/deer-q/sleep.gif"
+              },
+              "idle": {
+                "asset": "./assets/deer-q/idle.gif"
+              }
+            }
+          },
+          "cow-maid-q": {
+            "label": "暖乳牛娘（Q版）",
+            "states": {
+              "failed": {
+                "asset": "./assets/cow-maid-q/failed.gif",
+                "bubbles": ["电线扯断啦，快帮我看看"],
+                "minDwellMs": 6000
+              },
+              "approval": {
+                "asset": "./assets/cow-maid-q/approval.gif",
+                "bubbles": ["主人，有项确认等你拍板"]
+              },
+              "completed": {
+                "asset": "./assets/cow-maid-q/completed.gif",
+                "bubbles": ["任务端上桌啦"],
+                "minDwellMs": 3500
+              },
+              "burst": {
+                "asset": "./assets/cow-maid-q/burst.gif",
+                "bubbles": ["火力全开忙碌中"],
+                "minDwellMs": 1500
+              },
+              "running": {
+                "asset": "./assets/cow-maid-q/running.gif",
+                "minDwellMs": 1500
+              },
+              "thinking": {
+                "asset": "./assets/cow-maid-q/thinking.gif",
+                "minDwellMs": 1500
+              },
+              "sleep": {
+                "asset": "./assets/cow-maid-q/sleep.gif"
+              },
+              "idle": {
+                "asset": "./assets/cow-maid-q/idle.gif"
+              }
+            }
+          }
         }
       }
     ]
@@ -69,6 +341,13 @@
       "type": "enum",
       "default": "md",
       "options": ["sm", "md", "lg"]
+    },
+    {
+      "key": "character",
+      "label": "桌宠角色",
+      "type": "enum",
+      "default": "classic",
+      "options": ["classic", "fox", "deer", "cow-maid", "fox-q", "deer-q", "cow-maid-q"]
     },
     {
       "key": "defaultAnchor",

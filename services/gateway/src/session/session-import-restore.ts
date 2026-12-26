@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { performance } from "node:perf_hooks";
+import { sanitizeSessionError } from "../session-store.js";
 import { ANTIGRAVITY_ACP_PROFILE } from "../acp/profiles/antigravity-profile.js";
 import { isAssistantApiSession } from "../assistant-api-session-service.js";
+import {
+  collectHostHomesSync,
+  expandDataDirsSync,
+  isSensitiveReferencedFilePath,
+} from "../botgroup/botgroup-referenced-file-path.js";
 import type { CodexAppServerClient } from "../codex-app-server-client.js";
 import {
   type CodexReplayImportProgress,
@@ -12,6 +21,7 @@ import {
 import {
   buildGroupedImportCatalog,
   buildImportableThreadGroups,
+  type ImportableThreadSourceDiagnostic,
 } from "../importable-thread-groups.js";
 import {
   latestPiTurnId,
@@ -20,9 +30,9 @@ import {
 } from "../pi-agent-session-recovery.js";
 import type { ServerMessage, SessionFinishedPayload } from "../protocol.js";
 import type { StoredProviderConfig } from "../provider-config.js";
-import { sessionTypeOf, type RemoteSession } from "../session.js";
+import { sessionTypeOf, type RemoteSession, type SessionProvider } from "../session.js";
 import type { ResolvedSessionProvider } from "../session-provider-resolver.js";
-import { normalizeWorkspacePath } from "../workspace-path.js";
+import { isPathWithinAllowedRoots, normalizeWorkspacePath } from "../workspace-path.js";
 import type { SessionManagerContext } from "./session-manager-context.js";
 import { rebindReplayEvent } from "./session-payload-helpers.js";
 import {
@@ -37,6 +47,28 @@ import {
 } from "./session-runtime-config.js";
 
 const PERSISTED_TERMINAL_STATUS_RECOVERY_EVENT_LIMIT = 1000;
+const DEFAULT_IMPORT_SOURCE_TIMEOUT_MS = 5_000;
+
+async function withSourceTimeout<T>(
+  task: Promise<T>,
+  timeoutMs: number,
+  label: string,
+): Promise<T> {
+  const effectiveTimeout = Math.max(50, Math.floor(timeoutMs));
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      task,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`${label} 扫描超时（>${effectiveTimeout}ms）`));
+        }, effectiveTimeout);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 /**
  * 负责外部会话发现/导入、网关重启后的持久化会话恢复、Provider 绑定回填与终态收敛。
@@ -44,110 +76,220 @@ const PERSISTED_TERMINAL_STATUS_RECOVERY_EVENT_LIMIT = 1000;
 export class SessionImportRestoreController {
   constructor(private readonly ctx: SessionManagerContext) {}
 
-  async listImportableThreads(): Promise<ImportableThreadSummary[]> {
-    const existingProviderSessionIds = new Set(
-      this.ctx.sessionStore
-        .listSessions()
-        .flatMap((session) => [
-          getProviderSessionId(session),
-          ...(session.pastProviderSessionIds ?? []),
-        ]),
-    );
-    let codexThreads: ImportableThreadSummary[] = [];
+  private buildExistingSessionIndex(): {
+    byProviderAndId: Map<string, RemoteSession>;
+    byAnyId: Map<string, RemoteSession>;
+  } {
+    const byProviderAndId = new Map<string, RemoteSession>();
+    const byAnyId = new Map<string, RemoteSession>();
+    for (const session of this.ctx.sessionStore.listSessions()) {
+      const provider = session.provider ?? "codex";
+      const ids = [
+        session.id,
+        getProviderSessionId(session),
+        ...(session.pastProviderSessionIds ?? []),
+      ].filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+      for (const id of ids) {
+        const key = `${provider}:${id}`;
+        if (!byProviderAndId.has(key)) byProviderAndId.set(key, session);
+        if (!byAnyId.has(id)) byAnyId.set(id, session);
+      }
+    }
+    return { byProviderAndId, byAnyId };
+  }
+
+  private isWorkspaceAuthorized(workspacePath: string): boolean {
+    const trimmed = workspacePath.trim();
+    if (!trimmed) return false;
     try {
-      codexThreads = await this.ctx.importService.listLocalArchiveThreads(
-        existingProviderSessionIds,
-      );
-    } catch (error) {
-      console.warn(
-        "[gateway] Codex local archive import unavailable:",
-        error instanceof Error ? error.message : error,
-      );
+      const normalized = normalizeWorkspacePath(trimmed);
+      return isPathWithinAllowedRoots(normalized, this.ctx.config.allowedFilesystemRoots);
+    } catch {
+      return false;
+    }
+  }
+
+  private canImportedThreadResume(
+    provider: ImportableThreadSummary["provider"],
+    workspacePath: string,
+  ): boolean {
+    if (!workspacePath.trim()) return false;
+    if (provider === "codex") return true;
+    if (provider === "claude-code") {
+      return !this.ctx.sessionProviderResolver || Boolean(this.resolveImportProvider("claude-code"));
+    }
+    if (provider === "antigravity") {
+      return !this.ctx.sessionProviderResolver || Boolean(this.resolveImportProvider("antigravity"));
+    }
+    return false;
+  }
+
+  private async scanAllImportableThreads(options: { includeImported?: boolean } = {}): Promise<{
+    threads: ImportableThreadSummary[];
+    sourceDiagnostics: Partial<Record<SessionProvider, ImportableThreadSourceDiagnostic>>;
+  }> {
+    const includeImported = options.includeImported !== false;
+    const timeoutMs = this.ctx.importSourceTimeoutMs ?? DEFAULT_IMPORT_SOURCE_TIMEOUT_MS;
+    const { byProviderAndId, byAnyId } = this.buildExistingSessionIndex();
+    const emptyFilter = new Set<string>();
+    const sourceDiagnostics: Partial<Record<SessionProvider, ImportableThreadSourceDiagnostic>> = {};
+
+    const runCodexSource = async (): Promise<{
+      threads: ImportableThreadSummary[];
+      partialError?: string;
+    }> => {
+      let codexThreads: ImportableThreadSummary[] = [];
+      let localError: string | undefined;
+      try {
+        codexThreads = await this.ctx.importService.listLocalArchiveThreads(emptyFilter);
+      } catch (error) {
+        localError = error instanceof Error ? error.message : String(error);
+        console.warn("[gateway] Codex local archive import unavailable:", localError);
+      }
+
+      let appServerError: string | undefined;
+      try {
+        const threads = await this.ctx.appServerClient.listThreads();
+        const appServerThreads = await this.ctx.importService.listImportableThreads(
+          threads,
+          emptyFilter,
+        );
+        const mergedThreads = new Map(
+          codexThreads.map((thread) => [thread.id, thread]),
+        );
+        for (const thread of appServerThreads) {
+          const existingThread = mergedThreads.get(thread.id);
+          mergedThreads.set(thread.id, {
+            ...thread,
+            title: selectImportableThreadTitle(
+              thread.title,
+              existingThread?.title,
+            ),
+            preview:
+              thread.preview.trim()
+              || existingThread?.preview
+              || "",
+            workspacePath:
+              thread.workspacePath.trim()
+              || existingThread?.workspacePath
+              || "",
+            createdAt:
+              thread.createdAt
+              || existingThread?.createdAt
+              || new Date(0).toISOString(),
+            updatedAt:
+              thread.updatedAt
+              || existingThread?.updatedAt
+              || new Date(0).toISOString(),
+            hasReplayableHistory:
+              thread.hasReplayableHistory ||
+              existingThread?.hasReplayableHistory === true,
+          });
+        }
+        codexThreads = [...mergedThreads.values()];
+      } catch (error) {
+        appServerError = error instanceof Error ? error.message : String(error);
+        console.warn("[gateway] Codex importable threads unavailable:", appServerError);
+      }
+
+      if (codexThreads.length === 0 && (localError || appServerError)) {
+        throw new Error(appServerError || localError || "Codex 来源扫描失败");
+      }
+      return {
+        threads: codexThreads,
+        ...(appServerError ? { partialError: `Codex 在线列表降级：${appServerError}` } : {}),
+      };
+    };
+
+    const timed = async <T>(
+      provider: SessionProvider,
+      label: string,
+      fn: () => Promise<T>,
+    ): Promise<{ value: T; durationMs: number }> => {
+      const started = performance.now();
+      try {
+        const value = await withSourceTimeout(fn(), timeoutMs, label);
+        const durationMs = Math.max(0, Math.round(performance.now() - started));
+        sourceDiagnostics[provider] = { durationMs };
+        return { value, durationMs };
+      } catch (error) {
+        const durationMs = Math.max(0, Math.round(performance.now() - started));
+        const message = error instanceof Error ? error.message : String(error);
+        sourceDiagnostics[provider] = { durationMs, error: message };
+        console.warn(`[gateway] ${label} importable threads unavailable:`, message);
+        throw error;
+      }
+    };
+
+    const [codexSettled, claudeSettled, antigravitySettled] = await Promise.allSettled([
+      timed("codex", "Codex", runCodexSource),
+      timed("claude-code", "Claude Code", () =>
+        this.ctx.claudeImportService.listImportableThreads(emptyFilter),
+      ),
+      timed("antigravity", "Antigravity CLI", () =>
+        this.ctx.antigravityImportService.listImportableThreads(emptyFilter),
+      ),
+    ]);
+
+    const rawThreads: ImportableThreadSummary[] = [];
+    if (codexSettled.status === "fulfilled") {
+      rawThreads.push(...codexSettled.value.value.threads);
+      if (codexSettled.value.value.partialError && sourceDiagnostics.codex) {
+        sourceDiagnostics.codex.error = codexSettled.value.value.partialError;
+      }
+    }
+    if (claudeSettled.status === "fulfilled") {
+      rawThreads.push(...claudeSettled.value.value);
+    }
+    if (antigravitySettled.status === "fulfilled") {
+      rawThreads.push(...antigravitySettled.value.value);
     }
 
-    try {
-      const threads = await this.ctx.appServerClient.listThreads();
-      const appServerThreads = await this.ctx.importService.listImportableThreads(
-        threads,
-        existingProviderSessionIds,
-      );
-      const mergedThreads = new Map(
-        codexThreads.map((thread) => [thread.id, thread]),
-      );
-      for (const thread of appServerThreads) {
-        const existingThread = mergedThreads.get(thread.id);
-        mergedThreads.set(thread.id, {
-          ...thread,
-          title: selectImportableThreadTitle(
-            thread.title,
-            existingThread?.title,
-          ),
-          preview:
-            thread.preview.trim()
-            || existingThread?.preview
-            || "",
-          workspacePath:
-            thread.workspacePath.trim()
-            || existingThread?.workspacePath
-            || "",
-          createdAt:
-            thread.createdAt
-            || existingThread?.createdAt
-            || new Date(0).toISOString(),
-          updatedAt:
-            thread.updatedAt
-            || existingThread?.updatedAt
-            || new Date(0).toISOString(),
-          hasReplayableHistory:
-            thread.hasReplayableHistory ||
-            existingThread?.hasReplayableHistory === true,
-        });
-      }
-      codexThreads = [...mergedThreads.values()];
-    } catch (error) {
-      // Codex app-server 可能在 Gateway 运行期间退出；导入页应降级展示其他来源，而不是拖垮主进程。
-      console.warn(
-        "[gateway] Codex importable threads unavailable:",
-        error instanceof Error ? error.message : error,
-      );
-    }
-    const existingSessionIds = new Set(
-      this.ctx.sessionStore.listSessions().map((session) => session.id),
-    );
-    const knownAntigravityIds = new Set([
-      ...existingProviderSessionIds,
-      ...existingSessionIds,
-    ]);
-    const claudeThreads =
-      await this.ctx.claudeImportService.listImportableThreads(existingSessionIds);
-    let antigravityThreads: ImportableThreadSummary[] = [];
-    try {
-      antigravityThreads =
-        await this.ctx.antigravityImportService.listImportableThreads(knownAntigravityIds);
-    } catch (error) {
-      console.warn(
-        "[gateway] Antigravity importable threads unavailable:",
-        error instanceof Error ? error.message : error,
-      );
-    }
-    return [...codexThreads, ...claudeThreads, ...antigravityThreads]
-      .map((item) => ({
-        ...item,
-        // 统一保留 id 并兼容补出 threadId，防止前后端字段口径差异导致弹窗崩溃或导入 400。
-        threadId: typeof item.threadId === "string" && item.threadId.trim()
+    const enriched = rawThreads
+      .map((item) => {
+        const threadId = typeof item.threadId === "string" && item.threadId.trim()
           ? item.threadId.trim()
-          : item.id,
-      }))
+          : item.id;
+        const matched =
+          byProviderAndId.get(`${item.provider}:${item.id}`)
+          ?? byProviderAndId.get(`${item.provider}:${threadId}`)
+          ?? byAnyId.get(item.id);
+        const alreadyImported = Boolean(matched);
+        return {
+          ...item,
+          threadId,
+          alreadyImported,
+          ...(matched ? { existingSessionId: matched.id } : {}),
+          workspaceAuthorized: this.isWorkspaceAuthorized(item.workspacePath),
+          canResume: this.canImportedThreadResume(item.provider, item.workspacePath),
+        };
+      })
+      .filter((item) => includeImported || !item.alreadyImported)
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+
+    return {
+      threads: enriched,
+      sourceDiagnostics,
+    };
+  }
+
+  async listImportableThreads(
+    options: { includeImported?: boolean } = {},
+  ): Promise<ImportableThreadSummary[]> {
+    const { threads } = await this.scanAllImportableThreads(options);
+    return threads;
   }
 
   async listImportableThreadGroups(
     providers: readonly StoredProviderConfig[] = [],
     groupsOnly = false,
+    options: { includeImported?: boolean } = {},
   ) {
     const buildCatalog = groupsOnly ? buildGroupedImportCatalog : buildImportableThreadGroups;
-    return buildCatalog(await this.listImportableThreads(), {
+    const { threads, sourceDiagnostics } = await this.scanAllImportableThreads(options);
+    return buildCatalog(threads, {
       providers,
+      sourceDiagnostics,
     });
   }
 
@@ -214,6 +356,7 @@ export class SessionImportRestoreController {
           (existingSession) => ({
             ...existingSession,
             status: "failed",
+            ...sanitizeSessionError("Gateway 重启导致运行中的 Claude Code 会话中断", "gateway_restart"),
             activeTurnId: undefined,
             canResume: true,
             resumeStatus: "resumable",
@@ -229,11 +372,12 @@ export class SessionImportRestoreController {
       }
 
       if (session.provider === "claude-code") {
-        const isImportedHistory = session.args.includes("history/import");
+        // 已导入且具备有效 workspacePath 与 providerSessionId 的 Claude 会话重启后保持可续聊，不再强退 history-only。
+        const canResume = Boolean(session.workspacePath?.trim()) && Boolean(getProviderSessionId(session));
         this.ctx.sessionStore.updateSession(session.id, (existingSession) => ({
           ...existingSession,
-          canResume: !isImportedHistory,
-          resumeStatus: isImportedHistory ? "history-only" : "resumable",
+          canResume,
+          resumeStatus: canResume ? "resumable" : "history-only",
         }));
         continue;
       }
@@ -392,10 +536,58 @@ export class SessionImportRestoreController {
     }
   }
 
+  private async authorizeImportedWorkspaceIfRequested(
+    workspacePath: string,
+    authorizeWorkspace?: boolean,
+  ): Promise<void> {
+    if (!authorizeWorkspace) return;
+    const trimmed = workspacePath.trim();
+    if (!trimmed) return;
+    const normalized = normalizeWorkspacePath(trimmed);
+    if (isPathWithinAllowedRoots(normalized, this.ctx.config.allowedFilesystemRoots)) {
+      return;
+    }
+    const stats = await fs.stat(normalized).catch(() => undefined);
+    if (!stats?.isDirectory()) {
+      throw new Error("目标工作区目录不存在，无法自动授权");
+    }
+    const realWorkspace = await fs.realpath(normalized).catch(() => normalized);
+    const homes = collectHostHomesSync();
+    const expandedHomes = new Set<string>();
+    for (const home of homes) {
+      const normalizedHome = normalizeWorkspacePath(home);
+      expandedHomes.add(normalizedHome);
+      const realHome = await fs.realpath(normalizedHome).catch(() => undefined);
+      if (realHome) expandedHomes.add(normalizeWorkspacePath(realHome));
+    }
+    const isFilesystemRoot =
+      normalized === path.parse(normalized).root
+      || realWorkspace === path.parse(realWorkspace).root;
+    const isHostHomeDir =
+      expandedHomes.has(normalized)
+      || expandedHomes.has(normalizeWorkspacePath(realWorkspace));
+    if (isFilesystemRoot || isHostHomeDir) {
+      throw new Error("目标工作区为系统根目录或用户家目录，禁止自动授权");
+    }
+    const dataDirs = expandDataDirsSync(this.ctx.config.dataDir);
+    if (
+      isSensitiveReferencedFilePath(normalized, homes, false, [], dataDirs)
+      || isSensitiveReferencedFilePath(realWorkspace, homes, false, [], dataDirs)
+    ) {
+      throw new Error("目标工作区属于系统敏感目录，禁止自动授权");
+    }
+    if (!this.ctx.authorizeWorkspacePath) {
+      throw new Error("当前 Gateway 未开启工作区自动授权能力");
+    }
+    await this.ctx.authorizeWorkspacePath(realWorkspace);
+  }
+
   async importSession(input: {
     threadId: string;
     title?: string;
     provider?: RemoteSession["provider"];
+    accountId?: string;
+    authorizeWorkspace?: boolean;
     onProgress?: (
       progress: CodexReplayImportProgress,
     ) => Promise<void> | void;
@@ -408,6 +600,7 @@ export class SessionImportRestoreController {
       this.ctx.findSessionByProviderSessionId(input.threadId) ??
       this.ctx.getSessionById(input.threadId);
     if (existing) {
+      await this.authorizeImportedWorkspaceIfRequested(existing.workspacePath, input.authorizeWorkspace);
       return existing;
     }
 
@@ -419,19 +612,32 @@ export class SessionImportRestoreController {
         return undefined;
       }
 
+      const rawWorkspace = replay.workspacePath.trim();
+      const workspacePath = rawWorkspace ? normalizeWorkspacePath(rawWorkspace) : "";
+      await this.authorizeImportedWorkspaceIfRequested(workspacePath, input.authorizeWorkspace);
+
       const sessionId = randomUUID();
+      const importedProvider = this.resolveImportProvider("claude-code");
+      const hasProviderBinding = !this.ctx.sessionProviderResolver || Boolean(importedProvider);
+      const canResume = workspacePath.length > 0 && hasProviderBinding;
       const session: RemoteSession = {
         id: sessionId,
         provider: "claude-code",
         providerSessionId: input.threadId,
+        ...(importedProvider
+          ? {
+              providerConfigId: importedProvider.config.id,
+              providerDisplayName: importedProvider.displayName,
+            }
+          : {}),
         title: input.title?.trim() || replay.title,
         latestPrompt: normalizeLatestPrompt(
           replay.latestPrompt ?? replay.prompt,
         ),
-        workspacePath: normalizeWorkspacePath(replay.workspacePath),
+        workspacePath,
         status: "completed",
-        canResume: false,
-        resumeStatus: "history-only",
+        canResume,
+        resumeStatus: canResume ? "resumable" : "history-only",
         command: this.ctx.config.claudeCommand,
         args: ["history/import"],
         prompt: replay.prompt,
@@ -454,6 +660,7 @@ export class SessionImportRestoreController {
     if (input.provider === "antigravity") {
       const replay = await this.ctx.antigravityImportService.loadReplayByConversationId(
         input.threadId,
+        { accountId: input.accountId },
       );
       if (!replay) {
         return undefined;
@@ -462,9 +669,12 @@ export class SessionImportRestoreController {
       const sessionId = randomUUID();
       const rawWorkspace = replay.workspacePath.trim();
       const workspacePath = rawWorkspace ? normalizeWorkspacePath(rawWorkspace) : "";
+      await this.authorizeImportedWorkspaceIfRequested(workspacePath, input.authorizeWorkspace);
+
       const importedProvider = this.resolveImportProvider("antigravity");
       const hasProviderBinding = !this.ctx.sessionProviderResolver || Boolean(importedProvider);
       const canResume = workspacePath.length > 0 && hasProviderBinding;
+      const resolvedAccountId = input.accountId?.trim() || replay.accountId || "default";
       const session: RemoteSession = {
         id: sessionId,
         provider: "antigravity",
@@ -475,7 +685,7 @@ export class SessionImportRestoreController {
               providerDisplayName: importedProvider.displayName,
             }
           : {}),
-        antigravityAccountId: "default",
+        antigravityAccountId: resolvedAccountId,
         title: input.title?.trim() || replay.title,
         latestPrompt: normalizeLatestPrompt(
           replay.latestPrompt ?? replay.prompt,
@@ -584,6 +794,16 @@ export class SessionImportRestoreController {
     }
     const unresolvedArchive = Boolean(runtime.resolveThreadProviderId && !importedProvider);
     const memoryMode = await this.ctx.resolveDefaultSessionMemoryMode(importedProviderId);
+    const codexWorkspacePath = normalizeWorkspacePath(
+      replay?.workspacePath || String(thread?.cwd ?? ""),
+    );
+    try {
+      await this.authorizeImportedWorkspaceIfRequested(codexWorkspacePath, input.authorizeWorkspace);
+    } catch (error) {
+      await this.ctx.historyStore.flush(sessionId).catch(() => undefined);
+      this.ctx.historyStore.delete(sessionId);
+      throw error;
+    }
     const session: RemoteSession = {
       id: sessionId,
       provider: "codex",
@@ -597,9 +817,7 @@ export class SessionImportRestoreController {
       latestPrompt: normalizeLatestPrompt(
         replay?.latestPrompt ?? replay?.prompt ?? String(thread?.preview ?? ""),
       ),
-      workspacePath: normalizeWorkspacePath(
-        replay?.workspacePath || String(thread?.cwd ?? ""),
-      ),
+      workspacePath: codexWorkspacePath,
       status: "completed",
       canResume: !unresolvedArchive && Boolean(thread || replay?.workspacePath),
       resumeStatus: !unresolvedArchive && (thread || replay?.workspacePath) ? "resumable" : "history-only",

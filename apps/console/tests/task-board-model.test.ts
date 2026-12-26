@@ -426,7 +426,7 @@ test("Console 已完整接入平台级任务看板、单群非模态轻抽屉与
     path.join(CONSOLE_ROOT, "src/components/app-shell.tsx"),
     "utf8"
   )
-  const appSrc = fs.readFileSync(path.join(CONSOLE_ROOT, "src/App.tsx"), "utf8")
+  const appSrc = fs.readFileSync(path.join(CONSOLE_ROOT, "src/shells/dev-shell.tsx"), "utf8")
   const botGroupsSrc = fs.readFileSync(
     path.join(CONSOLE_ROOT, "src/views/botgroups-view.tsx"),
     "utf8"

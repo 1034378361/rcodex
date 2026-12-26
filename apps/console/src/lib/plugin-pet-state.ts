@@ -14,7 +14,9 @@ export interface PluginPetSignals {
   pendingApprovalCount: number
   runningCount: number
   queuedCount: number
-  /** 每次检测到新的失败会话时递增，由宿主转换为 6 秒瞬态状态。 */
+  activeGroupIds?: string[]
+  groupResults?: Map<string, "completed" | "failed" | "idle">
+  independentRunning?: number
   failurePulse: number
   approvalTargetView?: string
   failureTargetView?: string
@@ -63,11 +65,12 @@ export function resolvePluginPetState(input: {
   completionActive: boolean
   sleepReady: boolean
 }): PluginPetState {
-  if (input.disconnected || input.failureActive) return "failed"
+  if (input.disconnected) return "failed"
   if (count(input.pendingApprovalCount) > 0) return "approval"
   if (count(input.runningCount) >= 2) return "burst"
   if (count(input.runningCount) === 1) return "running"
   if (count(input.queuedCount) > 0) return "thinking"
+  if (input.failureActive) return "failed"
   if (input.completionActive) return "completed"
   if (input.sleepReady) return "sleep"
   return "idle"
@@ -140,8 +143,10 @@ export interface PetSignalBotSummary {
 }
 
 export interface PetSignalGroupSummary {
+  id?: string
   stats?: {
     activeWorkerCount?: number
+    taskStatus?: "running" | "waiting" | "completed" | "failed" | "idle"
     runningWorkerCount?: number
     queuedWorkerCount?: number
     pendingApprovalCount?: number
@@ -316,6 +321,8 @@ export function deriveConsolePetSignals(input: {
       count(bot.stats?.pendingInputCount ?? 0)
   }
 
+  const groupResults = new Map<string, "completed" | "failed" | "idle">()
+  const activeGroupIds: string[] = []
   let groupRunningCount = 0
   let groupQueuedCount = 0
   let groupPendingApprovalCount = 0
@@ -324,12 +331,20 @@ export function deriveConsolePetSignals(input: {
       typeof group.stats?.runningWorkerCount === "number"
         ? count(group.stats.runningWorkerCount)
         : count(group.stats?.activeWorkerCount ?? 0)
-    groupRunningCount += workerRunning + count(group.scheduleSummary?.runningCount ?? 0)
+    const status = group.stats?.taskStatus
+    const waiting = status === "waiting"
+    if (group.id && (status === "failed" || status === "completed" || status === "idle")) {
+      groupResults.set(group.id, status)
+    }
+    const running = (workerRunning || (status === "running" && !group.stats?.queuedWorkerCount ? 1 : 0))
+      + count(group.scheduleSummary?.runningCount ?? 0)
+    if (running || group.stats?.queuedWorkerCount) activeGroupIds.push(group.id ?? String(activeGroupIds.length))
+    groupRunningCount += running
     groupQueuedCount += count(group.stats?.queuedWorkerCount ?? 0)
     groupPendingApprovalCount +=
       count(group.stats?.pendingApprovalCount ?? 0) +
       count(group.stats?.pendingInputCount ?? 0) +
-      Math.max(count(group.stats?.pendingAskCount ?? 0), group.stats?.pendingAsk ? 1 : 0)
+      Math.max(count(group.stats?.pendingAskCount ?? 0), group.stats?.pendingAsk || waiting ? 1 : 0)
   }
 
   const sessionPending = count(input.pendingSessionApprovalCount)
@@ -351,6 +366,9 @@ export function deriveConsolePetSignals(input: {
   return {
     disconnected: input.disconnected,
     pendingApprovalCount,
+    activeGroupIds,
+    groupResults,
+    independentRunning: count(input.sessionRunningCount) + botRunningCount,
     runningCount: count(input.sessionRunningCount) + groupRunningCount + botRunningCount,
     queuedCount: count(input.sessionQueuedCount) + groupQueuedCount,
     failurePulse: count(input.failurePulse),

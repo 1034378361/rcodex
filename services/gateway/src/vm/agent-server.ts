@@ -2,10 +2,12 @@ import { timingSafeEqual } from "node:crypto";
 import { record, exactKeys, validComputerId, type DisplaySize, type ComputerAction } from "../computer-use/computer-action.js";
 import { parseVmAgentRequest } from "./agent-protocol.js";
 import { ComputerUseError } from "../computer-use/computer-use-errors.js";
-const PERSISTENT_SPACE_ID_RE = /^bot-[A-Za-z0-9][A-Za-z0-9_-]{1,96}$/;
+import { PERSISTENT_SPACE_ID_RE } from "./vm-runtime.js";
+import type { BrowserSemanticCommand, BrowserSemanticResult } from "./guest-cdp-semantic.js";
 export interface GuestActionDriver {
   health(): Promise<boolean>;
   execute(action: ComputerAction): Promise<unknown>;
+  semantic?(command: BrowserSemanticCommand): Promise<BrowserSemanticResult>;
   stop(): Promise<void>;
   initialize?(initialUrl: string, options?: { persistentBrowserSpaceId?: string; incognito?: boolean }): Promise<void>;
   clearProfile?(spaceId: string): Promise<void>;
@@ -77,8 +79,13 @@ export class VmAgentServer {
       if (this.now() >= binding.expiresAt || request.sessionId !== binding.sessionId || request.seq !== binding.seq + 1
         || !timingSafeEqual(Buffer.from(request.token), Buffer.from(binding.token))) return await fail();
       binding.seq = request.seq;
-      let result = request.operation === "health" ? { ready: await this.driver.health(), transport: this.transport }
-        : await this.driver.execute(request.action!);
+      let result = request.operation === "health"
+        ? { ready: await this.driver.health(), transport: this.transport }
+        : request.operation === "semantic"
+          ? (this.driver.semantic
+              ? await this.driver.semantic(request.semantic!)
+              : { ok: false, errorCode: "CDP_UNAVAILABLE", reason: "driver_semantic_unsupported" })
+          : await this.driver.execute(request.action!);
       if (request.action?.type === "screenshot" || request.action?.type === "zoom") {
         if (!record(result)) return await fail();
         result = { ...result, type: "screen-frame", sessionId: binding.sessionId, seq: request.seq };

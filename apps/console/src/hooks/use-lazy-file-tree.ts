@@ -1,5 +1,6 @@
 import * as React from "react"
 import { isAbortError } from "@/lib/gateway-api"
+import { buildDirectoryExpandChain } from "@/lib/file-access-errors"
 import {
   buildAncestorPaths,
   flattenLazyFileTree,
@@ -12,12 +13,24 @@ import {
 export interface LazyFileTreeFetchResult<T extends LazyTreeEntry> {
   entries: T[]
   truncated: boolean
+  totalCount?: number
+  hasMore?: boolean
+  nextOffset?: number | null
+}
+
+export interface LazyFileTreeLoadOptions {
+  offset?: number
+  refresh?: boolean
 }
 
 export interface UseLazyFileTreeOptions<T extends LazyTreeEntry> {
   /** 切换工作区/实体/Scope 时变化，自动中止在途请求并清空树缓存。 */
   scopeKey: string
-  loadDir: (relPath: string, signal: AbortSignal) => Promise<LazyFileTreeFetchResult<T>>
+  loadDir: (
+    relPath: string,
+    signal: AbortSignal,
+    options?: LazyFileTreeLoadOptions,
+  ) => Promise<LazyFileTreeFetchResult<T>>
   onError?: (relPath: string, error: unknown) => void
 }
 
@@ -27,13 +40,18 @@ export interface UseLazyFileTreeResult<T extends LazyTreeEntry> {
   rootLoading: boolean
   rootError: string
   rootTruncated: boolean
+  rootTotalCount: number
+  rootHasMore: boolean
+  rootLoadingMore: boolean
   expandedPaths: ReadonlySet<string>
   hasExpandedDirs: boolean
   isRefreshing: boolean
   openRoot: (initialFilePath?: string) => Promise<void>
+  openDirectoryPath: (dirPath: string) => Promise<{ reached: boolean; fallbackParent: string }>
   toggleDir: (dirPath: string) => void
   retryDir: (dirPath: string) => void
   reloadDir: (dirPath: string) => Promise<void>
+  loadMoreDir: (dirPath: string) => Promise<void>
   directoryReady: (dirPath: string) => boolean
   directoryFailed: (dirPath: string) => boolean
   collapseAll: () => void
@@ -85,6 +103,9 @@ export function useLazyFileTree<T extends LazyTreeEntry>({
   const [loadingPaths, setLoadingPaths] = React.useState<Set<string>>(() => new Set())
   const [errorsByPath, setErrorsByPath] = React.useState<Record<string, string>>({})
   const [truncatedByPath, setTruncatedByPath] = React.useState<Record<string, boolean>>({})
+  const [paginationByPath, setPaginationByPath] = React.useState<
+    Record<string, { total: number; hasMore: boolean; nextOffset: number | null; loading: boolean }>
+  >({})
 
   const loadDirRef = React.useRef(loadDir)
   const onErrorRef = React.useRef(onError)
@@ -100,11 +121,13 @@ export function useLazyFileTree<T extends LazyTreeEntry>({
   const childrenRef = React.useRef(childrenByPath)
   const expandedRef = React.useRef(expandedPaths)
   const errorsRef = React.useRef(errorsByPath)
+  const paginationRef = React.useRef(paginationByPath)
   React.useLayoutEffect(() => {
     childrenRef.current = childrenByPath
     expandedRef.current = expandedPaths
     errorsRef.current = errorsByPath
-  }, [childrenByPath, expandedPaths, errorsByPath])
+    paginationRef.current = paginationByPath
+  }, [childrenByPath, expandedPaths, errorsByPath, paginationByPath])
 
   const cancelAll = React.useCallback(() => {
     generationRef.current += 1
@@ -121,10 +144,12 @@ export function useLazyFileTree<T extends LazyTreeEntry>({
     childrenRef.current = {}
     expandedRef.current = new Set()
     errorsRef.current = {}
+    paginationRef.current = {}
     setChildrenByPath({})
     setExpandedPaths(new Set())
     setErrorsByPath({})
     setTruncatedByPath({})
+    setPaginationByPath({})
   }, [scopeKey, cancelAll])
 
   React.useEffect(() => {
@@ -137,7 +162,7 @@ export function useLazyFileTree<T extends LazyTreeEntry>({
     }
   }, [])
 
-  const fetchDir = React.useCallback(async (relPath: string) => {
+  const fetchDir = React.useCallback(async (relPath: string, options?: { refresh?: boolean }) => {
     const prevCtrl = controllersRef.current.get(relPath)
     if (prevCtrl) prevCtrl.abort()
 
@@ -158,17 +183,28 @@ export function useLazyFileTree<T extends LazyTreeEntry>({
     })
 
     try {
-      const resp = await loadDirRef.current(relPath, ctrl.signal)
-      if (ctrl.signal.aborted || generationRef.current !== gen) return
+      const resp = await loadDirRef.current(relPath, ctrl.signal, { offset: 0, refresh: options?.refresh })
+      if (ctrl.signal.aborted || generationRef.current !== gen) return false
       setChildrenByPath((prev) =>
         evictExcessCache({ ...prev, [relPath]: resp.entries }, expandedRef.current)
       )
       setTruncatedByPath((prev) => ({ ...prev, [relPath]: resp.truncated }))
+      setPaginationByPath((prev) => ({
+        ...prev,
+        [relPath]: {
+          total: typeof resp.totalCount === "number" ? resp.totalCount : resp.entries.length,
+          hasMore: Boolean(resp.hasMore),
+          nextOffset: typeof resp.nextOffset === "number" ? resp.nextOffset : null,
+          loading: false,
+        },
+      }))
+      return true
     } catch (err) {
-      if (isAbortError(err) || ctrl.signal.aborted || generationRef.current !== gen) return
+      if (isAbortError(err) || ctrl.signal.aborted || generationRef.current !== gen) return false
       const msg = err instanceof Error ? err.message : "读取目录失败"
       setErrorsByPath((prev) => ({ ...prev, [relPath]: msg }))
       onErrorRef.current?.(relPath, err)
+      return false
     } finally {
       if (controllersRef.current.get(relPath) === ctrl) {
         controllersRef.current.delete(relPath)
@@ -184,9 +220,57 @@ export function useLazyFileTree<T extends LazyTreeEntry>({
     }
   }, [])
 
+  const loadMoreDir = React.useCallback(async (relPath: string) => {
+    const meta = paginationRef.current[relPath]
+    if (!meta?.hasMore || meta.loading || meta.nextOffset === null) return
+    const ctrl = new AbortController()
+    const key = `more:${relPath}`
+    const prevCtrl = controllersRef.current.get(key)
+    if (prevCtrl) prevCtrl.abort()
+    controllersRef.current.set(key, ctrl)
+    const gen = generationRef.current
+
+    setPaginationByPath((prev) => ({
+      ...prev,
+      [relPath]: { ...meta, loading: true },
+    }))
+    try {
+      const resp = await loadDirRef.current(relPath, ctrl.signal, { offset: meta.nextOffset })
+      if (ctrl.signal.aborted || generationRef.current !== gen) return
+      setChildrenByPath((prev) => {
+        const existing = prev[relPath] ?? []
+        const seen = new Set(existing.map((item) => item.path))
+        const appended = resp.entries.filter((item) => !seen.has(item.path))
+        return evictExcessCache({ ...prev, [relPath]: [...existing, ...appended] }, expandedRef.current)
+      })
+      setTruncatedByPath((prev) => ({ ...prev, [relPath]: resp.truncated }))
+      setPaginationByPath((prev) => ({
+        ...prev,
+        [relPath]: {
+          total: typeof resp.totalCount === "number" ? resp.totalCount : meta.total,
+          hasMore: Boolean(resp.hasMore),
+          nextOffset: typeof resp.nextOffset === "number" ? resp.nextOffset : null,
+          loading: false,
+        },
+      }))
+    } catch (err) {
+      if (isAbortError(err) || ctrl.signal.aborted || generationRef.current !== gen) return
+      setPaginationByPath((prev) => {
+        const current = prev[relPath]
+        if (!current) return prev
+        return { ...prev, [relPath]: { ...current, loading: false } }
+      })
+      onErrorRef.current?.(relPath, err)
+    } finally {
+      if (controllersRef.current.get(key) === ctrl) {
+        controllersRef.current.delete(key)
+      }
+    }
+  }, [])
+
   const openRoot = React.useCallback(
     async (initialFilePath?: string) => {
-      const tasks: Promise<void>[] = []
+      const tasks: Promise<unknown>[] = []
       if (!childrenRef.current[""]) {
         tasks.push(fetchDir(""))
       }
@@ -206,6 +290,45 @@ export function useLazyFileTree<T extends LazyTreeEntry>({
         }
       }
       await Promise.allSettled(tasks)
+    },
+    [fetchDir]
+  )
+
+  /**
+   * 仅沿指定目录路径链逐级懒加载展开（绝不扫描无关同级目录）；
+   * 若中途某级目录失效，停留在最近存在的父目录并回报 reached=false。
+   */
+  const openDirectoryPath = React.useCallback(
+    async (dirPath: string): Promise<{ reached: boolean; fallbackParent: string }> => {
+      const gen = generationRef.current
+      if (!childrenRef.current[""]) {
+        const ok = await fetchDir("")
+        if (!ok || generationRef.current !== gen) {
+          return { reached: false, fallbackParent: "" }
+        }
+      }
+      const chain = buildDirectoryExpandChain(dirPath)
+      if (chain.length === 0) {
+        return { reached: true, fallbackParent: "" }
+      }
+      let lastReached = ""
+      for (const segment of chain) {
+        if (generationRef.current !== gen) {
+          return { reached: false, fallbackParent: lastReached }
+        }
+        const ok = childrenRef.current[segment] ? true : await fetchDir(segment)
+        if (!ok || generationRef.current !== gen) {
+          return { reached: false, fallbackParent: lastReached }
+        }
+        setExpandedPaths((prev) => {
+          if (prev.has(segment)) return prev
+          const next = new Set(prev)
+          next.add(segment)
+          return next
+        })
+        lastReached = segment
+      }
+      return { reached: true, fallbackParent: lastReached }
     },
     [fetchDir]
   )
@@ -255,13 +378,23 @@ export function useLazyFileTree<T extends LazyTreeEntry>({
     setChildrenByPath({})
     setErrorsByPath({})
     setTruncatedByPath({})
+    setPaginationByPath({})
     setExpandedPaths(new Set(preserved))
 
-    void fetchDir("")
+    void fetchDir("", { refresh: true })
     for (const dir of preserved) {
-      void fetchDir(dir)
+      void fetchDir(dir, { refresh: true })
     }
   }, [cancelAll, fetchDir])
+
+  const loadMoreByPath = React.useMemo(() => {
+    const out: Record<string, { loaded: number; total: number; hasMore: boolean; loading: boolean }> = {}
+    for (const [dirPath, meta] of Object.entries(paginationByPath)) {
+      const loaded = childrenByPath[dirPath]?.length ?? 0
+      out[dirPath] = { loaded, total: meta.total, hasMore: meta.hasMore, loading: meta.loading }
+    }
+    return out
+  }, [childrenByPath, paginationByPath])
 
   const rows = React.useMemo(
     () =>
@@ -271,14 +404,16 @@ export function useLazyFileTree<T extends LazyTreeEntry>({
         loadingPaths,
         errorsByPath,
         truncatedByPath,
+        loadMoreByPath,
       }),
-    [childrenByPath, expandedPaths, loadingPaths, errorsByPath, truncatedByPath]
+    [childrenByPath, expandedPaths, loadingPaths, errorsByPath, truncatedByPath, loadMoreByPath]
   )
 
   const rootEntries = childrenByPath[""] ?? []
   const rootLoading = loadingPaths.has("")
   const rootError = errorsByPath[""] ?? ""
   const rootTruncated = Boolean(truncatedByPath[""])
+  const rootMeta = paginationByPath[""]
 
   return {
     rows,
@@ -286,13 +421,20 @@ export function useLazyFileTree<T extends LazyTreeEntry>({
     rootLoading,
     rootError,
     rootTruncated,
+    rootTotalCount: rootMeta?.total ?? rootEntries.length,
+    rootHasMore: Boolean(rootMeta?.hasMore),
+    rootLoadingMore: Boolean(rootMeta?.loading),
     expandedPaths,
     hasExpandedDirs: expandedPaths.size > 0,
     isRefreshing: loadingPaths.size > 0,
     openRoot,
+    openDirectoryPath,
     toggleDir,
     retryDir,
-    reloadDir: fetchDir,
+    reloadDir: async (dirPath: string) => {
+      await fetchDir(dirPath)
+    },
+    loadMoreDir,
     directoryReady: path => Array.isArray(childrenByPath[path]) && !loadingPaths.has(path) && !errorsByPath[path],
     directoryFailed: path => Boolean(errorsByPath[path]),
     collapseAll,

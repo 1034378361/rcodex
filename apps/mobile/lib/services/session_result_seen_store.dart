@@ -119,7 +119,21 @@ class SessionResultSeenStore {
 
   Future<void> _persist(String namespace, Map<String, String> seen) async {
     final preferences = await _preferencesProvider();
-    await preferences.setString('$_seenKeyPrefix$namespace', jsonEncode(seen));
+    // 合并磁盘上可能由原生端写入的协作群/智能体已读键（含 ":" 前缀），严禁整包覆盖抹除。
+    final existing = _decode(preferences.getString('$_seenKeyPrefix$namespace'));
+    final merged = <String, String>{};
+    if (existing != null) {
+      for (final entry in existing.entries) {
+        if (entry.key.contains(':') && !seen.containsKey(entry.key)) {
+          merged[entry.key] = entry.value;
+        }
+      }
+    }
+    merged.addAll(seen);
+    await preferences.setString(
+      '$_seenKeyPrefix$namespace',
+      jsonEncode(merged),
+    );
     await preferences.setBool('$_initializedKeyPrefix$namespace', true);
   }
 

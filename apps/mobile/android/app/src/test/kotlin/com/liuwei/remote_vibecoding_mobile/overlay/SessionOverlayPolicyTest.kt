@@ -19,7 +19,7 @@ class SessionOverlayPolicyTest {
         assertEquals(12, bounded.size)
         assertEquals("session-0", bounded.first().id)
         assertEquals("session-11", bounded.last().id)
-        assertEquals(6, SessionOverlayPolicy.MAX_VISIBLE_SESSIONS)
+        assertEquals(0.32f, SessionOverlayPlacement().verticalFraction)
     }
 
     @Test
@@ -108,9 +108,95 @@ class SessionOverlayPolicyTest {
     }
 
     @Test
+    fun `free drag horizontal placement preserves arbitrary position without edge snapping`() {
+        assertEquals(
+            140,
+            SessionOverlayPolicy.resolveLeft(
+                horizontalFraction = 0.5f,
+                screenWidth = 360,
+                windowWidth = 80,
+            ),
+        )
+        assertEquals(
+            0.5f,
+            SessionOverlayPolicy.resolveHorizontalFraction(
+                windowLeft = 140,
+                windowWidth = 80,
+                screenWidth = 360,
+            ),
+            0.001f,
+        )
+        assertEquals(
+            0,
+            SessionOverlayPolicy.resolveLeft(
+                horizontalFraction = -0.3f,
+                screenWidth = 360,
+                windowWidth = 80,
+            ),
+        )
+        assertEquals(
+            280,
+            SessionOverlayPolicy.resolveLeft(
+                horizontalFraction = 1.5f,
+                screenWidth = 360,
+                windowWidth = 80,
+            ),
+        )
+        // 气泡态围绕自由锚点展开且严格夹紧在屏内
+        assertEquals(
+            68,
+            SessionOverlayPolicy.resolveBubbleLeft(
+                side = SessionOverlaySide.LEFT,
+                horizontalFraction = 0.25f,
+                screenWidth = 360,
+                windowWidth = 292,
+                mascotWidth = 80,
+            ),
+        )
+        assertEquals(
+            0,
+            SessionOverlayPolicy.resolveBubbleLeft(
+                side = SessionOverlaySide.RIGHT,
+                horizontalFraction = 0.2f,
+                screenWidth = 360,
+                windowWidth = 292,
+                mascotWidth = 80,
+            ),
+        )
+    }
+
+    @Test
     fun `touch slop separates tap from drag`() {
         assertFalse(SessionOverlayPolicy.exceedsTouchSlop(3f, 4f, 8))
         assertTrue(SessionOverlayPolicy.exceedsTouchSlop(6f, 7f, 8))
+    }
+
+    @Test
+    fun `swipe dismiss triggers only when swiping toward docked edge beyond threshold`() {
+        assertTrue(
+            SessionOverlayPolicy.shouldSwipeDismiss(
+                deltaX = 80f,
+                deltaY = 10f,
+                side = SessionOverlaySide.RIGHT,
+                thresholdPx = 72f,
+            ),
+        )
+        assertFalse(
+            SessionOverlayPolicy.shouldSwipeDismiss(
+                deltaX = -80f,
+                deltaY = 10f,
+                side = SessionOverlaySide.RIGHT,
+                thresholdPx = 72f,
+            ),
+        )
+        assertTrue(
+            SessionOverlayPolicy.shouldSwipeDismiss(
+                deltaX = -80f,
+                deltaY = 10f,
+                side = SessionOverlaySide.LEFT,
+                thresholdPx = 72f,
+            ),
+        )
     }
 
     @Test
@@ -191,6 +277,15 @@ class SessionOverlayPolicyTest {
                 permissionGranted = false,
                 appInForeground = false,
                 hasCandidates = true,
+            ),
+        )
+        assertFalse(
+            SessionOverlayPolicy.shouldShowOverlay(
+                enabled = true,
+                permissionGranted = true,
+                appInForeground = false,
+                hasCandidates = true,
+                screenInteractive = false,
             ),
         )
     }

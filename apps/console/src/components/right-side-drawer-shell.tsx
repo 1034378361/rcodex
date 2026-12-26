@@ -1,14 +1,116 @@
 import * as React from "react"
 import { ArrowLeftIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import {
+  DEFAULT_MIN_MAIN_WIDTH,
+  clampRightSideDrawerWidth,
+  readStoredDrawerWidth,
+} from "@/lib/drawer-resize-state"
 import { cn } from "@/lib/utils"
+
+export { clampRightSideDrawerWidth, readStoredDrawerWidth }
 
 export interface RightSideDrawerResizeConfig {
   width: number
   minWidth?: number
   maxWidth?: number
+  /** 左侧主工作区最小保护宽度（默认 420px），防止宽屏/缩放下挤压塌陷 */
+  minMainWidth?: number
   onWidthChange: (width: number) => void
   onResetWidth?: () => void
+}
+
+/**
+ * 右侧抽屉宽度持久化与动态视口保护 Hook（按独立 storageKey 隔离，支持双击/键盘复位）。
+ */
+export function useRightSideDrawerWidth(
+  storageKey: string,
+  opts?: {
+    defaultWidth?: number
+    minWidth?: number
+    maxWidth?: number
+    minMainWidth?: number
+  }
+) {
+  const defaultWidth = opts?.defaultWidth ?? 400
+  const minWidth = opts?.minWidth ?? 340
+  const maxWidth = opts?.maxWidth ?? 640
+  const minMainWidth = opts?.minMainWidth ?? DEFAULT_MIN_MAIN_WIDTH
+
+  const [width, setWidthState] = React.useState<number>(() =>
+    readStoredDrawerWidth(storageKey, {
+      defaultWidth,
+      minWidth,
+      maxWidth,
+      viewportWidth: typeof window !== "undefined" ? window.innerWidth : undefined,
+      minMainWidth,
+    })
+  )
+
+  React.useEffect(() => {
+    const handleResize = () => {
+      setWidthState((prev) =>
+        clampRightSideDrawerWidth(prev, {
+          defaultWidth,
+          minWidth,
+          maxWidth,
+          viewportWidth: window.innerWidth,
+          minMainWidth,
+        })
+      )
+    }
+    window.addEventListener("resize", handleResize)
+    return () => window.removeEventListener("resize", handleResize)
+  }, [defaultWidth, minWidth, maxWidth, minMainWidth])
+
+  const setWidth = React.useCallback(
+    (next: number) => {
+      const clamped = clampRightSideDrawerWidth(next, {
+        defaultWidth,
+        minWidth,
+        maxWidth,
+        viewportWidth: typeof window !== "undefined" ? window.innerWidth : undefined,
+        minMainWidth,
+      })
+      setWidthState(clamped)
+      try {
+        window.localStorage.setItem(storageKey, String(clamped))
+      } catch {
+        // 隐私模式或存储受限时静默忽略
+      }
+    },
+    [storageKey, defaultWidth, minWidth, maxWidth, minMainWidth]
+  )
+
+  const resetWidth = React.useCallback(() => {
+    setWidth(defaultWidth)
+  }, [defaultWidth, setWidth])
+
+  const drawerStyle = React.useMemo<React.CSSProperties>(
+    () => ({ width: `${width}px` }),
+    [width]
+  )
+
+  const resizable = React.useMemo<RightSideDrawerResizeConfig>(
+    () => ({
+      width,
+      minWidth,
+      maxWidth,
+      minMainWidth,
+      onWidthChange: setWidth,
+      onResetWidth: resetWidth,
+    }),
+    [width, minWidth, maxWidth, minMainWidth, setWidth, resetWidth]
+  )
+
+  return {
+    width,
+    setWidth,
+    resetWidth,
+    drawerStyle,
+    innerWidthClassName: "xl:w-full",
+    resizable,
+  }
 }
 
 export interface RightSideDrawerShellProps {
@@ -55,6 +157,7 @@ export function RightSideDrawerShell({
   children,
 }: RightSideDrawerShellProps) {
   const dragCleanupRef = React.useRef<(() => void) | null>(null)
+  const [dragging, setDragging] = React.useState(false)
 
   React.useEffect(() => {
     return () => {
@@ -75,6 +178,14 @@ export function RightSideDrawerShell({
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [open, closeOnEscape, onRequestClose])
 
+  const minW = resizable?.minWidth ?? 420
+  const maxW = resizable?.maxWidth ?? 760
+  const minMainW = resizable?.minMainWidth ?? DEFAULT_MIN_MAIN_WIDTH
+  const getEffectiveMaxW = () =>
+    typeof window !== "undefined"
+      ? Math.max(minW, Math.min(maxW, window.innerWidth - minMainW))
+      : maxW
+
   const handleResizePointerDown = (
     event: React.PointerEvent<HTMLDivElement>
   ) => {
@@ -83,11 +194,16 @@ export function RightSideDrawerShell({
     dragCleanupRef.current?.()
     const startX = event.clientX
     const startWidth = resizable.width
-    const minW = resizable.minWidth ?? 420
-    const maxW = resizable.maxWidth ?? 760
+    const prevUserSelect = document.body.style.userSelect
+    const prevCursor = document.body.style.cursor
+    document.body.style.userSelect = "none"
+    document.body.style.cursor = "col-resize"
+    setDragging(true)
+
     const onMove = (moveEvent: PointerEvent) => {
+      const effectiveMax = getEffectiveMaxW()
       const next = Math.round(
-        Math.min(maxW, Math.max(minW, startWidth + (startX - moveEvent.clientX)))
+        Math.min(effectiveMax, Math.max(minW, startWidth + (startX - moveEvent.clientX)))
       )
       resizable.onWidthChange(next)
     }
@@ -98,12 +214,29 @@ export function RightSideDrawerShell({
       window.removeEventListener("pointermove", onMove)
       window.removeEventListener("pointerup", onUp)
       window.removeEventListener("pointercancel", onUp)
+      document.body.style.userSelect = prevUserSelect
+      document.body.style.cursor = prevCursor
+      setDragging(false)
       if (dragCleanupRef.current === cleanup) dragCleanupRef.current = null
     }
     dragCleanupRef.current = cleanup
     window.addEventListener("pointermove", onMove)
     window.addEventListener("pointerup", onUp)
     window.addEventListener("pointercancel", onUp)
+  }
+
+  const handleResizeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!resizable) return
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault()
+      const delta = event.key === "ArrowLeft" ? 16 : -16
+      const effectiveMax = getEffectiveMaxW()
+      const next = Math.round(Math.min(effectiveMax, Math.max(minW, resizable.width + delta)))
+      resizable.onWidthChange(next)
+    } else if (event.key === "Home") {
+      event.preventDefault()
+      resizable.onResetWidth?.()
+    }
   }
 
   return (
@@ -125,7 +258,10 @@ export function RightSideDrawerShell({
           fullscreen && open
             ? "fixed inset-0 z-50 flex h-full w-full flex-col overflow-hidden bg-background"
             : cn(
-                "relative flex h-full flex-col overflow-hidden bg-background transition-[width,transform,opacity,border-color] duration-250 ease-out motion-reduce:transition-none",
+                "relative flex h-full flex-col overflow-hidden bg-background",
+                dragging
+                  ? "transition-none select-none"
+                  : "transition-[width,transform,opacity,border-color] duration-250 ease-out motion-reduce:transition-none",
                 "absolute inset-0 z-30 md:inset-y-0 md:right-0 md:left-auto md:border-l md:border-border/70 md:shadow-2xl",
                 "xl:static xl:z-auto xl:shrink-0 xl:shadow-none",
                 widthClassName ?? "md:w-[400px]",
@@ -141,12 +277,28 @@ export function RightSideDrawerShell({
         {open && !fullscreen && resizable && (
           <div
             role="separator"
+            tabIndex={0}
             aria-orientation="vertical"
             aria-label="调整视图宽度"
+            aria-valuenow={resizable.width}
+            aria-valuemin={minW}
+            aria-valuemax={getEffectiveMaxW()}
+            title="拖动调节宽度 · 双击复位"
             onPointerDown={handleResizePointerDown}
             onDoubleClick={() => resizable.onResetWidth?.()}
-            className="absolute inset-y-0 left-0 z-20 hidden w-1.5 cursor-col-resize transition-colors hover:bg-primary/25 xl:block"
-          />
+            onKeyDown={handleResizeKeyDown}
+            className="group absolute inset-y-0 -left-1.5 z-20 hidden w-3 cursor-col-resize items-center justify-center focus-visible:outline-none xl:flex"
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "h-8 w-0.5 rounded-full transition-colors",
+                dragging
+                  ? "bg-primary/75"
+                  : "bg-transparent group-hover:bg-primary/40 group-focus-visible:bg-primary/60"
+              )}
+            />
+          </div>
         )}
         <div
           className={cn(

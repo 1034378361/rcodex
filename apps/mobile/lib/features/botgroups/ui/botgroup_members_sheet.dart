@@ -105,6 +105,22 @@ Future<void> showBotGroupMembersSheet(
                       ),
                       itemBuilder: (ctx, index) {
                         final m = group.members[index];
+                        final isLead = m.isLead;
+                        final hasWorkspace =
+                            group.workspacePath?.trim().isNotEmpty == true;
+                        final canWrite =
+                            !isLead && hasWorkspace && m.canWriteFiles;
+                        final badgeLabel = isLead
+                            ? ctx.tr('负责人')
+                            : canWrite
+                            ? ctx.tr('可改文件')
+                            : null;
+                        final badgeBg = isLead
+                            ? tokens.primarySoft
+                            : tokens.successSoft;
+                        final badgeFg = isLead
+                            ? tokens.primary
+                            : tokens.success;
                         return InkWell(
                           highlightColor: tokens.textPrimary.withValues(
                             alpha: 0.05,
@@ -166,35 +182,35 @@ Future<void> showBotGroupMembersSheet(
                                                     ),
                                               ),
                                             ),
-                                            const SizedBox(width: 6),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 6,
-                                                    vertical: 1.5,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color:
-                                                    AppModalStyle.statusPillColor(
-                                                      tokens,
+                                            if (badgeLabel != null) ...[
+                                              const SizedBox(width: 6),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 1.5,
                                                     ),
-                                                borderRadius:
-                                                    BorderRadius.circular(999),
+                                                decoration: BoxDecoration(
+                                                  color: badgeBg,
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                        999,
+                                                      ),
+                                                ),
+                                                child: Text(
+                                                  badgeLabel,
+                                                  style: Theme.of(ctx)
+                                                      .textTheme
+                                                      .labelSmall
+                                                      ?.copyWith(
+                                                        fontSize: 10.5,
+                                                        color: badgeFg,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                ),
                                               ),
-                                              child: Text(
-                                                botGroupRoleLabel(m.role),
-                                                style: Theme.of(ctx)
-                                                    .textTheme
-                                                    .labelSmall
-                                                    ?.copyWith(
-                                                      fontSize: 10.5,
-                                                      color:
-                                                          tokens.textSecondary,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                    ),
-                                              ),
-                                            ),
+                                            ],
                                           ],
                                         ),
                                         const SizedBox(height: 2),

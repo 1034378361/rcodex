@@ -7,6 +7,34 @@ import type { RemoteSession } from "./session.js";
 import { isPathWithinAllowedRoots } from "./workspace-path.js";
 import { normalizeWorkspaceRelativePath } from "./workspace-file.js";
 import { resolveLinkedFileWorkspace, resolveSessionFileWorkspace, sessionFileWorkspace } from "./session-file-worktree.js";
+import {
+  collectBuiltinExemptedRootsSync,
+  collectHostHomesSync,
+  computeSafeSuggestedRoot,
+  expandDataDirsSync,
+  isSensitiveReferencedFilePath,
+  logFilesystemSecurityBlock,
+  parseAbsoluteFileReference,
+} from "./botgroup/botgroup-referenced-file-path.js";
+
+export class SessionFileAccessError extends Error {
+  readonly code: string;
+  readonly statusCode: number;
+  readonly details?: Record<string, unknown>;
+
+  constructor(
+    message: string,
+    code: string,
+    statusCode: number,
+    details?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = "SessionFileAccessError";
+    this.code = code;
+    this.statusCode = statusCode;
+    this.details = details;
+  }
+}
 
 export const MAX_SESSION_FILE_PREVIEW_BYTES = 10 * 1_048_576;
 export const MAX_SESSION_DIRECTORY_ENTRIES = 500;
@@ -44,10 +72,30 @@ export function sessionFileETag(stats: Stats): string {
 }
 
 export interface ResolvedSessionFileLink extends SessionDownloadFile {
+  entryType?: "file";
+  scope?: "workspace" | "external";
+  accessMode?: "referenced-readonly";
+  rootPath?: string;
+  readonly?: boolean;
   worktreePath?: string;
   line?: number;
   column?: number;
 }
+
+export interface ResolvedSessionDirectoryLink {
+  entryType: "directory";
+  scope?: "workspace" | "external";
+  accessMode?: "referenced-readonly";
+  rootPath?: string;
+  worktreePath?: string;
+  absolutePath: string;
+  relativePath: string;
+  displayName: string;
+  modifiedAt: string;
+  readonly: boolean;
+}
+
+export type ResolvedSessionLinkTarget = ResolvedSessionFileLink | ResolvedSessionDirectoryLink;
 
 export interface ParsedSessionFileLink {
   relativePath: string;
@@ -240,19 +288,54 @@ async function resolveSafeSessionPath(input: {
   return { absolutePath, relativePath };
 }
 
+function createSessionSensitiveChecker(dataDir?: string): (targetPath: string) => boolean {
+  const homes = collectHostHomesSync();
+  const agyBrainRoots = collectBuiltinExemptedRootsSync({ dataDir }).flatMap((entry) => entry.aliases);
+  const dataDirs = expandDataDirsSync(dataDir);
+  return (targetPath: string) => isSensitiveReferencedFilePath(targetPath, homes, false, agyBrainRoots, dataDirs);
+}
+
+async function resolveSessionOrBuiltinWorkspace(input: {
+  session: RemoteSession;
+  allowedFilesystemRoots: string[];
+  worktreePath?: string;
+  builtinReadonlyRoots?: readonly string[];
+}): Promise<string> {
+  if (input.worktreePath) {
+    const normalized = path.resolve(input.worktreePath);
+    if (
+      input.builtinReadonlyRoots?.length
+      && isPathWithinAllowedRoots(normalized, [...input.builtinReadonlyRoots])
+    ) {
+      return normalized;
+    }
+    if (isPathWithinAllowedRoots(normalized, input.allowedFilesystemRoots)) {
+      return normalized;
+    }
+  }
+  return resolveSessionFileWorkspace(input);
+}
+
 export async function listSessionWorkspaceDirectory(input: {
   session: RemoteSession;
   relativePath: string;
   allowedFilesystemRoots: string[];
   worktreePath?: string;
+  builtinReadonlyRoots?: readonly string[];
+  dataDir?: string;
 }): Promise<SessionDirectoryListing> {
-  const workspacePath = await resolveSessionFileWorkspace(input);
+  const workspacePath = await resolveSessionOrBuiltinWorkspace(input);
   const resolved = await resolveSafeSessionPath({
     workspacePath,
     relativePath: input.relativePath,
     allowRoot: true,
     notFoundCode: "session_directory_not_found",
   });
+  const isSensitive = createSessionSensitiveChecker(input.dataDir);
+  if (isSensitive(resolved.absolutePath)) {
+    logFilesystemSecurityBlock({ source: "session_list", targetPath: resolved.absolutePath, reason: "sensitive_blacklist" });
+    throw new Error("session_file_path_escape");
+  }
   const directoryStats = await fs.lstat(resolved.absolutePath).catch(() => undefined);
   if (!directoryStats?.isDirectory() || directoryStats.isSymbolicLink()) {
     throw new Error("session_directory_not_found");
@@ -268,6 +351,9 @@ export async function listSessionWorkspaceDirectory(input: {
   const limitedEntries = sortedEntries.slice(0, MAX_SESSION_DIRECTORY_ENTRIES);
   const visibleEntries = await Promise.all(limitedEntries.map(async (entry): Promise<DirectoryEntry | null> => {
     const entryAbsolutePath = path.join(resolved.absolutePath, entry.name);
+    if (isSensitive(entryAbsolutePath)) {
+      return null;
+    }
     const stats = await fs.lstat(entryAbsolutePath).catch(() => undefined);
     if (!stats || stats.isSymbolicLink()) {
       return null;
@@ -312,18 +398,48 @@ async function resolveRegularSessionFile(input: {
   relativePath: string;
   allowedFilesystemRoots: string[];
   worktreePath?: string;
+  builtinReadonlyRoots?: readonly string[];
+  dataDir?: string;
   maxBytes?: number;
   tooLargeCode?: string;
 }): Promise<SessionDownloadFile> {
-  const workspacePath = await resolveSessionFileWorkspace(input);
+  const workspacePath = await resolveSessionOrBuiltinWorkspace(input);
   const resolved = await resolveSafeSessionPath({
     workspacePath,
     relativePath: input.relativePath,
     notFoundCode: "session_file_not_found",
   });
+  const isSensitive = createSessionSensitiveChecker(input.dataDir);
+  if (isSensitive(resolved.absolutePath)) {
+    logFilesystemSecurityBlock({ source: "session_file", targetPath: resolved.absolutePath, reason: "sensitive_blacklist" });
+    throw new SessionFileAccessError("受安全策略保护，无法打开此类敏感文件或目录", "session_sensitive_path_forbidden", 403);
+  }
   const stats = await fs.lstat(resolved.absolutePath).catch(() => undefined);
-  if (!stats?.isFile() || stats.isSymbolicLink()) {
+  if (!stats) {
     throw new Error("session_file_not_found");
+  }
+  if (stats.isSymbolicLink()) {
+    throw new SessionFileAccessError("无法打开符号链接指向的目标", "session_symlink_not_allowed", 403);
+  }
+  if (stats.isDirectory()) {
+    throw new SessionFileAccessError("这是文件夹，请在目录列表中打开查看", "session_file_is_directory", 400);
+  }
+  if (!stats.isFile()) {
+    throw new Error("session_file_not_found");
+  }
+  const [realWorkspace, realTarget] = await Promise.all([
+    fs.realpath(workspacePath).catch(() => undefined),
+    fs.realpath(resolved.absolutePath).catch(() => undefined),
+  ]);
+  if (!realWorkspace || !realTarget) {
+    throw new Error("session_file_not_found");
+  }
+  if (!isPathWithinAllowedRoots(realTarget, [realWorkspace])) {
+    throw new SessionFileAccessError("无法打开符号链接指向的目标", "session_symlink_not_allowed", 403);
+  }
+  if (isSensitive(realTarget)) {
+    logFilesystemSecurityBlock({ source: "session_file", targetPath: realTarget, reason: "sensitive_blacklist_realpath" });
+    throw new SessionFileAccessError("受安全策略保护，无法打开此类敏感文件或目录", "session_sensitive_path_forbidden", 403);
   }
   if (input.maxBytes !== undefined && stats.size > input.maxBytes) {
     throw new Error(input.tooLargeCode);
@@ -343,6 +459,8 @@ export async function readSessionTextFile(input: {
   relativePath: string;
   allowedFilesystemRoots: string[];
   worktreePath?: string;
+  builtinReadonlyRoots?: readonly string[];
+  dataDir?: string;
 }): Promise<SessionTextFile> {
   const file = await resolveRegularSessionFile({
     ...input,
@@ -369,6 +487,8 @@ export async function resolveSessionDownloadFile(input: {
   relativePath: string;
   allowedFilesystemRoots: string[];
   worktreePath?: string;
+  builtinReadonlyRoots?: readonly string[];
+  dataDir?: string;
 }): Promise<SessionDownloadFile> {
   return resolveRegularSessionFile(input);
 }
@@ -378,21 +498,88 @@ export async function resolveSessionFileLink(input: {
   href: string;
   allowedFilesystemRoots: string[];
   worktreePath?: string;
-}): Promise<ResolvedSessionFileLink> {
-  let workspacePath = await resolveSessionFileWorkspace(input);
+  builtinReadonlyRoots?: readonly string[];
+  dataDir?: string;
+}): Promise<ResolvedSessionLinkTarget> {
+  const sessionRoot = sessionFileWorkspace(input);
+  let workspacePath = await resolveSessionOrBuiltinWorkspace(input);
+  let externalReadonlyRoot: string | undefined;
   let candidates: ParsedSessionFileLink[];
   try {
     candidates = parseSessionFileLinkHref({ workspacePath, href: input.href });
   } catch (error) {
     if (!(error instanceof Error) || error.message !== "session_file_path_escape") throw error;
+    const absCandidates = parseAbsoluteFileReference(input.href);
     const root = path.parse(workspacePath).root;
-    const absoluteCandidates = parseSessionFileLinkHref({ workspacePath: root, href: input.href });
-    workspacePath = await resolveLinkedFileWorkspace({
-      ...input, absolutePath: path.resolve(root, absoluteCandidates[0]!.relativePath),
-    });
+    const fallbackAbsoluteCandidates = absCandidates.length > 0
+      ? absCandidates
+      : parseSessionFileLinkHref({ workspacePath: root, href: input.href }).map((item) => ({
+          absolutePath: path.resolve(root, item.relativePath),
+          line: item.line,
+          column: item.column,
+        }));
+    const absolutePath = fallbackAbsoluteCandidates[0]!.absolutePath;
+    const homes = collectHostHomesSync();
+    const agyBrainRoots = collectBuiltinExemptedRootsSync({ dataDir: input.dataDir }).flatMap((entry) => entry.aliases);
+    const dataDirs = expandDataDirsSync(input.dataDir);
+    const isSensitive = (targetPath: string) =>
+      isSensitiveReferencedFilePath(targetPath, homes, false, agyBrainRoots, dataDirs);
+    if (isSensitive(absolutePath)) {
+      logFilesystemSecurityBlock({ source: "session_resolve", targetPath: absolutePath, reason: "sensitive_blacklist" });
+      throw new SessionFileAccessError("受安全策略保护，无法打开此类敏感文件或目录", "session_sensitive_path_forbidden", 403);
+    }
+
+    try {
+      workspacePath = await resolveLinkedFileWorkspace({ ...input, absolutePath });
+    } catch {
+      const sortedBuiltin = [...new Set((input.builtinReadonlyRoots ?? []).map((r) => path.resolve(r)))]
+        .sort((a, b) => b.length - a.length);
+      const sortedAllowed = [...new Set(input.allowedFilesystemRoots.map((r) => path.resolve(r)))]
+        .sort((a, b) => b.length - a.length);
+      const matchedRoot =
+        sortedBuiltin.find((r) => isPathWithinAllowedRoots(absolutePath, [r]))
+        ?? sortedAllowed.find((r) => isPathWithinAllowedRoots(absolutePath, [r]));
+
+      if (!matchedRoot) {
+        const rawStat = await fs.lstat(absolutePath).catch(() => undefined);
+        if (!rawStat) {
+          throw new SessionFileAccessError("找不到该文件或文件夹，可能已移动或删除", "session_file_not_found", 404);
+        }
+        if (rawStat.isSymbolicLink()) {
+          throw new SessionFileAccessError("无法打开符号链接指向的目标", "session_symlink_not_allowed", 403);
+        }
+        const realTarget = await fs.realpath(absolutePath).catch(() => undefined);
+        if (!realTarget) {
+          throw new SessionFileAccessError("找不到该文件或文件夹，可能已移动或删除", "session_file_not_found", 404);
+        }
+        if (isSensitive(realTarget)) {
+          logFilesystemSecurityBlock({ source: "session_resolve", targetPath: realTarget, reason: "sensitive_blacklist_realpath" });
+          throw new SessionFileAccessError("受安全策略保护，无法打开此类敏感文件或目录", "session_sensitive_path_forbidden", 403);
+        }
+        if (path.relative(absolutePath, realTarget) !== "") {
+          throw new SessionFileAccessError("无法打开符号链接指向的目标", "session_symlink_not_allowed", 403);
+        }
+        const isDir = rawStat.isDirectory();
+        const suggestedRoot = computeSafeSuggestedRoot(realTarget, isDir, homes, dataDirs, agyBrainRoots);
+        if (!suggestedRoot) {
+          logFilesystemSecurityBlock({ source: "session_resolve", targetPath: realTarget, reason: "suggested_root_forbidden" });
+          throw new SessionFileAccessError("受安全策略保护，无法打开此类敏感文件或目录", "session_sensitive_path_forbidden", 403);
+        }
+        throw new SessionFileAccessError(
+          "所在目录尚未授权访问",
+          "session_external_root_not_allowed",
+          403,
+          { suggestedRoot, fileName: path.basename(realTarget), entryType: isDir ? "directory" : "file" },
+        );
+      }
+      workspacePath = path.resolve(matchedRoot);
+      externalReadonlyRoot = workspacePath;
+    }
     candidates = parseSessionFileLinkHref({ workspacePath, href: input.href });
   }
-  const worktreePath = workspacePath === sessionFileWorkspace(input) ? undefined : workspacePath;
+
+  const worktreePath = workspacePath === sessionRoot ? undefined : workspacePath;
+  const isSensitive = createSessionSensitiveChecker(input.dataDir);
   let lastNotFoundError: unknown;
   for (const candidate of candidates) {
     try {
@@ -400,15 +587,69 @@ export async function resolveSessionFileLink(input: {
         session: input.session,
         relativePath: candidate.relativePath,
         allowedFilesystemRoots: input.allowedFilesystemRoots,
+        builtinReadonlyRoots: input.builtinReadonlyRoots,
+        dataDir: input.dataDir,
         worktreePath,
       });
       return {
         ...file,
+        entryType: "file",
+        ...(externalReadonlyRoot
+          ? {
+              scope: "external" as const,
+              accessMode: "referenced-readonly" as const,
+              rootPath: externalReadonlyRoot,
+              readonly: true,
+            }
+          : { scope: "workspace" as const, readonly: false }),
         ...(worktreePath ? { worktreePath } : {}),
         ...(candidate.line ? { line: candidate.line } : {}),
         ...(candidate.column ? { column: candidate.column } : {}),
       };
     } catch (error) {
+      if (error instanceof SessionFileAccessError && error.code === "session_file_is_directory") {
+        const resolvedDir = await resolveSafeSessionPath({
+          workspacePath,
+          relativePath: candidate.relativePath,
+          allowRoot: true,
+          notFoundCode: "session_file_not_found",
+        });
+        if (isSensitive(resolvedDir.absolutePath)) {
+          logFilesystemSecurityBlock({ source: "session_resolve_dir", targetPath: resolvedDir.absolutePath, reason: "sensitive_blacklist" });
+          throw new SessionFileAccessError("受安全策略保护，无法打开此类敏感文件或目录", "session_sensitive_path_forbidden", 403);
+        }
+        const dirStats = await fs.lstat(resolvedDir.absolutePath).catch(() => undefined);
+        if (!dirStats || dirStats.isSymbolicLink() || !dirStats.isDirectory()) {
+          throw new SessionFileAccessError("无法打开符号链接指向的目标", "session_symlink_not_allowed", 403);
+        }
+        const [realWorkspace, realTarget] = await Promise.all([
+          fs.realpath(workspacePath).catch(() => undefined),
+          fs.realpath(resolvedDir.absolutePath).catch(() => undefined),
+        ]);
+        if (!realWorkspace || !realTarget || !isPathWithinAllowedRoots(realTarget, [realWorkspace])) {
+          throw new SessionFileAccessError("无法打开符号链接指向的目标", "session_symlink_not_allowed", 403);
+        }
+        if (isSensitive(realTarget)) {
+          logFilesystemSecurityBlock({ source: "session_resolve_dir", targetPath: realTarget, reason: "sensitive_blacklist_realpath" });
+          throw new SessionFileAccessError("受安全策略保护，无法打开此类敏感文件或目录", "session_sensitive_path_forbidden", 403);
+        }
+        return {
+          entryType: "directory",
+          ...(externalReadonlyRoot
+            ? {
+                scope: "external" as const,
+                accessMode: "referenced-readonly" as const,
+                rootPath: realWorkspace,
+                readonly: true,
+              }
+            : { scope: "workspace" as const, readonly: false }),
+          ...(worktreePath ? { worktreePath } : {}),
+          absolutePath: realTarget,
+          relativePath: resolvedDir.relativePath,
+          displayName: resolvedDir.relativePath ? path.posix.basename(resolvedDir.relativePath) : path.basename(realWorkspace) || "workspace",
+          modifiedAt: dirStats.mtime.toISOString(),
+        };
+      }
       if (error instanceof Error && error.message === "session_file_not_found") {
         lastNotFoundError = error;
         continue;

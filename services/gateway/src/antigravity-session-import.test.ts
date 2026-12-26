@@ -356,13 +356,24 @@ test("导入 agy cli 会话绑定 default 槽位：有明确工作区在切号�
   const groups = await manager.listImportableThreadGroups(providers.getAllProviders(), true);
   assert.equal(groups.groups.length, 2);
   const agySource = groups.sources.find((item) => item.provider === "antigravity");
-  assert.deepEqual(agySource, {
-    provider: "antigravity",
-    enabled: true,
-    supported: true,
-    status: "available",
-    itemCount: 2,
-  });
+  assert.ok(agySource);
+  assert.equal(typeof agySource.durationMs, "number");
+  assert.deepEqual(
+    {
+      provider: agySource.provider,
+      enabled: agySource.enabled,
+      supported: agySource.supported,
+      status: agySource.status,
+      itemCount: agySource.itemCount,
+    },
+    {
+      provider: "antigravity",
+      enabled: true,
+      supported: true,
+      status: "available",
+      itemCount: 2,
+    },
+  );
 
   // 2. 导入无工作区会话 -> 强制降级只读回放且 workspacePath 为空。
   const readonlySession = await manager.importSession({
@@ -399,7 +410,10 @@ test("导入 agy cli 会话绑定 default 槽位：有明确工作区在切号�
     provider: "antigravity",
   });
   assert.equal(duplicate?.id, resumableSession?.id);
-  assert.deepEqual(await manager.listImportableThreads(), []);
+  const afterImported = await manager.listImportableThreads();
+  assert.equal(afterImported.length, 2);
+  assert.equal(afterImported.every((item) => item.alreadyImported === true && Boolean(item.existingSessionId)), true);
+  assert.deepEqual(await manager.listImportableThreads({ includeImported: false }), []);
 
   // 4. 当前激活账号是 acct-2，续聊导入会话仍精准路由至 default 槽位（hostHome）。
   const finished = new Promise<void>((resolve) => {

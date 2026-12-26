@@ -86,90 +86,129 @@ class _RailState extends State<TokenUsagePeriodRail> {
   Widget build(BuildContext context) {
     final t = context.appThemeTokens;
     final calendar = widget.period == TokenUsagePeriod.date;
+    final animDuration = AppMotion.resolve(context, AppMotion.fast);
+    final periods = keys.keys.toList(growable: false);
     return SizedBox(
-      height: 48,
+      height: 44,
       child: Row(
         children: [
           Expanded(
-            child: Material(
-              color: t.surfaceSoft,
-              borderRadius: BorderRadius.circular(14),
-              clipBehavior: Clip.antiAlias,
-              child: ShaderMask(
-                blendMode: BlendMode.dstIn,
-                shaderCallback: (rect) => LinearGradient(
-                  colors: const [Colors.white, Colors.transparent],
-                  stops: [(1 - 16 / rect.width).clamp(0, 1), 1],
-                ).createShader(rect),
-                child: SingleChildScrollView(
-                  controller: controller,
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(2, 2, 16, 2),
-                  child: Row(
-                    children: [
-                      for (final p in keys.keys)
-                        Semantics(
-                          key: keys[p],
-                          selected: p == widget.period,
-                          button: true,
-                          child: InkWell(
-                            onTap: () {
-                              widget.onChanged(p);
-                              if (p == widget.period) reveal();
-                            },
-                            child: Container(
-                              alignment: Alignment.center,
-                              constraints: const BoxConstraints(
-                                minWidth: 52,
-                                minHeight: 44,
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                              ),
-                              decoration: BoxDecoration(
-                                color: p == widget.period
-                                    ? t.surfaceRaised
-                                    : null,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                usageLabel(context, p, null),
-                                maxLines: 1,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: p == widget.period
-                                      ? t.primary
-                                      : t.textSecondary,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (rect) => LinearGradient(
+                colors: const [Colors.white, Colors.transparent],
+                stops: [(1 - 18 / rect.width).clamp(0.0, 1.0), 1.0],
+              ).createShader(rect),
+              child: SingleChildScrollView(
+                controller: controller,
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(right: 18),
+                child: Row(
+                  children: [
+                    for (var i = 0; i < periods.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 6),
+                      _buildPeriodChip(
+                        context: context,
+                        tokens: t,
+                        period: periods[i],
+                        duration: animDuration,
+                      ),
                     ],
-                  ),
+                  ],
                 ),
               ),
             ),
           ),
           if (widget.onCalendar != null) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             Semantics(
               selected: calendar,
-              child: IconButton.filledTonal(
-                tooltip: context.tr('选择日期'),
-                onPressed: widget.onCalendar,
-                style: IconButton.styleFrom(
-                  fixedSize: const Size.square(44),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  backgroundColor: calendar ? t.primarySoft : t.surfaceSoft,
-                  foregroundColor: calendar ? t.primary : t.textPrimary,
+              button: true,
+              child: Tooltip(
+                message: context.tr('选择日期'),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    customBorder: const StadiumBorder(),
+                    onTap: widget.onCalendar,
+                    child: SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Center(
+                        child: AnimatedContainer(
+                          duration: animDuration,
+                          width: 36,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: calendar ? t.primary : t.surface,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(
+                            Icons.calendar_today_rounded,
+                            size: 16,
+                            color: calendar ? t.onDarkAction : t.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-                icon: const Icon(Icons.calendar_today_rounded, size: 18),
               ),
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildPeriodChip({
+    required BuildContext context,
+    required AppThemeTokens tokens,
+    required TokenUsagePeriod period,
+    required Duration duration,
+  }) {
+    final selected = period == widget.period;
+    return Semantics(
+      key: keys[period],
+      selected: selected,
+      button: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: () {
+            AppHaptics.tick();
+            widget.onChanged(period);
+            if (selected) reveal();
+          },
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            child: Center(
+              child: AnimatedContainer(
+                duration: duration,
+                height: 34,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 11),
+                decoration: BoxDecoration(
+                  color: selected ? tokens.primary : tokens.surface,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: AnimatedDefaultTextStyle(
+                  duration: duration,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected
+                        ? tokens.onDarkAction
+                        : tokens.textSecondary,
+                  ),
+                  child: Text(usageLabel(context, period, null), maxLines: 1),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -196,7 +235,7 @@ class UsageDayStepper extends StatelessWidget {
         ? key
         : '${key.substring(5)} · ${AppText.isCurrentEnglish ? weekday : context.tr(const ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][day.weekday - 1])}';
     return Material(
-      color: context.appThemeTokens.surfaceSoft,
+      color: context.appThemeTokens.surface,
       borderRadius: BorderRadius.circular(12),
       child: SizedBox(
         height: 44,

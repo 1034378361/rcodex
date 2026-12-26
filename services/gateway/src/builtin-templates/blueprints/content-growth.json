@@ -3,7 +3,11 @@
   "name": "内容与增长小队",
   "description": "无需绑定代码仓库，开箱即用的宣发创作小队：选题策划、去 AI 味深度成稿与封面配图一站协同。",
   "category": "content-growth",
-  "tags": ["内容运营", "宣发创作", "免绑定目录"],
+  "tags": [
+    "内容运营",
+    "宣发创作",
+    "免绑定目录"
+  ],
   "requiresWorkspace": false,
   "defaultWorktreeMode": "direct",
   "orchestration": {
@@ -15,19 +19,22 @@
     {
       "memberKey": "growth",
       "roleTemplateId": "builtin-role-growth",
-      "role": "lead",
+      "isLead": true,
+      "canWriteFiles": false,
       "handle": "growth"
     },
     {
       "memberKey": "writer",
       "roleTemplateId": "builtin-role-writer",
-      "role": "specialist",
+      "isLead": false,
+      "canWriteFiles": false,
       "handle": "writer"
     },
     {
       "memberKey": "brand",
       "roleTemplateId": "builtin-role-brand",
-      "role": "specialist",
+      "isLead": false,
+      "canWriteFiles": false,
       "handle": "brand"
     }
   ]

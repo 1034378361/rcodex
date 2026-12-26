@@ -1,4 +1,5 @@
 import * as React from "react"
+import { formatVersionLabel } from "@/lib/version-label"
 import {
   AlertCircleIcon,
   CheckIcon,
@@ -41,6 +42,8 @@ import { toast } from "@/components/ui/toast"
 import { copyTextToClipboard } from "@/lib/clipboard-files"
 import {
   applyRuntimeUpdateStatus,
+  beginOptimisticGatewayUpdate,
+  clearOptimisticGatewayUpdate,
   deriveGatewayUpdatePresentation,
   refreshGatewayUpdateState,
   shouldPollGatewayUpdate,
@@ -61,9 +64,9 @@ const NPM_UPGRADE_CMD = "npm install -g @rcodex-lab/gateway"
 
 /** 严格白名单脱敏环境信息（禁含 URL、IP、Token、账号或主机名）。 */
 function buildSanitizedEnvInfo(version: string): string {
-  const safeVersion = version.trim() || "unknown"
+  const safeVersion = formatVersionLabel(version) || "vunknown"
   if (typeof navigator === "undefined") {
-    return `rCodex Gateway v${safeVersion}`
+    return `rCodex Gateway ${safeVersion}`
   }
   const ua = navigator.userAgent || ""
   let os = "Unknown OS"
@@ -79,7 +82,7 @@ function buildSanitizedEnvInfo(version: string): string {
   else if (/Firefox\//i.test(ua)) browser = "Firefox"
   else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = "Safari"
 
-  return `rCodex Gateway v${safeVersion} · ${os} / ${browser}`
+  return `rCodex Gateway ${safeVersion} · ${os} / ${browser}`
 }
 
 function formatReleaseDate(value?: string): string {
@@ -106,7 +109,8 @@ function GitHubMark({ className }: { className?: string }) {
  */
 export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string }) {
   const { t } = useI18n()
-  const { diagnostics, runtimeStatus, loading, loaded, checkError } = useGatewayUpdateState()
+  const { diagnostics, runtimeStatus, loading, loaded, checkError, optimisticPhase } =
+    useGatewayUpdateState()
   const sourceHost = updateHost(diagnostics?.gatewayUpdate?.sourceUrl || diagnostics?.updateSourceUrl)
   const [acting, setActing] = React.useState(false)
   const [restartConfirmOpen, setRestartConfirmOpen] = React.useState(false)
@@ -124,9 +128,15 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
         runtimeStatus,
         fallbackVersion,
         checkError,
+        optimisticPhase,
       }),
-    [diagnostics, runtimeStatus, fallbackVersion, checkError]
+    [diagnostics, runtimeStatus, fallbackVersion, checkError, optimisticPhase]
   )
+
+  const pollingPhase: "installing" | "restarting" | null =
+    runtimeStatus?.phase === "installing" || runtimeStatus?.phase === "restarting"
+      ? runtimeStatus.phase
+      : optimisticPhase
 
   React.useEffect(() => {
     if (!loaded) {
@@ -134,13 +144,13 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
     }
   }, [loaded])
 
-  // 下载安装或重启升级进行中时短轮询至终态，重启阶段容忍服务短暂不可达
+  // 下载安装或重启升级进行中时短轮询至终态，仅依赖阶段标量避免每次回包重建定时器与按钮闪烁
   React.useEffect(() => {
-    if (!shouldPollGatewayUpdate(runtimeStatus)) return
+    if (!pollingPhase) return
     let active = true
     let timerId: number | undefined
     let restartErrors = 0
-    const prevPhase = runtimeStatus?.phase
+    const prevPhase = pollingPhase
 
     const poll = async () => {
       try {
@@ -149,15 +159,22 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
         const next = resp.status ?? null
         applyRuntimeUpdateStatus(next)
 
-        if (next && !shouldPollGatewayUpdate(next)) {
+        const isSettled =
+          next !== null &&
+          !shouldPollGatewayUpdate(next) &&
+          !(prevPhase === "installing" && next.phase === "idle") &&
+          !(prevPhase === "restarting" && next.phase === "ready")
+
+        if (isSettled) {
+          clearOptimisticGatewayUpdate()
           await refreshGatewayUpdateState({ silent: true })
           if (!active) return
           if (prevPhase === "installing" && next.phase === "ready") {
             toast.add({ title: t("新版本已下载就绪，点击重启即可生效。"), type: "success" })
           } else if (prevPhase === "restarting" && next.phase === "idle") {
             toast.add({
-              title: next.currentVersion
-                ? t(`Gateway 已更新至 v${next.currentVersion}`)
+              title: formatVersionLabel(next.currentVersion)
+                ? t(`Gateway 已更新至 ${formatVersionLabel(next.currentVersion)}`)
                 : t("Gateway 已重启完成"),
               type: "success",
             })
@@ -175,6 +192,7 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
         if (prevPhase === "restarting") {
           restartErrors += 1
           if (restartErrors >= 40) {
+            clearOptimisticGatewayUpdate()
             toast.add({ title: t("等待 Gateway 重启超时，请刷新页面确认状态"), type: "warning" })
             return
           }
@@ -195,7 +213,7 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
       active = false
       if (timerId !== undefined) window.clearTimeout(timerId)
     }
-  }, [runtimeStatus, t])
+  }, [pollingPhase, t])
 
   async function handleCopyEnv() {
     try {
@@ -236,7 +254,7 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
     }
     if (next.hasUpdateIndicator) {
       toast.add({
-        title: next.targetVersion ? t(`发现新版本 v${next.targetVersion}`) : t("发现可用更新"),
+        title: formatVersionLabel(next.targetVersion) ? t(`发现新版本 ${formatVersionLabel(next.targetVersion)}`) : t("发现可用更新"),
         type: "info",
       })
       return
@@ -247,11 +265,13 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
   async function handleDownload() {
     if (acting || presentation.busy) return
     setActing(true)
+    beginOptimisticGatewayUpdate("installing")
     try {
       const resp = await platformApi.downloadGatewayUpdate()
       const next = resp.status ?? runtimeStatus
       applyRuntimeUpdateStatus(next)
       if (next?.supported === false) {
+        clearOptimisticGatewayUpdate()
         toast.add({
           title: t("无法启动下载"),
           description: t(next.unsupportedReason || "此 Gateway 不是通过全局 npm 安装，请在部署设备上更新。"),
@@ -261,6 +281,7 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
         toast.add({ title: t("已开始后台下载 Gateway 更新"), type: "info" })
       }
     } catch (err) {
+      clearOptimisticGatewayUpdate()
       toast.add({
         title: t("无法启动下载"),
         description: err instanceof Error ? updateMessage(err.message) : t("请稍后重试"),
@@ -274,12 +295,14 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
   async function handleRestart() {
     if (acting || presentation.busy) return
     setActing(true)
+    setRestartConfirmOpen(false)
+    beginOptimisticGatewayUpdate("restarting")
     try {
       const resp = await platformApi.restartGatewayUpdate()
-      setRestartConfirmOpen(false)
       applyRuntimeUpdateStatus(resp.status ?? runtimeStatus)
       toast.add({ title: t("Gateway 正在重启升级…"), type: "success" })
     } catch (err) {
+      clearOptimisticGatewayUpdate()
       toast.add({
         title: t("重启升级失败"),
         description: err instanceof Error ? updateMessage(err.message) : t("请稍后重试"),
@@ -307,12 +330,12 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
     presentation.phase === "installing" ||
     presentation.phase === "ready" ||
     presentation.phase === "restarting"
-  const noteLabel = isNewRelease && noteVersion
-    ? t(`v${noteVersion} 新版本内容`)
-    : presentation.versionRelation === "ahead-of-manifest" && presentation.latestVersion
-      ? t(`线上 v${presentation.latestVersion} 内容`)
-      : noteVersion
-        ? t(`v${noteVersion} 更新内容`)
+  const noteLabel = isNewRelease && formatVersionLabel(noteVersion)
+    ? t(`${formatVersionLabel(noteVersion)} 新版本内容`)
+    : presentation.versionRelation === "ahead-of-manifest" && formatVersionLabel(presentation.latestVersion)
+      ? t(`线上 ${formatVersionLabel(presentation.latestVersion)} 内容`)
+      : formatVersionLabel(noteVersion)
+        ? t(`${formatVersionLabel(noteVersion)} 更新内容`)
         : t("更新内容")
   const formattedDate = formatReleaseDate(presentation.publishedAt)
   const hasManifestFailure = Boolean(checkError) || (presentation.isError && presentation.phase !== "failed")
@@ -330,13 +353,13 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
   const qrImgSrc = qrCacheBust > 0 ? `${RCODEX_WECOM_QR_URL}?t=${qrCacheBust}` : RCODEX_WECOM_QR_URL
 
   const updateBadge =
-    presentation.phase === "ready" && presentation.targetVersion ? (
+    presentation.phase === "ready" && formatVersionLabel(presentation.targetVersion) ? (
       <span className="inline-flex items-center rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-medium text-success-foreground tabular-nums">
-        {t(`v${presentation.targetVersion} 已就绪`)}
+        {t(`${formatVersionLabel(presentation.targetVersion)} 已就绪`)}
       </span>
-    ) : presentation.hasUpdateIndicator && presentation.targetVersion ? (
+    ) : presentation.hasUpdateIndicator && formatVersionLabel(presentation.targetVersion) ? (
       <span className="inline-flex items-center rounded-full bg-info-soft px-2 py-0.5 text-[11px] font-medium text-info-foreground tabular-nums">
-        {t(`新版本 v${presentation.targetVersion}`)}
+        {t(`新版本 ${formatVersionLabel(presentation.targetVersion)}`)}
       </span>
     ) : null
 

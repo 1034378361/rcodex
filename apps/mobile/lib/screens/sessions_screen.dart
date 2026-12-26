@@ -117,6 +117,7 @@ class _SessionsScreenState extends State<SessionsScreen>
     implements SessionsPresentation {
   final SingleFlightGate _settingsNavigationGate = SingleFlightGate();
   final SingleFlightGate _namespaceSwitchGate = SingleFlightGate();
+  final SingleFlightGate _usageDashboardNavigationGate = SingleFlightGate();
   final GlobalKey<ScaffoldState> _shellScaffoldKey = GlobalKey<ScaffoldState>();
   final ScrollController _scrollController = ScrollController();
   final _promptController = TextEditingController();

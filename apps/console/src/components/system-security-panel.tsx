@@ -1,15 +1,22 @@
 import { LocalTelemetrySetting } from "./local-telemetry-setting"
 import { localAppScope, setLocalAppOpenEnabled } from "@/lib/local-app-open-state"
 import * as React from "react"
-import { FolderIcon, FolderPlusIcon, PlusIcon, RefreshCwIcon, ShieldCheckIcon } from "lucide-react"
+import { FolderIcon, FolderPlusIcon, PlusIcon, RefreshCwIcon, ShieldCheckIcon, Trash2Icon } from "lucide-react"
 import { ApprovalRulesSection } from "@/components/approval-rules-panel"
 import { SystemManagedWorkspaceCard } from "@/components/system-managed-workspace-card"
+import { ConfirmAlertDialog } from "@/components/ui/alert-dialog"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
-import { platformApi, type ApprovalRuleItem } from "@/lib/platform-api"
+import {
+  platformApi,
+  resolveAuthorizedWorkspaceRoots,
+  type ApprovalRuleItem,
+  type FilesystemRootItem,
+} from "@/lib/platform-api"
 import { GatewayApiError } from "@/lib/gateway-api"
 import { useI18n } from "@/lib/i18n"
 
@@ -24,9 +31,11 @@ interface SystemSecurityPanelProps {
  * 页内刷新仅拉取根目录与规则接口，避免触发无关全量请求。
  */
 export function SystemSecurityPanel({ refreshSignal = 0 }: SystemSecurityPanelProps) {
-  const [roots, setRoots] = React.useState<string[]>([])
+  const [roots, setRoots] = React.useState<FilesystemRootItem[]>([])
   const [newRoot, setNewRoot] = React.useState("")
   const [addingRoot, setAddingRoot] = React.useState(false)
+  const [pendingRemoveRoot, setPendingRemoveRoot] = React.useState<FilesystemRootItem | null>(null)
+  const [removingRoot, setRemovingRoot] = React.useState(false)
   const [rules, setRules] = React.useState<ApprovalRuleItem[]>([])
   const [loading, setLoading] = React.useState(true)
   const [cardRefreshNonce, setCardRefreshNonce] = React.useState(0)
@@ -56,9 +65,7 @@ export function SystemSecurityPanel({ refreshSignal = 0 }: SystemSecurityPanelPr
           return null
         }) : null,
       ])
-      const rootList =
-        rootsResp?.roots || rootsResp?.allowedRoots || rootsResp?.configuredRoots || []
-      setRoots(Array.isArray(rootList) ? rootList : [])
+      setRoots(resolveAuthorizedWorkspaceRoots(rootsResp))
       setRules(Array.isArray(approvalsResp.rules) ? approvalsResp.rules : [])
       if (localAppResp && current()) {
         setLocalAppOpenEnabled(localAppResp.allowLocalAppOpen)
@@ -110,6 +117,30 @@ export function SystemSecurityPanel({ refreshSignal = 0 }: SystemSecurityPanelPr
       })
     } finally {
       setAddingRoot(false)
+    }
+  }
+
+  async function confirmRemoveRoot() {
+    if (!pendingRemoveRoot || removingRoot) return
+    const target = pendingRemoveRoot
+    setRemovingRoot(true)
+    try {
+      const result = await platformApi.removeFilesystemRoot(target.path)
+      setPendingRemoveRoot(null)
+      if (result && (Array.isArray(result.items) || Array.isArray(result.roots))) {
+        setRoots(resolveAuthorizedWorkspaceRoots(result))
+      } else {
+        setRoots((prev) => prev.filter((item) => item.path !== target.path))
+      }
+      toast.add({ title: "已移除工作区授权根目录", type: "success" })
+    } catch (err) {
+      toast.add({
+        title: "移除目录失败",
+        description: err instanceof Error ? err.message : "请稍后重试",
+        type: "error",
+      })
+    } finally {
+      setRemovingRoot(false)
     }
   }
 
@@ -171,15 +202,43 @@ export function SystemSecurityPanel({ refreshSignal = 0 }: SystemSecurityPanelPr
         </p>
 
         <div className="flex flex-col gap-1.5">
-          {roots.map((r) => (
-            <div
-              key={r}
-              className="flex items-center gap-2 rounded-lg bg-background/80 px-3 py-2 font-mono text-xs"
-            >
-              <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate">{r}</span>
-            </div>
-          ))}
+          {!loading && roots.length === 0 ? (
+            <p className="rounded-lg bg-background/60 px-3 py-2.5 text-xs text-muted-foreground">
+              暂无授权根目录，请在下方输入绝对路径添加
+            </p>
+          ) : (
+            roots.map((item) => (
+              <div
+                key={item.path}
+                className="flex items-center justify-between gap-2 rounded-lg bg-background/80 px-3 py-2 font-mono text-xs"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span data-i18n-ignore="true" title={item.path} className="truncate">
+                    {item.path}
+                  </span>
+                </div>
+                {item.removable ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={removingRoot}
+                    onClick={() => setPendingRemoveRoot(item)}
+                    className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    aria-label="移除授权目录"
+                    title={t("移除授权")}
+                  >
+                    <Trash2Icon className="size-3.5" />
+                  </Button>
+                ) : (
+                  <Badge variant="secondary" className="shrink-0 font-sans text-[11px] font-normal">
+                    默认配置
+                  </Badge>
+                )}
+              </div>
+            ))
+          )}
         </div>
 
         <form onSubmit={handleAddRoot} className="flex flex-wrap items-center gap-2">
@@ -202,6 +261,32 @@ export function SystemSecurityPanel({ refreshSignal = 0 }: SystemSecurityPanelPr
         loading={loading}
         onRulesRemoved={handleRulesRemoved}
         onRefresh={loadSecurity}
+      />
+
+      {/* 移除工作区授权目录二次确认弹窗 */}
+      <ConfirmAlertDialog
+        open={Boolean(pendingRemoveRoot)}
+        onOpenChange={(open) => {
+          if (!open && !removingRoot) setPendingRemoveRoot(null)
+        }}
+        title="移除工作区授权目录"
+        description="移除后将取消会话、文件浏览和智能体对该目录的访问授权，不会删除本地磁盘文件。"
+        extraContent={
+          pendingRemoveRoot ? (
+            <code
+              data-i18n-ignore="true"
+              title={pendingRemoveRoot.path}
+              className="block truncate rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-xs text-foreground"
+            >
+              {pendingRemoveRoot.path}
+            </code>
+          ) : undefined
+        }
+        confirmLabel="确认移除"
+        cancelLabel="取消"
+        destructive
+        pending={removingRoot}
+        onConfirm={() => void confirmRemoveRoot()}
       />
     </div>
   )

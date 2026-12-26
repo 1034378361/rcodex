@@ -2,6 +2,10 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import {
+  discoverLocalCli,
+  invalidateCliDiscoveryCache,
+} from "./cli-discovery.js";
 import { findManagedCodexCliEntrySync, type ManagedCodexEntry } from "./codex-runtime-installer.js";
 
 export type CodexRuntimeSource = "env" | "managed" | "bundled" | "system" | "none";
@@ -102,6 +106,7 @@ const warnedInvalidConfiguredCommands = new Set<string>();
 
 export function invalidateCodexCommandDiscoveryCache(): void {
   autoDiscoveryCache.clear();
+  invalidateCliDiscoveryCache();
 }
 
 function warnInvalidConfiguredCodexCommand(command: string): void {
@@ -311,80 +316,19 @@ export function findSystemCodexInPath(
 
 /**
  * 在服务进程 PATH 未包含用户安装目录或 VS Code 扩展更新路径时，自动探寻常见用户级安装位置。
+ * 已统一收口至 cli-discovery.ts。
  */
 export function findAutoDiscoveredSystemCodex(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch,
 ): string | undefined {
-  const home = resolveDiscoveryHomeDirectory(env);
-  if (!home && !env.APPDATA?.trim() && !env.LOCALAPPDATA?.trim()) {
-    return undefined;
-  }
-
-  const cacheKey = [
+  const discovered = discoverLocalCli("codex", {
+    env: { ...env, CODEX_COMMAND: undefined },
     platform,
     arch,
-    home ?? "",
-    env.APPDATA?.trim() ?? "",
-    env.LOCALAPPDATA?.trim() ?? "",
-  ].join("\0");
-  const now = Date.now();
-  const cached = autoDiscoveryCache.get(cacheKey);
-  if (cached && cached.expiresAt > now) {
-    if (!cached.executable || isExistingExecutableFile(cached.executable, platform)) {
-      return cached.executable;
-    }
-    autoDiscoveryCache.delete(cacheKey);
-  }
-
-  const pathApi = platform === "win32" ? path.win32 : path.posix;
-  const candidateDirs: string[] = [];
-  if (platform === "win32") {
-    if (env.APPDATA?.trim()) {
-      candidateDirs.push(pathApi.join(env.APPDATA.trim(), "npm"));
-    } else if (home) {
-      candidateDirs.push(pathApi.join(home, "AppData", "Roaming", "npm"));
-    }
-    if (env.LOCALAPPDATA?.trim()) {
-      candidateDirs.push(pathApi.join(env.LOCALAPPDATA.trim(), "Programs", "codex"));
-    }
-    if (home) {
-      candidateDirs.push(pathApi.join(home, ".local", "bin"));
-    }
-  } else if (home) {
-    candidateDirs.push(
-      pathApi.join(home, ".npm-global", "bin"),
-      pathApi.join(home, ".local", "bin"),
-    );
-    // 仅在鸿蒙补查用户工具目录，保持其他系统原有的命令解析顺序。
-    if (String(platform) === "openharmony") {
-      candidateDirs.push(
-        pathApi.join(home, "opt", "bin"),
-        pathApi.join(home, ".harmonybrew", "bin"),
-        pathApi.join(home, "npm", "bin"),
-        pathApi.join(home, "bin"),
-      );
-    }
-  }
-
-  const binaryNames = platform === "win32"
-    ? ["codex.cmd", "codex.exe", "codex.bat", "codex"]
-    : ["codex"];
-  let discovered = findCommandInDirectories(candidateDirs, binaryNames, platform);
-  if (!discovered && home) {
-    discovered = findVsCodeExtensionCodex(home, platform, arch);
-  }
-
-  if (autoDiscoveryCache.size >= MAX_AUTO_DISCOVERY_CACHE_ENTRIES) {
-    const oldestKey = autoDiscoveryCache.keys().next().value;
-    if (oldestKey !== undefined) autoDiscoveryCache.delete(oldestKey);
-  }
-  autoDiscoveryCache.set(cacheKey, {
-    executable: discovered,
-    expiresAt: now + AUTO_DISCOVERY_CACHE_TTL_MS,
   });
-  return discovered;
+  return discovered.executable;
 }
 
 /**

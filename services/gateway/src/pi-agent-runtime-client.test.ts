@@ -456,7 +456,7 @@ test("PI Agent 实际会话通过隔离安装器按需加载 SDK", async () => {
   assert.equal(loadCount, 1);
 });
 
-test("PI 准备阶段取消不加载 SDK，同会话互斥及 16 会话上限", { timeout: 5000 }, async () => {
+test("PI 准备阶段取消不加载 SDK，同会话互斥及 64 会话上限", { timeout: 5000 }, async () => {
   let loads = 0;
   const client = new PiAgentRuntimeClient(gatewayConfig, () => piProvider("limits"), {
     sdkLoader: async () => { loads++; throw new Error("must not load"); },
@@ -468,17 +468,17 @@ test("PI 准备阶段取消不加载 SDK，同会话互斥及 16 会话上限", 
     if (event.type !== "finished") return;
     assert.equal(event.exitStatus, "cancelled");
     terminal.push(event.sessionId);
-    if (terminal.length === 16) complete();
+    if (terminal.length === 64) complete();
   });
   const input = { workspacePath: root, prompt: "synthetic" };
   await assert.rejects(client.startTurn({ ...input, sessionId: "too-long", prompt: "x".repeat(1_048_577) }), /输入过长/);
-  for (let i = 0; i < 16; i++) await client.startTurn({ ...input, sessionId: `limit-${i}` });
+  for (let i = 0; i < 64; i++) await client.startTurn({ ...input, sessionId: `limit-${i}` });
   await assert.rejects(client.startTurn({ ...input, sessionId: "limit-0" }), /已有活动任务/);
   await assert.rejects(client.startTurn({ ...input, sessionId: "overflow" }), /上限/);
-  for (let i = 0; i < 16; i++) await client.interruptSession(`limit-${i}`);
+  for (let i = 0; i < 64; i++) await client.interruptSession(`limit-${i}`);
   await done;
   assert.equal(loads, 0);
-  assert.equal(new Set(terminal).size, 16);
+  assert.equal(new Set(terminal).size, 64);
   await assert.rejects(client.interruptSession("limit-0"), /没有活动任务/);
 });
 

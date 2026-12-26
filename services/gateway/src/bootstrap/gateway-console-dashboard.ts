@@ -41,7 +41,7 @@ export interface GatewayConsoleDashboardDeps {
   config: GatewayConfig;
   dataDirectoryPath: string;
   allowedFilesystemRoots: string[];
-  officialCodexProvider: { id: string };
+  officialCodexProvider?: { id: string };
   getSessionManager: () => CodexSessionManager;
   usageLedgerStore: UsageLedgerStore;
   updateManifestService: UpdateManifestService;
@@ -207,7 +207,9 @@ export function createGatewayConsoleDashboard(deps: GatewayConsoleDashboardDeps)
     const providerModelOptions = await modelDiscovery.modelOptions();
     return {
       providerModelOptions,
-      codexConfiguredModelOptions: providerModelOptions.get(officialCodexProvider.id) ?? [],
+      codexConfiguredModelOptions: officialCodexProvider
+        ? (providerModelOptions.get(officialCodexProvider.id) ?? [])
+        : [],
       codexDiscoveredModels: [],
     };
   }

@@ -15,13 +15,16 @@ import type {
   ApprovalResolvedPayload,
   InputRequestedPayload,
   InputResolvedPayload,
+  MessageQuoteRef,
   ServerMessage,
   SessionFinishedPayload,
+  SessionFollowUpQueuePayload,
   SessionGeneratedImagePayload,
   SessionMemoryCapturedPayload,
   SessionMemoryCitationPayload,
   SessionOutputPayload,
   SessionPlanUpdatedPayload,
+  SessionReturnedAttachmentsPayload,
   SessionStartedPayload,
   SessionStatusPayload,
   SessionTimelinePayload,
@@ -447,6 +450,8 @@ export class SessionEventPublisher {
     attachments: SessionAttachment[] = [],
     workspaceFileRefs: WorkspaceFileReference[] = [],
     clientUserMessageId?: string,
+    officePlanMode?: boolean,
+    quote?: MessageQuoteRef,
   ): void {
     const payload: SessionUserInputPayload = {
       sessionId,
@@ -454,6 +459,8 @@ export class SessionEventPublisher {
       ...(clientUserMessageId ? { clientUserMessageId } : {}),
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(workspaceFileRefs.length > 0 ? { workspaceFileRefs } : {}),
+      ...(quote ? { quote } : {}),
+      ...(officePlanMode === true ? { officePlanMode: true } : {}),
     };
 
     this.emit({
@@ -642,6 +649,24 @@ export class SessionEventPublisher {
     if (completedPayload) {
       this.emitSessionPlanUpdated(completedPayload);
     }
+  }
+
+  emitSessionFollowUpQueue(payload: SessionFollowUpQueuePayload): void {
+    this.emitLiveEvent({
+      type: "session-followup-queue",
+      sessionId: payload.sessionId,
+      timestamp: nowIso(),
+      payload,
+    });
+  }
+
+  emitSessionReturnedAttachments(payload: SessionReturnedAttachmentsPayload): void {
+    this.emit({
+      type: "session-returned-attachments",
+      sessionId: payload.sessionId,
+      timestamp: nowIso(),
+      payload,
+    });
   }
 
   emitSessionFinished(

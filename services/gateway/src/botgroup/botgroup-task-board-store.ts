@@ -188,7 +188,7 @@ export class BotGroupTaskBoardStore {
         map.set(member.botId, {
           botId: member.botId,
           name: bot?.name?.trim() || member.handle || member.botId,
-          role: member.role,
+          isLead: member.isLead,
           handle: member.handle,
           ...(bot?.avatar ? { avatar: bot.avatar } : {}),
         });

@@ -6,9 +6,24 @@ import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { SidebarMenuButton } from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
+import { cn } from "@/lib/utils"
+
+export interface QuotaPopoverProps {
+  trigger?: React.ReactElement
+  side?: "top" | "right" | "bottom" | "left"
+  align?: "start" | "center" | "end"
+  sideOffset?: number
+  contentClassName?: string
+}
 
 /** 左侧栏模型额度浮层：自动过滤未登录与无限额度账户，每次打开同步最新状态。 */
-export function QuotaPopover() {
+export function QuotaPopover({
+  trigger,
+  side = "right",
+  align = "end",
+  sideOffset = 10,
+  contentClassName,
+}: QuotaPopoverProps = {}) {
   const [open, setOpen] = React.useState(false)
   const quota = useQuotaSummary(open)
   const { loading, load: loadQuota } = quota
@@ -17,13 +32,20 @@ export function QuotaPopover() {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <SidebarMenuButton tooltip="模型额度" isActive={open}>
-            <CoinsIcon />
-            <span>模型额度</span>
-          </SidebarMenuButton>
+          trigger ?? (
+            <SidebarMenuButton tooltip="模型额度" isActive={open}>
+              <CoinsIcon />
+              <span>模型额度</span>
+            </SidebarMenuButton>
+          )
         }
       />
-      <PopoverContent side="right" align="end" sideOffset={10} className={quotaPopoverClass}>
+      <PopoverContent
+        side={side}
+        align={align}
+        sideOffset={sideOffset}
+        className={cn(quotaPopoverClass, contentClassName)}
+      >
         <div className="flex items-center justify-between border-b border-border/60 px-3.5 py-2.5">
           <span className="text-xs font-semibold">模型额度</span>
           <Button

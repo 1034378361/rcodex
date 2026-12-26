@@ -12,6 +12,8 @@ import '../../../services/sound_cue_service.dart';
 import '../../../services/apns_push_service.dart';
 import '../../../theme/app_motion.dart';
 import '../../../di/app_scope.dart';
+export '../../../services/android_session_overlay_service.dart'
+    show AndroidOverlayCharacter, AndroidOverlayDisplayMode, AndroidSessionOverlayStatus;
 export '../../../services/app_appearance_settings_service.dart'
     show AppThemePreset, AppTextScalePreset;
 
@@ -35,6 +37,12 @@ class ExperiencePreferencesController extends ChangeNotifier {
   int _liveRevision = 0;
   int _permissionRevision = 0;
   int _overlayRevision = 0;
+  int _selectionRevision = 0;
+  AndroidOverlayCharacter? downloadingCharacter;
+  ValueListenable<String?> get assetIssue => deps.sessionOverlay.assetIssue;
+  ValueListenable<int> get previewRevision => deps.sessionOverlay.previewRevision;
+  Future<Uint8List?> loadCharacterPreview(AndroidOverlayCharacter character, {required bool animated}) =>
+      deps.sessionOverlay.loadCharacterPreview(character, animated: animated);
   bool _loadingPreferences = false;
   void _change(VoidCallback update) {
     if (!mounted) return;
@@ -139,6 +147,7 @@ class ExperiencePreferencesController extends ChangeNotifier {
 
   bool autoImages = true;
   bool enterToSend = false;
+  bool wideSplitSidebarEnabled = false;
   bool sessionEdgeEnabled = true;
   bool updatingBackgroundGuard = false;
   bool updatingSessionOverlay = false;
@@ -166,6 +175,8 @@ class ExperiencePreferencesController extends ChangeNotifier {
         final autoImages = await deps.appearanceSettings
             .loadAutoLoadImagesOnCellular();
         final enterToSend = await deps.appearanceSettings.loadEnterToSend();
+        final wideSplitSidebarEnabled = await deps.appearanceSettings
+            .loadWideSplitSidebarEnabled();
         final localePreset = await deps.appearanceSettings.loadLocalePreset();
         final themePreset = await deps.appearanceSettings.loadThemePreset();
         final textScalePreset = await deps.appearanceSettings
@@ -177,6 +188,7 @@ class ExperiencePreferencesController extends ChangeNotifier {
           _change(() {
             this.autoImages = autoImages;
             this.enterToSend = enterToSend;
+            this.wideSplitSidebarEnabled = wideSplitSidebarEnabled;
             this.localePreset = localePreset;
             this.themePreset = themePreset;
             this.textScalePreset = textScalePreset;
@@ -325,6 +337,13 @@ class ExperiencePreferencesController extends ChangeNotifier {
     value,
     (v) => enterToSend = v,
     deps.appearanceSettings.saveEnterToSend,
+  );
+  Future<void> toggleWideSplitSidebar(bool value) => _save(
+    'wideSplitSidebar',
+    wideSplitSidebarEnabled,
+    value,
+    (v) => wideSplitSidebarEnabled = v,
+    deps.appearanceSettings.saveWideSplitSidebarEnabled,
   );
   Future<void> toggleSessionEdge(bool value) => _save(
     'edge',

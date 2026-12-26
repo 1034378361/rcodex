@@ -3,7 +3,7 @@ import type {
   MemoryRecallTrace,
   MemoryTurnCapturedEvent,
 } from "./memory-bridge/memory-governance-types.js";
-import type { PlanSnapshot } from "./protocol.js";
+import type { MessageQuoteRef, PlanSnapshot, SessionReturnedAttachment } from "./protocol.js";
 import type {
   SessionAttachment,
   SessionPermissionMode,
@@ -16,10 +16,10 @@ import type { TaskBotAvailableSkill, TaskBotSkillBinding } from "./taskbot-skill
 export type { BotTurnUsage, TaskBotAvailableSkill, TaskBotSkillBinding };
 
 /** 小助手与任务单的容量与安全边界常量，避免大文件或海量目录拖垮上下文与磁盘 IO。 */
-export const TASKBOT_MAX_BOTS = 100;
+export const TASKBOT_MAX_BOTS = 500;
 export const TASKBOT_MAX_IDENTITY_BYTES = 8 * 1024;
 export const TASKBOT_MAX_SOUL_BYTES = 16 * 1024;
-export const TASKBOT_MAX_MEMORY_BYTES = 24 * 1024;
+export const TASKBOT_MAX_MEMORY_BYTES = 128 * 1024;
 export const TASKBOT_MAX_HEARTBEAT_BYTES = 16 * 1024;
 export const TASKBOT_HEARTBEAT_DEFAULT_INTERVAL_MINUTES = 30;
 export const TASKBOT_HEARTBEAT_MIN_INTERVAL_MINUTES = 5;
@@ -30,22 +30,22 @@ export const TASKBOT_HEARTBEAT_PRECHECK_MIN_TIMEOUT_MS = 1_000;
 export const TASKBOT_HEARTBEAT_PRECHECK_MAX_TIMEOUT_MS = 60_000;
 export const TASKBOT_HEARTBEAT_PRECHECK_MAX_COMMAND_CHARS = 512;
 export const TASKBOT_MAX_DAILY_MEMORY_BYTES = 64 * 1024;
-export const TASKBOT_MAX_DAILY_MEMORY_DAYS = 60;
+export const TASKBOT_MAX_DAILY_MEMORY_DAYS = 365;
 export const TASKBOT_MAX_WORKLOG_BYTES = 64 * 1024;
-export const TASKBOT_MAX_WORKLOG_DAYS = 60;
-export const TASKBOT_MAX_KNOWLEDGE_FILES = 200;
+export const TASKBOT_MAX_WORKLOG_DAYS = 365;
+export const TASKBOT_MAX_KNOWLEDGE_FILES = 1000;
 export const TASKBOT_MAX_KNOWLEDGE_DEPTH = 6;
-export const TASKBOT_MAX_KNOWLEDGE_FILE_BYTES = 512 * 1024;
+export const TASKBOT_MAX_KNOWLEDGE_FILE_BYTES = 4 * 1024 * 1024;
 export const TASKBOT_MAX_KNOWLEDGE_INDEX_BYTES = 16 * 1024;
 export const TASKBOT_MAX_INPUT_BYTES = 256 * 1024;
 export const TASKBOT_MAX_REPO_KNOWLEDGE_PATHS = 20;
 export const TASKBOT_MAX_HOOK_LOG_ENTRIES = 100;
 export const TASKBOT_MAX_TAGS = 5;
 export const TASKBOT_TAG_MAX_CHARS = 16;
-export const TASKBOT_DEFAULT_TASK_TIMEOUT_MS = 30 * 60 * 1_000;
-export const TASKBOT_MAX_TASK_TIMEOUT_MS = 120 * 60 * 1_000;
+export const TASKBOT_DEFAULT_TASK_TIMEOUT_MS = 120 * 60 * 1_000;
+export const TASKBOT_MAX_TASK_TIMEOUT_MS = 480 * 60 * 1_000;
 export const TASKBOT_MIN_TASK_TIMEOUT_MS = 30 * 1_000;
-export const TASKBOT_MAX_QUEUED_CHAT_MESSAGES = 3;
+export const TASKBOT_MAX_QUEUED_CHAT_MESSAGES = 32;
 
 export type TaskBotChatDeliveryMode = "auto" | "steer" | "queue";
 export type TaskBotChatDeliveredMode = "started" | "steered" | "queued";
@@ -228,6 +228,11 @@ export interface TaskBotChatMessage {
   role: "user" | "assistant";
   content: string;
   attachments?: SessionAttachment[];
+  /** 本回合助手产出的结构化返回附件卡片（严格白名单校验，单轮上限 12 条）。 */
+  returnedAttachments?: SessionReturnedAttachment[];
+  returnedAttachmentsTruncatedCount?: number;
+  /** 引用回复结构化锚点（服务端权威反查与截断）。 */
+  quote?: MessageQuoteRef;
   deliveryMode?: TaskBotChatDeliveredMode;
   sessionId?: string;
   provider?: SessionProvider;
@@ -247,6 +252,8 @@ export interface TaskBotChatMessage {
   memoryTrace?: MemoryRecallTrace;
   plan?: PlanSnapshot;
   groupDispatches?: TaskBotGroupDispatchProposal[];
+  /** 办公模式「先出方案」单轮标记（仅正常完成时落盘至助手消息，未开启时省略）。 */
+  officePlanMode?: boolean;
   createdAt: string;
 }
 
@@ -517,12 +524,19 @@ export type TaskBotWebhookEventType = (typeof TASKBOT_WEBHOOK_EVENTS)[number];
 export class TaskBotValidationError extends Error {
   readonly code: string;
   readonly statusCode: number;
+  readonly details?: Record<string, unknown>;
 
-  constructor(message: string, code = "taskbot_invalid_request", statusCode = 400) {
+  constructor(
+    message: string,
+    code = "taskbot_invalid_request",
+    statusCode = 400,
+    details?: Record<string, unknown>,
+  ) {
     super(message);
     this.name = "TaskBotValidationError";
     this.code = code;
     this.statusCode = statusCode;
+    this.details = details;
   }
 }
 
@@ -659,6 +673,9 @@ export interface TaskBotPublicView extends TaskBotConfig {
   personaState?: TaskBotPersonaState;
   /** 该智能体当前默认引擎是否支持运行中实时插话（steer）。 */
   canSteer?: boolean;
+  activeSessionModel?: string;
+  activeSessionProvider?: SessionProvider;
+  modelPendingNewSession?: boolean;
   lastActiveAt?: string;
   lastMessagePreview?: string;
   lastMessageRole?: "user" | "assistant";

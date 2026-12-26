@@ -1,3 +1,6 @@
+import 'package:rcodex_protocol/models/message_quote_ref.dart';
+import 'package:rcodex_protocol/models/session_returned_attachment.dart';
+
 import 'assistant_content_block.dart';
 import 'input_request.dart';
 import 'session_attachment.dart';
@@ -62,6 +65,9 @@ class ChatMessageModel {
     this.scheduleRunResult,
     this.inputRequest,
     this.planSnapshot,
+    this.quote,
+    this.returnedAttachments = const [],
+    this.returnedAttachmentsTruncatedCount = 0,
   });
 
   final String id;
@@ -95,6 +101,9 @@ class ChatMessageModel {
   final ScheduleRunResultModel? scheduleRunResult;
   final InputRequestModel? inputRequest;
   final SessionPlanSnapshotModel? planSnapshot;
+  final MessageQuoteRef? quote;
+  final List<SessionReturnedAttachment> returnedAttachments;
+  final int returnedAttachmentsTruncatedCount;
 
   bool get isUser => type == 'user';
   bool get isAssistant => type == 'assistant';
@@ -137,6 +146,9 @@ class ChatMessageModel {
     ScheduleRunResultModel? scheduleRunResult,
     InputRequestModel? inputRequest,
     SessionPlanSnapshotModel? planSnapshot,
+    MessageQuoteRef? quote,
+    List<SessionReturnedAttachment>? returnedAttachments,
+    int? returnedAttachmentsTruncatedCount,
   }) {
     return ChatMessageModel(
       id: id ?? this.id,
@@ -177,6 +189,11 @@ class ChatMessageModel {
       scheduleRunResult: scheduleRunResult ?? this.scheduleRunResult,
       inputRequest: inputRequest ?? this.inputRequest,
       planSnapshot: planSnapshot ?? this.planSnapshot,
+      quote: quote ?? this.quote,
+      returnedAttachments: returnedAttachments ?? this.returnedAttachments,
+      returnedAttachmentsTruncatedCount:
+          returnedAttachmentsTruncatedCount ??
+          this.returnedAttachmentsTruncatedCount,
     );
   }
 }

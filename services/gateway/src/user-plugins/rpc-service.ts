@@ -193,7 +193,7 @@ export interface PluginBotRosterGroupItem {
   groupId: string;
   groupName: string;
   handle?: string;
-  role?: string;
+  isLead?: boolean;
 }
 
 export interface PluginBotRosterItem {
@@ -1101,12 +1101,11 @@ export class UserPluginRpcService {
               const gId = typeof g.groupId === "string" ? g.groupId.trim().slice(0, 128) : "";
               const gName = sanitizeTelemetryShortText(g.groupName, 64) || gId;
               const gHandle = sanitizeTelemetryShortText(g.handle, 48);
-              const gRole = sanitizeTelemetryShortText(g.role, 48);
               return {
                 groupId: gId,
                 groupName: gName,
                 ...(gHandle ? { handle: gHandle } : {}),
-                ...(gRole ? { role: gRole } : {}),
+                ...(g.isLead ? { isLead: true } : {}),
               };
             })
             .filter((g) => g.groupId.length > 0);

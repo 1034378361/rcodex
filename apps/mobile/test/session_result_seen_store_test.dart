@@ -44,4 +44,25 @@ void main() {
     expect(decoded.containsKey('session-0'), isFalse);
     expect(decoded.containsKey('session-29'), isTrue);
   });
+
+  test('写入普通会话已读时保留磁盘上原生写入的协作群与智能体已读键', () async {
+    SharedPreferences.setMockInitialValues({
+      'session_result_seen_initialized_v1:space-a': true,
+      'session_result_seen_v1:space-a': jsonEncode({
+        's1': 'completed:1',
+        'botgroup:g1': 'botgroup:2026-12-25T10:00:00Z',
+        'taskbot:b1': 'taskbot:2026-12-25T10:00:00Z',
+      }),
+    });
+    final store = SessionResultSeenStore();
+    await store.markSeen('space-a', 's1', 'completed:2');
+
+    final preferences = await SharedPreferences.getInstance();
+    final decoded =
+        jsonDecode(preferences.getString('session_result_seen_v1:space-a')!)
+            as Map<String, dynamic>;
+    expect(decoded['s1'], 'completed:2');
+    expect(decoded['botgroup:g1'], 'botgroup:2026-12-25T10:00:00Z');
+    expect(decoded['taskbot:b1'], 'taskbot:2026-12-25T10:00:00Z');
+  });
 }

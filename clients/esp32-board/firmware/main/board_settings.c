@@ -26,6 +26,7 @@ static void load_defaults(void)
     memset(&s_settings, 0, sizeof(s_settings));
     s_settings.brightness = 80;
     s_settings.screen_off_sec = 300;
+    s_settings.muted = false;
 }
 
 static bool is_valid_screen_off(uint16_t sec)
@@ -65,8 +66,12 @@ esp_err_t board_settings_init(void)
         return ESP_OK;
     }
 
+    uint8_t muted_raw = 0;
     nvs_get_u8(handle, "brightness", &s_settings.brightness);
     nvs_get_u16(handle, "off_sec", &s_settings.screen_off_sec);
+    if (nvs_get_u8(handle, "muted", &muted_raw) == ESP_OK) {
+        s_settings.muted = muted_raw != 0;
+    }
     nvs_close(handle);
 
     s_settings.brightness = nearest_brightness(s_settings.brightness);
@@ -74,8 +79,8 @@ esp_err_t board_settings_init(void)
         s_settings.screen_off_sec = 300;
     }
 
-    ESP_LOGI(TAG, "本地设置加载完成: brightness=%u off=%u",
-             s_settings.brightness, s_settings.screen_off_sec);
+    ESP_LOGI(TAG, "本地设置加载完成: brightness=%u off=%u muted=%d",
+             s_settings.brightness, s_settings.screen_off_sec, (int)s_settings.muted);
     return ESP_OK;
 }
 
@@ -99,6 +104,7 @@ esp_err_t board_settings_save(const board_settings_t *settings)
     ESP_ERROR_CHECK(nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle));
     nvs_set_u8(handle, "brightness", s_settings.brightness);
     nvs_set_u16(handle, "off_sec", s_settings.screen_off_sec);
+    nvs_set_u8(handle, "muted", s_settings.muted ? 1 : 0);
     nvs_commit(handle);
     nvs_close(handle);
     ESP_LOGI(TAG, "本地设置已保存");
@@ -110,6 +116,21 @@ void board_settings_apply_runtime(void)
     board_power_set_brightness(s_settings.brightness);
     board_power_set_screen_off_sec(s_settings.screen_off_sec);
     audio_set_alert_enabled(true);
+    audio_set_touch_enabled(true);
+    audio_set_user_muted(s_settings.muted);
+}
+
+bool board_settings_set_muted(bool muted)
+{
+    s_settings.muted = muted;
+    board_settings_save(NULL);
+    audio_set_user_muted(s_settings.muted);
+    return s_settings.muted;
+}
+
+bool board_settings_toggle_muted(void)
+{
+    return board_settings_set_muted(!s_settings.muted);
 }
 
 uint16_t board_settings_set_screen_off(uint16_t sec)

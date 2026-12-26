@@ -1,6 +1,16 @@
 import { lanProbeOptions, probeProfile } from "./gateway-probe.js";
 import { DesktopFileOpenError, fileOpenFailure } from "./desktop-file-open-policy.js";
 import { desktopFileCapabilities } from "./desktop-file-opener.js";
+import {
+  CLOSE_BEHAVIORS,
+  DEFAULT_DESKTOP_PREFERENCES,
+  DEFAULT_GLOBAL_SHORTCUT,
+  DESKTOP_PET_SIZES,
+  MINIMIZE_BEHAVIORS,
+  formatShortcutForPlatform,
+  normalizeDesktopPreferences,
+  validateAndNormalizeShortcut,
+} from "./desktop-preferences.js";
 import { GatewayLocalProxy } from "./gateway-local-proxy.js";
 import { GatewayManagerController } from "./gateway-manager-controller.js";
 import {
@@ -16,6 +26,7 @@ import {
   normalizeGatewayOrigin,
   gatewayConsoleUrl,
   gatewayStoragePartition,
+  isLoopbackUrl,
   isUrlWithinGatewayScope,
   relayGatewayId,
 } from "./gateway-url.js";
@@ -36,6 +47,11 @@ const APP_CONTROLLER_IPC_CHANNELS = [
   IPC_CHANNELS.ACTIVATE_GATEWAY,
   IPC_CHANNELS.REMOVE_GATEWAY,
   IPC_CHANNELS.CLOSE_SPACE_MODAL,
+  IPC_CHANNELS.GET_DESKTOP_PREFERENCES,
+  IPC_CHANNELS.UPDATE_DESKTOP_PREFERENCES,
+  IPC_CHANNELS.SET_SHORTCUT_RECORDING,
+  IPC_CHANNELS.RESOLVE_FIRST_CLOSE_HINT,
+  IPC_CHANNELS.CLOSE_PREFERENCES_MODAL,
 ];
 
 function errorMessage(error, fallback) {
@@ -44,6 +60,18 @@ function errorMessage(error, fallback) {
 
 function actionError(code, message) {
   return { ok: false, error: { code, message } };
+}
+
+/**
+ * 仅对当前独立 Console 分区应用代理策略：
+ * 回环地址（127.0.0.1 / localhost / [::1] 及本地代理回环地址）走 direct 绕过系统代理，
+ * 非回环远端地址显式保持 system，不污染全局 --proxy-bypass-list。
+ */
+export async function applyConsoleSessionProxyPolicy(consoleSession, consoleLoadOrigin) {
+  if (!consoleSession || typeof consoleSession.setProxy !== "function") return null;
+  const mode = isLoopbackUrl(consoleLoadOrigin) ? "direct" : "system";
+  await consoleSession.setProxy({ mode });
+  return mode;
 }
 
 export function deriveP2pPresentation(activeOrigin, connectionStatus, snapshot = null) {
@@ -89,6 +117,13 @@ export class AppController {
     this.consoleFocusImmediate = null;
     this.spaceModalView = null;
     this.spaceModalDismissible = false;
+    this.preferencesModalView = null;
+    this.preferencesModalMode = "preferences";
+    this.recoveringPreferencesModal = false;
+    this.platform = options.platform || process.platform;
+    this.desktopPreferences = { ...DEFAULT_DESKTOP_PREFERENCES };
+    this.shortcutStatus = "disabled";
+    this.isQuitting = false;
     this.mode = "idle";
     this.activeOrigin = "";
     this.activeProxyOrigin = "";
@@ -318,6 +353,7 @@ export class AppController {
     this.registerIpcHandlers();
     this.installDynamicSessionSecurity();
     const config = await this.configStore.load();
+    this.applyDesktopPreferences(config.preferences);
     await this.ensureMainWindow(config.window);
     const gateway = activeGateway(config);
     if (!gateway) {
@@ -400,6 +436,28 @@ export class AppController {
     )));
     this.ipcMain.handle(IPC_CHANNELS.CLOSE_SPACE_MODAL, (event) => (
       this.closeSpaceModal(event.sender)
+    ));
+    const fromPreferencesModal = (handler) => (event, ...args) => {
+      const sender = this.preferencesModalView?.webContents;
+      if (!sender || sender.isDestroyed?.() || sender !== event?.sender) {
+        return actionError("invalid_sender", "无权操作桌面设置。");
+      }
+      return handler(...args);
+    };
+    this.ipcMain.handle(IPC_CHANNELS.GET_DESKTOP_PREFERENCES, fromPreferencesModal(() => (
+      this.buildPreferencesSnapshot({ ok: true })
+    )));
+    this.ipcMain.handle(IPC_CHANNELS.UPDATE_DESKTOP_PREFERENCES, fromPreferencesModal((patch) => (
+      this.updateDesktopPreferences(patch)
+    )));
+    this.ipcMain.handle(IPC_CHANNELS.SET_SHORTCUT_RECORDING, fromPreferencesModal((active) => (
+      this.setShortcutRecording(Boolean(active))
+    )));
+    this.ipcMain.handle(IPC_CHANNELS.RESOLVE_FIRST_CLOSE_HINT, fromPreferencesModal((choice) => (
+      this.resolveFirstCloseHint(choice)
+    )));
+    this.ipcMain.handle(IPC_CHANNELS.CLOSE_PREFERENCES_MODAL, (event) => (
+      this.closePreferencesModal(event.sender)
     ));
     this.ipcMain.handle(IPC_CHANNELS.GET_FILE_CAPABILITIES, (event) => (
       desktopFileCapabilities(this.consoleFileContext(event) && this.desktopFileOpener?.shell)
@@ -639,8 +697,21 @@ export class AppController {
     const profile = options.profile || (previous?.origin === origin ? previous : { origin });
     this.routeProfile = profile;
     this.viaLan = options.viaLan ?? (profile === previous && previousLan);
+    const canFallbackPrimary = Boolean(
+      this.viaLan && profile.lanOrigin && profile.connectionMode !== "lan_only",
+    );
     try {
-      const window = await this.mountConsole(origin, options);
+      let window;
+      try {
+        window = await this.mountConsole(origin, canFallbackPrimary
+          ? { ...options, suppressFailureModal: true }
+          : options);
+      } catch (lanError) {
+        if (!canFallbackPrimary) throw lanError;
+        // 双地址自动模式下局域网/回环通道加载失败，自动回退主地址，不污染原空间状态。
+        this.viaLan = false;
+        window = await this.mountConsole(origin, { ...options, viaLan: false });
+      }
       if (previous?.lanOrigin && !relayGatewayId(previous.origin) && proxyId(previous) !== proxyId(profile)) {
         await this.gatewayLocalProxy?.disconnectGateway(proxyId(previous));
       }
@@ -666,6 +737,7 @@ export class AppController {
       ? `persist:rcodex-console-direct-${proxyId(this.routeProfile)}`
       : gatewayStoragePartition(origin);
     const cacheInvalidated = await this.prepareConsoleCache(partition, options);
+    await applyConsoleSessionProxyPolicy(this.getConsoleSession(partition), consoleLoadOrigin);
     if (this.consoleContents(window)) {
       if (partition !== this.activeConsolePartition) {
         // 分区不同（如直连↔Relay 或不同 Relay Gateway），必须销毁旧 View 重建。
@@ -683,6 +755,7 @@ export class AppController {
 
     const previousOrigin = this.activeOrigin;
     const previousProxyOrigin = this.activeProxyOrigin;
+    const previousPartition = this.activeConsolePartition;
     this.activeOrigin = origin;
     this.activeProxyOrigin = nextProxyOrigin;
     this.activeConsolePartition = partition;
@@ -719,6 +792,7 @@ export class AppController {
       this.detachCurrentConsoleView(window);
       this.activeOrigin = previousOrigin;
       this.activeProxyOrigin = previousProxyOrigin;
+      this.activeConsolePartition = previousPartition;
       if (
         relayGatewayId(origin)
         && relayGatewayId(origin) !== relayGatewayId(previousOrigin)
@@ -726,12 +800,14 @@ export class AppController {
         await this.disconnectRelayGateway(origin, "gateway-load-failed");
       }
       this.connecting = false;
-      this.lastLoadError = true;
-      if (!this.switchTask) await this.showSpaceModal({
-        initialError: errorMessage(error, "无法加载 Gateway Console，请检查地址和网络。"),
-        dismissible: false,
-      });
-      void this.pushTitlebarState();
+      if (!options.suppressFailureModal) {
+        this.lastLoadError = true;
+        if (!this.switchTask) await this.showSpaceModal({
+          initialError: errorMessage(error, "无法加载 Gateway Console，请检查地址和网络。"),
+          dismissible: false,
+        });
+        void this.pushTitlebarState();
+      }
       throw error;
     }
   }
@@ -893,6 +969,7 @@ export class AppController {
       // 跨存储分区时旧视图已释放，需按原配置重新挂载。
       if (restore && !this.canCloseSpaceModal()) {
         await this.showConsole(previous.origin, { profile: previous, viaLan: previousLan, gatewayId: previous.id });
+        this.lastLoadError = false;
       }
       throw error;
     }
@@ -959,6 +1036,349 @@ export class AppController {
     return this.showSpaceModal({ beginNew: true });
   }
 
+  markQuitting() {
+    this.isQuitting = true;
+    this.resumeShortcutRecordingIfNeeded();
+  }
+
+  buildPreferencesSnapshot({ ok = true, error } = {}) {
+    const formatted = formatShortcutForPlatform(
+      this.desktopPreferences.globalShortcut,
+      this.platform,
+    );
+    const snapshot = {
+      ok,
+      mode: this.preferencesModalMode,
+      platform: this.platform,
+      defaultGlobalShortcut: DEFAULT_GLOBAL_SHORTCUT,
+      preferences: { ...this.desktopPreferences },
+      shortcutStatus: this.shortcutStatus,
+      shortcutDisplay: formatted.display,
+      shortcutTokens: formatted.tokens,
+    };
+    if (error) snapshot.error = error;
+    return snapshot;
+  }
+
+  applyDesktopPreferences(rawPreferences) {
+    this.desktopPreferences = normalizeDesktopPreferences(rawPreferences, {
+      platform: this.platform,
+    });
+    if (this.globalShortcutController) {
+      this.shortcutStatus = this.globalShortcutController.apply(this.desktopPreferences);
+    } else {
+      this.shortcutStatus = this.desktopPreferences.globalShortcutEnabled ? "active" : "disabled";
+    }
+    this.syncTrayState();
+    this.pushPreferencesState();
+  }
+
+  syncTrayState() {
+    const formatted = formatShortcutForPlatform(
+      this.desktopPreferences.globalShortcut,
+      this.platform,
+    );
+    this.trayController?.updateShortcutState?.({
+      shortcutEnabled: this.desktopPreferences.globalShortcutEnabled,
+      shortcutDisplay: formatted.display,
+      shortcutStatus: this.shortcutStatus,
+    });
+  }
+
+  pushPreferencesState() {
+    const contents = this.preferencesModalView?.webContents;
+    if (!contents || contents.isDestroyed?.()) return;
+    try {
+      contents.send?.(
+        IPC_EVENTS.DESKTOP_PREFERENCES_CHANGED,
+        this.buildPreferencesSnapshot({ ok: true }),
+      );
+    } catch {
+      // 偏好设置浮层状态推送失败不影响主流程。
+    }
+  }
+
+  async saveDesktopPreferences(nextPreferences) {
+    const normalized = normalizeDesktopPreferences(nextPreferences, {
+      platform: this.platform,
+    });
+    this.saveChain = this.saveChain
+      .catch(() => {})
+      .then(async () => {
+        const config = await this.configStore.load();
+        await this.configStore.save({ ...config, preferences: normalized });
+      });
+    await this.saveChain;
+    return normalized;
+  }
+
+  async updateDesktopPreferences(patch = {}) {
+    if (!patch || typeof patch !== "object") {
+      return this.buildPreferencesSnapshot({
+        ok: false,
+        error: { code: "invalid_preference", message: "无效的桌面设置参数。" },
+      });
+    }
+    const next = { ...this.desktopPreferences };
+    if (patch.globalShortcutEnabled !== undefined) {
+      next.globalShortcutEnabled = Boolean(patch.globalShortcutEnabled);
+    }
+    if (patch.globalShortcut !== undefined) {
+      const checked = validateAndNormalizeShortcut(patch.globalShortcut, {
+        platform: this.platform,
+      });
+      if (!checked.ok) {
+        return this.buildPreferencesSnapshot({ ok: false, error: checked.error });
+      }
+      next.globalShortcut = checked.accelerator;
+    }
+    if (patch.closeBehavior !== undefined) {
+      if (!CLOSE_BEHAVIORS.includes(patch.closeBehavior)) {
+        return this.buildPreferencesSnapshot({
+          ok: false,
+          error: { code: "invalid_preference", message: "不支持的关闭窗口行为。" },
+        });
+      }
+      next.closeBehavior = patch.closeBehavior;
+    }
+    if (patch.minimizeBehavior !== undefined) {
+      if (!MINIMIZE_BEHAVIORS.includes(patch.minimizeBehavior)) {
+        return this.buildPreferencesSnapshot({
+          ok: false,
+          error: { code: "invalid_preference", message: "不支持的最小化行为。" },
+        });
+      }
+      next.minimizeBehavior = patch.minimizeBehavior;
+    }
+    if (patch.firstCloseHintShown !== undefined) {
+      next.firstCloseHintShown = Boolean(patch.firstCloseHintShown);
+    }
+    if (patch.desktopPetEnabled !== undefined) {
+      next.desktopPetEnabled = Boolean(patch.desktopPetEnabled);
+    }
+    if (patch.desktopPetPosition !== undefined) {
+      next.desktopPetPosition = patch.desktopPetPosition;
+    }
+    if (patch.desktopPetSize !== undefined) {
+      if (!DESKTOP_PET_SIZES.includes(patch.desktopPetSize)) {
+        return this.buildPreferencesSnapshot({
+          ok: false,
+          error: { code: "invalid_preference", message: "不支持的桌宠尺寸。" },
+        });
+      }
+      next.desktopPetSize = patch.desktopPetSize;
+    }
+    if (patch.desktopPetHideDetails !== undefined) {
+      next.desktopPetHideDetails = Boolean(patch.desktopPetHideDetails);
+    }
+
+    const saved = await this.saveDesktopPreferences(next);
+    this.applyDesktopPreferences(saved);
+    this.desktopPetController?.syncWithPreferences?.();
+    this.trayController?.refreshMenu?.();
+    if (saved.globalShortcutEnabled && this.shortcutStatus === "conflict") {
+      return this.buildPreferencesSnapshot({
+        ok: false,
+        error: {
+          code: "shortcut_conflict",
+          message: "该快捷键已被其他应用占用，请更换组合",
+        },
+      });
+    }
+    return this.buildPreferencesSnapshot({ ok: true });
+  }
+
+  setShortcutRecording(active) {
+    if (active) {
+      this.globalShortcutController?.pauseForRecording?.();
+    } else {
+      const status = this.globalShortcutController?.resumeAfterRecording?.();
+      if (status) this.shortcutStatus = status;
+      this.syncTrayState();
+    }
+    const snapshot = this.buildPreferencesSnapshot({ ok: true });
+    this.pushPreferencesState();
+    return snapshot;
+  }
+
+  resumeShortcutRecordingIfNeeded() {
+    if (!this.globalShortcutController?.isRecordingPaused?.()) return;
+    const status = this.globalShortcutController.resumeAfterRecording();
+    if (status) this.shortcutStatus = status;
+    this.syncTrayState();
+    this.pushPreferencesState();
+  }
+
+  async openDesktopPreferences(mode = "preferences") {
+    const window = await this.ensureMainWindow();
+    this.showAndFocusWindow();
+    this.preferencesModalMode = mode === "first-close-hint" ? "first-close-hint" : "preferences";
+
+    let view = this.preferencesModalView;
+    if (!view || view.webContents?.isDestroyed?.()) {
+      if (typeof this.createPreferencesModalView !== "function") return null;
+      view = this.createPreferencesModalView({
+        parentWindow: window,
+        onRendererGone: (details) => this.handlePreferencesModalRendererGone(view, details),
+      });
+      this.preferencesModalView = view;
+      window.preferencesModalView = view;
+    }
+    await view.loadPromise;
+    this.pushPreferencesState();
+    view.webContents?.focus?.();
+    return view;
+  }
+
+  closePreferencesModal(sender) {
+    const contents = this.preferencesModalView?.webContents;
+    if (!contents || sender !== contents) {
+      return actionError("invalid_sender", "无法关闭桌面设置。");
+    }
+    this.destroyPreferencesModal();
+    return { ok: true };
+  }
+
+  destroyPreferencesModal() {
+    this.resumeShortcutRecordingIfNeeded();
+    const view = this.preferencesModalView;
+    this.preferencesModalView = null;
+    this.preferencesModalMode = "preferences";
+    if (view) {
+      this.destroyPreferencesModalView?.(this.consoleWindow, view);
+      this.scheduleConsoleFocus();
+    }
+  }
+
+  async handlePreferencesModalRendererGone(view, details = {}) {
+    if (details.reason === "clean-exit") return;
+    if (view !== this.preferencesModalView || this.recoveringPreferencesModal) return;
+    this.recoveringPreferencesModal = true;
+    try {
+      this.destroyPreferencesModal();
+    } finally {
+      this.recoveringPreferencesModal = false;
+    }
+  }
+
+  async resolveFirstCloseHint(choice) {
+    if (choice === "cancel") {
+      this.destroyPreferencesModal();
+      return { ok: true };
+    }
+    if (choice === "tray") {
+      const saved = await this.saveDesktopPreferences({
+        ...this.desktopPreferences,
+        closeBehavior: "tray",
+        firstCloseHintShown: true,
+      });
+      this.desktopPreferences = saved;
+      this.destroyPreferencesModal();
+      this.hideToTray();
+      return { ok: true };
+    }
+    if (choice === "quit") {
+      const saved = await this.saveDesktopPreferences({
+        ...this.desktopPreferences,
+        closeBehavior: "quit",
+        firstCloseHintShown: true,
+      });
+      this.desktopPreferences = saved;
+      this.destroyPreferencesModal();
+      this.requestQuit?.();
+      return { ok: true };
+    }
+    return actionError("invalid_choice", "不支持的关闭选项。");
+  }
+
+  isMainWindowVisible() {
+    const window = this.consoleWindow;
+    if (!window || window.isDestroyed?.()) return false;
+    if (typeof window.isVisible === "function" && !window.isVisible()) return false;
+    if (window.isMinimized?.()) return false;
+    return true;
+  }
+
+  showAndFocusWindow() {
+    const window = this.consoleWindow;
+    if (!window || window.isDestroyed?.()) return;
+    if (this.platform !== "darwin") {
+      window.setSkipTaskbar?.(false);
+    }
+    if (typeof window.isVisible === "function" && !window.isVisible()) {
+      window.show?.();
+    }
+    if (window.isMinimized?.()) {
+      window.restore?.();
+    }
+    this.focusApplication?.();
+    window.focus?.();
+    this.scheduleConsoleFocus();
+    this.trayController?.refreshMenu?.();
+  }
+
+  hideToTray() {
+    const window = this.consoleWindow;
+    if (!window || window.isDestroyed?.()) return;
+    this.resumeShortcutRecordingIfNeeded();
+    window.hide?.();
+    if (this.platform !== "darwin") {
+      window.setSkipTaskbar?.(true);
+    }
+    this.trayController?.refreshMenu?.();
+  }
+
+  toggleMainWindow() {
+    const window = this.consoleWindow;
+    if (!window || window.isDestroyed?.()) return;
+    const isForeground = (typeof window.isVisible !== "function" || window.isVisible())
+      && !window.isMinimized?.()
+      && (typeof window.isFocused !== "function" || window.isFocused());
+    if (isForeground) {
+      this.hideToTray();
+    } else {
+      this.showAndFocusWindow();
+    }
+  }
+
+  handleWindowClose(event) {
+    if (this.isQuitting || this.stopped || this.desktopPreferences.closeBehavior !== "tray") {
+      return false;
+    }
+    event?.preventDefault?.();
+    if (!this.desktopPreferences.firstCloseHintShown) {
+      if (this.platform === "darwin") {
+        void this.openDesktopPreferences("first-close-hint");
+        return true;
+      }
+      this.desktopPreferences = {
+        ...this.desktopPreferences,
+        firstCloseHintShown: true,
+      };
+      void this.saveDesktopPreferences(this.desktopPreferences).catch(() => {});
+      this.hideToTray();
+      if (this.platform === "win32") {
+        const formatted = formatShortcutForPlatform(
+          this.desktopPreferences.globalShortcut,
+          this.platform,
+        );
+        this.trayController?.showFirstCloseBalloon?.(formatted.display);
+      }
+      return true;
+    }
+    this.hideToTray();
+    return true;
+  }
+
+  handleWindowMinimize(event) {
+    if (this.isQuitting || this.stopped || this.desktopPreferences.minimizeBehavior !== "tray") {
+      return false;
+    }
+    event?.preventDefault?.();
+    this.hideToTray();
+    return true;
+  }
+
   async getGatewayMenuState() {
     const config = await this.configStore.load();
     const active = activeGateway(config);
@@ -985,6 +1405,12 @@ export class AppController {
         ? { connectionPath: "lan", canRetryP2p: false } : {}),
       connectionHost: active ? gatewayNameFromOrigin((this.viaLan && active.lanOrigin) || active.origin) : "",
       canRetryLan: Boolean(active?.lanOrigin && active.connectionMode === "auto" && !this.viaLan),
+      desktopShortcutEnabled: Boolean(this.desktopPreferences.globalShortcutEnabled),
+      desktopShortcutDisplay: formatShortcutForPlatform(
+        this.desktopPreferences.globalShortcut,
+        this.platform,
+      ).display,
+      desktopShortcutConflict: this.shortcutStatus === "conflict",
       gateways: gateways.map((item) => ({ ...item })),
       activeGatewayId: config.activeGatewayId,
     };
@@ -1066,6 +1492,7 @@ export class AppController {
       this.consoleFocusImmediate = null;
       if (this.stopped || this.consoleWindow !== window || window.isDestroyed?.()
         || this.titlebarMenuOpen || this.spaceModalView || window.spaceModalView
+        || this.preferencesModalView || window.preferencesModalView || window.alertModalView
         || !window.isVisible?.() || window.isMinimized?.() || !window.isFocused?.()
         || contents !== this.consoleContents(window) || contents.isDestroyed?.()
         || contents.isFocused?.()) return;
@@ -1232,7 +1659,7 @@ export class AppController {
   }
 
   persistWindowState(window = this.consoleWindow) {
-    if (!window || window.isDestroyed?.()) return this.saveChain;
+    if (!window || window.isDestroyed?.() || window.isMinimized?.()) return this.saveChain;
     if (this.profileActionPending) {
       this.pendingWindowSave = true;
       return this.saveChain;
@@ -1262,6 +1689,7 @@ export class AppController {
     this.clearHealthPollTimer();
     if (!window) return;
     await this.flushWindowState();
+    this.destroyPreferencesModal();
     this.destroySpaceModal();
     this.detachCurrentConsoleView(window);
     this.consoleWindow = null;
@@ -1278,6 +1706,8 @@ export class AppController {
     this.uninstallConsoleContextMenu = null;
     this.consoleWindow = null;
     this.spaceModalView = null;
+    this.preferencesModalView = null;
+    this.resumeShortcutRecordingIfNeeded();
     this.updateMode();
   }
 
@@ -1303,6 +1733,9 @@ export class AppController {
     }
     if (wasError) {
       await this.pushTitlebarState();
+    }
+    if (this.desktopPetController?.isActive?.()) {
+      void this.desktopPetController.refreshNow?.();
     }
   }
 
@@ -1433,12 +1866,16 @@ export class AppController {
   }
 
   async shutdown() {
+    this.isQuitting = true;
     this.switchTask?.abort();
     this.cancelProbes();
     this.stopped = true;
     this.clearHealthPollTimer();
     this.clearConsoleFocusImmediate();
     this.clearBackgroundLowPowerTimer();
+    this.resumeShortcutRecordingIfNeeded();
+    this.globalShortcutController?.shutdown?.();
+    this.trayController?.destroy?.();
     await this.destroyMainWindow();
     await this.gatewayLocalProxy?.close?.();
     this.p2pSnapshots.clear();

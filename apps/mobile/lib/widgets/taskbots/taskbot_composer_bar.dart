@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:rcodex_protocol/models/message_quote_ref.dart';
 
 import '../../l10n/app_text.dart';
+import '../message_quote_widgets.dart';
 import '../../models/session_attachment.dart';
 import '../../theme/app_layout_tokens.dart';
 import '../../theme/app_theme_tokens.dart';
@@ -31,6 +33,8 @@ class TaskBotComposerBar extends StatefulWidget {
     this.onPickAttachmentsWithContext,
     this.onRemoveAttachment,
     this.liveCapsule,
+    this.activeQuote,
+    this.onClearActiveQuote,
     this.onDockHeightChanged,
   });
 
@@ -53,6 +57,8 @@ class TaskBotComposerBar extends StatefulWidget {
   final ValueChanged<BuildContext>? onPickAttachmentsWithContext;
   final ValueChanged<int>? onRemoveAttachment;
   final Widget? liveCapsule;
+  final MessageQuoteRef? activeQuote;
+  final VoidCallback? onClearActiveQuote;
   final ValueChanged<double>? onDockHeightChanged;
 
   @override
@@ -183,6 +189,14 @@ class _TaskBotComposerBarState extends State<TaskBotComposerBar> {
             child: Align(
               alignment: Alignment.centerLeft,
               child: widget.liveCapsule!,
+            ),
+          ),
+        if (widget.activeQuote != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: MessageQuoteDraftBar(
+              quote: widget.activeQuote!,
+              onCancel: widget.onClearActiveQuote ?? () {},
             ),
           ),
         Padding(

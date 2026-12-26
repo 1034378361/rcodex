@@ -3,6 +3,8 @@ import test from "node:test"
 import {
   createComputerUseApi,
   computerUseErrorMessage,
+  extractSharedLeaseBusy,
+  formatSharedLeaseBusySummary,
   parseComputerUseInitialUrl,
   parseComputerUseTakeoverResponse,
 } from "../src/lib/computer-use-api.ts"
@@ -418,4 +420,57 @@ test("支持按 taskBotId/threadId 创建与 getActive 查询活跃浏览器任�
     throw new GatewayApiError("not found", 404)
   })
   assert.equal(await missingApi.getActive({ taskBotId: "bot-1" }), null)
+})
+
+test("extractSharedLeaseBusy 与 formatSharedLeaseBusySummary 解析 409 占用并严格按 3 级脱敏", () => {
+  const nowMs = Date.parse("2026-12-26T02:15:00.000Z")
+  const err = new GatewayApiError(
+    "shared browser is busy",
+    409,
+    "COMPUTER_USE_BUSY",
+    {
+      busyReason: "shared_lease_occupied",
+      activeLease: {
+        sessionId: "uuid-secret-1234",
+        taskBotId: "bot-uuid-42",
+        acquiredAt: "2026-12-26T02:00:00.000Z",
+      },
+    }
+  )
+  const parsed = extractSharedLeaseBusy(err)
+  assert.ok(parsed)
+  assert.equal(parsed.busyReason, "shared_lease_occupied")
+  assert.equal(parsed.activeLease?.taskBotId, "bot-uuid-42")
+  assert.equal(parsed.activeLease?.sessionId, "uuid-secret-1234")
+
+  // 优先级 1：智能体显示名称 + 已运行时长（绝不暴露 taskBotId / sessionId）
+  const withBotName = formatSharedLeaseBusySummary(parsed, {
+    resolveTaskBotName: (id) => (id === "bot-uuid-42" ? "财报助手" : undefined),
+    nowMs,
+  })
+  assert.equal(withBotName, "共享浏览器正被「财报助手」使用中（已运行 15 分钟）")
+  assert.equal(withBotName.includes("uuid"), false)
+  assert.equal(withBotName.includes("bot-uuid-42"), false)
+
+  // 优先级 2：有同级会话元数据但无可展示名称 -> 脱敏会话文案（绝不暴露原始 UUID）
+  const withSessionOnly = formatSharedLeaseBusySummary(parsed, { nowMs })
+  assert.equal(withSessionOnly, "共享浏览器正被另一会话使用中（已运行 15 分钟）")
+  assert.equal(withSessionOnly.includes("uuid-secret"), false)
+
+  // 优先级 3：跨用户/无 activeLease -> 匿名兜底
+  const anonymous = formatSharedLeaseBusySummary({
+    busyReason: "shared_lease_occupied",
+  })
+  assert.equal(anonymous, "共享浏览器正被其他任务使用中")
+
+  // 非 shared_lease_occupied 或非 409 不误识别
+  assert.equal(
+    extractSharedLeaseBusy(
+      new GatewayApiError("busy", 409, "COMPUTER_USE_BUSY", {
+        busyReason: "other_reason",
+      })
+    ),
+    null
+  )
+  assert.equal(extractSharedLeaseBusy(new Error("boom")), null)
 })

@@ -52,7 +52,11 @@ import { VoucherService } from "./voucher-service.js";
 import { attachConsoleWebSocketServer } from "./console-websocket-server.js";
 import { DeepSeekHarnessExtensionCatalog } from "./deepseek-harness-extension-catalog.js";
 import { ExtensionCenterService } from "./extension-center-service.js";
-import { FilesystemRootsError, FilesystemRootsStore } from "./filesystem-roots-store.js";
+import {
+  FilesystemRootsError,
+  FilesystemRootsStore,
+  publishAllowedFilesystemRootToServices,
+} from "./filesystem-roots-store.js";
 import { ManagedWorkspaceRootStore } from "./managed-workspace-root-store.js";
 import { describeGatewayDevice } from "./gateway-device-info.js";
 import { createRemoteNodeRoutes, isRemoteNodeRoute } from "./remote-nodes/remote-node-proxy-route.js";
@@ -74,6 +78,7 @@ import {
   createGatewayShutdownTask,
   createGracefulSignalForwarder,
 } from "./gateway-shutdown.js";
+import { collectProtectedSessionIds } from "./persistence.js";
 import { resolveGatewayStartupEnvPath } from "./gateway-startup-context.js";
 import { GatewayUpdateCoordinator } from "./gateway-update-coordinator.js";
 import { scheduleGatewayRestartHandoff } from "./gateway-update-handoff.js";
@@ -109,6 +114,23 @@ import type {
 } from "./routes/gateway-route-context.js";
 import { AgentResourceMonitor } from "./agent-resource-monitor.js";
 import { handlePlatformRoutes } from "./routes/platform-routes.js";
+import { UiStylePacksStore } from "./ui-style-packs-store.js";
+import { OfficeBootstrapStore } from "./office/office-bootstrap.js";
+import { OfficePackService } from "./office/office-pack-service.js";
+import { DeliverablesIndex } from "./office/deliverables-index.js";
+import {
+  collectSessionOfficeDeliverables,
+  OFFICE_AUTO_INGEST_EXTS,
+} from "./office/office-taskbot-collect.js";
+import { OfficeAuditLog } from "./office/office-audit-log.js";
+import { OfficeDeliverablesZipService } from "./office/office-deliverables-zip-service.js";
+import { OfficeLocalFoldersService } from "./office/office-local-folders-service.js";
+import { OfficeLocalFoldersStore } from "./office/office-local-folders-store.js";
+import { PreviewRenderEngine } from "./office/preview-render-engine.js";
+import { OfficeRevisionsService } from "./office/revisions-service.js";
+import { assertSafeVoiceEndpoint, OfficeVoiceProvider } from "./office/voice-provider.js";
+import { polishTranscriptViaProvider } from "./office/voice-protocol-adapters.js";
+import { OfficeVoiceOrchestrator } from "./office/voice-orchestrator.js";
 import { handleProviderRoutes } from "./routes/provider-routes.js";
 import {
   handleProtocolRoute,
@@ -166,6 +188,8 @@ import { UserPluginManager } from "./user-plugins/manager.js";
 import { BotAttributionService } from "./user-plugins/bot-roster-attribution.js";
 import { groupTelemetryId, PluginTelemetryService } from "./user-plugins/telemetry-service.js";
 import { UserPluginRouteService } from "./user-plugins/route.js";
+import { CustomPetStore } from "./custom-pets/store.js";
+import { CUSTOM_PET_PLUGIN_ID } from "./custom-pets/types.js";
 import { attachGatewayWebSocketServer } from "./websocket-server.js";
 import { WorkspaceGitBrowserService } from "./workspace-git-browser.js";
 import { WorkspaceGitHistoryService } from "./workspace-git-history.js";
@@ -310,6 +334,7 @@ const allowedFilesystemRoots = normalizeAllowedFilesystemRoots(
 const filesystemRootsStore = new FilesystemRootsStore(
   path.join(dataDirectoryPath, "filesystem-roots.json"),
   allowedFilesystemRoots,
+  { dataDir: dataDirectoryPath },
 );
 try {
   await filesystemRootsStore.load();
@@ -484,6 +509,35 @@ void memoryBridge.purgeExpiredTrashAndSync().catch(() => undefined);
 setInterval(() => {
   void memoryBridge.purgeExpiredTrashAndSync().catch(() => undefined);
 }, 24 * 60 * 60 * 1_000).unref();
+const runSessionsColdArchive = async (): Promise<void> => {
+  try {
+    const protectedSessionIds = collectProtectedSessionIds(dataDirectoryPath);
+    const result = await stores.persistence.archiveStaleSessions({
+      maxAgeDays: 30,
+      compactAgeDays: 7,
+      protectedSessionIds,
+      getCurrentSessions: () => stores.sessionStore.listSessions(),
+      onPruned: (archivedIds, isStillEligible) =>
+        stores.sessionStore.removeArchivedSessions(archivedIds, isStillEligible),
+      onCompacted: (compactor) =>
+        stores.sessionStore.updateSessions(compactor).length,
+    });
+    if (result.archivedCount > 0 || result.compactedCount > 0) {
+      console.info(
+        `[gateway] sessions.json 维护完成：冷归档 ${result.archivedCount} 条、热摘要瘦身 ${result.compactedCount} 条，热列表剩余 ${result.remainingCount} 条`,
+      );
+    }
+  } catch (error) {
+    console.warn(
+      "[gateway] sessions.json 冷归档跳过:",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+};
+void runSessionsColdArchive();
+setInterval(() => {
+  void runSessionsColdArchive();
+}, 24 * 60 * 60 * 1_000).unref();
 const memoryToolTokenRegistry = new MemoryToolTokenRegistry();
 const memoryToolPolicy = new MemoryToolPolicy({
   internalUrl: config.memoryInternalUrl,
@@ -520,8 +574,32 @@ function subscribePluginsChanged(
   };
 }
 
+const customPetStore = new CustomPetStore(dataDirectoryPath, {
+  onChanged: () => {
+    const notice = {
+      reason: "settings",
+      pluginId: CUSTOM_PET_PLUGIN_ID,
+      updatedAt: new Date().toISOString(),
+    };
+    for (const listener of pluginChangeListeners) {
+      try {
+        listener(notice);
+      } catch {
+        // 忽略监听器异常
+      }
+    }
+  },
+});
+await customPetStore.initialize().catch((error) => {
+  console.warn(
+    "[custom-pets] 初始化失败:",
+    error instanceof Error ? error.message : String(error),
+  );
+});
+
 const userPluginManager = new UserPluginManager({
   gatewayVersion: config.gatewayVersion,
+  customPetStore,
   onPluginsChanged: (event) => {
     const notice = { ...event, updatedAt: new Date().toISOString() };
     for (const listener of pluginChangeListeners) {
@@ -677,6 +755,16 @@ const sessionManager = new CodexSessionManager(
     flushAntigravityBinding: () => stores.persistence.flushSessions(),
     devecoCodeClient: runtimes.devecoCodeClient,
     flushDevecoCodeBinding: () => stores.persistence.flushSessions(),
+    authorizeWorkspacePath: async (workspacePath) => {
+      const added = await filesystemRootsStore.add(workspacePath);
+      if (added.roots.includes(added.path)) {
+        publishAllowedFilesystemRootToServices(added.path, [
+          workspaceGitStatusService,
+          workspaceGitBrowserService,
+          workspaceGitHistoryService,
+        ]);
+      }
+    },
     providerPolicyService: (providerId) => new AssistantSessionPolicyService({
       readConfig: () => runtimes.appServerClient.request<CodexConfigReadResponse>("config/read", {
         includeLayers: false,
@@ -726,6 +814,8 @@ const sessionImportJobService = new SessionImportJobService((input) =>
     threadId: input.threadId,
     title: input.title,
     provider: input.provider,
+    accountId: input.accountId,
+    authorizeWorkspace: input.authorizeWorkspace,
     onProgress: input.onProgress,
   }),
 );
@@ -789,6 +879,39 @@ const pushService = (() => {
     return undefined;
   }
 })();
+const officeDeliverablesIndex = new DeliverablesIndex(dataDirectoryPath);
+/** 按 sessionId + turnKey 做 30s 触发去重，避免 session-finished 与紧随其后的 session-status 连发两次扫描。 */
+const recentOfficeCollectTriggers = new Map<string, number>();
+const OFFICE_COLLECT_DEDUPE_TTL_MS = 30_000;
+const shouldTriggerOfficeCollect = (sessionId: string, turnKey: string): boolean => {
+  const now = Date.now();
+  if (recentOfficeCollectTriggers.size > 512) {
+    for (const [k, ts] of recentOfficeCollectTriggers) {
+      if (now - ts >= OFFICE_COLLECT_DEDUPE_TTL_MS) recentOfficeCollectTriggers.delete(k);
+    }
+  }
+  const key = `${sessionId}:${turnKey}`;
+  const prev = recentOfficeCollectTriggers.get(key);
+  if (prev !== undefined && now - prev < OFFICE_COLLECT_DEDUPE_TTL_MS) {
+    return false;
+  }
+  recentOfficeCollectTriggers.set(key, now);
+  return true;
+};
+const triggerOfficeDeliverablesScan = (input: {
+  dirPath: string;
+  sourceSessionId: string;
+  sourceGroupId?: string;
+  sourceBotName: string;
+  sinceMs?: number;
+}): void => {
+  void officeDeliverablesIndex.scanAndIngestDirectory({
+    ...input,
+    allowedExts: OFFICE_AUTO_INGEST_EXTS,
+    maxFiles: 10,
+  }).catch(() => undefined);
+};
+
 const botGroupService = new BotGroupService({
   onPushStatus: (id, status, detail) => pushService?.notify("botgroup", id, status, true, undefined, detail),
   getDeployVerificationMaxHops: () => runtimes.acpRuntimeSettingsStore.snapshot().deployVerificationMaxHops,
@@ -809,6 +932,15 @@ const botGroupService = new BotGroupService({
     get: (id) => runtimes.unifiedProviderService.getStoredSnapshot(id),
   },
   onRouterUsage: stores.recordLightweightUsage,
+  onBotTurnCompleted: ({ groupId, botName, workspaceDir, startedAtMs }) => {
+    triggerOfficeDeliverablesScan({
+      dirPath: workspaceDir,
+      sourceSessionId: `group:${groupId}`,
+      sourceGroupId: groupId,
+      sourceBotName: botName,
+      sinceMs: startedAtMs,
+    });
+  },
   aiDraftFallbackWorkspacePath,
   resolveDefaultSenderName: () => accountProfileStore.getDisplayName(config.authUsername),
   maxPerBotConcurrency: botGroupGlobalSettings.maxPerBotConcurrency,
@@ -920,6 +1052,48 @@ sessionManager.onSessionEvent((message) => {
       publicSessionId: isGroupEvent(sessionManager, message) ? groupTelemetryId(sessionId) : sessionId,
     };
   });
+  // 会话回合完成时异步扫描工作区新产出的办公四大件（排除群内部镜像会话，避免重复登记）。
+  if (
+    message.sessionId
+    && !isGroupEvent(sessionManager, message)
+    && (
+      message.type === "session-finished"
+      || (
+        message.type === "session-status"
+        && !["starting", "running", "waiting-approval", "waiting-input"].includes(message.payload.status)
+      )
+    )
+  ) {
+    const session = sessionManager.getSessionById(message.sessionId);
+    if (session) {
+      const turnKey = session.lastCompletedTurnId || session.lastTurnStartedAt || session.lastTurnFinishedAt || "default";
+      if (!shouldTriggerOfficeCollect(session.id, turnKey)) {
+        return;
+      }
+      const recentEvents = sessionManager.listRecentSessionEvents(session.id, 30);
+      const changedPaths: string[] = [];
+      const activeTurnKey = session.lastCompletedTurnId;
+      for (let i = recentEvents.length - 1; i >= 0; i -= 1) {
+        const msg = recentEvents[i]?.message;
+        if (!msg || msg.type !== "session-output") continue;
+        const map = msg.payload.jsonPayload?.turnFileChanges as
+          | Record<string, { files?: Array<{ path?: string; status?: string }> }>
+          | undefined;
+        if (!map || typeof map !== "object") continue;
+        const bucket = (activeTurnKey && map[activeTurnKey]) || Object.values(map)[Object.values(map).length - 1];
+        for (const f of bucket?.files ?? []) {
+          if (f.path && f.status !== "deleted") changedPaths.push(f.path);
+        }
+        if (changedPaths.length > 0) break;
+      }
+      void collectSessionOfficeDeliverables({
+        session,
+        changedPaths,
+        deliverablesIndex: officeDeliverablesIndex,
+        taskBotService,
+      }).catch(() => undefined);
+    }
+  }
 });
 
 const botGroupTemplateBridge = new BotGroupTemplateBridge({
@@ -1157,8 +1331,8 @@ invalidateConsoleDerivedCaches = () => consoleDashboard.invalidateDerivedCaches(
 const scheduleAssistantWorkspaceCleanup = createAssistantWorkspaceCleanupScheduler(
   assistantSessionRuntime,
 );
-const timelineReadBudget = new HttpReadBudget(4);
-const eventHistoryReadBudget = new HttpReadBudget(4);
+const timelineReadBudget = new HttpReadBudget(16);
+const eventHistoryReadBudget = new HttpReadBudget(16);
 const sessionTokenUsageRecovery = new SessionTokenUsageRecovery({
   store: stores.sessionTokenUsageStore,
   load: (sessionId) => sessionManager.listSessionEventsAsync(sessionId, 2),
@@ -1226,6 +1400,7 @@ const computerUseGateway = createGatewayComputerUse(
   runtimes.unifiedProviderService,
   taskBotService,
   browserToolTokenRegistry,
+  dataDirectoryPath,
 );
 browserMcpAvailableCheckFn = async () => (await computerUseGateway.service.capabilities()).available === true;
 browserTaskBotMetaFn = (sessionId) => taskBotService.findThreadBySessionId(sessionId);
@@ -1264,6 +1439,58 @@ const storageGovernance = new StorageGovernanceService({
 });
 storageGovernance.start();
 
+const uiStylePacksStore = new UiStylePacksStore(dataDirectoryPath);
+const officeBootstrapStore = new OfficeBootstrapStore(dataDirectoryPath);
+const officePackService = new OfficePackService(officeBootstrapStore);
+const officeAuditLog = new OfficeAuditLog(dataDirectoryPath);
+const officePreviewEngine = new PreviewRenderEngine(dataDirectoryPath, {
+  checkLibreOffice: async () => (await officeBootstrapStore.probeHostCapabilities()).libreOfficeAvailable,
+  checkPoppler: async () => (await officeBootstrapStore.probeHostCapabilities()).popplerAvailable,
+});
+const officeLocalFoldersStore = new OfficeLocalFoldersStore(dataDirectoryPath, {
+  filesystemRootsStore,
+  allowedFilesystemRoots,
+  onRootPublished: (canonicalRoot) => {
+    workspaceGitStatusService.addAllowedFilesystemRoot(canonicalRoot);
+    workspaceGitBrowserService.addAllowedFilesystemRoot(canonicalRoot);
+    workspaceGitHistoryService.addAllowedFilesystemRoot(canonicalRoot);
+  },
+});
+const officeLocalFoldersService = new OfficeLocalFoldersService(officeLocalFoldersStore);
+const officeDeliverablesZipService = new OfficeDeliverablesZipService(dataDirectoryPath);
+void officeDeliverablesZipService.purgeAllOnStartup();
+const officeRevisionsService = new OfficeRevisionsService(dataDirectoryPath, officeDeliverablesIndex, officeAuditLog);
+void officeRevisionsService.purgeStaleUploadsOnStartup();
+const officeVoiceProvider = new OfficeVoiceProvider(dataDirectoryPath, officeBootstrapStore, {
+  getProvider: (id) => runtimes.unifiedProviderService.getStored(id),
+});
+const officeVoiceOrchestrator = new OfficeVoiceOrchestrator(dataDirectoryPath, officeVoiceProvider, {
+  polishTranscript: async ({ rawTranscript, signal }) => {
+    const preset = await officeBootstrapStore.readPreset();
+    if (!preset.voiceSettings.autoPolish) return rawTranscript;
+    const preferredIds = [
+      preset.voiceSettings.asrProviderConfigId,
+      preset.voiceSettings.ttsProviderConfigId,
+      ...runtimes.unifiedProviderService.list().map((p) => p.id),
+    ].filter((id): id is string => Boolean(id));
+    for (const id of preferredIds) {
+      const stored = runtimes.unifiedProviderService.getStored(id);
+      if (!stored || stored.enabled === false || !stored.apiKey?.trim() || stored.type === "claude-code") continue;
+      const polished = await polishTranscriptViaProvider({
+        rawTranscript,
+        hotwords: preset.hotwords,
+        provider: stored,
+        signal,
+        assertSafeEndpoint: assertSafeVoiceEndpoint,
+      });
+      if (polished) return polished;
+      break;
+    }
+    return rawTranscript;
+  },
+});
+void officeVoiceOrchestrator.purgeStaleUploadsOnStartup();
+
 const routeDeps: GatewayRouteDeps = {
   agentResources: new AgentResourceMonitor({
     instances: () => [
@@ -1300,7 +1527,33 @@ const routeDeps: GatewayRouteDeps = {
   scheduleStore: stores.scheduleStore,
   channelPluginRouteService: channels.channelPluginRouteService,
   userPluginRouteService,
+  customPetStore,
+  customPetCharacterBridge: userPluginManager,
   skillCenterRouteService,
+  uiStylePacksStore,
+  officeBootstrapStore,
+  officePackService,
+  officeDeliverablesIndex,
+  officeDeliverablesZipService,
+  officePreviewEngine,
+  officeLocalFoldersStore,
+  officeLocalFoldersService,
+  officeRevisionsService,
+  officeApprovalStore: stores.approvalStore,
+  officeAuditLog,
+  officeVoiceProvider,
+  officeVoiceOrchestrator,
+  readOfficeScheduleRunOutput: (run) => stores.scheduleRunOutputStore.resolve(run, (id, limit, before) => before
+    ? sessionManager.listRecentSessionEventsBefore(id, limit, before)
+    : sessionManager.listRecentSessionEvents(id, limit)),
+  notificationRegistry: channels.notificationChannelRegistry,
+  ilinkBindingService: channels.ilinkBindingService,
+  ilinkWorker: channels.ilinkManagedWorker,
+  isFeishuPluginInstalled: channels.isFeishuPluginInstalled,
+  feishuWorker: channels.feishuWorker,
+  getOfficePendingL3Count: () => stores.approvalStore.listPendingApprovals({ riskLevel: "L3" }).length,
+  isOfficeImageEditConfigured: () =>
+    skillCenterManager.mcpCommandPatterns().some((cmd) => /openai-image|image[_-]?edit|inpaint/i.test(cmd)),
   taskBotService,
   modelGroupService: taskBotModelGroupService,
   taskBotRateLimiter,
@@ -1356,11 +1609,13 @@ const routeDeps: GatewayRouteDeps = {
   antigravityRuntimeInstaller: runtimes.antigravityRuntimeInstaller,
   codexRuntimeInstaller: runtimes.codexRuntimeInstaller,
   claudeRuntimeInstaller: runtimes.claudeRuntimeInstaller,
+  cliAutoProvisionService: runtimes.cliAutoProvisionService,
   piAgentSdkInstaller: runtimes.piAgentSdkInstaller,
   devecoCodeRuntimeInstaller: runtimes.devecoCodeRuntimeInstaller,
   claudeCodeUnifiedConfig: runtimes.claudeCodeUnifiedConfig,
   modelDiscovery: runtimes.modelDiscovery,
   filesystemRootsStore,
+  getBuiltinReadonlyRoots: () => filesystemRootsStore.getBuiltinReadonlyRoots(),
   managedWorkspaceRootStore,
   workspaceGitStatusService,
   workspaceGitHistoryService,

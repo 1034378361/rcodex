@@ -59,7 +59,7 @@ extension _SessionsDrawerActions on _SessionsScreenState {
   }) => drawerHeader(
     context,
     compact: compact,
-    openUsage: _openTokenUsageDashboard,
+    openUsage: () => unawaited(_openTokenUsageDashboard()),
     createAction: compact && showCreate
         ? _buildDrawerCreateAction(context, compact: true)
         : null,

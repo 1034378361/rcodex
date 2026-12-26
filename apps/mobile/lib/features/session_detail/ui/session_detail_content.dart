@@ -94,7 +94,19 @@ extension _SessionDetailContent on _SessionDetailScreenState {
     final content = InputRequestScope(
       controller: _detail.pending.inputRequestController,
       onOpen: _openInputRequest,
-      child: SessionDetailScaffold(
+      child: MessageQuoteScope(
+        onQuote: _detail.data.setActiveQuote,
+        onJumpToQuote: (quote) {
+          final target = _detail.data.conversationMessages
+              .where((m) => m.id == quote.messageId)
+              .firstOrNull;
+          if (target == null || target.timestamp.trim().isEmpty) {
+            AppToast.show(context, context.tr('原消息较早，向上加载历史后可定位'));
+            return;
+          }
+          _detail.actions.jumpToSearchHit(target.timestamp);
+        },
+        child: SessionDetailScaffold(
         showAppBar: widget.showAppBar,
         onOpenSessionList: widget.onOpenSessionList,
         title: _status.compactPromptPreview(
@@ -137,6 +149,21 @@ extension _SessionDetailContent on _SessionDetailScreenState {
         pendingInputCount: _detail.pending.inputRequests
             .where((item) => item.isPending)
             .length,
+        followUpQueueBar: _detail.data.followUpQueue == null
+            ? null
+            : SessionFollowUpQueueBar(
+                snapshot: _detail.data.followUpQueue!,
+                busy: _detail.turn.queueMutating,
+                onCancelItem: _detail.turn.cancelQueuedInput,
+                onInterruptAndSend: _detail.turn.interruptAndSendQueued,
+                onClearAll: _detail.turn.clearPausedQueue,
+              ),
+        quoteDraftBar: _detail.data.activeQuote == null
+            ? null
+            : MessageQuoteDraftBar(
+                quote: _detail.data.activeQuote!,
+                onCancel: _detail.data.clearActiveQuote,
+              ),
         inputController: _followUpController,
         canSubmitFollowUp: _detail.canSubmitFollowUp,
         submittingPrompt: _detail.turn.submittingPrompt,
@@ -250,6 +277,7 @@ extension _SessionDetailContent on _SessionDetailScreenState {
         },
         searchTargetTimestamp: _detail.actions.searchTargetTimestamp,
         searchTargetKey: _searchTargetKey,
+      ),
       ),
     );
     return PermissionSettingsScope(

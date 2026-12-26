@@ -1,0 +1,298 @@
+:root {
+  color-scheme: light dark;
+  --font-sans: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, "Cascadia Code", "Fira Code", Consolas, monospace;
+
+  /* 暖纸浅色 · Warm Paper Light */
+  --background: #faf9f7;
+  --sidebar: #f4f3ef;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --muted: #f2f1ed;
+  --accent: #ecebe6;
+  --foreground: #191918;
+  --muted-foreground: #6e6d68;
+  --primary: #1f1f1d;
+  --primary-foreground: #fafafa;
+  --logo-dot: #d94e2a;
+  --border: #e6e5e0;
+  --border-strong: #d5d4ce;
+  --ring: rgba(25, 25, 24, 0.14);
+
+  /* 语义色板（WCAG AA 正文 >= 4.5:1） */
+  --success: #1f7a4d;
+  --success-soft: #ecfdf3;
+  --info: #1d4ed8;
+  --info-soft: #eff6ff;
+  --warning: #d97706;
+  --warning-soft: rgba(217, 119, 6, 0.14);
+  --warning-foreground: #b45309;
+  --destructive: #c23b32;
+  --destructive-soft: #fef2f2;
+  --destructive-foreground: #c23b32;
+
+  /* 浮层遮罩与阴影 */
+  --backdrop: rgba(18, 18, 16, 0.28);
+  --shadow-modal: 0 22px 54px rgba(18, 18, 16, 0.18), 0 2px 8px rgba(18, 18, 16, 0.06);
+
+  font-family: var(--font-sans);
+  letter-spacing: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* 暖炭深色 · Warm Charcoal Dark */
+    --background: #0f1114;
+    --sidebar: #121417;
+    --card: #1a1d21;
+    --popover: #24282e;
+    --muted: #24272b;
+    --accent: #363a40;
+    --foreground: #f0f2f4;
+    --muted-foreground: #a8adb3;
+    --primary: #f0f2f4;
+    --primary-foreground: #141619;
+    --logo-dot: #f06440;
+    --border: rgba(238, 241, 246, 0.13);
+    --border-strong: rgba(238, 241, 246, 0.22);
+    --ring: rgba(240, 242, 244, 0.18);
+
+    --success: #40dd8e;
+    --success-soft: rgba(64, 221, 142, 0.16);
+    --info: #60adff;
+    --info-soft: rgba(96, 173, 255, 0.18);
+    --warning: #fbbf24;
+    --warning-soft: rgba(251, 191, 36, 0.18);
+    --warning-foreground: #fcd34d;
+    --destructive: #fb7474;
+    --destructive-soft: rgba(251, 116, 116, 0.18);
+    --destructive-foreground: #ffb3b3;
+
+    --backdrop: rgba(0, 0, 0, 0.56);
+    --shadow-modal: 0 26px 64px rgba(0, 0, 0, 0.62), 0 2px 10px rgba(0, 0, 0, 0.34);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  color: var(--foreground);
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* 居中模态遮罩层（仅过渡 opacity，零重排） */
+.modal-backdrop {
+  width: 100%;
+  height: 100%;
+  padding: 16px;
+  display: grid;
+  place-items: center;
+  background: var(--backdrop);
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+
+.modal-backdrop.is-open {
+  opacity: 1;
+}
+
+/* 384px 统一模态卡片（仅过渡 opacity 与 transform） */
+.rc-dialog {
+  width: min(384px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+  opacity: 0;
+  transform: translateY(6px) scale(0.96);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease-out;
+}
+
+.modal-backdrop.is-open .rc-dialog {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.rc-dialog-body {
+  padding: 22px 22px 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  overflow-y: auto;
+}
+
+/* 左侧 36x36 语义图标托盘 */
+.rc-dialog-icon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+}
+
+.rc-dialog-icon[data-tone="brand"] {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.rc-dialog-icon[data-tone="neutral"] {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.rc-dialog-icon[data-tone="success"] {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.rc-dialog-icon[data-tone="info"] {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.rc-dialog-icon[data-tone="warning"] {
+  background: var(--warning-soft);
+  color: var(--warning-foreground);
+}
+
+.rc-dialog-icon[data-tone="destructive"] {
+  background: var(--destructive-soft);
+  color: var(--destructive);
+}
+
+.rc-dialog-content {
+  min-width: 0;
+  flex: 1 1 auto;
+  padding-top: 1px;
+}
+
+.rc-dialog-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.rc-dialog-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.38;
+  color: var(--foreground);
+  word-break: break-word;
+}
+
+.rc-version-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.rc-dialog-desc {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+  word-break: break-word;
+}
+
+/* 底栏右对齐操作按钮区 */
+.rc-dialog-footer {
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.rc-btn {
+  height: 32px;
+  min-width: 72px;
+  padding: 0 15px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  transition: background 120ms ease, opacity 120ms ease, border-color 120ms ease;
+}
+
+.rc-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.rc-btn:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.rc-btn--primary {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.rc-btn--primary:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.rc-btn--secondary {
+  background: var(--muted);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+.rc-btn--secondary:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--border-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop,
+  .rc-dialog,
+  .rc-btn {
+    transition-duration: 0.01ms !important;
+  }
+
+  .rc-dialog {
+    transform: none;
+  }
+}

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFile, type ChildProcess, type spawn } from "node:child_process";
+import { discoverLocalCli, invalidateCliDiscoveryCache } from "./cli-discovery.js";
 import { spawnPlatformCommand, type PlatformSpawn } from "./platform-command.js";
 import {
   applyEnvOverridesCaseInsensitive,
@@ -122,64 +123,11 @@ export function findAntigravityExecutable(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): { executable: string; source: "env" | "system" } | undefined {
-  const configured = env.RCODEX_ANTIGRAVITY_COMMAND?.trim();
-  if (configured && configured.toLowerCase() !== "agy") {
-    return { executable: configured, source: "env" };
+  const discovered = discoverLocalCli("antigravity", { env, platform });
+  if (!discovered.executable || (discovered.source !== "env" && discovered.source !== "system")) {
+    return undefined;
   }
-
-  const separator = platform === "win32" ? ";" : ":";
-  const pathApi = platform === "win32" ? path.win32 : path.posix;
-  const candidates = platform === "win32"
-    ? ["agy.exe", "agy.cmd", "agy.bat", "agy"]
-    : ["agy"];
-
-  const searchDirs = (env.PATH ?? env.Path ?? "")
-    .split(separator)
-    .map((dir) => dir.trim().replace(/^"(.*)"$/, "$1"))
-    .filter(Boolean);
-
-  // 补充官方脚本默认安装路径，防止服务进程 PATH 未即时刷新时漏检。
-  const home = resolveAntigravityHomeDirectory(env);
-  const localAppData = env.LOCALAPPDATA?.trim()
-    || (platform === "win32" && home ? pathApi.join(home, "AppData", "Local") : "");
-  if (platform === "win32" && localAppData) {
-    searchDirs.push(
-      pathApi.join(localAppData, "agy", "bin"),
-      pathApi.join(localAppData, "Programs", "Antigravity", "bin"),
-      pathApi.join(localAppData, "Programs", "Antigravity IDE", "bin"),
-    );
-  }
-  if (home) {
-    searchDirs.push(
-      pathApi.join(home, ".antigravity", "bin"),
-      pathApi.join(home, ".local", "bin"),
-    );
-    // 仅在鸿蒙补查用户工具目录，保持其他系统原有的命令解析顺序。
-    if (String(platform) === "openharmony") {
-      searchDirs.push(
-        pathApi.join(home, ".gemini", "antigravity-cli", "bin"),
-        pathApi.join(home, "opt", "bin"),
-        pathApi.join(home, ".harmonybrew", "bin"),
-        pathApi.join(home, "npm", "bin"),
-        pathApi.join(home, "bin"),
-      );
-    }
-  }
-
-  for (const dir of searchDirs) {
-    for (const name of candidates) {
-      const candidate = pathApi.join(dir, name);
-      try {
-        const stat = fs.statSync(candidate);
-        if (!stat.isFile()) continue;
-        if (platform !== "win32") fs.accessSync(candidate, fs.constants.X_OK);
-        return { executable: candidate, source: "system" };
-      } catch {
-        // 继续尝试下一个候选目录。
-      }
-    }
-  }
-  return undefined;
+  return { executable: discovered.executable, source: discovered.source };
 }
 
 function defaultProbeAgyVersion(executable: string): Promise<string | undefined> {
@@ -726,6 +674,7 @@ export class AntigravityRuntimeInstaller {
       );
     }
 
+    invalidateCliDiscoveryCache();
     this.versionCache = undefined;
     this.latestVersionCache = undefined;
     const status = await this.getStatus(true);

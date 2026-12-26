@@ -1,4 +1,5 @@
 import type { CodexAppServerClient } from "./codex-app-server-client.js";
+import { createProxyFetch } from "./network-proxy-dispatcher.js";
 import {
   parseModelReasoningCapabilities,
 } from "./model-reasoning-capabilities.js";
@@ -76,7 +77,7 @@ export async function readBoundedModelsJson(response: Response): Promise<unknown
 export async function discoverHttpModelOptions(
   provider: StoredProviderConfig,
   signal: AbortSignal,
-  fetchModels: typeof fetch = fetch,
+  fetchModels: typeof fetch = createProxyFetch(),
 ): Promise<RuntimeModelOption[]> {
   if (!provider.baseUrl?.trim()) return [];
   const response = await fetchModels(buildProviderModelsUrl(provider.baseUrl), {

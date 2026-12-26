@@ -92,6 +92,7 @@ export interface EntitySelectedFileTarget<TScope extends string = string> {
   previewKind?: BotGroupFilePreviewKind
   size?: number | null
   modifiedAt?: string
+  entryType?: "file" | "directory"
 }
 
 export interface EntityFileScopeTab<TScope extends string = string> {
@@ -273,6 +274,28 @@ export function EntityFilesSheet<TScope extends string>({
   const [fileError, setFileError] = React.useState("")
 
   const [treeCollapsed, setTreeCollapsed] = React.useState(false)
+  const [dirHighlight, setDirHighlight] = React.useState("")
+  const dirHighlightTimerRef = React.useRef<number | null>(null)
+  const triggerDirHighlight = React.useCallback((dirPath: string) => {
+    if (dirHighlightTimerRef.current !== null) {
+      window.clearTimeout(dirHighlightTimerRef.current)
+      dirHighlightTimerRef.current = null
+    }
+    if (!dirPath) {
+      setDirHighlight("")
+      return
+    }
+    setDirHighlight(dirPath)
+    dirHighlightTimerRef.current = window.setTimeout(() => {
+      setDirHighlight("")
+      dirHighlightTimerRef.current = null
+    }, 1500)
+  }, [])
+  React.useEffect(() => () => {
+    if (dirHighlightTimerRef.current !== null) {
+      window.clearTimeout(dirHighlightTimerRef.current)
+    }
+  }, [])
   const [wrapLines, setWrapLines] = React.useState(false)
   const [renderMarkdown, setRenderMarkdown] = React.useState(true)
   const [htmlMode, setHtmlMode] = React.useState<HtmlPreviewMode>("preview")
@@ -423,7 +446,15 @@ export function EntityFilesSheet<TScope extends string>({
     }
     if (initialFile) {
       pendingInitialFileRef.current = initialFile
-      void openFile(initialFile)
+      if (initialFile.entryType === "directory") {
+        revokeImageUrl()
+        setSelectedFile(null)
+        setTextContent(null)
+        setPreviewMode(null)
+        setFileError("")
+      } else {
+        void openFile(initialFile)
+      }
       if (scope !== initialFile.scope) {
         setScope(initialFile.scope)
       }
@@ -448,6 +479,19 @@ export function EntityFilesSheet<TScope extends string>({
     if (pending) {
       if (pending.scope !== scope) return
       pendingInitialFileRef.current = null
+      if (pending.entryType === "directory") {
+        void tree.openDirectoryPath(pending.path).then((res) => {
+          const target = res.reached ? pending.path : res.fallbackParent
+          if (target) triggerDirHighlight(target)
+          if (!res.reached && pending.path) {
+            toast.add({
+              title: "找不到目标文件夹，已定位至上级目录",
+              type: "info",
+            })
+          }
+        })
+        return
+      }
       void tree.openRoot(pending.path)
       return
     }
@@ -679,6 +723,7 @@ export function EntityFilesSheet<TScope extends string>({
                 ) : (
                   <div className="flex flex-col gap-1 p-2">
                     <LazyFileTree {...upload.treeProps}
+                      highlight={dirHighlight || upload.treeProps.highlight}
                       rows={tree.rows}
                       selectedPath={
                         selectedFile?.scope === scope ? selectedFile.path : undefined

@@ -8,13 +8,18 @@ const SHORTCUT_ACTIONS = Object.freeze({
   ZOOM_OUT: "zoomOut",
 });
 
-export function resolveDesktopShortcut(input = {}) {
+export function resolveDesktopShortcut(input = {}, options = {}) {
+  const platform = options.platform || process.platform;
   if (input.type !== "keyDown" || input.alt || (!input.control && !input.meta)) {
     return null;
   }
   const key = String(input.key || "").toLowerCase();
   if (input.shift && key === "g") return SHORTCUT_ACTIONS.NEW;
-  if (!input.shift && key === ",") return SHORTCUT_ACTIONS.MANAGE;
+  if (!input.shift && key === ",") {
+    // macOS 上 Cmd+, 交由原生应用菜单打开桌面偏好设置，避免与窗口快捷键双触发。
+    if (platform === "darwin" && input.meta && !input.control) return null;
+    return SHORTCUT_ACTIONS.MANAGE;
+  }
   if (key === "r") {
     return input.shift ? SHORTCUT_ACTIONS.FORCE_RELOAD : SHORTCUT_ACTIONS.RELOAD;
   }
@@ -24,10 +29,10 @@ export function resolveDesktopShortcut(input = {}) {
   return null;
 }
 
-export function installDesktopShortcuts(webContentsList, actions) {
+export function installDesktopShortcuts(webContentsList, actions, options = {}) {
   const contentsList = [...new Set(webContentsList.filter(Boolean))];
   const listener = (event, input) => {
-    const action = resolveDesktopShortcut(input);
+    const action = resolveDesktopShortcut(input, options);
     if (!action || typeof actions[action] !== "function") return;
     event.preventDefault();
     try {

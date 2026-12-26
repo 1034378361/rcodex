@@ -1,4 +1,5 @@
-import { AlertTriangleIcon, RotateCcwIcon, SparklesIcon, XIcon } from "lucide-react"
+import * as React from "react"
+import { AlertTriangleIcon, ClockIcon, RotateCcwIcon, SparklesIcon, XIcon } from "lucide-react"
 import {
   ModelPickerPopover,
   type ModelCatalogProvider,
@@ -59,6 +60,23 @@ export function AiDraftGeneratorCard({
   onCancelGenerate,
   onSwitchToManual,
 }: AiDraftGeneratorCardProps) {
+  const [elapsedSeconds, setElapsedSeconds] = React.useState(0)
+
+  React.useEffect(() => {
+    if (!generating) {
+      setElapsedSeconds(0)
+      return
+    }
+    const startedAt = Date.now()
+    setElapsedSeconds(0)
+    const timer = window.setInterval(() => {
+      setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000))
+    }, 1000)
+    return () => {
+      window.clearInterval(timer)
+    }
+  }, [generating])
+
   const noEnabledProvider = catalog.length > 0 && !catalog.some((p) => p.enabled)
   const inputsDisabled = disabled || generating || noEnabledProvider
   const canGenerate =
@@ -153,6 +171,23 @@ export function AiDraftGeneratorCard({
         >
           {extraFields}
         </fieldset>
+      )}
+
+      {generating && elapsedSeconds >= 8 && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-start gap-1.5 rounded-lg bg-muted/45 px-2.5 py-2 text-[11.5px] leading-snug text-muted-foreground"
+        >
+          <ClockIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/80" />
+          <span>
+            已等待{" "}
+            <span className="font-medium text-foreground tabular-nums">
+              {elapsedSeconds}s
+            </span>{" "}
+            · 深度思考可能需要 30~90 秒，可随时取消
+          </span>
+        </div>
       )}
 
       {noEnabledProvider && (

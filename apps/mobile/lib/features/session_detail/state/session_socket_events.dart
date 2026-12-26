@@ -14,6 +14,7 @@ import 'package:rcodex_protocol/models/approval_request.dart';
 import 'package:rcodex_protocol/models/input_request.dart';
 import 'package:rcodex_protocol/models/gateway_event.dart';
 import 'package:rcodex_protocol/models/agent_timeline_item.dart';
+import 'package:rcodex_protocol/models/session_followup_queue.dart';
 
 class SessionSocketEvents {
   SessionSocketEvents(
@@ -57,6 +58,13 @@ class SessionSocketEvents {
         event.type == 'session-subagents-updated') {
       subagents.add(event);
       if (event.type == 'session-subagent-output') return;
+    }
+    if (event.type == 'session-followup-queue') {
+      final snapshot = SessionFollowUpQueueSnapshot.fromEvent(event);
+      if (snapshot != null) {
+        data.applyFollowUpQueue(snapshot);
+      }
+      return;
     }
     if (event.type == 'session-timeline') {
       final payload = event.payload;

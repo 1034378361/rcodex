@@ -1,4 +1,5 @@
 import {
+  isChatProviderType,
   isProviderRuntimeEnabled,
   MAX_PROVIDER_CONFIGS,
   providerTypeToSessionProvider,
@@ -22,7 +23,7 @@ export function enabledAgentProviders(
 ): SessionProvider[] {
   const enabled = new Set<SessionProvider>(["codex"]);
   for (const provider of providers.slice(0, MAX_PROVIDER_CONFIGS)) {
-    if (!isProviderRuntimeEnabled(provider)) {
+    if (!isChatProviderType(provider.type) || !isProviderRuntimeEnabled(provider)) {
       continue;
     }
     enabled.add(providerTypeToSessionProvider(provider.type));

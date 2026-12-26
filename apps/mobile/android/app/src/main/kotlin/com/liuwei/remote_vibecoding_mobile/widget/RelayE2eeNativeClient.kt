@@ -50,6 +50,7 @@ internal data class NativeE2eeSessionKeys(
 internal data class NativeHttpResponse(
     val statusCode: Int,
     val body: String,
+    val bytes: ByteArray? = null,
 )
 
 internal fun interface RelayE2eeHttpTransport {
@@ -595,7 +596,7 @@ internal class RelayE2eeNativeClient(
         if (isGzip && bodyBytes.isNotEmpty()) {
             bodyBytes = GZIPInputStream(ByteArrayInputStream(bodyBytes)).use { it.readBytes() }
         }
-        return NativeHttpResponse(statusCode, String(bodyBytes, Charsets.UTF_8))
+        return NativeHttpResponse(statusCode, String(bodyBytes, Charsets.UTF_8), bodyBytes)
     }
 
     private fun ensureSession(

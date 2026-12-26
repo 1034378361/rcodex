@@ -158,7 +158,9 @@ final class RoleTemplateSummaryModel {
     required this.name,
     required this.description,
     required this.category,
-    required this.recommendedRole,
+    this.defaultIsLead = false,
+    this.defaultCanWriteFiles = false,
+    this.defaultCapabilities,
     this.defaultHandle,
     this.defaultFocus,
     this.avatar,
@@ -180,7 +182,9 @@ final class RoleTemplateSummaryModel {
   final String name;
   final String description;
   final String category;
-  final String recommendedRole;
+  final bool defaultIsLead;
+  final bool defaultCanWriteFiles;
+  final List<String>? defaultCapabilities;
   final String? defaultHandle;
   final String? defaultFocus;
   final TaskBotAvatarConfig? avatar;
@@ -194,33 +198,50 @@ final class RoleTemplateSummaryModel {
   final String? createdAt;
   final String updatedAt;
 
-  factory RoleTemplateSummaryModel.fromJson(Map<String, dynamic> json) =>
-      RoleTemplateSummaryModel(
-        id: json['id']?.toString() ?? '',
-        schemaVersion: _parseNullableInt(json['schemaVersion']),
-        source: json['source']?.toString() ?? 'custom',
-        readonly: json['readonly'] == true,
-        name: json['name']?.toString() ?? '',
-        description: json['description']?.toString() ?? '',
-        category: json['category']?.toString() ?? 'general',
-        recommendedRole: json['recommendedRole']?.toString() ?? 'specialist',
-        defaultHandle: json['defaultHandle']?.toString(),
-        defaultFocus: json['defaultFocus']?.toString(),
-        avatar: json['avatar'] is Map
-            ? TaskBotAvatarConfig.fromJson(
-                (json['avatar'] as Map).cast<String, dynamic>(),
-              )
-            : null,
-        recommendedSkills: _stringList(json['recommendedSkills']),
-        knowledgeFileCount: _parseInt(json['knowledgeFileCount']),
-        executionMode: json['executionMode']?.toString() ?? 'plan-then-execute',
-        permissionMode: json['permissionMode']?.toString(),
-        worktreeMode: json['worktreeMode']?.toString(),
-        modelPreference: json['modelPreference']?.toString(),
-        tags: _stringList(json['tags']),
-        createdAt: json['createdAt']?.toString(),
-        updatedAt: json['updatedAt']?.toString() ?? '',
-      );
+  factory RoleTemplateSummaryModel.fromJson(Map<String, dynamic> json) {
+    final defaultCapabilities = json['defaultCapabilities'] is List
+        ? _stringList(json['defaultCapabilities'])
+        : null;
+    final legacyRole = json['recommendedRole']?.toString().trim().toLowerCase();
+    final defaultIsLead = json['defaultIsLead'] is bool
+        ? json['defaultIsLead'] as bool
+        : legacyRole == 'lead';
+    final defaultCanWriteFiles = json['defaultCanWriteFiles'] is bool
+        ? json['defaultCanWriteFiles'] as bool
+        : defaultCapabilities != null
+        ? defaultCapabilities.contains('code.write')
+        : (legacyRole == 'dev' ||
+              legacyRole == 'developer' ||
+              legacyRole == 'ops');
+    return RoleTemplateSummaryModel(
+      id: json['id']?.toString() ?? '',
+      schemaVersion: _parseNullableInt(json['schemaVersion']),
+      source: json['source']?.toString() ?? 'custom',
+      readonly: json['readonly'] == true,
+      name: json['name']?.toString() ?? '',
+      description: json['description']?.toString() ?? '',
+      category: json['category']?.toString() ?? 'general',
+      defaultIsLead: defaultIsLead,
+      defaultCanWriteFiles: defaultCanWriteFiles,
+      defaultCapabilities: defaultCapabilities,
+      defaultHandle: json['defaultHandle']?.toString(),
+      defaultFocus: json['defaultFocus']?.toString(),
+      avatar: json['avatar'] is Map
+          ? TaskBotAvatarConfig.fromJson(
+              (json['avatar'] as Map).cast<String, dynamic>(),
+            )
+          : null,
+      recommendedSkills: _stringList(json['recommendedSkills']),
+      knowledgeFileCount: _parseInt(json['knowledgeFileCount']),
+      executionMode: json['executionMode']?.toString() ?? 'plan-then-execute',
+      permissionMode: json['permissionMode']?.toString(),
+      worktreeMode: json['worktreeMode']?.toString(),
+      modelPreference: json['modelPreference']?.toString(),
+      tags: _stringList(json['tags']),
+      createdAt: json['createdAt']?.toString(),
+      updatedAt: json['updatedAt']?.toString() ?? '',
+    );
+  }
 }
 
 @immutable
@@ -233,7 +254,9 @@ final class RoleTemplateModel extends RoleTemplateSummaryModel {
     required super.name,
     required super.description,
     required super.category,
-    required super.recommendedRole,
+    super.defaultIsLead,
+    super.defaultCanWriteFiles,
+    super.defaultCapabilities,
     super.defaultHandle,
     super.defaultFocus,
     super.avatar,
@@ -266,7 +289,9 @@ final class RoleTemplateModel extends RoleTemplateSummaryModel {
       name: summary.name,
       description: summary.description,
       category: summary.category,
-      recommendedRole: summary.recommendedRole,
+      defaultIsLead: summary.defaultIsLead,
+      defaultCanWriteFiles: summary.defaultCanWriteFiles,
+      defaultCapabilities: summary.defaultCapabilities,
       defaultHandle: summary.defaultHandle,
       defaultFocus: summary.defaultFocus,
       avatar: summary.avatar,
@@ -299,7 +324,9 @@ final class OrgBlueprintMemberPreviewModel {
     required this.memberKey,
     this.roleTemplateId,
     required this.name,
-    required this.role,
+    this.isLead = false,
+    this.canWriteFiles = false,
+    this.capabilities,
     required this.handle,
     this.focus = '',
     this.avatar,
@@ -308,31 +335,52 @@ final class OrgBlueprintMemberPreviewModel {
   final String memberKey;
   final String? roleTemplateId;
   final String name;
-  final String role;
+  final bool isLead;
+  final bool canWriteFiles;
+  final List<String>? capabilities;
   final String handle;
   final String focus;
   final TaskBotAvatarConfig? avatar;
 
-  factory OrgBlueprintMemberPreviewModel.fromJson(Map<String, dynamic> json) =>
-      OrgBlueprintMemberPreviewModel(
-        memberKey: json['memberKey']?.toString() ?? '',
-        roleTemplateId: json['roleTemplateId']?.toString(),
-        name: json['name']?.toString() ?? '',
-        role: json['role']?.toString() ?? 'specialist',
-        handle: json['handle']?.toString() ?? '',
-        focus: json['focus']?.toString() ?? '',
-        avatar: json['avatar'] is Map
-            ? TaskBotAvatarConfig.fromJson(
-                (json['avatar'] as Map).cast<String, dynamic>(),
-              )
-            : null,
-      );
+  factory OrgBlueprintMemberPreviewModel.fromJson(Map<String, dynamic> json) {
+    final capabilities = json['capabilities'] is List
+        ? _stringList(json['capabilities'])
+        : null;
+    final legacyRole = json['role']?.toString().trim().toLowerCase();
+    final isLead = json['isLead'] is bool
+        ? json['isLead'] as bool
+        : legacyRole == 'lead';
+    final canWriteFiles = json['canWriteFiles'] is bool
+        ? json['canWriteFiles'] as bool
+        : capabilities != null
+        ? capabilities.contains('code.write')
+        : (legacyRole == 'dev' ||
+              legacyRole == 'developer' ||
+              legacyRole == 'ops');
+    return OrgBlueprintMemberPreviewModel(
+      memberKey: json['memberKey']?.toString() ?? '',
+      roleTemplateId: json['roleTemplateId']?.toString(),
+      name: json['name']?.toString() ?? '',
+      isLead: isLead,
+      canWriteFiles: canWriteFiles,
+      capabilities: capabilities,
+      handle: json['handle']?.toString() ?? '',
+      focus: json['focus']?.toString() ?? '',
+      avatar: json['avatar'] is Map
+          ? TaskBotAvatarConfig.fromJson(
+              (json['avatar'] as Map).cast<String, dynamic>(),
+            )
+          : null,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'memberKey': memberKey,
     if (roleTemplateId != null) 'roleTemplateId': roleTemplateId,
     'name': name,
-    'role': role,
+    'isLead': isLead,
+    'canWriteFiles': canWriteFiles,
+    if (capabilities != null) 'capabilities': capabilities,
     'handle': handle,
     'focus': focus,
     if (avatar != null) 'avatar': avatar!.toJson(),
@@ -345,7 +393,9 @@ final class OrgBlueprintMemberSpecModel extends OrgBlueprintMemberPreviewModel {
     required super.memberKey,
     super.roleTemplateId,
     required super.name,
-    required super.role,
+    super.isLead,
+    super.canWriteFiles,
+    super.capabilities,
     required super.handle,
     super.focus,
     super.avatar,
@@ -377,7 +427,9 @@ final class OrgBlueprintMemberSpecModel extends OrgBlueprintMemberPreviewModel {
       memberKey: preview.memberKey,
       roleTemplateId: preview.roleTemplateId,
       name: preview.name,
-      role: preview.role,
+      isLead: preview.isLead,
+      canWriteFiles: preview.canWriteFiles,
+      capabilities: preview.capabilities,
       handle: preview.handle,
       focus: preview.focus,
       avatar: preview.avatar,
@@ -702,7 +754,9 @@ final class ApplyOrgBlueprintSelectedMember {
     required this.memberKey,
     this.enabled,
     this.reuseBotId,
-    this.role,
+    this.isLead,
+    this.canWriteFiles,
+    this.capabilities,
     this.handle,
     this.modelSelection,
   });
@@ -710,7 +764,9 @@ final class ApplyOrgBlueprintSelectedMember {
   final String memberKey;
   final bool? enabled;
   final String? reuseBotId;
-  final String? role;
+  final bool? isLead;
+  final bool? canWriteFiles;
+  final List<String>? capabilities;
   final String? handle;
   final BlueprintModelSelectionInput? modelSelection;
 
@@ -718,7 +774,9 @@ final class ApplyOrgBlueprintSelectedMember {
     'memberKey': memberKey,
     if (enabled != null) 'enabled': enabled,
     if (reuseBotId != null) 'reuseBotId': reuseBotId,
-    if (role != null) 'role': role,
+    if (isLead != null) 'isLead': isLead,
+    if (canWriteFiles != null) 'canWriteFiles': canWriteFiles,
+    if (capabilities != null) 'capabilities': capabilities,
     if (handle != null) 'handle': handle,
     if (modelSelection != null) 'modelSelection': modelSelection!.toJson(),
   };
@@ -823,7 +881,9 @@ final class RoleTemplateDraftModel {
     required this.name,
     this.description,
     this.category,
-    this.recommendedRole,
+    this.defaultIsLead,
+    this.defaultCanWriteFiles,
+    this.defaultCapabilities,
     this.defaultHandle,
     this.defaultFocus,
     this.identity,
@@ -836,7 +896,9 @@ final class RoleTemplateDraftModel {
   final String name;
   final String? description;
   final String? category;
-  final String? recommendedRole;
+  final bool? defaultIsLead;
+  final bool? defaultCanWriteFiles;
+  final List<String>? defaultCapabilities;
   final String? defaultHandle;
   final String? defaultFocus;
   final String? identity;
@@ -845,33 +907,57 @@ final class RoleTemplateDraftModel {
   final List<String> tags;
   final List<TemplateKnowledgeFileModel> knowledgeFiles;
 
-  factory RoleTemplateDraftModel.fromJson(Map<String, dynamic> json) =>
-      RoleTemplateDraftModel(
-        name: json['name']?.toString() ?? '',
-        description: json['description']?.toString(),
-        category: json['category']?.toString(),
-        recommendedRole: json['recommendedRole']?.toString(),
-        defaultHandle: json['defaultHandle']?.toString(),
-        defaultFocus: json['defaultFocus']?.toString(),
-        identity: json['identity']?.toString(),
-        soul: json['soul']?.toString(),
-        recommendedSkills: _stringList(json['recommendedSkills']),
-        tags: _stringList(json['tags']),
-        knowledgeFiles: ((json['knowledgeFiles'] as List?) ?? const [])
-            .whereType<Map>()
-            .map(
-              (item) => TemplateKnowledgeFileModel.fromJson(
-                item.cast<String, dynamic>(),
-              ),
-            )
-            .toList(growable: false),
-      );
+  factory RoleTemplateDraftModel.fromJson(Map<String, dynamic> json) {
+    final defaultCapabilities = json['defaultCapabilities'] is List
+        ? _stringList(json['defaultCapabilities'])
+        : null;
+    final legacyRole = json['recommendedRole']?.toString().trim().toLowerCase();
+    final defaultIsLead = json['defaultIsLead'] is bool
+        ? json['defaultIsLead'] as bool
+        : (legacyRole != null && legacyRole.isNotEmpty
+              ? legacyRole == 'lead'
+              : null);
+    final defaultCanWriteFiles = json['defaultCanWriteFiles'] is bool
+        ? json['defaultCanWriteFiles'] as bool
+        : defaultCapabilities != null
+        ? defaultCapabilities.contains('code.write')
+        : (legacyRole != null && legacyRole.isNotEmpty
+              ? (legacyRole == 'dev' ||
+                    legacyRole == 'developer' ||
+                    legacyRole == 'ops')
+              : null);
+    return RoleTemplateDraftModel(
+      name: json['name']?.toString() ?? '',
+      description: json['description']?.toString(),
+      category: json['category']?.toString(),
+      defaultIsLead: defaultIsLead,
+      defaultCanWriteFiles: defaultCanWriteFiles,
+      defaultCapabilities: defaultCapabilities,
+      defaultHandle: json['defaultHandle']?.toString(),
+      defaultFocus: json['defaultFocus']?.toString(),
+      identity: json['identity']?.toString(),
+      soul: json['soul']?.toString(),
+      recommendedSkills: _stringList(json['recommendedSkills']),
+      tags: _stringList(json['tags']),
+      knowledgeFiles: ((json['knowledgeFiles'] as List?) ?? const [])
+          .whereType<Map>()
+          .map(
+            (item) => TemplateKnowledgeFileModel.fromJson(
+              item.cast<String, dynamic>(),
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'name': name,
     if (description != null) 'description': description,
     if (category != null) 'category': category,
-    if (recommendedRole != null) 'recommendedRole': recommendedRole,
+    if (defaultIsLead != null) 'defaultIsLead': defaultIsLead,
+    if (defaultCanWriteFiles != null)
+      'defaultCanWriteFiles': defaultCanWriteFiles,
+    if (defaultCapabilities != null) 'defaultCapabilities': defaultCapabilities,
     if (defaultHandle != null) 'defaultHandle': defaultHandle,
     if (defaultFocus != null) 'defaultFocus': defaultFocus,
     if (identity != null) 'identity': identity,
@@ -961,7 +1047,9 @@ final class CreateOrUpdateRoleTemplateInput {
     required this.name,
     this.description,
     this.category,
-    this.recommendedRole,
+    this.defaultIsLead,
+    this.defaultCanWriteFiles,
+    this.defaultCapabilities,
     this.defaultHandle,
     this.defaultFocus,
     this.avatar,
@@ -978,7 +1066,9 @@ final class CreateOrUpdateRoleTemplateInput {
   final String name;
   final String? description;
   final String? category;
-  final String? recommendedRole;
+  final bool? defaultIsLead;
+  final bool? defaultCanWriteFiles;
+  final List<String>? defaultCapabilities;
   final String? defaultHandle;
   final String? defaultFocus;
   final TaskBotAvatarConfig? avatar;
@@ -995,7 +1085,10 @@ final class CreateOrUpdateRoleTemplateInput {
     'name': name,
     if (description != null) 'description': description,
     if (category != null) 'category': category,
-    if (recommendedRole != null) 'recommendedRole': recommendedRole,
+    if (defaultIsLead != null) 'defaultIsLead': defaultIsLead,
+    if (defaultCanWriteFiles != null)
+      'defaultCanWriteFiles': defaultCanWriteFiles,
+    if (defaultCapabilities != null) 'defaultCapabilities': defaultCapabilities,
     if (defaultHandle != null) 'defaultHandle': defaultHandle,
     if (defaultFocus != null) 'defaultFocus': defaultFocus,
     if (avatar != null) 'avatar': avatar!.toJson(),

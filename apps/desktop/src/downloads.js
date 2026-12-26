@@ -10,7 +10,7 @@ export function installDownloadFailureHandler(session, options) {
       if (state === "completed") return;
       const message = DOWNLOAD_MESSAGES[state] || DOWNLOAD_MESSAGES.interrupted;
       // 下载提示不得读取或拼接完整 URL，避免凭据进入日志或弹窗。
-      void Promise.resolve(notifyFailure(message)).catch(() => {});
+      void Promise.resolve(notifyFailure(message, { state })).catch(() => {});
     });
   };
   session.on("will-download", handler);

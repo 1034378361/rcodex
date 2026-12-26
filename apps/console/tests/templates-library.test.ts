@@ -11,8 +11,8 @@ import {
   filterRoleTemplatesClientSide,
   formatSanitizationFieldLabel,
   getExecutionModeLabel,
-  getRoleKindBadgeClass,
-  getRoleKindLabel,
+  getMemberPrivilegeBadgeClass,
+  getMemberPrivilegeLabel,
   getTemplateCategoryLabel,
   getWorkspaceRequirementLabel,
   getWorktreeModeLabel,
@@ -42,15 +42,14 @@ const FORBIDDEN_UI_COPY_TERMS = [
   "侧边栏名片",
 ] as const
 
-test("成员角色徽章与分类语义标签覆盖全量枚举且使用语义主题 Token", () => {
-  assert.match(getRoleKindBadgeClass("lead"), /bg-primary\/10/)
-  assert.match(getRoleKindBadgeClass("dev"), /bg-info-soft/)
-  assert.match(getRoleKindBadgeClass("ops"), /bg-warning-soft/)
-  assert.match(getRoleKindBadgeClass("reviewer"), /bg-success-soft/)
-  assert.match(getRoleKindBadgeClass("specialist"), /bg-muted/)
+test("成员权限徽章与分类语义标签仅保留负责人与可改文件且使用语义主题 Token", () => {
+  assert.match(getMemberPrivilegeBadgeClass({ isLead: true }), /bg-primary\/10/)
+  assert.match(getMemberPrivilegeBadgeClass({ canWriteFiles: true }), /bg-success-soft/)
+  assert.match(getMemberPrivilegeBadgeClass({}), /bg-muted/)
 
-  assert.equal(getRoleKindLabel("lead"), "负责人")
-  assert.equal(getRoleKindLabel("reviewer"), "评审")
+  assert.equal(getMemberPrivilegeLabel({ isLead: true }), "负责人")
+  assert.equal(getMemberPrivilegeLabel({ canWriteFiles: true }), "可改文件")
+  assert.equal(getMemberPrivilegeLabel({}), "")
   assert.equal(getTemplateCategoryLabel("engineering"), "研发工程")
   assert.equal(getTemplateCategoryLabel("product-design"), "产品设计")
   assert.equal(getTemplateCategoryLabel("content-growth"), "内容增长")
@@ -67,7 +66,8 @@ test("蓝图成员覆盖与新建/复用计数严格对齐后端 memberKey 契�
       memberKey: "pm",
       roleTemplateId: "builtin-role-pm",
       name: "产品经理",
-      role: "lead",
+      isLead: true,
+      canWriteFiles: false,
       handle: "pm",
       focus: "需求拆解",
       avatar: {},
@@ -80,7 +80,8 @@ test("蓝图成员覆盖与新建/复用计数严格对齐后端 memberKey 契�
       memberKey: "frontend",
       roleTemplateId: "builtin-role-frontend",
       name: "前端研发",
-      role: "dev",
+      isLead: false,
+      canWriteFiles: true,
       handle: "frontend",
       focus: "UI 落地",
       avatar: {},
@@ -91,7 +92,8 @@ test("蓝图成员覆盖与新建/复用计数严格对齐后端 memberKey 契�
     {
       memberKey: "ops",
       name: "运维发布",
-      role: "ops",
+      isLead: false,
+      canWriteFiles: true,
       handle: "ops",
       focus: "发布核对",
       avatar: {},
@@ -201,7 +203,8 @@ test("本地技能安装匹配、高风险脱敏拦截与前端筛选逻辑正�
       name: "前端架构师",
       description: "负责前端高保真还原",
       category: "engineering",
-      recommendedRole: "dev",
+      defaultIsLead: false,
+      defaultCanWriteFiles: true,
       defaultHandle: "frontend",
       avatar: {},
       recommendedSkills: ["shadcn"],
@@ -216,7 +219,8 @@ test("本地技能安装匹配、高风险脱敏拦截与前端筛选逻辑正�
       name: "内容编辑",
       description: "负责公众号撰写",
       category: "content-growth",
-      recommendedRole: "specialist",
+      defaultIsLead: false,
+      defaultCanWriteFiles: false,
       defaultHandle: "writer",
       avatar: {},
       recommendedSkills: [],
@@ -282,7 +286,7 @@ test("人才市场组件严禁引用旧版废弃字段与旧模板术语，且�
   }
 
   const appShell = fs.readFileSync(path.join(CONSOLE_ROOT, "src/components/app-shell.tsx"), "utf8")
-  const appRoot = fs.readFileSync(path.join(CONSOLE_ROOT, "src/App.tsx"), "utf8")
+  const appRoot = fs.readFileSync(path.join(CONSOLE_ROOT, "src/shells/dev-shell.tsx"), "utf8")
   assert.match(appShell, /id:\s*"templates",\s*label:\s*"人才市场",\s*icon:\s*StoreIcon/)
   assert.match(appRoot, /"templates"/)
   assert.match(appRoot, /TemplatesView/)

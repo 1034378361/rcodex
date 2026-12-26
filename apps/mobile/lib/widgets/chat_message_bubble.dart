@@ -1,8 +1,12 @@
+import 'package:rcodex_protocol/models/message_quote_ref.dart';
 import '../features/session_detail/state/preview_access.dart';
 import '../theme/app_window_layout.dart';
 import 'package:flutter/material.dart';
+import 'botgroups/botgroup_file_actions.dart';
+import 'message_quote_widgets.dart';
 import 'message_reedit.dart';
 import 'session_attachment_file_card.dart';
+import 'session_returned_attachments_card.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/app_text.dart';
@@ -98,6 +102,18 @@ class ChatMessageBubble extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (message.quote != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: MessageQuoteBubbleBlock(
+                    quote: message.quote!,
+                    onSolidBubble: isUser,
+                    onTap: () {
+                      final scope = MessageQuoteScope.of(context);
+                      scope?.onJumpToQuote(message.quote!);
+                    },
+                  ),
+                ),
               // 只有助手正文启用 Markdown，避免用户输入和系统卡片被错误解析。
               if (message.isAssistant)
                 AssistantMessageContent(
@@ -227,6 +243,41 @@ class ChatMessageBubble extends StatelessWidget {
                       ),
                     ),
               ],
+              if (!isUser && message.returnedAttachments.isNotEmpty)
+                SessionReturnedAttachmentsCard(
+                  attachments: message.returnedAttachments,
+                  truncatedCount: message.returnedAttachmentsTruncatedCount,
+                  onPreview: gatewayConfig == null ||
+                          sessionId?.trim().isNotEmpty != true
+                      ? null
+                      : (att) => downloadAndSaveBotGroupBinary(
+                            context,
+                            fileName: att.name,
+                            download: (cancel, progress) =>
+                                gatewayApi.downloadSessionFile(
+                                  gatewayConfig!,
+                                  sessionId: sessionId!,
+                                  path: att.relativePath,
+                                  cancellation: cancel,
+                                  onProgress: progress,
+                                ),
+                          ),
+                  onDownload: gatewayConfig == null ||
+                          sessionId?.trim().isNotEmpty != true
+                      ? null
+                      : (att) => downloadAndSaveBotGroupBinary(
+                            context,
+                            fileName: att.name,
+                            download: (cancel, progress) =>
+                                gatewayApi.downloadSessionFile(
+                                  gatewayConfig!,
+                                  sessionId: sessionId!,
+                                  path: att.relativePath,
+                                  cancellation: cancel,
+                                  onProgress: progress,
+                                ),
+                          ),
+                ),
               const SizedBox(height: 6),
               Row(
                 children: [
@@ -266,6 +317,66 @@ class ChatMessageBubble extends StatelessWidget {
                             ],
                           ),
                   ),
+                  if (MessageQuoteScope.of(context) != null &&
+                      message.isComplete &&
+                      (message.text.trim().isNotEmpty ||
+                          message.attachments.isNotEmpty))
+                    Tooltip(
+                      message: context.tr('引用这条消息'),
+                      child: SizedBox.square(
+                        key: ValueKey('chat-message-quote-btn-${message.id}'),
+                        dimension: _copyButtonSize,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: InkResponse(
+                            onTap: () {
+                              final hasImage = message.attachments.any(
+                                (a) => a.isImage,
+                              );
+                              final firstFile = message.attachments
+                                  .where((a) => !a.isImage)
+                                  .map((a) => a.originalName)
+                                  .firstOrNull;
+                              final excerpt =
+                                  MessageQuoteRef.normalizeExcerpt(
+                                    message.text,
+                                    hasImageAttachment: hasImage,
+                                    firstAttachmentName: firstFile,
+                                  );
+                              if (excerpt.isEmpty) return;
+                              AppHaptics.tick();
+                              MessageQuoteScope.of(context)?.onQuote(
+                                MessageQuoteRef(
+                                  messageId: message.id,
+                                  senderRole: message.isUser
+                                      ? 'user'
+                                      : 'assistant',
+                                  senderName: message.isUser
+                                      ? context.tr('我')
+                                      : context.tr('助手'),
+                                  excerpt: excerpt,
+                                ),
+                              );
+                            },
+                            containedInkWell: true,
+                            radius: 13,
+                            borderRadius: BorderRadius.circular(11),
+                            child: Center(
+                              child: Icon(
+                                Icons.format_quote_rounded,
+                                size: 15,
+                                color: foregroundColor.withValues(alpha: 0.62),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (MessageQuoteScope.of(context) != null &&
+                      message.isComplete &&
+                      (message.text.trim().isNotEmpty ||
+                          message.attachments.isNotEmpty))
+                    const SizedBox(width: 6),
                   if (onBranch != null)
                     PopupMenuButton<String>(
                       key: ValueKey('chat-message-branch-menu-${message.id}'),

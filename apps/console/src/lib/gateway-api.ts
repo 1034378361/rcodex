@@ -21,6 +21,8 @@ import {
   type TaskBotAiDraftResponse,
 } from "./ai-draft-helpers.ts"
 import { relayFetch } from "./relay-e2ee.ts"
+import type { MessageQuoteRef } from "./message-quote.ts"
+import type { SessionReturnedAttachment } from "./session-returned-attachments.ts"
 import { normalizeTaskBotChatRuntime } from "./taskbot-chat-control.ts"
 
 export * from "./ai-draft-helpers.ts"
@@ -439,7 +441,12 @@ function handleRemoteUnauthorized(response: Response): void {
 export async function requestFormData<T = unknown>(
   apiPath: string,
   form: FormData,
-  options: { signal?: AbortSignal; timeoutMs?: number; onUploadProgress?: (fraction: number) => void } = {}
+  options: {
+    method?: "POST" | "PUT"
+    signal?: AbortSignal
+    timeoutMs?: number
+    onUploadProgress?: (fraction: number) => void
+  } = {}
 ): Promise<T> {
   const headers = new Headers({ Accept: "application/json" })
   const token = getStoredToken()
@@ -453,7 +460,7 @@ export async function requestFormData<T = unknown>(
   let payload: unknown
   try {
     response = await relayFetch(url, {
-      method: "POST",
+      method: options.method ?? "POST",
       headers,
       body: form,
       onUploadProgress: options.onUploadProgress,
@@ -575,9 +582,15 @@ export async function requestBlob(
   accept = "*/*",
   signal?: AbortSignal,
   timeoutMs = DEFAULT_READ_TIMEOUT_MS,
-  onHeaders?: (headers: Headers) => void
+  onHeaders?: (headers: Headers) => void,
+  extraHeaders?: Record<string, string>
 ): Promise<Blob> {
   const headers = new Headers({ Accept: accept })
+  if (extraHeaders) {
+    for (const [key, value] of Object.entries(extraHeaders)) {
+      headers.set(key, value)
+    }
+  }
   const token = getStoredToken()
   if (token) {
     headers.set("Authorization", `Bearer ${token}`)
@@ -601,6 +614,61 @@ export async function requestBlob(
       throw new GatewayApiError(`加载资源失败（HTTP ${response.status}）`, response.status)
     }
     onHeaders?.(response.headers)
+    const blob = await readBlobWithSignal(response, combined, timeoutMessage)
+    scope?.throwIfAborted()
+    return blob
+  } catch (err) {
+    if (err instanceof GatewayApiError) {
+      throw err
+    }
+    throw mapSignalError(err, combined, timeoutMessage)
+  } finally {
+    combined.cleanup()
+  }
+}
+
+export async function requestPostBlob(
+  apiPath: string,
+  body: unknown,
+  accept = "*/*",
+  signal?: AbortSignal,
+  timeoutMs = DEFAULT_READ_TIMEOUT_MS
+): Promise<Blob> {
+  const headers = new Headers({
+    Accept: accept,
+    "Content-Type": "application/json",
+  })
+  const token = getStoredToken()
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`)
+  }
+  const timeoutMessage = "加载语音资源超时，请重试"
+  const { url, scope } = resolveGatewayRequest(apiPath)
+  const combined = createCombinedSignal(signal, timeoutMs, scope)
+  try {
+    const response = await relayFetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body ?? {}),
+      signal: combined.signal,
+    })
+    scope?.throwIfAborted()
+    if (response.status === 401) {
+      void response.body?.cancel?.().catch(() => {})
+      handleRemoteUnauthorized(response)
+      throw new GatewayApiError("未授权访问媒体资源", 401, "unauthorized")
+    }
+    if (!response.ok) {
+      let errMsg = `请求失败（HTTP ${response.status}）`
+      try {
+        const text = await response.text()
+        const parsed = JSON.parse(text) as { userMessage?: string; error?: string }
+        if (parsed.userMessage?.trim()) errMsg = parsed.userMessage.trim()
+      } catch {
+        // 忽略非 JSON 错误体
+      }
+      throw new GatewayApiError(errMsg, response.status)
+    }
     const blob = await readBlobWithSignal(response, combined, timeoutMessage)
     scope?.throwIfAborted()
     return blob
@@ -1166,6 +1234,12 @@ export interface TaskBot {
   modelGroupName?: string
   modelGroupRevision?: number
   modelConfigSource?: "independent" | "group" | "group_override"
+  /** 当前活跃对话实际使用的模型（后端增量透出） */
+  activeSessionModel?: string
+  /** 当前活跃对话实际使用的提供方（后端增量透出） */
+  activeSessionProvider?: string
+  /** 存在活跃对话且最新模型配置尚未生效，需新开对话后生效 */
+  modelPendingNewSession?: boolean
   stats?: {
     totalTasks?: number
     activeTasks?: number
@@ -1221,6 +1295,13 @@ export interface TaskBotChatMessage {
   memoryTrace?: MemoryRecallTrace
   groupCallback?: TaskBotGroupCallbackMeta
   groupDispatches?: TaskBotGroupDispatchProposal[]
+  /** 办公模式「先出计划」单轮标记（仅正常完成时落盘至助手消息）。 */
+  officePlanMode?: boolean
+  /** 被引用消息快照（PATROL-60 统一引用回复）。 */
+  quote?: MessageQuoteRef
+  /** 本轮结构化返回附件（PATROL-80）。 */
+  returnedAttachments?: SessionReturnedAttachment[]
+  returnedAttachmentsTruncatedCount?: number
 }
 
 export type TaskBotGroupDispatchAttachmentSource =
@@ -1541,7 +1622,11 @@ export interface BotGroupMember {
   available?: boolean
   botId: string
   name: string
-  role: string
+  isLead?: boolean
+  canWriteFiles?: boolean
+  capabilities?: string[]
+  resourceScopes?: string[]
+  policyVersion?: number
   handle?: string
   focus?: string
   skills?: TaskBotSkillBinding[]
@@ -1550,6 +1635,14 @@ export interface BotGroupMember {
   reasoningEffort?: string
   canSteer?: boolean
   avatar?: TaskBotAvatar
+  /** 成员当前活跃/绑定会话实际使用的模型 */
+  activeSessionModel?: string
+  activeSessionProvider?: string
+  /** 成员当前最新配置的模型 */
+  configuredModel?: string
+  configuredProvider?: string
+  /** 当前绑定会话模型与最新配置不一致，需新开对话后生效 */
+  modelMismatch?: boolean
 }
 
 export interface BotGroupClaimRecord {
@@ -1607,12 +1700,41 @@ export interface BotGroupAskUpdatedEventPayload {
   pendingAsks: BotGroupPendingAskItem[]
 }
 
+export type BotGroupPauseReason =
+  | "hop_limit"
+  | "pingpong_limit"
+  | "awaiting_confirmation"
+  | "interrupted_recovery"
+  | "all_passed"
+
+export interface BotGroupPauseState {
+  id: string
+  reason: BotGroupPauseReason
+  summary: string
+  taskRootSeq?: number
+  taskId?: string
+  waveKey?: string
+  sourceSeq?: number
+  extensionCount?: number
+  canContinue: boolean
+  pausedAt: string
+}
+
+export interface BotGroupResumeResponse {
+  ok: boolean
+  resumed?: boolean
+  alreadyResumed?: boolean
+  routeReason?: string
+  pauseState?: BotGroupPauseState | null
+}
+
 export interface BotGroup {
   enabled?: boolean
   id: string
   name: string
   description?: string
   workspacePath?: string
+  workspaceMode?: "git_repo" | "office_doc_only"
   worktreeMode?: "isolated" | "direct"
   worktree?: {
     mode: "isolated" | "direct"
@@ -1635,6 +1757,7 @@ export interface BotGroup {
     lastMessageAt?: string
     activeWorkerCount?: number
     activeWorkerSummary?: string
+    taskStatus?: "running" | "waiting" | "completed" | "failed" | "idle"
     runningWorkerCount?: number
     queuedWorkerCount?: number
     pendingApprovalCount?: number
@@ -1643,6 +1766,7 @@ export interface BotGroup {
     pendingAskCount?: number
     pendingAskQuestion?: string
     pendingAsks?: BotGroupPendingAskItem[]
+    pauseState?: BotGroupPauseState | null
   }
 }
 
@@ -1687,9 +1811,11 @@ interface BotGroupFileMetadata {
   size: number
   modifiedAt: string
   previewKind: BotGroupFilePreviewKind
-  mimeType: string
+  mimeType?: string
   line?: number
   column?: number
+  entryType?: "file" | "directory"
+  rootPath?: string
 }
 
 export interface OwnedBotGroupFile extends BotGroupFileMetadata {
@@ -1702,25 +1828,31 @@ export interface OwnedBotGroupFile extends BotGroupFileMetadata {
 
 export interface ReferencedBotGroupFile extends BotGroupFileMetadata {
   accessMode: "referenced-readonly"
-  fileToken: string
-  expiresAt: string
+  fileToken?: string
+  expiresAt?: string
   readonly: true
-  canArchiveToDeliverables: boolean
+  canArchiveToDeliverables?: boolean
+  relativePath?: string
+  scope?: BotGroupFileScope | "external"
 }
 
 export type ResolvedBotGroupFile = OwnedBotGroupFile | ReferencedBotGroupFile
 
 export interface ResolvedTaskBotFile {
-  scope: TaskBotFileScope
+  scope: TaskBotFileScope | "external"
   relativePath: string
   displayName: string
   size: number
   modifiedAt: string
-  etag: string
-  previewKind: BotGroupFilePreviewKind
-  mimeType: string
+  etag?: string
+  previewKind?: BotGroupFilePreviewKind
+  mimeType?: string
   line?: number
   column?: number
+  entryType?: "file" | "directory"
+  accessMode?: "referenced-readonly"
+  rootPath?: string
+  readonly?: boolean
 }
 
 export interface BotGroupAttachment {
@@ -1798,7 +1930,7 @@ export interface BotGroupMessage {
   senderType: "user" | "bot" | "system"
   senderBotId?: string
   senderName: string
-  senderRole?: string
+  senderIsLead?: boolean
   senderModel?: string
   senderReasoningEffort?: string
   senderAvatar?: TaskBotAvatar
@@ -1829,6 +1961,8 @@ export interface BotGroupMessage {
     replyToAskSeq?: number
     replyToAskId?: string
     resolvedAskSeqs?: number[]
+    replyToSeq?: number
+    quote?: MessageQuoteRef
   }
   memoryCapture?: MemoryTurnCapturedEvent
   memoryTrace?: MemoryRecallTrace
@@ -2001,9 +2135,14 @@ export interface BotGroupSessionItem {
   botId: string
   botName: string
   botHandle?: string
-  botRole?: string
+  botIsLead?: boolean
   provider?: string
   model?: string
+  activeSessionModel?: string
+  activeSessionProvider?: string
+  configuredModel?: string
+  configuredProvider?: string
+  modelMismatch?: boolean
   status: string
   isCurrentBinding: boolean
   isPendingSession?: boolean
@@ -2049,7 +2188,7 @@ export interface BotGroupLiveActivity {
   turnId?: string
   botId: string
   botName: string
-  role?: string
+  isLead?: boolean
   model?: string
   avatar?: TaskBotAvatar
   status: string
@@ -2442,7 +2581,8 @@ export const gatewayApi = {
       model?: string | null
       reasoningEffort?: string | null
     },
-    attachments?: TaskBotAttachment[]
+    attachments?: TaskBotAttachment[],
+    options?: { officePlanMode?: boolean; quote?: MessageQuoteRef }
   ) =>
     requestJson<TaskBotChatSendResponse>(`/taskbots/${encodeURIComponent(botId)}/chat/messages`, {
       method: "POST",
@@ -2450,6 +2590,8 @@ export const gatewayApi = {
         content,
         ...(attachments && attachments.length > 0 ? { attachments } : {}),
         ...(runtime ? normalizeTaskBotChatRuntime(runtime) : {}),
+        ...(options?.officePlanMode === true ? { officePlanMode: true } : {}),
+        ...(options?.quote ? { quote: options.quote } : {}),
       }),
     }),
   uploadTaskBotAttachments: async (botId: string, files: File[]) => {
@@ -2465,11 +2607,20 @@ export const gatewayApi = {
   },
   downloadTaskBotAttachment: (botId: string, attachmentId: string) =>
     requestBlob(getTaskBotAttachmentPath(botId, attachmentId), "*/*", undefined, 120_000),
-  interruptTaskBotChat: (botId: string) =>
+  interruptTaskBotChat: (botId: string, options?: { resetSession?: boolean }) =>
     requestJson<TaskBotChatInterruptResponse>(`/taskbots/${encodeURIComponent(botId)}/chat/interrupt`, {
       method: "POST",
-      body: JSON.stringify({}),
+      body: JSON.stringify(
+        typeof options?.resetSession === "boolean"
+          ? { resetSession: options.resetSession }
+          : {}
+      ),
     }),
+  clearTaskBotChat: (botId: string) =>
+    requestJson<{ ok: boolean; thread?: TaskBotChatResponse["thread"]; activeTasks?: unknown[] }>(
+      `/taskbots/${encodeURIComponent(botId)}/chat`,
+      { method: "DELETE" }
+    ),
   listTaskBotChatProjects: (botId: string, signal?: AbortSignal) =>
     requestJson<{ ok: boolean; items: TaskBotChatProjectOption[] }>(
       `/taskbots/${encodeURIComponent(botId)}/chat/projects`,
@@ -2747,8 +2898,16 @@ export const gatewayApi = {
     name: string
     description?: string
     workspacePath?: string
+    workspaceMode?: "git_repo" | "office_doc_only"
     worktreeMode?: "isolated" | "direct"
-    members: Array<{ botId: string; role: string; handle?: string; focus?: string }>
+    members: Array<{
+      botId: string
+      isLead?: boolean
+      canWriteFiles?: boolean
+      capabilities?: string[]
+      handle?: string
+      focus?: string
+    }>
     orchestration?: BotGroupOrchestration
   }) =>
     requestJson<{ ok: boolean; group: BotGroup }>("/botgroups", {
@@ -2782,8 +2941,16 @@ export const gatewayApi = {
       name?: string
       description?: string
       workspacePath?: string | null
+      workspaceMode?: "git_repo" | "office_doc_only"
       worktreeMode?: "isolated" | "direct"
-      members?: Array<{ botId: string; role: string; handle?: string; focus?: string }>
+      members?: Array<{
+        botId: string
+        isLead?: boolean
+        canWriteFiles?: boolean
+        capabilities?: string[]
+        handle?: string
+        focus?: string
+      }>
       orchestration?: BotGroupOrchestration
     }
   ) =>
@@ -3010,6 +3177,17 @@ export const gatewayApi = {
       120_000
     )
   },
+  resumeBotGroup: (
+    groupId: string,
+    body?: { pauseId?: string; taskRootSeq?: number }
+  ) =>
+    requestJson<BotGroupResumeResponse>(
+      `/botgroups/${encodeURIComponent(groupId)}/resume`,
+      {
+        method: "POST",
+        body: JSON.stringify(body ?? {}),
+      }
+    ),
   sendBotGroupMessage: (
     groupId: string,
     content: string,
@@ -3020,6 +3198,8 @@ export const gatewayApi = {
       deliveryMode?: "auto" | "queue"
       replyToAskSeq?: number
       replyToAskId?: string
+      replyToSeq?: number
+      quote?: MessageQuoteRef
     }
   ) =>
     requestJson<{
@@ -3052,6 +3232,12 @@ export const gatewayApi = {
           ...(options?.replyToAskId?.trim()
             ? { replyToAskId: options.replyToAskId.trim() }
             : {}),
+          ...(typeof options?.replyToSeq === "number" &&
+          Number.isFinite(options.replyToSeq) &&
+          options.replyToSeq > 0
+            ? { replyToSeq: Math.trunc(options.replyToSeq) }
+            : {}),
+          ...(options?.quote ? { quote: options.quote } : {}),
         }),
       }
     ),

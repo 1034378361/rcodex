@@ -1,3 +1,4 @@
+import 'package:rcodex_protocol/models/message_quote_ref.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../models/botgroup.dart';
@@ -36,6 +37,7 @@ Future<void> showMessageLongPressMenu(
   required Future<bool> Function(int) dismissAsk,
   required void Function(String, {PendingAskReplyTarget? askTarget}) prefill,
   required bool Function() current,
+  ValueChanged<MessageQuoteRef>? onQuote,
 }) async {
   if (msg.kind == 'stage_event') return;
   tick();
@@ -62,6 +64,36 @@ Future<void> showMessageLongPressMenu(
               onTap: () {
                 Navigator.pop(sheetCtx);
                 if (current()) unawaited(returnReply(task, msg));
+              },
+            ),
+          if (onQuote != null && (hasText || msg.attachments.isNotEmpty))
+            ListTile(
+              minTileHeight: 48,
+              leading: const Icon(Icons.format_quote_rounded),
+              title: Text(context.tr('引用')),
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                if (!current()) return;
+                final hasImage = msg.attachments.any((a) => a.isImage);
+                final firstFile = msg.attachments
+                    .where((a) => !a.isImage)
+                    .map((a) => a.originalName)
+                    .firstOrNull;
+                final excerpt = MessageQuoteRef.normalizeExcerpt(
+                  msg.content,
+                  hasImageAttachment: hasImage,
+                  firstAttachmentName: firstFile,
+                );
+                if (excerpt.isEmpty) return;
+                onQuote(
+                  MessageQuoteRef(
+                    messageId: msg.id.isNotEmpty ? msg.id : 'seq-${msg.seq}',
+                    seq: msg.seq > 0 ? msg.seq : null,
+                    senderRole: msg.senderType == 'user' ? 'user' : 'bot',
+                    senderName: msg.senderName,
+                    excerpt: excerpt,
+                  ),
+                );
               },
             ),
           if (hasText)

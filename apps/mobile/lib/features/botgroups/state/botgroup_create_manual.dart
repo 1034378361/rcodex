@@ -7,9 +7,13 @@ extension BotGroupCreateManual on BotGroupCreateController {
       errorMessage = null;
       for (final item in manualMembers) {
         final nextSelected = pickedIds.contains(item.bot.id);
+        final wasSelected = item.selected;
         item.selected = nextSelected;
         if (!nextSelected && item.isLead) {
-          item.role = item.preservedWritableRole ?? 'specialist';
+          item.isLead = false;
+        }
+        if (nextSelected && !wasSelected && _hasWorkspace && !item.isLead) {
+          item.canWriteFiles = true;
         }
       }
       final selected = manualMembers
@@ -18,23 +22,11 @@ extension BotGroupCreateManual on BotGroupCreateController {
       if (selected.isNotEmpty) {
         final leads = selected.where((m) => m.isLead).toList(growable: false);
         if (leads.isEmpty) {
-          final first = selected.first;
-          first.preservedWritableRole = preservedWritableBotGroupRoleFor(
-            first.role,
-            first.preservedWritableRole,
-          );
-          first.role = 'lead';
+          selected.first.isLead = true;
+          selected.first.canWriteFiles = false;
         } else if (leads.length > 1) {
           for (var i = 1; i < leads.length; i += 1) {
-            leads[i].role = _hasWorkspace
-                ? (leads[i].preservedWritableRole ?? 'dev')
-                : 'specialist';
-          }
-        }
-        for (final m in selected) {
-          if (!m.isLead && _hasWorkspace && m.role == 'specialist') {
-            m.role = m.preservedWritableRole ?? 'dev';
-            m.preservedWritableRole = m.role;
+            leads[i].isLead = false;
           }
         }
       }
@@ -47,15 +39,10 @@ extension BotGroupCreateManual on BotGroupCreateController {
       errorMessage = null;
       for (final m in manualMembers) {
         if (m == target) {
-          m.preservedWritableRole = preservedWritableBotGroupRoleFor(
-            m.role,
-            m.preservedWritableRole,
-          );
-          m.role = 'lead';
+          m.isLead = true;
+          m.canWriteFiles = false;
         } else if (m.isLead) {
-          m.role = _hasWorkspace
-              ? (m.preservedWritableRole ?? 'dev')
-              : 'specialist';
+          m.isLead = false;
         }
       }
     });
@@ -68,20 +55,7 @@ extension BotGroupCreateManual on BotGroupCreateController {
     if (isBusy || !target.selected || target.isLead) return;
     _change(() {
       errorMessage = null;
-      if (allowWrite) {
-        final restored =
-            (target.role == 'ops' || target.preservedWritableRole == 'ops')
-            ? 'ops'
-            : 'dev';
-        target.role = restored;
-        target.preservedWritableRole = restored;
-      } else {
-        target.preservedWritableRole = preservedWritableBotGroupRoleFor(
-          target.role,
-          target.preservedWritableRole,
-        );
-        target.role = 'specialist';
-      }
+      target.canWriteFiles = allowWrite;
     });
   }
 
@@ -92,14 +66,11 @@ extension BotGroupCreateManual on BotGroupCreateController {
       final wasLead = target.isLead;
       target.selected = false;
       if (wasLead) {
-        target.role = target.preservedWritableRole ?? 'specialist';
+        target.isLead = false;
         for (final candidate in manualMembers) {
           if (candidate.selected && candidate != target) {
-            candidate.preservedWritableRole = preservedWritableBotGroupRoleFor(
-              candidate.role,
-              candidate.preservedWritableRole,
-            );
-            candidate.role = 'lead';
+            candidate.isLead = true;
+            candidate.canWriteFiles = false;
             break;
           }
         }
@@ -123,7 +94,8 @@ extension BotGroupCreateManual on BotGroupCreateController {
       return;
     }
     if (!selected.any((m) => m.isLead)) {
-      selected.first.role = 'lead';
+      selected.first.isLead = true;
+      selected.first.canWriteFiles = false;
     }
 
     final payload = <String, dynamic>{
@@ -135,7 +107,8 @@ extension BotGroupCreateManual on BotGroupCreateController {
           .map(
             (m) => {
               'botId': m.bot.id,
-              'role': m.role,
+              'isLead': m.isLead,
+              'canWriteFiles': !m.isLead && _hasWorkspace && m.canWriteFiles,
               'handle': m.handle.trim().isEmpty ? m.bot.id : m.handle.trim(),
               if (m.focusController.text.trim().isNotEmpty)
                 'focus': m.focusController.text.trim(),

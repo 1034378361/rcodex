@@ -2,8 +2,10 @@ import * as React from "react"
 import {
   computerUseApi,
   computerUseErrorMessage,
+  extractSharedLeaseBusy,
   parseComputerUseInitialUrl,
   type ComputerUseApi,
+  type ComputerUseSharedLeaseBusy,
   type CreateComputerUseRequest,
 } from "../lib/computer-use-api.ts"
 
@@ -30,6 +32,8 @@ export function useComputerUseLaunch({
   const [dismissedId, setDismissedId] = React.useState<string | null>(null)
   const [pending, setPending] = React.useState(false)
   const [error, setError] = React.useState("")
+  const [sharedLeaseBusy, setSharedLeaseBusy] =
+    React.useState<ComputerUseSharedLeaseBusy | null>(null)
   const busy = React.useRef(false)
   const lifecycle = React.useRef<AbortController | null>(null)
   React.useEffect(() => {
@@ -38,6 +42,7 @@ export function useComputerUseLaunch({
     setLocalId(null)
     setDismissedId(null)
     setError("")
+    setSharedLeaseBusy(null)
     return () => controller.abort()
   }, [gatewaySessionId, taskBotId, threadId, api])
 
@@ -60,6 +65,7 @@ export function useComputerUseLaunch({
     busy.current = true
     setPending(true)
     setError("")
+    setSharedLeaseBusy(null)
     let createdId: string | undefined
     try {
       const ownerPayload = gatewaySessionId
@@ -82,14 +88,21 @@ export function useComputerUseLaunch({
       await api.start(createdId, controller.signal)
     } catch (cause) {
       if (!controller.signal.aborted) {
-        setError(
-          computerUseErrorMessage(
-            cause,
-            createdId
-              ? "任务未能启动，请重试开始任务"
-              : "创建浏览器任务失败，请重试"
+        const leaseBusy = extractSharedLeaseBusy(cause)
+        if (!createdId && leaseBusy) {
+          setSharedLeaseBusy(leaseBusy)
+          setError("")
+        } else {
+          setSharedLeaseBusy(null)
+          setError(
+            computerUseErrorMessage(
+              cause,
+              createdId
+                ? "任务未能启动，请重试开始任务"
+                : "创建浏览器任务失败，请重试"
+            )
           )
-        )
+        }
       }
     } finally {
       if (!controller.signal.aborted) {
@@ -111,18 +124,22 @@ export function useComputerUseLaunch({
     sessionId: localId ?? activeExistingId,
     pending,
     error,
+    sharedLeaseBusy,
+    clearSharedLeaseBusy: () => setSharedLeaseBusy(null),
     launch,
     isPending: () => busy.current,
     attachSession: (id: string) => {
       setDismissedId(null)
       setLocalId(id)
       setError("")
+      setSharedLeaseBusy(null)
     },
     reset: () => {
       if (busy.current) return
       setDismissedId(existingSessionId ?? null)
       setLocalId("")
       setError("")
+      setSharedLeaseBusy(null)
     },
   }
 }

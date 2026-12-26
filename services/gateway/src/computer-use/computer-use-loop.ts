@@ -12,7 +12,7 @@ export class ComputerUseLoop {
   private completionSummary?: string;
   constructor(private readonly session: ComputerUseSession, private readonly adapter: ComputerUseProviderAdapter,
     private readonly task: { prompt: string; providerId: string; model: string }, private readonly maxTurns = 100) {
-    if (!Number.isInteger(maxTurns) || maxTurns < 1 || maxTurns > 300) throw new ComputerUseError("COMPUTER_USE_CONTROL_REQUIRED");
+    if (!Number.isInteger(maxTurns) || maxTurns < 1 || maxTurns > 1000) throw new ComputerUseError("COMPUTER_USE_CONTROL_REQUIRED");
   }
   getSummary(): string | undefined { return this.completionSummary ?? this.session.snapshot().summary; }
   run(): Promise<void> { if (!this.running) this.running = this.perform(); return this.running; }

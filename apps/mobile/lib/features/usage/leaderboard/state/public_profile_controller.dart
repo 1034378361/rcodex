@@ -23,6 +23,14 @@ class LeaderboardPublicProfileController extends ChangeNotifier {
   }) {
     _invalidationSub = repository.invalidations.listen(_handleInvalidation);
     reportSettings = repository.peekUsageReport(identityKey);
+    unsupported =
+        repository.isReportMarkedUnsupported(identityKey) ||
+        repository.isBoardMarkedUnsupported(identityKey);
+    _featureVisibility = repository.resolveFeatureVisibilitySync(
+      namespaceId: namespaceId,
+      idKey: identityKey,
+      config: config,
+    );
   }
 
   final String namespaceId;
@@ -37,6 +45,8 @@ class LeaderboardPublicProfileController extends ChangeNotifier {
 
   UsageReportSettingsModel? reportSettings;
   LeaderboardBoardModel? latestBoardProbe;
+  LeaderboardFeatureVisibility _featureVisibility =
+      LeaderboardFeatureVisibility.unknown;
   bool loading = false;
   bool saving = false;
   bool unsupported = false;
@@ -47,66 +57,161 @@ class LeaderboardPublicProfileController extends ChangeNotifier {
 
   bool _disposed = false;
 
+  LeaderboardFeatureVisibility get featureVisibility => _featureVisibility;
+  bool get isFeatureOpen =>
+      _featureVisibility == LeaderboardFeatureVisibility.open;
+  bool get isFeatureHidden =>
+      _featureVisibility == LeaderboardFeatureVisibility.hidden;
+
   bool get telemetryEnabled => reportSettings?.enabled == true;
   bool get lockedByEnv => reportSettings?.lockedByEnv == true;
   bool get publicOptIn => latestBoardProbe?.me?.publicOptIn == true;
   String? get currentPublicDisplayName =>
       latestBoardProbe?.me?.identity.displayName;
 
-  /// 仅当状态已知、未被环境变量锁定、未公开且未永久关闭时在个人页展示轻引导横幅。
+  /// 仅当匿名统计已开放（enabled && !lockedByEnv）、未公开且未永久关闭时在个人页展示轻引导横幅。
   bool get shouldShowPersonalOptInBanner {
-    if (config.isDemo || !bannerProbed || bannerDismissed || unsupported) {
+    if (config.isDemo ||
+        !bannerProbed ||
+        bannerDismissed ||
+        unsupported ||
+        !isFeatureOpen) {
       return false;
     }
     final report = reportSettings;
-    if (report == null || report.lockedByEnv) return false;
-    if (!report.enabled) return true;
+    if (report == null || !report.enabled || report.lockedByEnv) return false;
     return latestBoardProbe != null && latestBoardProbe!.me?.publicOptIn != true;
   }
 
-  /// 个人页首帧后独立异步探测：绝不阻塞本地统计首屏，失败静默忽略。
-  Future<void> probeForPersonalBanner() async {
-    if (_disposed || config.isDemo) {
-      bannerProbed = true;
-      return;
+  /// 独立无条件探测功能开放态（复用 30s 缓存与单飞），严禁受 `bannerDismissed` 短路影响。
+  Future<LeaderboardFeatureVisibility> probeFeatureVisibility({
+    bool forceRefresh = false,
+  }) async {
+    if (_disposed) return _featureVisibility;
+    if (config.isDemo) {
+      _featureVisibility = LeaderboardFeatureVisibility.open;
+      return _featureVisibility;
     }
-    bannerDismissed = await repository.isOptInBannerDismissed(
+    final hint = await repository.loadFeatureOpenHint(
       namespaceId: namespaceId,
       config: config,
     );
-    if (_disposed || bannerDismissed) {
-      bannerProbed = true;
+    if (_disposed) return _featureVisibility;
+    if (_featureVisibility == LeaderboardFeatureVisibility.unknown &&
+        hint != null) {
+      _featureVisibility = hint
+          ? LeaderboardFeatureVisibility.open
+          : LeaderboardFeatureVisibility.hidden;
       _notify();
-      return;
     }
+
+    if (!forceRefresh &&
+        (repository.isReportMarkedUnsupported(identityKey) ||
+            repository.isBoardMarkedUnsupported(identityKey))) {
+      unsupported = true;
+      _featureVisibility = LeaderboardFeatureVisibility.hidden;
+      unawaited(
+        repository.saveFeatureOpenHint(
+          namespaceId: namespaceId,
+          config: config,
+          open: false,
+        ),
+      );
+      _notify();
+      return _featureVisibility;
+    }
+
     try {
       final report = await repository.fetchUsageReport(
         idKey: identityKey,
         config: config,
+        forceRefresh: forceRefresh,
       );
-      if (_disposed) return;
+      if (_disposed) return _featureVisibility;
       reportSettings = report;
-      if (!report.lockedByEnv && report.enabled) {
-        try {
-          latestBoardProbe = await repository.fetchBoard(
-            idKey: identityKey,
-            config: config,
-            period: LeaderboardPeriod.today,
-            page: 1,
-          );
-        } on GatewayApiException catch (err) {
-          if (err.statusCode == 404) unsupported = true;
-        } catch (_) {}
-      }
+      unsupported = false;
+      final open = report.enabled && !report.lockedByEnv;
+      _featureVisibility = open
+          ? LeaderboardFeatureVisibility.open
+          : LeaderboardFeatureVisibility.hidden;
+      if (!open) latestBoardProbe = null;
+      unawaited(
+        repository.saveFeatureOpenHint(
+          namespaceId: namespaceId,
+          config: config,
+          open: open,
+        ),
+      );
     } on GatewayApiException catch (err) {
-      if (err.statusCode == 404) unsupported = true;
-    } catch (_) {
-      // 探测失败不阻塞个人页，也不推断已同意。
-    } finally {
-      if (!_disposed) {
-        bannerProbed = true;
-        _notify();
+      if (_disposed) return _featureVisibility;
+      if (err.statusCode == 404) {
+        unsupported = true;
+        latestBoardProbe = null;
+        _featureVisibility = LeaderboardFeatureVisibility.hidden;
+        unawaited(
+          repository.saveFeatureOpenHint(
+            namespaceId: namespaceId,
+            config: config,
+            open: false,
+          ),
+        );
       }
+      // 503/网络波动保底不变，绝不覆写既有态与本地 hint。
+    } catch (_) {
+      // 离线/超时保底不变，绝不覆写既有态与本地 hint。
+    }
+    _notify();
+    return _featureVisibility;
+  }
+
+  /// 个人页首帧后独立异步探测：先无条件探测功能开放态，再按需探测入榜引导条，绝不阻塞本地统计首屏。
+  Future<void> probeForPersonalBanner() async {
+    if (_disposed || config.isDemo) {
+      _featureVisibility = LeaderboardFeatureVisibility.open;
+      bannerProbed = true;
+      return;
+    }
+    final visibility = await probeFeatureVisibility();
+    if (_disposed) return;
+
+    bannerDismissed = await repository.isOptInBannerDismissed(
+      namespaceId: namespaceId,
+      config: config,
+    );
+    if (_disposed ||
+        bannerDismissed ||
+        visibility != LeaderboardFeatureVisibility.open) {
+      bannerProbed = true;
+      _notify();
+      return;
+    }
+
+    final report = reportSettings;
+    if (report != null && report.enabled && !report.lockedByEnv) {
+      try {
+        latestBoardProbe = await repository.fetchBoard(
+          idKey: identityKey,
+          config: config,
+          period: LeaderboardPeriod.today,
+          page: 1,
+        );
+      } on GatewayApiException catch (err) {
+        if (!_disposed && err.statusCode == 404) {
+          unsupported = true;
+          _featureVisibility = LeaderboardFeatureVisibility.hidden;
+          unawaited(
+            repository.saveFeatureOpenHint(
+              namespaceId: namespaceId,
+              config: config,
+              open: false,
+            ),
+          );
+        }
+      } catch (_) {}
+    }
+    if (!_disposed) {
+      bannerProbed = true;
+      _notify();
     }
   }
 
@@ -360,6 +465,17 @@ class LeaderboardPublicProfileController extends ChangeNotifier {
       );
       if (_disposed) return (ok: true, errorMessage: null);
       reportSettings = updated;
+      final open = updated.enabled && !updated.lockedByEnv;
+      _featureVisibility = open
+          ? LeaderboardFeatureVisibility.open
+          : LeaderboardFeatureVisibility.hidden;
+      unawaited(
+        repository.saveFeatureOpenHint(
+          namespaceId: namespaceId,
+          config: config,
+          open: open,
+        ),
+      );
       if (!updated.enabled) {
         latestBoardProbe = null;
         partialNotice = AppText.current(
@@ -461,11 +577,41 @@ class LeaderboardPublicProfileController extends ChangeNotifier {
     if (event.kind == LeaderboardInvalidationKind.identityCleared) {
       reportSettings = null;
       latestBoardProbe = null;
+      unsupported = false;
       errorMessage = null;
       partialNotice = null;
+      _featureVisibility = repository.resolveFeatureVisibilitySync(
+        namespaceId: namespaceId,
+        idKey: identityKey,
+        config: config,
+      );
       _notify();
     } else if (event.kind == LeaderboardInvalidationKind.telemetryDisabled) {
+      reportSettings = repository.peekUsageReport(identityKey) ?? reportSettings;
       latestBoardProbe = null;
+      _featureVisibility = LeaderboardFeatureVisibility.hidden;
+      unawaited(
+        repository.saveFeatureOpenHint(
+          namespaceId: namespaceId,
+          config: config,
+          open: false,
+        ),
+      );
+      _notify();
+    } else if (event.kind == LeaderboardInvalidationKind.telemetryEnabled) {
+      reportSettings = repository.peekUsageReport(identityKey) ?? reportSettings;
+      unsupported = false;
+      final locked = reportSettings?.lockedByEnv == true;
+      _featureVisibility = locked
+          ? LeaderboardFeatureVisibility.hidden
+          : LeaderboardFeatureVisibility.open;
+      unawaited(
+        repository.saveFeatureOpenHint(
+          namespaceId: namespaceId,
+          config: config,
+          open: !locked,
+        ),
+      );
       _notify();
     }
   }

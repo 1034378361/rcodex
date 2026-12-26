@@ -43,28 +43,29 @@ void main() {
     expect(a.isLead, isTrue);
   });
 
-  test('新增成员默认可写，恢复运维权限，提升主责后保存仅一个 lead', () async {
+  test('新增成员默认可写，切换可改文件与提升主责后保存仅一个负责人且不发 role', () async {
     final c = editor();
     addTearDown(c.dispose);
     c.applySelection({'a', 'b', 'c'});
-    expect(c.members.last.role, 'dev');
+    expect(c.members.last.canWriteFiles, isTrue);
     final b = c.members[1];
     c.toggleMemberWritable(b, false);
-    expect(b.role, 'specialist');
+    expect(b.canWriteFiles, isFalse);
     c.toggleMemberWritable(b, true);
-    expect(b.role, 'ops');
+    expect(b.canWriteFiles, isTrue);
     c.promoteMemberToLead(b);
+    expect(b.isLead, isTrue);
+    expect(b.canWriteFiles, isFalse);
     c.workspaceController.clear();
     final payload = await c.submit() as Map<String, dynamic>;
     expect(payload.containsKey('workspacePath'), isTrue);
     expect(payload['workspacePath'], isNull);
     expect(payload.containsKey('worktreeMode'), isFalse);
-    expect(
-      (payload['members'] as List).cast<Map<String, dynamic>>().map(
-        (m) => m['role'],
-      ),
-      ['specialist', 'lead', 'dev'],
-    );
+    final savedMembers = (payload['members'] as List)
+        .cast<Map<String, dynamic>>();
+    expect(savedMembers.map((m) => m['isLead']), [false, true, false]);
+    expect(savedMembers.map((m) => m['canWriteFiles']), [false, false, false]);
+    expect(savedMembers.every((m) => !m.containsKey('role')), isTrue);
   });
 
   test('空名称和空成员不提交，保存失败保留草稿并允许重试', () async {

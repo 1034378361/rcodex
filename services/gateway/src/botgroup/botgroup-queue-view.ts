@@ -26,7 +26,7 @@ export function buildEffectiveLiveActivities(
       botId,
       botName: member?.name ?? botId,
       botAvatar: member?.avatar,
-      role: member?.role,
+      ...(member?.isLead ? { isLead: true } : {}),
       model: member?.model,
       stage: "chat",
       status: "queued",
@@ -79,7 +79,7 @@ export function projectQueuedGroupSessions(
   entries: Map<string, BotGroupSessionSummary>,
   activities: readonly BotGroupLiveMemberActivity[],
   bindings: Readonly<Record<string, BotGroupMemberSessionBinding>>,
-  members: ReadonlyMap<string, { handle: string; role: BotGroupSessionSummary["botRole"] }>,
+  members: ReadonlyMap<string, { handle: string; isLead?: boolean }>,
   bots: ReadonlyMap<string, { name: string; provider: BotGroupSessionSummary["provider"]; model?: string }>,
 ): void {
   for (const live of activities) {
@@ -98,12 +98,13 @@ export function projectQueuedGroupSessions(
     const pendingId = `queued:${live.botId}`;
     const member = members.get(live.botId);
     const bot = bots.get(live.botId);
+    const botIsLead = member?.isLead ?? live.isLead;
     entries.set(pendingId, {
       sessionId: pendingId,
       botId: live.botId,
       botName: bot?.name ?? member?.handle ?? live.botName,
       botHandle: member?.handle ?? live.botId,
-      botRole: member?.role ?? live.role,
+      ...(botIsLead ? { botIsLead: true } : {}),
       provider: bot?.provider,
       model: live.model ?? bot?.model,
       status: live.status === "running" ? "starting" : live.status,

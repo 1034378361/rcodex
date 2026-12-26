@@ -182,6 +182,12 @@ export async function handleBotGroupStreamRoute(input: {
         at: new Date().toISOString(),
       });
       writeSse("live", { type: "live", groupId, payload: { liveActivities: delta.liveActivities }, at: new Date().toISOString() });
+      writeSse("pause_updated", {
+        type: "pause_updated",
+        groupId,
+        payload: { pauseState: delta.group.stats.pauseState ?? null },
+        at: new Date().toISOString(),
+      });
     } catch {
       // 忽略补发异常，保持流活跃。
     }
@@ -445,6 +451,17 @@ export async function handleBotGroupRoute(
         }
         replyToAskId = body.replyToAskId.trim();
       }
+      let replyToSeq: number | undefined;
+      if (body.replyToSeq !== undefined && body.replyToSeq !== null) {
+        if (
+          typeof body.replyToSeq !== "number"
+          || !Number.isInteger(body.replyToSeq)
+          || body.replyToSeq <= 0
+        ) {
+          throw new BotGroupValidationError("replyToSeq 必须为正整数", "invalid_quote_ref", 400);
+        }
+        replyToSeq = body.replyToSeq;
+      }
       const result = await service.sendGroupMessage(groupId, {
         content: String(body.content ?? ""),
         mentions: Array.isArray(body.mentions) ? body.mentions.map(String) : undefined,
@@ -454,6 +471,8 @@ export async function handleBotGroupRoute(
         deliveryMode: body.deliveryMode === "queue" ? "queue" : "auto",
         ...(replyToAskSeq !== undefined ? { replyToAskSeq } : {}),
         ...(replyToAskId !== undefined ? { replyToAskId } : {}),
+        ...(replyToSeq !== undefined ? { replyToSeq } : {}),
+        ...(body.quote !== undefined && body.quote !== null ? { quote: body.quote } : {}),
       });
       if ("alreadyResolved" in result && result.alreadyResolved) {
         return { status: 200, body: { ok: true, ...result } };
@@ -500,6 +519,24 @@ export async function handleBotGroupRoute(
       const groupId = assertValidGroupId(decodeURIComponent(resetContextMatch[1]!));
       await service.resetGroupContext(groupId);
       return { status: 200, body: { ok: true } };
+    }
+
+    const resumeMatch = normalized.match(/^\/botgroups\/([^/]+)\/resume$/);
+    if (resumeMatch && method === "POST") {
+      const groupId = assertValidGroupId(decodeURIComponent(resumeMatch[1]!));
+      let body: Record<string, unknown> = {};
+      try {
+        body = asRecord(await request.readBody(32 * 1024));
+      } catch {
+        // 允许空请求体调用一键继续
+      }
+      const pauseId = typeof body.pauseId === "string" && body.pauseId.trim() ? body.pauseId.trim() : undefined;
+      const rawRootSeq = body.taskRootSeq;
+      const taskRootSeq = typeof rawRootSeq === "number" && Number.isSafeInteger(rawRootSeq) && rawRootSeq > 0
+        ? rawRootSeq
+        : undefined;
+      const result = await service.resumePausedGroup(groupId, { pauseId, taskRootSeq });
+      return { status: 200, body: { ok: true, ...result } };
     }
 
     const inputResolveMatch = normalized.match(/^\/botgroups\/([^/]+)\/inputs\/([^/]+)\/resolve$/);

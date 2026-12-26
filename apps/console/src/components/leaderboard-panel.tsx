@@ -1,4 +1,4 @@
-import { SettingsIcon } from "lucide-react"
+import { AwardIcon, CrosshairIcon, RefreshCwIcon, SettingsIcon } from "lucide-react"
 import { StatusDot } from "./ui/tag-meta"
 import { useI18n } from "@/lib/i18n"
 import {
@@ -6,7 +6,7 @@ import {
   RankPreview,
 } from "./leaderboard-profile-dialog"
 import { Crowns, RankPanel } from "./leaderboard-honors"
-import { numeral, leaderboardVisibility } from "@/lib/leaderboard"
+import { numeral, leaderboardVisibility, secondsLeft } from "@/lib/leaderboard"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -17,19 +17,35 @@ import {
   leaderboardApi,
   type Board,
   type LostCrownEvent,
-  type RankStatusSummary,
   type Period,
+  type RankStatusSummary,
   type Showcase,
 } from "@/lib/leaderboard-api"
 import { GatewayApiError } from "@/lib/gateway-api"
-import { secondsLeft } from "@/lib/leaderboard"
-import { formatCompactTokens as compact } from "@/lib/usage-tokens"
 import { TelemetrySettingsDialog } from "./telemetry-settings-card"
 import { onLeaderboardChange } from "@/lib/leaderboard-profile"
 import { BadgesShowcasePanel } from "./badges-showcase-panel"
-import { Developer, LeaderboardTable } from "./leaderboard-table"
+import { LeaderboardTable } from "./leaderboard-table"
 
-const periods = { today: "今日榜", week: "本周榜", all: "总榜" }
+const PERIODS: Record<Period, string> = {
+  today: "今日榜",
+  week: "本周榜",
+  all: "总榜",
+}
+
+function formatSyncAgo(iso?: string): string {
+  if (!iso) return ""
+  const ts = Date.parse(iso)
+  if (!Number.isFinite(ts)) return ""
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000))
+  if (diffSec < 60) return "刚刚同步"
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin} 分钟前同步`
+  const diffHour = Math.floor(diffMin / 60)
+  if (diffHour < 24) return `${diffHour} 小时前同步`
+  return `${Math.floor(diffHour / 24)} 天前同步`
+}
+
 function SyncButton({
   until,
   disabled,
@@ -41,6 +57,7 @@ function SyncButton({
   busy: boolean
   sync: () => void
 }) {
+  const { t } = useI18n()
   const [now, tick] = useState(() => Date.now())
   const left = secondsLeft(until, now)
   const counting = left > 0
@@ -51,12 +68,14 @@ function SyncButton({
   }, [counting])
   return (
     <Button
-      className="tabular-nums"
+      size="sm"
+      variant="secondary"
+      className="font-mono tabular-nums"
       disabled={disabled || busy || counting}
       onClick={sync}
     >
-      {busy && <Spinner data-icon="inline-start" />}
-      {counting ? left + "s" : "立即同步"}
+      {busy ? <Spinner data-icon="inline-start" /> : <RefreshCwIcon data-icon="inline-start" className="size-3.5" />}
+      {counting ? `${left}s` : t("立即同步")}
     </Button>
   )
 }
@@ -103,6 +122,7 @@ export function LeaderboardPanel({
   const [period, setPeriod] = useState<Period>("today")
   const [page, setPage] = useState(1)
   const [locate, setLocate] = useState(false)
+  const [locateTick, setLocateTick] = useState(0)
   const [collection, setCollection] = useState<Showcase>()
   const [selected, select] = useState<string | null>(null)
   const { t } = useI18n()
@@ -114,6 +134,7 @@ export function LeaderboardPanel({
   const [pinning, setPinning] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [until, setUntil] = useState(0)
+
   useEffect(
     () =>
       onLeaderboardChange(() => {
@@ -130,6 +151,7 @@ export function LeaderboardPanel({
       alive.current = false
     }
   }, [])
+
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
@@ -170,7 +192,6 @@ export function LeaderboardPanel({
     return () => controller.abort()
   }, [period, page, revision, gallery])
 
-  // 保存跨越视图切换时，待服务端确认后再读取榜单，避免旧快照覆盖展示顺序。
   function savePins(ids: string[]) {
     if (!pendingPins.current) pendingPins.current = persistPins(ids)
   }
@@ -234,48 +255,37 @@ export function LeaderboardPanel({
       if (alive.current) setSyncing(false)
     }
   }
+
   const current =
     board?.period === period && board.page === page ? board : undefined
   const me = current?.telemetryEnabled ? current.me : null
   const disabled = offline || loading || syncing || pinning
+
   function go(next: number, mine = false) {
     setLocate(mine)
+    if (mine) setLocateTick((v) => v + 1)
     setPage(next)
   }
+
   const state = current && leaderboardVisibility(current)
-  const settings = state && state !== "locked" && (
-    <>
-      {state !== "public" && (
-        <Button size="sm" disabled={disabled} onClick={() => setJoining(true)}>
-          {t(state === "disabled" ? "开启并加入公开榜" : "加入公开榜")}
-        </Button>
-      )}
-      <Button
-        disabled={disabled}
-        size={state === "private" ? "icon-sm" : "sm"}
-        variant={state === "private" ? "ghost" : "secondary"}
-        aria-label={t("公开设置")}
-        onClick={() => setProfile(true)}
-      >
-        {state === "private" ? <SettingsIcon /> : t("公开设置")}
-      </Button>
-    </>
-  )
+  const syncAgo = formatSyncAgo(current?.updatedAt)
+
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-6">
       {offline && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 text-sm text-destructive"
+          className="flex items-center justify-between gap-3 rounded-2xl bg-destructive-soft px-4 py-3 text-sm text-destructive-foreground"
         >
-          <span>暂时无法连接榜单服务</span>
-          <Button variant="secondary" onClick={() => reload((v) => v + 1)}>
-            重试
+          <span>{t("暂时无法连接榜单服务")}</span>
+          <Button size="sm" variant="secondary" onClick={() => reload((v) => v + 1)}>
+            {t("重试")}
           </Button>
         </div>
       )}
+
       {(state === "locked" || state === "disabled") && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-card px-5 py-3.5 text-sm tabular-nums">
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-card px-5 py-3.5 text-sm tabular-nums">
           {state === "locked" ? (
             <StatusDot tone="muted">{t("匿名统计已由环境变量关闭")}</StatusDot>
           ) : (
@@ -288,123 +298,149 @@ export function LeaderboardPanel({
                 )}
               </span>
               <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
-                {settings}
+                <Button size="sm" disabled={disabled} onClick={() => setJoining(true)}>
+                  {t("开启并加入公开榜")}
+                </Button>
+                <Button
+                  disabled={disabled}
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setProfile(true)}
+                >
+                  {t("展示设置")}
+                </Button>
               </div>
             </>
           )}
         </div>
       )}
+
       {!gallery && (
         <>
-          {(state === "private" || state === "public") && (
-            <div className="flex flex-wrap items-center gap-3 rounded-xl bg-card px-5 py-3.5 text-sm tabular-nums">
-              {me?.rankStatus && (
-                <RankPanel
-                  rank={me.rankStatus}
-                  received={received}
-                  visible={me.publicOptIn}
+          {/* 顶栏控制条：周期切换 + 无框等宽统计 + 操作按钮 */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <ToggleGroup
+                spacing={0}
+                className="rounded-xl bg-muted p-1"
+                value={[period]}
+                onValueChange={(v) => {
+                  if (v[0]) {
+                    setPeriod(v[0] as Period)
+                    go(1)
+                  }
+                }}
+              >
+                {Object.entries(PERIODS).map(([key, label]) => (
+                  <ToggleGroupItem
+                    className="rounded-lg text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs dark:aria-pressed:bg-accent"
+                    key={key}
+                    value={key}
+                  >
+                    {t(label)}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+
+              {current && (
+                <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                  {current.publicCount} {t("人公开")}
+                  {syncAgo ? ` · ${t(syncAgo)}` : ""}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {current?.telemetryEnabled && (
+                <SyncButton
+                  key={until}
+                  until={until}
+                  busy={syncing}
                   disabled={disabled}
-                  refresh={refresh}
+                  sync={sync}
                 />
               )}
-              {me?.publicOptIn ? (
-                <>
-                  <span>我的排名</span>
-                  <strong className="font-mono text-xl">
-                    {me.rank ? "#" + me.rank : "--"}
-                  </strong>
-                  <div className="max-w-60">
-                    <Developer user={me} top={!!me.rank && me.rank <= 3} />
-                  </div>
-                </>
-              ) : (
-                <>
-                  <span className="text-muted-foreground">未公开</span>模拟排名{" "}
-                  <strong className="font-mono text-xl">
-                    {me?.simulatedRank ? "#" + me.simulatedRank : "--"}
-                  </strong>
-                </>
-              )}
-              {me && (
-                <>
-                  <span>
-                    {periods[period]}{" "}
-                    <b className="font-mono">{compact(me.totalTokens)}</b>
-                  </span>
-                  {me.beatPercent != null && (
-                    <span>
-                      {t("超越")} <b className="font-mono">{me.beatPercent}%</b>
-                    </span>
-                  )}
-                  {me.publicOptIn && me.gapToAbove != null && (
-                    <span>距前一名 {compact(me.gapToAbove)}</span>
-                  )}
-                </>
-              )}
-              <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
-                {me?.publicOptIn && me.rank && me.rank <= 100 && (
-                  <Button
-                    variant="ghost"
-                    disabled={disabled}
-                    onClick={() => go(Math.ceil(me.rank! / 20), true)}
-                  >
-                    定位我
-                  </Button>
-                )}
-                {settings}
-              </div>
-            </div>
-          )}
-          <Crowns items={current?.crowns ?? []} />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <ToggleGroup
-              spacing={0}
-              className="rounded-lg bg-muted p-1"
-              value={[period]}
-              onValueChange={(v) => {
-                if (v[0]) {
-                  setPeriod(v[0] as Period)
-                  go(1)
-                }
-              }}
-            >
-              {Object.entries(periods).map(([key, label]) => (
-                <ToggleGroupItem
-                  className="text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
-                  key={key}
-                  value={key}
+              {me?.publicOptIn && me.rank && me.rank <= 100 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={disabled}
+                  onClick={() => go(Math.ceil(me.rank! / 20), true)}
                 >
-                  {label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-            {current?.telemetryEnabled && (
-              <SyncButton
-                key={until}
-                until={until}
-                busy={syncing}
-                disabled={disabled}
-                sync={sync}
-              />
-            )}
+                  <CrosshairIcon data-icon="inline-start" className="size-3.5" />
+                  {t("定位到我")}
+                </Button>
+              )}
+              {current?.telemetryEnabled && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={disabled}
+                  onClick={openGallery}
+                >
+                  <AwardIcon data-icon="inline-start" className="size-3.5" />
+                  {t("成就陈列馆")}
+                </Button>
+              )}
+              {state && state !== "locked" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={disabled}
+                  onClick={() => setProfile(true)}
+                >
+                  <SettingsIcon data-icon="inline-start" className="size-3.5" />
+                  {t("展示设置")}
+                </Button>
+              )}
+            </div>
           </div>
+
+          {/* 区块 1 · 个人荣耀 Hero 卡 */}
+          {(state === "private" || state === "public") && me?.rankStatus && (
+            <RankPanel
+              rank={me.rankStatus}
+              me={me}
+              period={period}
+              received={received}
+              visible={me.publicOptIn}
+              disabled={disabled}
+              refresh={refresh}
+              onJoinPublic={() => setJoining(true)}
+            />
+          )}
+
+          {/* 区块 2 · 全服流动王冠区 */}
+          <Crowns items={current?.crowns ?? []} />
+
+          {/* 区块 3 + 4 · Top 席位焦点区与主榜列表区 */}
           {current && (
-            <LeaderboardTable board={current} go={go} locate={locate} />
+            <LeaderboardTable
+              board={current}
+              go={go}
+              locate={locate}
+              locateTick={locateTick}
+            />
           )}
         </>
       )}
+
       {loading && (!current || (gallery && !collection)) && (
         <div
           role="status"
           className={
-            gallery ? "grid grid-cols-2 gap-3 sm:grid-cols-3" : "grid gap-2"
+            gallery ? "grid grid-cols-2 gap-3 sm:grid-cols-3" : "grid gap-3"
           }
         >
           {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={i} className={gallery ? "h-44" : "h-12"} />
+            <Skeleton key={i} className={gallery ? "h-44 rounded-2xl" : "h-16 rounded-2xl"} />
           ))}
         </div>
       )}
+
       {gallery && current?.telemetryEnabled && collection && (
         <BadgesShowcasePanel
           data={collection}
@@ -414,6 +450,7 @@ export function LeaderboardPanel({
           update={savePins}
         />
       )}
+
       {joining && (state === "private" || state === "disabled") && (
         <LeaderboardProfileDialog
           editing={false}

@@ -22,14 +22,6 @@ const MAX_TRACKED_LIVE_SCROLL_KEYS = 32;
 const LIVE_TRACE_POLL_MS = 2500;
 const MAX_CACHED_LIVE_TRACES = 16;
 
-const ROLE_LABELS = {
-  lead: "Lead",
-  dev: "开发",
-  ops: "运维",
-  reviewer: "评审",
-  specialist: "专家",
-};
-
 const STAGE_META = {
   discussing: { label: "方案讨论中", tone: "primary", step: 0 },
   awaiting_spec_approval: { label: "待冻结方案", tone: "warn", step: 1 },
@@ -495,15 +487,18 @@ export function createConsoleBotGroupsController({
     const q = String(query ?? "").trim().toLowerCase();
     const members = (group.members || [])
       .filter((m) => m.available)
-      .map((m) => ({
-        handle: m.handle,
-        name: m.name || m.handle,
-        roleLabel: ROLE_LABELS[m.role] || m.role,
-        model: m.model || m.provider || "",
-        avatar: m.avatar,
-        seed: m.botId,
-        searchText: `${m.handle} ${m.name || ""} ${m.role} ${ROLE_LABELS[m.role] || ""} ${m.model || ""}`.toLowerCase(),
-      }));
+      .map((m) => {
+        const permLabel = [m.isLead ? "负责人" : "", m.canWriteFiles ? "可改文件" : ""].filter(Boolean).join(" · ");
+        return {
+          handle: m.handle,
+          name: m.name || m.handle,
+          roleLabel: permLabel,
+          model: m.model || m.provider || "",
+          avatar: m.avatar,
+          seed: m.botId,
+          searchText: `${m.handle} ${m.name || ""} ${permLabel} ${m.model || ""}`.toLowerCase(),
+        };
+      });
 
     if (members.length > 1) {
       members.push({
@@ -1012,8 +1007,8 @@ export function createConsoleBotGroupsController({
         ? `<div class="botgroup-msg-avatar">${renderAvatarHtml(msg.senderAvatar, msg.senderBotId || msg.senderName, 30, { preferStatic: true })}</div>`
         : `<div class="botgroup-msg-avatar">${escapeHtml((msg.senderName || "B").slice(0, 1))}</div>`;
 
-    const rolePill = msg.senderRole
-      ? `<span class="botgroup-pill tone-primary">${escapeHtml(ROLE_LABELS[msg.senderRole] || msg.senderRole)}</span>`
+    const rolePill = msg.senderIsLead
+      ? `<span class="botgroup-pill tone-primary">负责人</span>`
       : "";
     const wfPill = msg.workflowTag
       ? `<span class="botgroup-pill">#${escapeHtml(msg.workflowTag)}</span>`
@@ -1111,7 +1106,8 @@ export function createConsoleBotGroupsController({
       const memberRows = state.allBots.map((bot) => {
         const bound = memberMap.get(bot.id);
         const checked = bound ? "checked" : "";
-        const role = bound?.role || "specialist";
+        const isLead = bound?.isLead === true;
+        const canWriteFiles = bound?.canWriteFiles === true;
         const handle = bound?.handle || bot.id;
         const focus = bound?.focus || bot.description || "";
         const avatarHtml = bot.avatar
@@ -1125,9 +1121,8 @@ export function createConsoleBotGroupsController({
               <strong>${escapeHtml(bot.name)}</strong>
               <div class="botgroup-list-sub">${escapeHtml(bot.model || bot.provider || "")}</div>
             </div>
-            <select class="bg-member-role" aria-label="成员角色">
-              ${Object.entries(ROLE_LABELS).map(([k, v]) => `<option value="${k}" ${role === k ? "selected" : ""}>${v}</option>`).join("")}
-            </select>
+            <label class="botgroup-check-row"><input type="radio" name="bgLeadBotId" class="bg-member-lead" value="${escapeHtml(bot.id)}" ${isLead ? "checked" : ""}><span>负责人</span></label>
+            <label class="botgroup-check-row"><input type="checkbox" class="bg-member-write" ${canWriteFiles ? "checked" : ""} ${isLead ? "disabled" : ""}><span>可改文件</span></label>
             <input type="text" class="bg-member-focus" value="${escapeHtml(focus)}" maxlength="300" placeholder="填写该成员的职能与专长（如：负责前端交互与样式、负责后端接口与数据库）" aria-label="成员职能与专长">
           </div>
         `;
@@ -1234,7 +1229,7 @@ export function createConsoleBotGroupsController({
 
     if (modal.type === "start_workflow") {
       const group = currentGroup();
-      const devs = (group?.members || []).filter((m) => m.role === "dev" && m.available);
+      const devs = (group?.members || []).filter((m) => m.canWriteFiles && m.available);
       const showDevSelect = devs.length > 1;
       const singleDevId = devs.length === 1 ? devs[0].botId : "";
       return `
@@ -1437,9 +1432,10 @@ export function createConsoleBotGroupsController({
         </div>
       `;
 
-      const memberAvatars = (group.members || []).slice(0, 6).map((m) => (
-        `<span class="botgroup-avatar-chip" title="${escapeHtml(`${m.name} (${ROLE_LABELS[m.role] || m.role})${m.focus ? ` · ${m.focus}` : ""}${m.model ? ` · ${m.model}` : ""}`)}">${renderAvatarHtml(m.avatar, m.botId, 24)}</span>`
-      )).join("");
+      const memberAvatars = (group.members || []).slice(0, 6).map((m) => {
+        const badges = [m.isLead ? "负责人" : "", m.canWriteFiles ? "可改文件" : ""].filter(Boolean).join(" · ");
+        return `<span class="botgroup-avatar-chip" title="${escapeHtml(`${m.name}${badges ? ` (${badges})` : ""}${m.focus ? ` · ${m.focus}` : ""}${m.model ? ` · ${m.model}` : ""}`)}">${renderAvatarHtml(m.avatar, m.botId, 24)}</span>`;
+      }).join("");
 
       const isBusy = state.liveActivities.length > 0;
       const showInterrupt = isBusy && !state.draft.trim();
@@ -2071,9 +2067,12 @@ export function createConsoleBotGroupsController({
           const check = row.querySelector(".bg-member-check");
           if (!check?.checked) continue;
           const focusInput = row.querySelector(".bg-member-focus");
+          const isLead = Boolean(row.querySelector(".bg-member-lead")?.checked);
+          const canWriteFiles = !isLead && Boolean(row.querySelector(".bg-member-write")?.checked);
           members.push({
             botId: check.value,
-            role: row.querySelector(".bg-member-role")?.value || "specialist",
+            isLead,
+            canWriteFiles,
             handle: row.dataset.botHandle || check.value,
             focus: String(focusInput?.value ?? row.dataset.botFocus ?? "").trim(),
           });

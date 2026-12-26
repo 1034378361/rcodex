@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:rcodex_protocol/models/leaderboard_honors.dart';
 
 import '../../../di/app_scope.dart';
+import '../../usage/leaderboard/data/leaderboard_repository.dart';
 import '../../../l10n/app_text.dart';
 import '../../../models/approval_request.dart';
 import '../../../models/auth_config.dart';
@@ -245,6 +247,8 @@ class SessionsShellController extends ChangeNotifier {
     unawaited(_dependencies.accountProfile.ensureLoaded(input.config));
     _bindWidgetSnapshotSource();
     home.loadSessions();
+    // 切入空间时同步拉取智能体权威活跃态快照（含 runningChatCount/activeTasks），避免切空间再切回后丢失「执行任务中」。
+    unawaited(catalog.loadBots());
     // 非首屏的抽屉/新建面板数据（用量、小助手、研发群、目录、协议能力）延后到打开对应入口时懒加载，降低开屏突发流量。
     if (!input.config.isDemo) {
       // 匿名使用统计：每天最多交给 Gateway 一次，失败静默。
@@ -347,6 +351,7 @@ class SessionsShellController extends ChangeNotifier {
     unawaited(_dependencies.accountProfile.ensureLoaded(input.config));
     _bindWidgetSnapshotSource();
     home.loadSessions();
+    unawaited(catalog.loadBots());
     if (!input.config.isDemo) {
       // 匿名使用统计：每天最多交给 Gateway 一次，失败静默。
       unawaited(_dependencies.usageReport.reportIfDue(input.config));
@@ -376,6 +381,11 @@ class SessionsShellController extends ChangeNotifier {
   SessionsDrawerCatalogController _createCatalog() {
     final namespaceId = input.namespaceId;
     final config = input.config;
+    final leaderboardRepo = _dependencies.leaderboardRepository;
+    final leaderboardIdKey = LeaderboardRepository.identityKey(
+      namespaceId: namespaceId,
+      config: config,
+    );
     return SessionsDrawerCatalogController(
       namespaceId: namespaceId,
       fetchBots: () => gatewayApi.fetchTaskBots(config),
@@ -388,6 +398,48 @@ class SessionsShellController extends ChangeNotifier {
         TokenUsagePeriod.today,
         forceRefresh: force,
       ),
+      leaderboardIdentityKey: leaderboardIdKey,
+      resolveLeaderboardVisibilitySync: () =>
+          leaderboardRepo.resolveFeatureVisibilitySync(
+            namespaceId: namespaceId,
+            idKey: leaderboardIdKey,
+            config: config,
+          ),
+      loadLeaderboardFeatureOpenHint: () => leaderboardRepo.loadFeatureOpenHint(
+        namespaceId: namespaceId,
+        config: config,
+      ),
+      saveLeaderboardFeatureOpenHint: (open) =>
+          leaderboardRepo.saveFeatureOpenHint(
+            namespaceId: namespaceId,
+            config: config,
+            open: open,
+          ),
+      peekUsageReport: () => leaderboardRepo.peekUsageReport(leaderboardIdKey),
+      fetchUsageReport: ({bool forceRefresh = false}) =>
+          leaderboardRepo.fetchUsageReport(
+            idKey: leaderboardIdKey,
+            config: config,
+            forceRefresh: forceRefresh,
+          ),
+      isUsageReportUnsupported: () =>
+          leaderboardRepo.isReportMarkedUnsupported(leaderboardIdKey),
+      peekLeaderboardToday: () => leaderboardRepo.peekBoard(
+        idKey: leaderboardIdKey,
+        period: LeaderboardPeriod.today,
+        page: 1,
+      ),
+      fetchLeaderboardToday: ({bool forceRefresh = false}) =>
+          leaderboardRepo.fetchBoard(
+            idKey: leaderboardIdKey,
+            config: config,
+            period: LeaderboardPeriod.today,
+            page: 1,
+            forceRefresh: forceRefresh,
+          ),
+      isLeaderboardUnsupported: () =>
+          leaderboardRepo.isBoardMarkedUnsupported(leaderboardIdKey),
+      leaderboardInvalidations: leaderboardRepo.invalidations,
       pinRevision: () => _view.pinRevision,
       syncPins: (bots, revision) => _view.syncPins(bots, revision),
       onBots: (items) => home.botsUpdated(items),

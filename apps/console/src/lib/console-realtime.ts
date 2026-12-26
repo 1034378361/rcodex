@@ -228,6 +228,14 @@ class ConsoleRealtimeClient {
     }
   }
 
+  /** 切换远程节点/工作空间时断开旧连接；若仍有活跃订阅者则立即重建新节点实时订阅。 */
+  reconnectForNodeSwitch(): void {
+    this.disconnect()
+    if (this.messageListeners.size > 0) {
+      this.ensureConnected()
+    }
+  }
+
   /** 登出、401 或令牌变更时强制断开连接并清空待分发状态。 */
   disconnect(): void {
     this.intentionalClose = true
@@ -721,4 +729,4 @@ function parseComputerUseUpdatedPayload(
 }
 
 export const consoleRealtime = new ConsoleRealtimeClient()
-subscribeRemoteNodeSelection(() => consoleRealtime.disconnect())
+subscribeRemoteNodeSelection(() => consoleRealtime.reconnectForNodeSwitch())

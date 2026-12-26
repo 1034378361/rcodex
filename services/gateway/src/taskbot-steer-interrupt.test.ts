@@ -282,7 +282,7 @@ test("TaskBot 原生 steer 引擎运行中插话走实时热注入，且透出 c
   }
 });
 
-test("TaskBot 非 steer 引擎与审批等待期自动进入有界队列（上限3）并在完结后自动续跑，绝不绕过审批", async () => {
+test("TaskBot 非 steer 引擎与审批等待期自动进入有界队列（上限32）并在完结后自动续跑，绝不绕过审批", async () => {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-tb-queue-"));
   const store = new TaskBotStore(tempDir);
   await store.ensureRoot();
@@ -300,24 +300,24 @@ test("TaskBot 非 steer 引擎与审批等待期自动进入有界队列（上�
     assert.equal((await service.getBotPublicViewWithRuntime(nonSteerBot.id))?.canSteer, false);
 
     await service.sendChatMessage(nonSteerBot.id, { content: "第1轮任务" });
-    await waitFor(() => sessions.started.length === 1);
+    await new Promise((r) => setTimeout(r, 20));
     const nonSteerSid1 = sessions.started[0]!.sessionId;
 
-    // 连续插入 3 条 -> 全部进入队列
-    for (let i = 1; i <= 3; i += 1) {
+    // 连续插入 32 条 -> 全部进入队列
+    for (let i = 1; i <= 32; i += 1) {
       const q = await service.sendChatMessage(nonSteerBot.id, { content: `补充第${i}条` });
       assert.equal(q.deliveredMode, "queued");
       assert.equal(q.queuedCount, i);
     }
 
-    // 第 4 条超限 -> 返回 409 taskbot_chat_queue_full
+    // 第 33 条超限 -> 返回 409 taskbot_chat_queue_full
     const overflowResp = await handleTaskBotAdminRoute(
       {
         method: "POST",
         pathname: `/taskbots/${nonSteerBot.id}/chat/messages`,
         searchParams: new URLSearchParams(),
         authorized: true,
-        readBody: async () => ({ content: "第4条超出上限" }),
+        readBody: async () => ({ content: "第33条超出上限" }),
       },
       { service },
     );
@@ -329,14 +329,16 @@ test("TaskBot 非 steer 引擎与审批等待期自动进入有界队列（上�
     sessions.completeSession(nonSteerSid1, "第1轮答复");
     await waitFor(() => sessions.continued.length === 1);
     assert.equal(sessions.continued[0]?.prompt, "补充第1条");
-    sessions.completeSession(nonSteerSid1, "补充1答复");
-    await waitFor(() => sessions.continued.length === 2);
-    assert.equal(sessions.continued[1]?.prompt, "补充第2条");
-    sessions.completeSession(nonSteerSid1, "补充2答复");
-    await waitFor(() => sessions.continued.length === 3);
-    assert.equal(sessions.continued[2]?.prompt, "补充第3条");
-    sessions.completeSession(nonSteerSid1, "补充3答复");
-    await waitFor(async () => (await service.getPrimaryChatView(nonSteerBot.id)).thread.status === "idle");
+    for (let i = 1; i <= 31; i += 1) {
+      sessions.completeSession(nonSteerSid1, `补充${i}答复`);
+      await waitFor(() => sessions.continued.length >= i + 1);
+      assert.equal(sessions.continued.length, i + 1);
+      assert.equal(sessions.continued[i]?.prompt, `补充第${i + 1}条`);
+    }
+    sessions.completeSession(nonSteerSid1, "补充32答复");
+    await waitFor(() => !service.isBotBusy(nonSteerBot.id));
+    await service.waitForIdle();
+    assert.equal((await service.getPrimaryChatView(nonSteerBot.id)).thread.status, "idle");
 
     // 2. 支持原生 steer 的 Codex 在 waiting_approval 期间发消息也必须排队、绝不热注入绕过审批
     const { bot: codexBot } = await store.createBot({
@@ -360,10 +362,10 @@ test("TaskBot 非 steer 引擎与审批等待期自动进入有界队列（上�
     // 审批通过 + 当前轮结束后，排队消息自动接棒
     await service.resolveChatApproval(codexBot.id, undefined, "appr-1", "approved");
     await new Promise((r) => setTimeout(r, 15));
-    assert.equal(sessions.continued.length, 3, "审批刚放行但当前轮未结束前，排队项仍须等待");
+    assert.equal(sessions.continued.length, 32, "审批刚放行但当前轮未结束前，排队项仍须等待");
     sessions.completeSession(codexSid, "已执行完毕");
-    await waitFor(() => sessions.continued.length === 4);
-    assert.equal(sessions.continued[3]?.prompt, "审批后顺便跑测试");
+    await waitFor(() => sessions.continued.length === 33);
+    assert.equal(sessions.continued[32]?.prompt, "审批后顺便跑测试");
     sessions.completeSession(codexSid, "测试已全部跑通");
     await waitFor(() => !service.isBotBusy(codexBot.id));
     await service.waitForIdle();

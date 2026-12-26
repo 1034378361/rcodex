@@ -7,8 +7,12 @@ import { installDownloadFailureHandler } from "../src/downloads.js";
 test("下载成功不提示，失败或取消只返回非敏感信息", async () => {
   const session = new EventEmitter();
   const messages = [];
+  const states = [];
   installDownloadFailureHandler(session, {
-    notifyFailure: async (message) => messages.push(message),
+    notifyFailure: async (message, meta) => {
+      messages.push(message);
+      states.push(meta?.state);
+    },
   });
 
   const completed = new EventEmitter();
@@ -26,6 +30,7 @@ test("下载成功不提示，失败或取消只返回非敏感信息", async ()
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.deepEqual(messages, ["下载失败，请重试。", "下载已取消。"]);
+  assert.deepEqual(states, ["interrupted", "cancelled"]);
   assert.equal(messages.join(" ").includes("gateway.example.com"), false);
   assert.equal(messages.join(" ").includes("secret"), false);
 });

@@ -21,6 +21,7 @@ import {
 import {
   RightSideDrawerDiscardBanner,
   RightSideDrawerShell,
+  useRightSideDrawerWidth,
 } from "@/components/right-side-drawer-shell"
 import { WorkspacePathField } from "@/components/session-extras"
 import { TaskBotTagChipsEditor } from "@/components/taskbot-tag-popover"
@@ -680,6 +681,12 @@ export function TaskBotCreateDrawer({
   )
   const isBrowserOffline = typeof navigator !== "undefined" && navigator.onLine === false
 
+  const drawerResize = useRightSideDrawerWidth("rcodex.drawerWidth.taskbotCreate", {
+    defaultWidth: 400,
+    minWidth: 340,
+    maxWidth: 640,
+  })
+
   return (
     <RightSideDrawerShell
       open={open}
@@ -688,6 +695,9 @@ export function TaskBotCreateDrawer({
       closeAriaLabel="关闭新建智能体"
       closeTitle="收起 (Esc)"
       title="新建智能体"
+      drawerStyle={drawerResize.drawerStyle}
+      innerWidthClassName={drawerResize.innerWidthClassName}
+      resizable={drawerResize.resizable}
       onRequestClose={handleShellRequestClose}
     >
       <form onSubmit={handleFormSubmit} className="flex min-h-0 flex-1 flex-col">

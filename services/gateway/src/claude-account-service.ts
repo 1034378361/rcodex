@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { buildClaudeCodeProcessEnv } from "./claude-code-config-service.js";
 import type { ClaudeCodeRuntimeConfig } from "./claude-code-config.js";
+import { discoverLocalCli } from "./cli-discovery.js";
 import { spawnPlatformCommand } from "./platform-command.js";
 
 const LOGIN_TTL_MS = 10 * 60_000;
@@ -96,13 +97,17 @@ interface LoginSession {
  * 找不到时退回 PATH 上的 `claude`，两者共用 CLAUDE_CONFIG_DIR 下的登录态。
  */
 export function resolveClaudeAccountExecutable(command: string, sdkEntryPath?: string): string {
-  if (command !== "claude" || !sdkEntryPath) return command;
-  const scopeDir = path.dirname(path.dirname(sdkEntryPath));
-  const base = `claude-agent-sdk-${process.platform}-${process.arch}`;
-  const header = (process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header;
-  const names = process.platform === "linux" && !header?.glibcVersionRuntime ? [`${base}-musl`, base] : [base];
-  const binary = process.platform === "win32" ? "claude.exe" : "claude";
-  return names.map((name) => path.join(scopeDir, name, binary)).find((file) => fs.existsSync(file)) ?? command;
+  if (command !== "claude") return command;
+  if (sdkEntryPath) {
+    const scopeDir = path.dirname(path.dirname(sdkEntryPath));
+    const base = `claude-agent-sdk-${process.platform}-${process.arch}`;
+    const header = (process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header;
+    const names = process.platform === "linux" && !header?.glibcVersionRuntime ? [`${base}-musl`, base] : [base];
+    const binary = process.platform === "win32" ? "claude.exe" : "claude";
+    const bundled = names.map((name) => path.join(scopeDir, name, binary)).find((file) => fs.existsSync(file));
+    if (bundled) return bundled;
+  }
+  return discoverLocalCli("claude-code").executable ?? command;
 }
 
 /** 从 CLI 输出取授权链接；链接后出现空白才算完整，避免截取到半条。 */

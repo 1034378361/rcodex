@@ -106,9 +106,13 @@ test("仅放宽纯单个 @成员 行内反引号，严禁误伤普通代码片�
   assert.match(mentionUiSource, /findMentionMatchesInText/)
   assert.match(botGroupsViewSource, /mentionMatcher=\{activeGroupMentionMatcher\}/)
 
+  const mentionPillSource = fs.readFileSync(
+    path.join(CONSOLE_ROOT, "src/components/botgroup-member-mention-pill.tsx"),
+    "utf8"
+  )
   // 行内胶囊高度严控 19px 且居中偏移，不撑高正文行高
-  assert.match(mentionUiSource, /h-\[19px\][\s\S]*align-\[-0\.2em\]/)
-  assert.match(mentionUiSource, /size-3\.5 rounded-\[3px\]/)
+  assert.match(mentionPillSource, /h-\[19px\][\s\S]*align-\[-0\.2em\]/)
+  assert.match(mentionPillSource, /size-3\.5 rounded-\[3px\]/)
 })
 
 test("输入栏 @ 触发支持字符前与句中光标插入，候选列表支持键盘滚动跟随，执行流水显示时间与完成标记", () => {

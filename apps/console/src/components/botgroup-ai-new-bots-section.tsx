@@ -120,8 +120,8 @@ export function BotGroupAiNewBotsSection({
       <div className="flex flex-col gap-2">
         {pendingNewBots.map((item) => {
           const isExpanded = expandedId === item.tempId
-          const isLead = item.role === "lead"
-          const isWritable = item.role === "dev" || item.role === "ops"
+          const isLead = item.isLead
+          const isWritable = !item.isLead && item.canWriteFiles
           const effectiveModel = item.modelOverride ?? defaultModel
           const hasOverride = Boolean(
             item.modelOverride && (item.modelOverride.provider || item.modelOverride.model)

@@ -24,6 +24,8 @@ import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 import { PluginExternalOriginConfirmDialog } from "@/components/plugins/plugin-confirm-dialogs"
+import { CustomPetCharacterManager } from "@/components/plugins/custom-pet-character-manager"
+import { notifyDesktopPetRefresh } from "@/lib/custom-pets-api"
 import { GatewayApiError } from "@/lib/gateway-api"
 import {
   DISPLAY_MODE_LABELS,
@@ -279,6 +281,9 @@ export function PluginSettingsDialog({
         hasUiSlots ? cleanedOverrides : undefined
       )
       notifyUserPluginsChanged()
+      if (plugin.id === "rcodex.cowgirl-pet") {
+        notifyDesktopPetRefresh()
+      }
       if (!enableAfterSave) {
         toast.add({
           title: plugin.enabled ? "设置已保存并立即生效" : "插件设置已保存",
@@ -323,6 +328,9 @@ export function PluginSettingsDialog({
         hasUiSlots ? pendingOriginConfirm.uiOverrides : undefined
       )
       notifyUserPluginsChanged()
+      if (plugin.id === "rcodex.cowgirl-pet") {
+        notifyDesktopPetRefresh()
+      }
       setPendingOriginConfirm(null)
       if (!enableAfterSave) {
         toast.add({
@@ -668,11 +676,33 @@ export function PluginSettingsDialog({
               }
 
               if (field.type === "enum") {
-                const options = normalizePluginSettingOptions(field.options)
+                const petWidget =
+                  field.key === "character" && plugin?.id === "rcodex.cowgirl-pet"
+                    ? plugin.contributes?.widgets?.find((widget) => widget.kind === "pet")
+                    : undefined
                 const currentVal =
                   typeof draft.values[field.key] === "string"
                     ? (draft.values[field.key] as string)
                     : ""
+                if (petWidget) {
+                  return (
+                    <Field key={field.key}>
+                      <CustomPetCharacterManager
+                        widget={petWidget}
+                        value={currentVal || "classic"}
+                        disabled={saving}
+                        onChange={(next) => setFieldValue(field.key, next)}
+                      />
+                      <FieldError>{errors[field.key]}</FieldError>
+                    </Field>
+                  )
+                }
+                const characters = field.key === "character"
+                  ? plugin?.contributes?.widgets?.find((widget) => widget.characters)?.characters
+                  : undefined
+                const options = normalizePluginSettingOptions(field.options).map((option) => ({
+                  ...option, label: characters?.[option.value]?.label ?? option.label,
+                }))
                 return (
                   <Field key={field.key}>
                     <FieldLabel htmlFor={fieldId}>

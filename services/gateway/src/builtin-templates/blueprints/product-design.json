@@ -3,7 +3,11 @@
   "name": "产品设计与体验工作室",
   "description": "从想法直达高保真前端体验：产品需求收敛、UX 流程与 UI 视觉规范并行出稿、品牌图形配合及前端还原。",
   "category": "product-design",
-  "tags": ["产品设计", "UX/UI", "高保真还原"],
+  "tags": [
+    "产品设计",
+    "UX/UI",
+    "高保真还原"
+  ],
   "requiresWorkspace": true,
   "defaultWorktreeMode": "isolated",
   "orchestration": {
@@ -15,31 +19,36 @@
     {
       "memberKey": "pm",
       "roleTemplateId": "builtin-role-pm",
-      "role": "lead",
+      "isLead": true,
+      "canWriteFiles": false,
       "handle": "pm"
     },
     {
       "memberKey": "ux",
       "roleTemplateId": "builtin-role-ux",
-      "role": "specialist",
+      "isLead": false,
+      "canWriteFiles": false,
       "handle": "ux"
     },
     {
       "memberKey": "ui",
       "roleTemplateId": "builtin-role-ui",
-      "role": "specialist",
+      "isLead": false,
+      "canWriteFiles": false,
       "handle": "ui"
     },
     {
       "memberKey": "brand",
       "roleTemplateId": "builtin-role-brand",
-      "role": "specialist",
+      "isLead": false,
+      "canWriteFiles": false,
       "handle": "brand"
     },
     {
       "memberKey": "frontend",
       "roleTemplateId": "builtin-role-frontend",
-      "role": "dev",
+      "isLead": false,
+      "canWriteFiles": true,
       "handle": "frontend"
     }
   ]

@@ -385,6 +385,7 @@ extension TaskBotsGatewayApi on GatewayApi {
     String botId, {
     required String content,
     List<SessionAttachmentModel> attachments = const [],
+    MessageQuoteRef? quote,
     String? provider,
     String? providerConfigId,
     String? model,
@@ -401,6 +402,7 @@ extension TaskBotsGatewayApi on GatewayApi {
           'attachments': attachments
               .map((item) => item.toJson())
               .toList(growable: false),
+        if (quote != null) 'quote': quote.toJson(),
         if (provider != null && provider.trim().isNotEmpty)
           'provider': provider.trim(),
         if (providerConfigId != null)
@@ -872,6 +874,12 @@ extension TaskBotsGatewayApi on GatewayApi {
       }
     }
 
+    final normalizedEffort = reasoningEffort?.trim().toLowerCase() ?? '';
+    final timeout = const {'high', 'xhigh', 'ultra', 'max'}
+            .contains(normalizedEffort)
+        ? const Duration(seconds: 195)
+        : const Duration(seconds: 135);
+
     cancellation?.addListener(onCancelled);
     try {
       final requestFuture = _withResolvedConfig(
@@ -893,7 +901,7 @@ extension TaskBotsGatewayApi on GatewayApi {
           }),
         ),
         retryPrimaryOnFailure: false,
-        timeout: const Duration(seconds: 60),
+        timeout: timeout,
       );
       final response = await Future.any<http.Response>([
         requestFuture,

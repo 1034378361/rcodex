@@ -3,6 +3,7 @@ import { TaskBotValidationError } from "../taskbot-types.js";
 import type { TemplateApplyService } from "./template-apply-service.js";
 import {
   parseOptionalCategoryFilter,
+  parseTemplateDomainFilter,
   parseTemplateSourceFilter,
   type TemplateStore,
 } from "./template-store.js";
@@ -107,7 +108,9 @@ export async function handleTemplateLibraryRoute(
       if (method === "GET") {
         const result = await deps.store.listRoles({
           source: parseTemplateSourceFilter(searchParams.get("source")),
+          domain: parseTemplateDomainFilter(searchParams.get("domain")),
           category: parseOptionalCategoryFilter(searchParams.get("category")),
+          includeAll: searchParams.get("includeAll") === "1",
           q: searchParams.get("q") ?? undefined,
         });
         return { status: 200, body: { ok: true, ...result } };
@@ -154,7 +157,9 @@ export async function handleTemplateLibraryRoute(
       if (method === "GET") {
         const result = await deps.store.listBlueprints({
           source: parseTemplateSourceFilter(searchParams.get("source")),
+          domain: parseTemplateDomainFilter(searchParams.get("domain")),
           category: parseOptionalCategoryFilter(searchParams.get("category")),
+          includeAll: searchParams.get("includeAll") === "1",
           q: searchParams.get("q") ?? undefined,
         });
         return { status: 200, body: { ok: true, ...result } };

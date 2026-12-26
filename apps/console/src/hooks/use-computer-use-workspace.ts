@@ -136,9 +136,22 @@ export function useComputerUseWorkspace({
   >(null)
   const directTakeoverSeqRef = React.useRef(0)
 
-  // 按 sessionId 记录用户手动收起静音与首次自动展开标记；全新 sessionId 自动重置。
+  // 按 sessionId 记录用户手动收起静音、首次自动展开及已失效被后端回收的旧任务标记。
   const userCollapsedIdsRef = React.useRef<Set<string>>(new Set())
   const autoExpandedIdsRef = React.useRef<Set<string>>(new Set())
+  const [staleSessionIds, setStaleSessionIds] = React.useState<Set<string>>(
+    () => new Set()
+  )
+  const staleSessionIdsRef = React.useRef<Set<string>>(staleSessionIds)
+  const liveSnapshotRef = React.useRef<ComputerUseSession | null>(liveSnapshot)
+  const sessionEpochRef = React.useRef(0)
+  const launchRef = React.useRef<ReturnType<typeof useComputerUseLaunch> | null>(
+    null
+  )
+  React.useLayoutEffect(() => {
+    staleSessionIdsRef.current = staleSessionIds
+    liveSnapshotRef.current = liveSnapshot
+  })
 
   const maybeAutoExpand = React.useCallback((snap: ComputerUseSession) => {
     if (!activeRef.current || !canAutoExpandRef.current) return
@@ -162,7 +175,10 @@ export function useComputerUseWorkspace({
       : "none"
 
   React.useEffect(() => {
+    sessionEpochRef.current += 1
+    setStaleSessionIds(new Set())
     setLiveSnapshot(initialSnapshot ?? null)
+    liveSnapshotRef.current = initialSnapshot ?? null
     setUnreadFailed(initialSnapshot?.status === "failed" && !openRef.current)
     pendingApprovalRejectRef.current?.(new Error("当前会话未激活"))
     pendingApprovalRejectRef.current = null
@@ -174,6 +190,7 @@ export function useComputerUseWorkspace({
 
   React.useEffect(() => {
     if (!initialSnapshot) return
+    if (staleSessionIdsRef.current.has(initialSnapshot.sessionId)) return
     setLiveSnapshot((prev) => {
       if (!prev || prev.sessionId === initialSnapshot.sessionId) {
         return initialSnapshot
@@ -188,10 +205,37 @@ export function useComputerUseWorkspace({
     }
   }, [open, liveSnapshot?.status])
 
+  const markSessionStale = React.useCallback((staleId?: string | null) => {
+    if (staleId) {
+      setStaleSessionIds((prev) => {
+        if (prev.has(staleId)) return prev
+        const next = new Set(prev)
+        recordBoundedSessionId(next, staleId)
+        return next
+      })
+    }
+    const currentSnap = liveSnapshotRef.current
+    const currentLaunchId = launchRef.current?.sessionId
+    // 仅当失效 ID 仍匹配当前绑定（或未指定 ID）时才清空活跃快照与 launch，防止迟到 404 误清已切出的新任务。
+    if (!staleId || currentSnap?.sessionId === staleId) {
+      liveSnapshotRef.current = null
+      setLiveSnapshot(null)
+      setUnreadFailed(false)
+      setPendingDirectTakeover(null)
+    }
+    if (!staleId || currentLaunchId === staleId) {
+      launchRef.current?.reset()
+    }
+  }, [])
+
   React.useEffect(() => {
     if (!active || !capState.available) return
     if (!gatewaySessionId && !taskBotId) return
     const controller = new AbortController()
+    const startedEpoch = sessionEpochRef.current
+    const startedSnapshot = liveSnapshotRef.current
+    const startedCandidateId =
+      startedSnapshot?.sessionId ?? launchRef.current?.sessionId
     const query = gatewaySessionId
       ? { gatewaySessionId }
       : { taskBotId: taskBotId!, ...(threadId ? { threadId } : {}) }
@@ -200,11 +244,35 @@ export function useComputerUseWorkspace({
       .then((snap) => {
         if (controller.signal.aborted) return
         if (snap) {
+          sessionEpochRef.current += 1
+          setStaleSessionIds((prev) => {
+            if (!prev.has(snap.sessionId)) return prev
+            const next = new Set(prev)
+            next.delete(snap.sessionId)
+            return next
+          })
+          liveSnapshotRef.current = snap
           setLiveSnapshot(snap)
           if (snap.status === "failed" && !openRef.current) {
             setUnreadFailed(true)
           }
           maybeAutoExpand(snap)
+        } else {
+          // 飞行期间若已产生新会话（实时推送/用户新建/切对象）或正在启动中，严禁被慢响应误清。
+          if (sessionEpochRef.current !== startedEpoch) return
+          if (launchRef.current?.isPending()) return
+          const currentLaunchId = launchRef.current?.sessionId
+          if (currentLaunchId && currentLaunchId !== startedCandidateId) return
+          const currentSnap = liveSnapshotRef.current
+          if (
+            currentSnap &&
+            (!isTerminalComputerUseStatus(currentSnap.status) ||
+              currentSnap.status === "failed")
+          ) {
+            markSessionStale(currentSnap.sessionId)
+          } else if (!currentSnap && startedCandidateId) {
+            markSessionStale(startedCandidateId)
+          }
         }
       })
       .catch(() => {})
@@ -217,6 +285,7 @@ export function useComputerUseWorkspace({
     threadId,
     api,
     maybeAutoExpand,
+    markSessionStale,
   ])
 
   React.useEffect(() => {
@@ -233,6 +302,8 @@ export function useComputerUseWorkspace({
         : payload.taskBotId === taskBotId &&
           (!threadId || !payload.threadId || payload.threadId === threadId)
       if (!matched) return
+      sessionEpochRef.current += 1
+      liveSnapshotRef.current = payload.snapshot
       setLiveSnapshot(payload.snapshot)
       if (payload.snapshot.status === "failed" && !openRef.current) {
         setUnreadFailed(true)
@@ -250,12 +321,16 @@ export function useComputerUseWorkspace({
     }
   }, [])
 
-  const hydratedSessionId =
+  const rawHydratedSessionId =
     liveSnapshot && !isTerminalComputerUseStatus(liveSnapshot.status)
       ? liveSnapshot.sessionId
       : liveSnapshot?.status === "failed"
         ? liveSnapshot.sessionId
         : initialSessionId
+  const hydratedSessionId =
+    rawHydratedSessionId && !staleSessionIds.has(rawHydratedSessionId)
+      ? rawHydratedSessionId
+      : undefined
 
   const launch = useComputerUseLaunch({
     gatewaySessionId,
@@ -264,20 +339,19 @@ export function useComputerUseWorkspace({
     existingSessionId: hydratedSessionId,
     api,
   })
-  const launchRef = React.useRef(launch)
   React.useLayoutEffect(() => {
     launchRef.current = launch
   })
 
   const notifyUserCollapsed = React.useCallback(() => {
-    const activeId = launchRef.current.sessionId
+    const activeId = launchRef.current?.sessionId
     if (activeId) {
       recordBoundedSessionId(userCollapsedIdsRef.current, activeId)
     }
   }, [])
 
   const openAndTakeover = React.useCallback(() => {
-    const activeId = launchRef.current.sessionId
+    const activeId = launchRef.current?.sessionId
     if (activeId) {
       userCollapsedIdsRef.current.delete(activeId)
     }
@@ -294,14 +368,25 @@ export function useComputerUseWorkspace({
   }, [])
 
   const handlePanelSessionChange = React.useCallback(
-    (next: ComputerUseSession | null) => {
-      if (!next) return
+    (next: ComputerUseSession | null, staleSessionId?: string) => {
+      if (!next) {
+        markSessionStale(staleSessionId ?? launchRef.current?.sessionId)
+        return
+      }
+      if (
+        next.sessionId !== liveSnapshotRef.current?.sessionId ||
+        (!isTerminalComputerUseStatus(next.status) &&
+          liveSnapshotRef.current?.status === "failed")
+      ) {
+        sessionEpochRef.current += 1
+      }
+      liveSnapshotRef.current = next
       setLiveSnapshot(next)
       if (next.status !== "failed") {
         setUnreadFailed(false)
       }
     },
-    []
+    [markSessionStale]
   )
 
   const handleNewTask = React.useCallback(() => {
@@ -330,7 +415,7 @@ export function useComputerUseWorkspace({
         }
       }
       const targetSessionId =
-        launchRef.current.sessionId || computerSessionId || hydratedSessionId
+        launchRef.current?.sessionId || computerSessionId || hydratedSessionId
       const targetGatewayId =
         gatewaySessionId ||
         approvalGatewaySessionId ||
@@ -340,10 +425,10 @@ export function useComputerUseWorkspace({
       }
       userCollapsedIdsRef.current.delete(targetSessionId)
       if (
-        !launchRef.current.sessionId ||
+        !launchRef.current?.sessionId ||
         launchRef.current.sessionId !== targetSessionId
       ) {
-        launchRef.current.attachSession(targetSessionId)
+        launchRef.current?.attachSession(targetSessionId)
       }
       await new Promise<void>((resolve, reject) => {
         const finish = (cb: () => void) => {
@@ -400,7 +485,7 @@ export function useComputerUseWorkspace({
     pendingDirectTakeover,
     hasActiveTask: Boolean(
       (displaySnapshot && !isTerminalComputerUseStatus(displaySnapshot.status)) ||
-        initialSessionId
+        hydratedSessionId
     ),
     notifyUserCollapsed,
     openAndTakeover,

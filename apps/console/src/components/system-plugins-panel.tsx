@@ -15,6 +15,7 @@ import {
   RefreshCwIcon,
 } from "lucide-react"
 import { PluginAddDialog, type AddPluginInitialTab } from "@/components/plugins/plugin-add-dialog"
+import { BuiltinCapabilityPluginsSection } from "@/components/plugins/builtin-capability-plugins-section"
 import { PluginAuditDialog } from "@/components/plugins/plugin-audit-dialog"
 import { PluginCard } from "@/components/plugins/plugin-card"
 import {
@@ -714,9 +715,12 @@ export function SystemPluginsPanel({
   )
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-6">
       {!embedded && <h2 className="text-sm font-semibold">插件</h2>}
-      <div className="tonal-surface flex flex-wrap items-center gap-2 rounded-xl p-3">
+      <BuiltinCapabilityPluginsSection variant="dev" />
+      <div className="space-y-3">
+        <h3 className="px-1 text-xs font-medium text-muted-foreground">扩展与通道</h3>
+        <div className="tonal-surface flex flex-wrap items-center gap-2 rounded-xl p-3">
         <CatalogSearch value={query} onChange={setQuery} placeholder="筛选插件…" />
         <div className="mr-auto flex flex-wrap items-center gap-1 [&_button]:h-7 [&_button]:rounded-full">
           {(
@@ -928,6 +932,7 @@ export function SystemPluginsPanel({
         }}
         onConfirm={handleConfirmUninstall}
       />
+      </div>
     </div>
   )
 }

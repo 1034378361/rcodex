@@ -42,14 +42,73 @@ const MAX_FRAME_BYTES = 28 * 1024 * 1024;
 const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
 const CONTROL_FRAME_RESERVE_BYTES = 64 * 1024;
 const MAX_ACTIVE_REQUESTS = 20;
-const MAX_ACTIVE_STREAMS = 5;
-const LOOPBACK_REQUEST_TIMEOUT_MS = 120_000;
+const MAX_ACTIVE_STREAMS = 16;
+const MAX_WS_SUBPROTOCOLS = 4;
+const WS_SUBPROTOCOL_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/;
+export const LOOPBACK_REQUEST_TIMEOUT_MS = 120_000;
+/** 高推理 AI 草稿生成耗时可达 120~180s，对应回环白名单路由单独放宽至 210s，其余路由保持 120s 兜底。 */
+export const AI_DRAFT_LOOPBACK_REQUEST_TIMEOUT_MS = 210_000;
+const AI_DRAFT_LOOPBACK_TIMEOUT_PATHS = new Set([
+  "/taskbots/ai-draft",
+  "/botgroups/ai-draft",
+  "/api/botgroups/ai-draft",
+]);
+
+/** 按回环请求路径解析超时上限：仅 AI 草稿生成路由放宽至 210s，避免被 Relay 120s 兜底提前掐断。 */
+export function resolveLoopbackRequestTimeoutMs(requestPath?: string): number {
+  if (typeof requestPath !== "string" || !requestPath.startsWith("/")) {
+    return LOOPBACK_REQUEST_TIMEOUT_MS;
+  }
+  try {
+    const pathname = new URL(requestPath, "http://127.0.0.1").pathname;
+    if (AI_DRAFT_LOOPBACK_TIMEOUT_PATHS.has(pathname)) {
+      return AI_DRAFT_LOOPBACK_REQUEST_TIMEOUT_MS;
+    }
+  } catch {
+    return LOOPBACK_REQUEST_TIMEOUT_MS;
+  }
+  return LOOPBACK_REQUEST_TIMEOUT_MS;
+}
 const LOOPBACK_HANDSHAKE_TIMEOUT_MS = 15_000;
 const DEFAULT_HEARTBEAT_TIMEOUT_MS = 45_000;
 const DEFAULT_HEARTBEAT_CHECK_INTERVAL_MS = 10_000;
 function isLoopbackWebSocketPath(pathname: string): boolean {
   return pathname === "/ws" || pathname === "/console-ws" || Boolean(matchRemoteNodeSocketPath(pathname))
-    || /^\/computer-use\/sessions\/[A-Za-z0-9_-]{3,128}\/stream$/.test(pathname);
+    || /^\/computer-use\/sessions\/[A-Za-z0-9_-]{3,128}\/(stream|vnc)$/.test(pathname)
+    || pathname === "/office/voice/asr-stream";
+}
+function extractWebSocketProtocols(
+  headers: GatewayRelayHeaders,
+  explicitProtocols?: unknown,
+): { ok: true; protocols?: string[] } | { ok: false } {
+  const rawTokens: string[] = [];
+  const headerVal = headers["sec-websocket-protocol"];
+  delete headers["sec-websocket-protocol"];
+  if (typeof headerVal === "string" && headerVal.trim()) {
+    for (const part of headerVal.split(",")) {
+      const trimmed = part.trim();
+      if (trimmed) rawTokens.push(trimmed);
+    }
+  }
+  if (explicitProtocols !== undefined) {
+    if (!Array.isArray(explicitProtocols)) return { ok: false };
+    for (const item of explicitProtocols) {
+      if (typeof item !== "string") return { ok: false };
+      const trimmed = item.trim();
+      if (trimmed) rawTokens.push(trimmed);
+    }
+  }
+  if (rawTokens.length === 0) return { ok: true };
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const token of rawTokens) {
+    if (!WS_SUBPROTOCOL_TOKEN_RE.test(token)) return { ok: false };
+    if (seen.has(token)) continue;
+    seen.add(token);
+    unique.push(token);
+    if (unique.length > MAX_WS_SUBPROTOCOLS) return { ok: false };
+  }
+  return { ok: true, protocols: unique };
 }
 const ALLOWED_HTTP_METHODS = new Set([
   "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS",
@@ -81,6 +140,7 @@ export type RelayWebSocketConnector = (url: string) => WebSocket;
 export type LoopbackWebSocketConnector = (
   url: string,
   headers: GatewayRelayHeaders,
+  protocols?: string[],
 ) => WebSocket;
 export type RelayReconnectDelay = (attempt: number, authenticationFailed: boolean) => number;
 export type GatewayRelayConnectionState =
@@ -168,11 +228,18 @@ export class GatewayRelayClient {
       maxPayload: MAX_FRAME_BYTES,
     }),
     private readonly reconnectDelay: RelayReconnectDelay = defaultReconnectDelay,
-    private readonly loopbackConnector: LoopbackWebSocketConnector = (url, headers) => new WebSocket(url, {
-      headers,
-      maxPayload: MAX_FRAME_BYTES,
-      handshakeTimeout: LOOPBACK_HANDSHAKE_TIMEOUT_MS,
-    }),
+    private readonly loopbackConnector: LoopbackWebSocketConnector = (url, headers, protocols) =>
+      protocols && protocols.length > 0
+        ? new WebSocket(url, protocols, {
+            headers,
+            maxPayload: MAX_FRAME_BYTES,
+            handshakeTimeout: LOOPBACK_HANDSHAKE_TIMEOUT_MS,
+          })
+        : new WebSocket(url, {
+            headers,
+            maxPayload: MAX_FRAME_BYTES,
+            handshakeTimeout: LOOPBACK_HANDSHAKE_TIMEOUT_MS,
+          }),
     options: {
       heartbeatTimeoutMs?: number;
       heartbeatCheckIntervalMs?: number;
@@ -439,7 +506,7 @@ export class GatewayRelayClient {
       const response = await forwardLoopbackHttp({
         frame,
         port: this.config.gatewayPort,
-        timeoutMs: LOOPBACK_REQUEST_TIMEOUT_MS,
+        timeoutMs: resolveLoopbackRequestTimeoutMs(outerPathname),
         onRequest: (request) => this.requests.set(frame.requestId!, request),
       });
       const sendResult = await this.sendHttpResponse(
@@ -827,7 +894,7 @@ export class GatewayRelayClient {
       }
       this.cancelledRequests.delete(requestId);
     });
-    request.setTimeout(LOOPBACK_REQUEST_TIMEOUT_MS, () => {
+    request.setTimeout(resolveLoopbackRequestTimeoutMs(state.path), () => {
       request.destroy(new Error("relay_loopback_request_timeout"));
     });
   }
@@ -960,7 +1027,7 @@ export class GatewayRelayClient {
       const response = await forwardLoopbackHttp({
         frame: syntheticFrame,
         port: this.config.gatewayPort,
-        timeoutMs: LOOPBACK_REQUEST_TIMEOUT_MS,
+        timeoutMs: resolveLoopbackRequestTimeoutMs(innerRequest.path),
         onRequest: (request) => this.requests.set(requestId, request),
       });
       const innerResponsePlaintext = Buffer.from(
@@ -1060,12 +1127,23 @@ export class GatewayRelayClient {
       this.sendStreamClose(frame.streamId, 1008, "relay_stream_open_invalid");
       return;
     }
+    const extractedProtocols = extractWebSocketProtocols(headers);
+    if (!extractedProtocols.ok) {
+      this.sendStreamClose(frame.streamId, 1008, "relay_stream_open_invalid");
+      return;
+    }
     let socket: WebSocket;
     try {
-      socket = this.loopbackConnector(
-        `ws://127.0.0.1:${this.config.gatewayPort}${path}`,
-        headers,
-      );
+      socket = extractedProtocols.protocols?.length
+        ? this.loopbackConnector(
+            `ws://127.0.0.1:${this.config.gatewayPort}${path}`,
+            headers,
+            extractedProtocols.protocols,
+          )
+        : this.loopbackConnector(
+            `ws://127.0.0.1:${this.config.gatewayPort}${path}`,
+            headers,
+          );
     } catch (error) {
       this.sendStreamClose(frame.streamId, 1011, "relay_loopback_stream_failed");
       logGatewayRelayWarning("stream_open_failed", {
@@ -1300,6 +1378,18 @@ export class GatewayRelayClient {
     }
 
     if (!state.opened) {
+      // 客户端在建流完成前主动取消发送 close 帧时优雅关闭并清理状态，不误报 1008 e2ee_ws_open_expected。
+      if (message.type === "close") {
+        const closeCode = typeof message.code === "number"
+          ? normalizeObservedWebSocketCloseCode(message.code)
+          : 1000;
+        const closeReason = typeof message.reason === "string"
+          ? truncateWebSocketCloseReason(message.reason)
+          : "";
+        this.e2eeStreams.delete(streamId);
+        this.sendStreamClose(streamId, closeCode, closeReason);
+        return;
+      }
       if (message.type !== "open") {
         this.failStream(streamId, 1008, "e2ee_ws_open_expected", connectionId, "e2ee_ws_open_expected");
         return;
@@ -1313,13 +1403,24 @@ export class GatewayRelayClient {
         this.failStream(streamId, 1008, "relay_stream_open_invalid", connectionId, "e2ee_ws_open_invalid");
         return;
       }
+      const extractedProtocols = extractWebSocketProtocols(innerHeaders, message.protocols);
+      if (!extractedProtocols.ok) {
+        this.failStream(streamId, 1008, "relay_stream_open_invalid", connectionId, "e2ee_ws_open_invalid");
+        return;
+      }
       if (innerPath.startsWith("/computer-use/")) innerHeaders["x-rcodex-vm-relay"] = "1";
       let loopbackSocket: WebSocket;
       try {
-        loopbackSocket = this.loopbackConnector(
-          `ws://127.0.0.1:${this.config.gatewayPort}${innerPath}`,
-          innerHeaders,
-        );
+        loopbackSocket = extractedProtocols.protocols?.length
+          ? this.loopbackConnector(
+              `ws://127.0.0.1:${this.config.gatewayPort}${innerPath}`,
+              innerHeaders,
+              extractedProtocols.protocols,
+            )
+          : this.loopbackConnector(
+              `ws://127.0.0.1:${this.config.gatewayPort}${innerPath}`,
+              innerHeaders,
+            );
       } catch (error) {
         this.failStream(streamId, 1011, "relay_loopback_stream_failed", connectionId, "e2ee_ws_loopback_failed", error);
         return;
@@ -1330,7 +1431,15 @@ export class GatewayRelayClient {
         if (this.e2eeStreams.get(streamId) !== state) {
           return;
         }
-        if (!this.sendEncryptedWsFrame(streamId, state, { type: "ready" }, connectionId)) {
+        if (!this.sendEncryptedWsFrame(
+          streamId,
+          state,
+          {
+            type: "ready",
+            ...(loopbackSocket.protocol ? { protocol: loopbackSocket.protocol } : {}),
+          },
+          connectionId,
+        )) {
           return;
         }
         const queued = state.queuedData.splice(0);
@@ -1939,7 +2048,7 @@ export async function forwardLoopbackHttp(input: {
     });
     input.onRequest?.(request);
     request.on("error", reject);
-    request.setTimeout(input.timeoutMs ?? LOOPBACK_REQUEST_TIMEOUT_MS, () => {
+    request.setTimeout(input.timeoutMs ?? resolveLoopbackRequestTimeoutMs(requestPath), () => {
       request.destroy(new Error("relay_loopback_request_timeout"));
     });
     request.end(body);

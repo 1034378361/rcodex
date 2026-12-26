@@ -1,4 +1,5 @@
 import { ConsoleErrorBoundary } from "@/components/console-error-boundary"
+import { appendQuotedPath, recordRecentChatTarget, usePendingChatQuote } from "@/lib/pending-chat-quote"
 import { useListSnapshot } from "@/hooks/use-list-snapshot"
 import { ListLoadError } from "@/components/list-load-error"
 import { EditMessageContext, useMessageReedit } from "@/components/message-reedit"
@@ -82,13 +83,24 @@ import {
   type SessionTabItemView,
 } from "@/components/session-tabs-bar"
 import { SessionTimelineRow } from "@/components/session-timeline-row"
+import {
+  DevOfficePreviewHost,
+  useBuiltinCapabilityEnabled,
+  type DevOfficePreviewRequest,
+} from "@/components/plugins/builtin-tool-slots"
 import { ContextUsageRing } from "@/components/session-turn-files"
 import {
   CodeDiffViewer,
   DiffViewModeToggle,
   useDiffViewPreference,
 } from "@/components/code-diff-viewer"
+import { useExternalFileAccess } from "@/components/botgroup-file-access"
 import { WorkspaceFilesSheet } from "@/components/workspace-files-sheet"
+import {
+  classifyResolvedDirectoryTarget,
+  formatFileAccessErrorToast,
+  requestNavigateToLocalFiles,
+} from "@/lib/file-access-errors"
 import { WorkspaceGitSheet } from "@/components/workspace-git-sheet"
 import {
   createSessionFileSource,
@@ -102,7 +114,6 @@ import {
   resolvePreferredFileAction,
   usePluginFileViewers,
 } from "@/lib/file-viewer-registry"
-import { getActiveRemoteNode } from "@/lib/remote-node-selection"
 import {
   ModelPickerPopover,
   useModelCatalogState,
@@ -218,12 +229,33 @@ import {
   shouldPreventDefaultOnFilePaste,
 } from "@/components/pending-attachments-strip"
 import { ComposerUrlStrip } from "@/components/composer-url-strip"
+import { SessionFollowUpQueueBar } from "@/components/session-followup-queue-bar"
+import { MessageQuoteDraftBar } from "@/components/message-quote-widgets"
+import {
+  clearQuoteDraftForTarget,
+  getQuoteDraftForTarget,
+  resolveQuoteJumpCandidateIds,
+  setQuoteDraftForTarget,
+  type MessageQuoteDraftMap,
+  type MessageQuoteRef,
+} from "@/lib/message-quote"
+import {
+  appendOptimisticQueuedInput,
+  applyFollowUpQueueSnapshot,
+  consumeFollowUpQueueIfNew,
+  extractLatestFollowUpQueueWithCursor,
+  parseQueuedInputSummary,
+  resolveSessionSteerDeliveryMode,
+  type QueuedInputSummary,
+  type SessionFollowUpQueueState,
+} from "@/lib/session-followup-queue"
 import {
   applyFolderPathsToTextarea,
   resolveDropPayload,
 } from "@/lib/desktop-folder-drop"
 import {
   appendSessionPendingFiles,
+  MAX_SESSION_ATTACHMENTS,
   resolveSessionTurnPrompt,
 } from "@/lib/session-attachment-input"
 import { cn } from "@/lib/utils"
@@ -394,6 +426,26 @@ export function SessionsView({
   }, [draft])
   const getDraftText = React.useCallback(() => draftRef.current, [])
   const [pendingFiles, setPendingFiles] = React.useState<File[]>([])
+  const devOfficePreviewEnabled = useBuiltinCapabilityEnabled("builtin.office-preview", "dev")
+  const [devPreviewReq, setDevPreviewReq] = React.useState<DevOfficePreviewRequest | null>(null)
+  const handleOpenDevSessionOfficeAttachment = React.useCallback(
+    (att: import("@/lib/sessions-api").SessionMessageAttachment) => {
+      if (!selectedId || !att.relativePath) return
+      const sid = selectedId
+      setDevPreviewReq({
+        fileName: att.originalName,
+        sizeBytes: att.size,
+        sourceKind: "session",
+        sourceId: sid,
+        downloadBlob: () => sessionsApi.downloadSessionFileBlob(sid, att.relativePath),
+        onApplyPrecisionEdit: ({ prompt }) => {
+          setDraft((prev) => (prev.trim() ? `${prev.trim()}\n${prompt}` : prompt))
+          toast.add({ title: "已将标记修改意见填入输入框", type: "success" })
+        },
+      })
+    },
+    [selectedId]
+  )
   const [composerDragActive, setComposerDragActive] = React.useState(false)
   const [rememberTarget, setRememberTarget] = React.useState<{
     rawText: string
@@ -408,6 +460,12 @@ export function SessionsView({
   const [sending, setSending] = React.useState(false)
   const [interrupting, setInterrupting] = React.useState(false)
   const interruptLockRef = React.useRef(false)
+  const [followUpQueuesBySession, setFollowUpQueuesBySession] = React.useState<
+    Record<string, SessionFollowUpQueueState>
+  >({})
+  const [queueActionBusy, setQueueActionBusy] = React.useState(false)
+  const queueActionLockRef = React.useRef(false)
+  const lastConsumedQueueCursorRef = React.useRef<Map<string, string>>(new Map())
   const [submittingApprovals, setSubmittingApprovals] = React.useState<
     Record<string, "approved" | "always" | "rejected">
   >({})
@@ -458,6 +516,7 @@ export function SessionsView({
   // 工作区文件浏览抽屉
   const [fsSheetOpen, setFsSheetOpen] = React.useState(false)
   const [fsSheetInitialFilePath, setFsSheetInitialFilePath] = React.useState("")
+  const [fsSheetInitialDirPath, setFsSheetInitialDirPath] = React.useState<string | undefined>(undefined)
   const [selectedSubagentId, setSelectedSubagentId] = React.useState<string>("")
   const { plugins: userPlugins } = usePluginFileViewers()
   const pluginHost = usePluginHost()
@@ -536,15 +595,41 @@ export function SessionsView({
         onLocateInSheet: () => {
           void ensureResolved()
             .then((file) => {
+              const dirRoute = classifyResolvedDirectoryTarget(file)
+              if (dirRoute?.route === "local-files") {
+                requestNavigateToLocalFiles({
+                  rootPath: dirRoute.rootPath,
+                  relativePath: dirRoute.relativePath,
+                  displayName: dirRoute.displayName,
+                  returnHash: window.location.hash || "#sessions",
+                  returnLabel: "返回会话",
+                })
+                return
+              }
+              if (file.accessMode === "referenced-readonly" && file.rootPath) {
+                requestNavigateToLocalFiles({
+                  rootPath: file.rootPath,
+                  relativePath: file.relativePath.includes("/")
+                    ? file.relativePath.slice(0, file.relativePath.lastIndexOf("/"))
+                    : "",
+                  displayName: file.displayName,
+                  returnHash: window.location.hash || "#sessions",
+                  returnLabel: "返回会话",
+                })
+                return
+              }
+              if (dirRoute) {
+                setFsSheetInitialFilePath("")
+                setFsSheetInitialDirPath(dirRoute.relativePath)
+                setFsSheetOpen(true)
+                return
+              }
+              setFsSheetInitialDirPath(undefined)
               setFsSheetInitialFilePath(file.relativePath)
               setFsSheetOpen(true)
             })
             .catch((err) => {
-              toast.add({
-                title: `无法定位「${fileName}」`,
-                description: err instanceof Error ? err.message : "请确认该文件仍位于当前工作区内",
-                type: "error",
-              })
+              toast.add(formatFileAccessErrorToast(err, fileName))
             })
         },
         statSize: async (signal) => {
@@ -557,6 +642,15 @@ export function SessionsView({
         },
         readContent: async (format, signal) => {
           const file = await ensureResolved()
+          if (file.accessMode === "referenced-readonly" && file.rootPath) {
+            const wsSource = createWorkspaceFileSource({
+              workspacePath: file.rootPath,
+              relativePath: file.relativePath,
+              fileName: file.displayName || fileName,
+              sizeBytes: file.size,
+            })
+            return wsSource.readContent(format, signal)
+          }
           if (format === "text") {
             return sessionsApi.readSessionFileText(
               sessionId,
@@ -581,6 +675,16 @@ export function SessionsView({
         },
         downloadOriginal: async () => {
           const file = await ensureResolved()
+          if (file.accessMode === "referenced-readonly" && file.rootPath) {
+            const wsSource = createWorkspaceFileSource({
+              workspacePath: file.rootPath,
+              relativePath: file.relativePath,
+              fileName: file.displayName || fileName,
+              sizeBytes: file.size,
+            })
+            await wsSource.downloadOriginal()
+            return
+          }
           const blob = await sessionsApi.downloadSessionFileBlob(
             sessionId,
             file.relativePath,
@@ -593,17 +697,69 @@ export function SessionsView({
     []
   )
 
+  const { runAccess: runSessionFileAccess, accessDialog: sessionFileAccessDialog } =
+    useExternalFileAccess(active ? selectedId : undefined)
+
   const handleOpenSessionFileLink = React.useCallback((href: string, label: string) => {
     const sid = selectedIdRef.current
     if (!sid) return
-    const node = getActiveRemoteNode()
-    void (async () => {
-      try {
-        const file = await sessionsApi.resolveSessionFileLink(sid, href)
-        if (selectedIdRef.current !== sid || node.signal.aborted) return
+    const cleanPath = href
+      .replace(/^file:\/\//i, "")
+      .replace(/#L\d+(?:C\d+)?$/i, "")
+      .replace(/:\d+(?::\d+)?$/, "")
+    const displayFileName = label || cleanPath.split(/[/\\]/).pop() || "文件"
+
+    runSessionFileAccess({
+      fileName: displayFileName,
+      resolve: (signal) => sessionsApi.resolveSessionFileLink(sid, href, undefined, signal),
+      onResolved: async (file) => {
+        if (selectedIdRef.current !== sid) return
+        const dirRoute = classifyResolvedDirectoryTarget(file)
+        if (dirRoute) {
+          if (dirRoute.route === "local-files") {
+            requestNavigateToLocalFiles({
+              rootPath: dirRoute.rootPath,
+              relativePath: dirRoute.relativePath,
+              displayName: dirRoute.displayName,
+              returnHash: window.location.hash || "#sessions",
+              returnLabel: "返回会话",
+            })
+            return
+          }
+          setFsSheetInitialFilePath("")
+          setFsSheetInitialDirPath(dirRoute.relativePath)
+          setFsSheetOpen(true)
+          return
+        }
+
         const fileName = file.displayName || file.relativePath.split("/").pop() || label
         const matched = matchFileViewers(fileName, userPluginsRef.current)
-        const preferred = resolvePreferredFileAction(fileName, matched.enabledMatches, canOpenFileWithSystemApp(fileName))
+        const preferred = resolvePreferredFileAction(
+          fileName,
+          matched.enabledMatches,
+          canOpenFileWithSystemApp(fileName)
+        )
+
+        // 跨目录已授权/内置只读文件直接走 /filesystem 只读预览
+        if (file.accessMode === "referenced-readonly" && file.rootPath) {
+          const wsSource: FileViewerSource = {
+            ...createWorkspaceFileSource({
+              workspacePath: file.rootPath,
+              relativePath: file.relativePath,
+              fileName,
+              sizeBytes: file.size,
+            }),
+            accessMode: "referenced-readonly",
+            allowWorkspaceWriteback: false,
+          }
+          setViewerModal({
+            source: wsSource,
+            viewerKey: preferred?.kind === "viewer" ? preferred.match.key : undefined,
+            mode: preferred?.kind === "viewer" ? "canvas" : "source",
+          })
+          return
+        }
+
         if (preferred?.kind === "desktop") {
           await openFileInDesktop("default", () => ({
             kind: "session", sessionId: sid, path: file.relativePath, worktreePath: file.worktreePath,
@@ -619,6 +775,7 @@ export function SessionsView({
             fileName,
             sizeBytes: file.size,
             onLocateInSheet: () => {
+              setFsSheetInitialDirPath(undefined)
               setFsSheetInitialFilePath(file.relativePath)
               setFsSheetOpen(true)
             },
@@ -630,18 +787,12 @@ export function SessionsView({
           })
           return
         }
+        setFsSheetInitialDirPath(undefined)
         setFsSheetInitialFilePath(file.relativePath)
         setFsSheetOpen(true)
-      } catch (err) {
-        if (isAbortError(err) || selectedIdRef.current !== sid || node.signal.aborted) return
-        toast.add({
-          title: `无法打开「${label || "文件"}」`,
-          description: err instanceof Error ? err.message : "请确认该文件仍位于当前工作区内",
-          type: "error",
-        })
-      }
-    })()
-  }, [])
+      },
+    })
+  }, [runSessionFileAccess])
 
   const setHostWorkspaceContext = pluginHost?.setWorkspaceContext
   React.useEffect(() => {
@@ -787,6 +938,32 @@ export function SessionsView({
     onTelemetryOpened?.(undefined)
   },[active,telemetrySession,onTelemetryOpened,openSessionTab])
 
+  React.useEffect(() => {
+    if (!active || !selectedId || selectedId === CREATE_SESSION_DRAFT_TAB_ID) return
+    const title = detail?.title?.trim() || selectedId.slice(0, 8)
+    recordRecentChatTarget({ kind: "session", id: selectedId, title })
+  }, [active, selectedId, detail?.title])
+
+  usePendingChatQuote(["session", "new-session"], active, (quote) => {
+    if (quote.targetKind === "new-session" || !quote.targetId) {
+      openCreateSessionDraft()
+      setNewPrompt((prev) => appendQuotedPath(prev, quote.text))
+      return
+    }
+    const targetId = quote.targetId
+    if (selectedIdRef.current === targetId) {
+      const nextDraft = appendQuotedPath(latestTabStateRef.current.draft, quote.text)
+      draftBySessionRef.current.set(targetId, nextDraft)
+      setDraft(nextDraft)
+    } else {
+      // 跨会话引用仅预写目标标签草稿，勿同步 setDraft，防止切换 effect 覆盖原会话草稿
+      const baseDraft = draftBySessionRef.current.get(targetId) ?? ""
+      draftBySessionRef.current.set(targetId, appendQuotedPath(baseDraft, quote.text))
+      openSessionTab(targetId)
+    }
+    window.setTimeout(() => composerTextareaRef.current?.focus(), 60)
+  })
+
   /** 打开或聚焦工作区内嵌的新建会话草稿标签页；支持指定研发目录或日常助手模式。 */
   const openCreateSessionDraft = React.useCallback(
     (presetWorkspace?: string, presetType?: "development" | "assistant") => {
@@ -882,6 +1059,92 @@ export function SessionsView({
 
   // 按页缓存时间线投影、滚动锚点与增量游标对账状态
   const [projector] = React.useState(() => new SessionTimelineProjector())
+  const [quoteDrafts, setQuoteDrafts] = React.useState<MessageQuoteDraftMap>({})
+  const [highlightedQuoteMessageId, setHighlightedQuoteMessageId] = React.useState<string | null>(
+    null
+  )
+  const quoteHighlightTimerRef = React.useRef<number | null>(null)
+  const activeSessionQuote = selectedId
+    ? getQuoteDraftForTarget(quoteDrafts, "session", selectedId)
+    : null
+  const activeSessionQuoteRef = React.useRef<MessageQuoteRef | null>(null)
+  activeSessionQuoteRef.current = activeSessionQuote
+
+  React.useEffect(() => {
+    return () => {
+      if (quoteHighlightTimerRef.current !== null) {
+        window.clearTimeout(quoteHighlightTimerRef.current)
+      }
+    }
+  }, [])
+
+  const handleQuoteMessageForRow = React.useCallback(
+    (quote: MessageQuoteRef) => {
+      const targetId = selectedIdRef.current
+      if (!targetId) return
+      setQuoteDrafts((prev) => setQuoteDraftForTarget(prev, "session", targetId, quote))
+      window.requestAnimationFrame(() => {
+        composerTextareaRef.current?.focus()
+      })
+    },
+    []
+  )
+
+  const handleClearActiveQuote = React.useCallback(() => {
+    const targetId = selectedIdRef.current
+    if (!targetId) return
+    setQuoteDrafts((prev) => clearQuoteDraftForTarget(prev, "session", targetId))
+  }, [])
+
+  const handleJumpToQuoteForRow = React.useCallback(
+    (quote: MessageQuoteRef) => {
+      const container = viewportRef.current
+      const rawId = quote.messageId.trim()
+      if (!rawId) return
+      const candidates = resolveQuoteJumpCandidateIds(rawId)
+      let targetEl: HTMLElement | null = null
+      let matchedId = rawId
+      if (container) {
+        // 1. 优先按权威 data-quote-message-id 精准定位（支持无显式 ID 的 timestamp / 跨端引用）
+        const byQuoteAttr = container.querySelector<HTMLElement>(
+          `[data-quote-message-id="${CSS.escape(rawId)}"]`
+        )
+        if (byQuoteAttr) {
+          targetEl = byQuoteAttr
+          matchedId = byQuoteAttr.getAttribute("data-message-id") || rawId
+        }
+        // 2. 兜底按 data-message-id 候选集匹配（含 u-/a- 前缀剥离与拼接）
+        if (!targetEl) {
+          for (const id of candidates) {
+            const found = container.querySelector<HTMLElement>(
+              `[data-message-id="${CSS.escape(id)}"]`
+            )
+            if (found) {
+              targetEl = found
+              matchedId = id
+              break
+            }
+          }
+        }
+      }
+      if (!targetEl) {
+        toast.add({
+          title: "未找到原消息",
+          description: "原消息可能已被折叠或不在当前已加载历史中",
+        })
+        return
+      }
+      targetEl.scrollIntoView({ behavior: "smooth", block: "center" })
+      setHighlightedQuoteMessageId(matchedId)
+      if (quoteHighlightTimerRef.current !== null) {
+        window.clearTimeout(quoteHighlightTimerRef.current)
+      }
+      quoteHighlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedQuoteMessageId((curr) => (curr === matchedId ? null : curr))
+      }, 1800)
+    },
+    [toast]
+  )
   const viewportRef = React.useRef<HTMLDivElement | null>(null)
   const [viewportNode, setViewportNode] = React.useState<HTMLDivElement | null>(null)
   const setViewportRef = React.useCallback((node: HTMLDivElement | null) => {
@@ -1540,6 +1803,22 @@ export function SessionsView({
     : detail?.id === selectedId
       ? detail
       : sessions.find((s) => s.id === selectedId) ?? null
+
+  // 仅在出现未消费的新 `session-followup-queue` 事件时同步快照，避免流式增量刷新 eventPages 重放旧快照覆盖最新状态
+  React.useEffect(() => {
+    const sid = activeSession?.id
+    if (!sid || eventPages.length === 0) return
+    for (let i = eventPages.length - 1; i >= 0; i--) {
+      const found = extractLatestFollowUpQueueWithCursor(eventPages[i]!.events, sid)
+      if (found) {
+        const freshSnapshot = consumeFollowUpQueueIfNew(lastConsumedQueueCursorRef.current, found)
+        if (freshSnapshot) {
+          setFollowUpQueuesBySession((prev) => applyFollowUpQueueSnapshot(prev, freshSnapshot))
+        }
+        return
+      }
+    }
+  }, [activeSession?.id, eventPages])
 
   const openBrowserPanel = React.useCallback(() => {
     setDiffSheetOpen(false)
@@ -2247,11 +2526,11 @@ export function SessionsView({
       toast.add({ title: "部分附件超过 20 MB，已跳过", type: "error" })
     }
     if (result.capacityFull) {
-      toast.add({ title: "每条消息最多添加 5 个附件", type: "info" })
+      toast.add({ title: `每条消息最多添加 ${MAX_SESSION_ATTACHMENTS} 个附件`, type: "info" })
       return
     }
     if (result.truncatedCount > 0) {
-      toast.add({ title: "每条消息最多添加 5 个附件，超出部分已忽略", type: "info" })
+      toast.add({ title: `每条消息最多添加 ${MAX_SESSION_ATTACHMENTS} 个附件，超出部分已忽略`, type: "info" })
     }
     if (result.addedCount > 0) {
       setPendingFiles(result.nextFiles)
@@ -2303,19 +2582,44 @@ export function SessionsView({
         filesToSend.length > 0
           ? await sessionsApi.uploadAttachments(targetSessionId, filesToSend)
           : []
-      if (forceInterrupt) {
+      const isQueueDefaultEngine = activeSession.midTurnInputMode === "queue_default"
+      const steerDeliveryMode = resolveSessionSteerDeliveryMode(
+        activeSession.midTurnInputMode,
+        forceInterrupt
+      )
+      if (forceInterrupt && !isQueueDefaultEngine) {
         await sessionsApi.interrupt(targetSessionId)
         const settled = await waitUntilSessionIdle(targetSessionId)
         if (!settled) {
           throw new Error("等待当前执行中断超时，请稍后重试")
         }
       }
-      await sessionsApi.sendTurn(
+      const activeQuoteForSend = activeSessionQuoteRef.current ?? undefined
+      const sendRes = await sessionsApi.sendTurn(
         targetSessionId,
         prompt,
-        forceInterrupt ? false : isRunning,
-        uploaded
+        forceInterrupt ? isQueueDefaultEngine : isRunning,
+        uploaded,
+        steerDeliveryMode || activeQuoteForSend
+          ? {
+              ...(steerDeliveryMode ? { deliveryMode: steerDeliveryMode } : {}),
+              ...(activeQuoteForSend ? { quote: activeQuoteForSend } : {}),
+            }
+          : undefined
       )
+      if (activeQuoteForSend) {
+        setQuoteDrafts((prev) => clearQuoteDraftForTarget(prev, "session", targetSessionId))
+      }
+      const queuedInput = parseQueuedInputSummary(sendRes?.queuedInput)
+      if (queuedInput) {
+        setFollowUpQueuesBySession((prev) =>
+          appendOptimisticQueuedInput(prev, targetSessionId, {
+            ...queuedInput,
+            promptPreview: queuedInput.promptPreview || prompt,
+            attachmentCount: uploaded.length,
+          })
+        )
+      }
       await Promise.all([
         detachedFromLatestRef.current
           ? loadSelectedSession(targetSessionId, true)
@@ -2336,6 +2640,86 @@ export function SessionsView({
         setInterrupting(false)
       }
       setSending(false)
+    }
+  }
+
+  async function handleCancelQueuedInput(sessionId: string, queueId: string) {
+    if (!sessionId || !queueId || queueActionLockRef.current) return
+    queueActionLockRef.current = true
+    setQueueActionBusy(true)
+    try {
+      const res = await sessionsApi.cancelQueuedInput(sessionId, queueId)
+      setFollowUpQueuesBySession((prev) =>
+        applyFollowUpQueueSnapshot(prev, {
+          sessionId,
+          items: res.queue,
+          reason: "cancelled",
+        })
+      )
+    } catch (err) {
+      toast.add({
+        title: "取消排队失败",
+        description: err instanceof Error ? err.message : "请稍后重试",
+        type: "error",
+      })
+    } finally {
+      queueActionLockRef.current = false
+      setQueueActionBusy(false)
+    }
+  }
+
+  async function handleInterruptAndSendQueued(sessionId: string, item: QueuedInputSummary) {
+    if (!sessionId || !item.queueId || queueActionLockRef.current) return
+    queueActionLockRef.current = true
+    setQueueActionBusy(true)
+    try {
+      // 统一走服务端原子 send-now 契约，保留完整原文与附件，兼容 running 打断与 paused_on_error 立即续发；失败保留原队列项。
+      const res = await sessionsApi.sendQueuedInputNow(sessionId, item.queueId)
+      setFollowUpQueuesBySession((prev) =>
+        applyFollowUpQueueSnapshot(prev, {
+          sessionId,
+          items: res.queue,
+          reason: "dequeued",
+        })
+      )
+      await Promise.all([
+        detachedFromLatestRef.current
+          ? loadSelectedSession(sessionId, true)
+          : reconcileSelectedEvents(sessionId),
+        refreshSelectedSessionMeta(sessionId),
+        loadList({ silent: true }),
+      ])
+    } catch (err) {
+      toast.add({
+        title: "立即发送失败",
+        description: err instanceof Error ? err.message : "请稍后重试",
+        type: "error",
+      })
+    } finally {
+      queueActionLockRef.current = false
+      setQueueActionBusy(false)
+    }
+  }
+
+  async function handleClearPausedQueue(sessionId: string) {
+    const items = followUpQueuesBySession[sessionId]?.items ?? []
+    if (!sessionId || items.length === 0 || queueActionLockRef.current) return
+    queueActionLockRef.current = true
+    setQueueActionBusy(true)
+    try {
+      for (const item of items) {
+        try {
+          await sessionsApi.cancelQueuedInput(sessionId, item.queueId)
+        } catch {
+          // 单条已出队时忽略继续清理其余项
+        }
+      }
+      setFollowUpQueuesBySession((prev) =>
+        applyFollowUpQueueSnapshot(prev, { sessionId, items: [], reason: "cancelled" })
+      )
+    } finally {
+      queueActionLockRef.current = false
+      setQueueActionBusy(false)
     }
   }
 
@@ -3624,6 +4008,11 @@ export function SessionsView({
                                     buildTurnFileSource={buildTurnFileSource}
                                     createSessionHrefSource={createSessionHrefSource}
                                     onOpenViewerModal={openViewerModal}
+                                    onOpenOfficeAttachment={
+                                      devOfficePreviewEnabled
+                                        ? handleOpenDevSessionOfficeAttachment
+                                        : undefined
+                                    }
                                     onLocateFile={handleLocateFileForRow}
                                     onPreviewImage={handlePreviewImageForRow}
                                     onRememberConclusion={handleRememberConclusionForRow}
@@ -3631,6 +4020,9 @@ export function SessionsView({
                                     renderFileLink={renderSessionMarkdownFileLink}
                                     onRetryErrorPrompt={handleRetryErrorForRow}
                                     onPrefillErrorPrompt={handlePrefillErrorForRow}
+                                    onQuoteMessage={handleQuoteMessageForRow}
+                                    onJumpToQuote={handleJumpToQuoteForRow}
+                                    isQuoteHighlighted={highlightedQuoteMessageId === item.id}
                                   />
                                   </ConsoleErrorBoundary>
                                 </div>
@@ -3996,6 +4388,28 @@ export function SessionsView({
                     )}
                   >
                     {reedit.bar}
+                    {activeSession && (
+                      <div className="px-3 pt-2">
+                        <SessionFollowUpQueueBar
+                          queue={followUpQueuesBySession[activeSession.id]}
+                          busy={queueActionBusy || sending || interrupting}
+                          onCancelItem={(queueId) =>
+                            handleCancelQueuedInput(activeSession.id, queueId)
+                          }
+                          onInterruptAndSend={(item) =>
+                            handleInterruptAndSendQueued(activeSession.id, item)
+                          }
+                          onClearAll={() => handleClearPausedQueue(activeSession.id)}
+                        />
+                        {activeSessionQuote && (
+                          <MessageQuoteDraftBar
+                            quote={activeSessionQuote}
+                            onCancel={handleClearActiveQuote}
+                            className="mt-1.5"
+                          />
+                        )}
+                      </div>
+                    )}
                     <InputGroupTextarea
                       ref={composerTextareaRef}
                       rows={1}
@@ -4010,6 +4424,11 @@ export function SessionsView({
                         appendFiles(files)
                       }}
                       onKeyDown={(e) => {
+                        if (e.key === "Escape" && activeSessionQuote) {
+                          e.preventDefault()
+                          handleClearActiveQuote()
+                          return
+                        }
                         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                           e.preventDefault()
                           void handleSend()
@@ -4017,7 +4436,9 @@ export function SessionsView({
                       }}
                       placeholder={
                         isRunning
-                          ? "执行中：可直接发送中途引导，支持粘贴图片或附件"
+                          ? activeSession.midTurnInputMode === "queue_default"
+                            ? "正在处理上一条，新消息将排队发送"
+                            : "执行中：可直接发送中途引导，支持粘贴图片或附件"
                           : "输入消息或粘贴附件，Enter 发送"
                       }
                       className="max-h-36 min-h-11 resize-none px-4 pt-3 pb-1 text-sm"
@@ -4040,7 +4461,7 @@ export function SessionsView({
                       >
                         <PaperclipIcon />
                       </TooltipTrigger>
-                      <TooltipContent side="top">添加图片或文件（最多 5 个）</TooltipContent>
+                      <TooltipContent side="top">添加图片或文件（最多 20 个）</TooltipContent>
                     </Tooltip>
                     <ModelPickerPopover
                       catalog={catalog}
@@ -4221,9 +4642,12 @@ export function SessionsView({
       <ImportThreadsDialog
         open={importOpen}
         onOpenChange={setImportOpen}
-        onImported={async (imported) => {
+        onImported={async () => {
           await loadList({ silent: true })
-          if (imported.id) openSessionTab(imported.id)
+        }}
+        onOpenSession={async (sessionId) => {
+          await loadList({ silent: true })
+          if (sessionId) openSessionTab(sessionId)
         }}
       />
 
@@ -4610,12 +5034,17 @@ export function SessionsView({
           open={fsSheetOpen}
           onOpenChange={(next) => {
             setFsSheetOpen(next)
-            if (!next) setFsSheetInitialFilePath("")
+            if (!next) {
+              setFsSheetInitialFilePath("")
+              setFsSheetInitialDirPath(undefined)
+            }
           }}
           workspacePath={activeSession.workspacePath}
           initialFilePath={fsSheetInitialFilePath || undefined}
+          initialDirPath={fsSheetInitialDirPath}
         />
       )}
+      {sessionFileAccessDialog}
       <PluginFileViewerDialog
         open={Boolean(viewerModal)}
         onOpenChange={(next) => {
@@ -4667,6 +5096,17 @@ export function SessionsView({
         confirmLabel="永久删除"
         pending={deletingSession}
         onConfirm={confirmDeleteSession}
+      />
+
+      <DevOfficePreviewHost
+        request={devPreviewReq}
+        onClose={() => setDevPreviewReq(null)}
+        sourceKind="session"
+        sourceId={selectedId}
+        onApplyPrecisionEdit={({ prompt }) => {
+          setDraft((prev) => (prev.trim() ? `${prev.trim()}\n${prompt}` : prompt))
+          toast.add({ title: "已将标记修改意见填入输入框", type: "success" })
+        }}
       />
     </div>
   )

@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"
+  >
+  <title>桌面设置 - rCodex</title>
+  <link rel="stylesheet" href="./preferences-modal.css">
+</head>
+<body>
+  <div id="modalBackdrop" class="modal-backdrop">
+    <!-- 模式 1：460px 独立「桌面设置」即时生效弹窗 -->
+    <section
+      id="preferencesCard"
+      class="modal-card modal-card--preferences"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="preferencesTitle"
+      hidden
+    >
+      <header class="modal-header">
+        <h1 id="preferencesTitle" class="modal-title">桌面设置</h1>
+        <button
+          id="closePreferencesBtn"
+          class="icon-close-btn"
+          type="button"
+          aria-label="关闭桌面设置"
+        >
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </svg>
+        </button>
+      </header>
+
+      <div class="modal-body">
+        <!-- 区块 1：全局唤起快捷键 -->
+        <div class="pref-section">
+          <div class="pref-row">
+            <label for="shortcutToggle" class="pref-label">全局唤起快捷键</label>
+            <button
+              id="shortcutToggle"
+              class="switch-control"
+              type="button"
+              role="switch"
+              aria-checked="true"
+              aria-label="全局唤起快捷键"
+            >
+              <span class="switch-thumb" aria-hidden="true"></span>
+            </button>
+          </div>
+
+          <div
+            id="shortcutSlot"
+            class="shortcut-slot"
+            tabindex="0"
+            role="button"
+            aria-label="修改全局唤起快捷键"
+            data-state="active"
+          >
+            <div id="shortcutDisplay" class="shortcut-display"></div>
+            <div id="shortcutActions" class="shortcut-actions"></div>
+          </div>
+
+          <p id="shortcutHint" class="shortcut-hint" role="alert" hidden></p>
+        </div>
+
+        <div class="pref-divider" aria-hidden="true"></div>
+
+        <!-- 区块 2：窗口与快捷栏行为 -->
+        <div class="pref-section pref-section--behavior">
+          <div class="pref-row pref-row--segmented">
+            <span id="closeBehaviorLabel" class="pref-label">关闭窗口时</span>
+            <div
+              id="closeBehaviorSegment"
+              class="segmented-control"
+              role="radiogroup"
+              aria-labelledby="closeBehaviorLabel"
+              data-active-index="0"
+            >
+              <span class="segmented-indicator" aria-hidden="true"></span>
+              <button
+                type="button"
+                class="segmented-option"
+                role="radio"
+                aria-checked="true"
+                data-pref-group="closeBehavior"
+                data-value="tray"
+              >
+                收起到快捷栏
+              </button>
+              <button
+                type="button"
+                class="segmented-option"
+                role="radio"
+                aria-checked="false"
+                data-pref-group="closeBehavior"
+                data-value="quit"
+              >
+                直接退出
+              </button>
+            </div>
+          </div>
+
+          <div class="pref-row pref-row--segmented">
+            <span id="minimizeBehaviorLabel" class="pref-label">最小化窗口时</span>
+            <div
+              id="minimizeBehaviorSegment"
+              class="segmented-control"
+              role="radiogroup"
+              aria-labelledby="minimizeBehaviorLabel"
+              data-active-index="0"
+            >
+              <span class="segmented-indicator" aria-hidden="true"></span>
+              <button
+                id="minimizeTaskbarOption"
+                type="button"
+                class="segmented-option"
+                role="radio"
+                aria-checked="true"
+                data-pref-group="minimizeBehavior"
+                data-value="taskbar"
+              >
+                最小化到任务栏
+              </button>
+              <button
+                type="button"
+                class="segmented-option"
+                role="radio"
+                aria-checked="false"
+                data-pref-group="minimizeBehavior"
+                data-value="tray"
+              >
+                缩小到快捷栏
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pref-divider" aria-hidden="true"></div>
+
+        <!-- 区块 3：桌面独立桌宠 -->
+        <div class="pref-section pref-section--pet">
+          <div class="pref-row">
+            <label for="desktopPetToggle" class="pref-label">桌面独立桌宠</label>
+            <button
+              id="desktopPetToggle"
+              class="switch-control"
+              type="button"
+              role="switch"
+              aria-checked="false"
+              aria-label="桌面独立桌宠"
+            >
+              <span class="switch-thumb" aria-hidden="true"></span>
+            </button>
+          </div>
+          <p class="pref-desc">隐藏主窗口后仍在桌面陪伴与提醒</p>
+
+          <div id="desktopPetSubPanel" class="pref-pet-subpanel" hidden>
+            <div class="pref-row pref-row--segmented">
+              <span id="desktopPetSizeLabel" class="pref-label">尺寸</span>
+              <div
+                id="desktopPetSizeSegment"
+                class="segmented-control segmented-control--three"
+                role="radiogroup"
+                aria-labelledby="desktopPetSizeLabel"
+                data-active-index="1"
+              >
+                <span class="segmented-indicator" aria-hidden="true"></span>
+                <button
+                  type="button"
+                  class="segmented-option"
+                  role="radio"
+                  aria-checked="false"
+                  data-pref-group="desktopPetSize"
+                  data-value="sm"
+                >
+                  小
+                </button>
+                <button
+                  type="button"
+                  class="segmented-option"
+                  role="radio"
+                  aria-checked="true"
+                  data-pref-group="desktopPetSize"
+                  data-value="md"
+                >
+                  中
+                </button>
+                <button
+                  type="button"
+                  class="segmented-option"
+                  role="radio"
+                  aria-checked="false"
+                  data-pref-group="desktopPetSize"
+                  data-value="lg"
+                >
+                  大
+                </button>
+              </div>
+            </div>
+
+            <div class="pref-row">
+              <label for="desktopPetHideDetailsToggle" class="pref-label">隐藏消息详情</label>
+              <button
+                id="desktopPetHideDetailsToggle"
+                class="switch-control"
+                type="button"
+                role="switch"
+                aria-checked="false"
+                aria-label="隐藏消息详情"
+              >
+                <span class="switch-thumb" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div class="pref-row">
+              <span class="pref-label">桌宠位置</span>
+              <button
+                id="resetDesktopPetPosBtn"
+                class="btn btn-secondary"
+                type="button"
+              >
+                重置到默认位置
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="modal-footer">
+        <span id="savedBadge" class="saved-badge" aria-live="polite">已生效</span>
+        <button id="doneBtn" class="btn btn-primary" type="button">完成</button>
+      </footer>
+    </section>
+
+    <!-- 模式 2：360px macOS 首次关闭收起一次性轻弹窗 -->
+    <section
+      id="firstCloseHintCard"
+      class="modal-card modal-card--hint"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="firstCloseHintTitle"
+      hidden
+    >
+      <div class="hint-body">
+        <div class="hint-icon" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="22" height="22" fill="none">
+            <path
+              d="M 20 49 V 28 A 12 12 0 0 1 32 16 H 44"
+              stroke="currentColor"
+              stroke-width="8.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <circle cx="40" cy="40" r="7.2" fill="var(--logo-dot)" />
+          </svg>
+        </div>
+        <h1 id="firstCloseHintTitle" class="hint-title">rCodex 将在顶部菜单栏保持运行</h1>
+        <p id="firstCloseHintDesc" class="hint-desc">点击菜单栏图标随时唤起</p>
+      </div>
+      <footer class="hint-footer">
+        <button id="hintQuitBtn" class="btn btn-secondary" type="button">改为直接退出</button>
+        <button id="hintTrayBtn" class="btn btn-primary" type="button">知道了，收起</button>
+      </footer>
+    </section>
+  </div>
+
+  <script type="module" src="./preferences-modal.js"></script>
+</body>
+</html>

@@ -123,6 +123,8 @@
   --destructive-foreground: #C23B32;
   --destructive-soft: #FEF2F2;
   --destructive-border: #FECACA;
+  --danger-solid: #C23B32;
+  --danger-solid-fg: #FFFFFF;
   --warning: oklch(0.73 0.15 72);
   --warning-foreground: #B45309;
   --warning-soft: #FFFBEB;
@@ -173,6 +175,68 @@
   --memory-pin-bg: var(--warning-soft);
   --memory-pin-fg: var(--warning-foreground);
   --memory-pin-border: var(--warning-border);
+  /* 办公视角「静谧编辑室」语义与定制 SVG Token（清透美术纸浅色 · 彻底清除 Windows SimSun 衬线回退） */
+  --office-font-display: var(--rc-font-sans);
+  --office-font-serif: var(--office-font-display);
+  --office-bg: #F7F6F2;
+  --office-bg-radial: #FCFBF8;
+  --office-stage-well: #ECEAE4;
+  --office-sidebar: #F2F0EB;
+  --office-card: #FFFFFF;
+  --office-card-warm: #FCFBF8;
+  --office-muted: #EFEDE7;
+  --office-secondary: #E7E4DC;
+  --office-hover: #DFDCD2;
+  --office-fg: #181715;
+  --office-fg-secondary: #52504A;
+  --office-fg-muted: #716E66;
+  --office-primary: #1A1917;
+  --office-primary-fg: #FAF9F6;
+  --office-vermilion: #D94E2A;
+  --office-vermilion-text: #C03E1E;
+  --office-vermilion-solid: #C03E1E;
+  --office-vermilion-on-solid: #FFFFFF;
+  --office-vermilion-soft: rgba(217, 78, 42, 0.10);
+  --office-vermilion-tint: rgba(217, 78, 42, 0.05);
+  --office-vermilion-border: rgba(217, 78, 42, 0.22);
+  --office-seg-active: #FFFFFF;
+  --office-scrim: rgba(24, 23, 21, 0.34);
+  --office-hotspot-fill: rgba(217, 78, 42, 0.08);
+  --office-hotspot-stroke: rgba(217, 78, 42, 0.65);
+  --office-brush-stroke: rgba(217, 78, 42, 0.44);
+  --office-hairline: rgba(24, 23, 21, 0.07);
+  --office-hairline-strong: rgba(24, 23, 21, 0.14);
+  --office-ring-line: rgba(24, 23, 21, 0.10);
+  --office-ring-faint: rgba(24, 23, 21, 0.045);
+  --office-shadow-desk: 0 1px 2px rgba(24, 22, 18, 0.04), 0 12px 32px -6px rgba(24, 22, 18, 0.065), 0 0 0 1px rgba(24, 23, 21, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --office-shadow-desk-focus: 0 0 0 1px rgba(217, 78, 42, 0.28), 0 16px 40px -8px rgba(24, 22, 18, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --office-shadow-card: 0 1px 2px rgba(24, 22, 18, 0.035), 0 4px 14px -2px rgba(24, 22, 18, 0.025), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  --office-shadow-lift: 0 16px 36px rgba(24, 22, 18, 0.09), 0 2px 6px rgba(24, 22, 18, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --office-svg-paper: #FDFCF9;
+  --office-svg-paper-solid: #FFFFFF;
+  --office-svg-paper-stroke: #DDD7CB;
+  --office-svg-paper-ink: #1C1B19;
+  --office-svg-paper-muted: #A9A397;
+  --office-svg-paper-bar: #E3DDD2;
+  --office-svg-paper-bar-hi: #CFC8BA;
+  --office-svg-sheet-head: #EAF5EE;
+  --office-svg-sheet-stroke: #D5DFD8;
+  --office-svg-sheet-grid: #E4E7E4;
+  --office-svg-sheet-hi: #FCECE9;
+  --office-svg-doc-stroke: #D5DCE6;
+  --office-svg-doc-fold: #EDF2FA;
+  --office-svg-rev-del: #FDE8E6;
+  --office-svg-rev-add: #E6F5EC;
+  --office-badge-finance-bg: #E6F1EA;
+  --office-badge-finance-ink: #1E5F3E;
+  --office-badge-slides-bg: #F5E7E1;
+  --office-badge-slides-ink: #94391F;
+  --office-badge-legal-bg: #E6EEF8;
+  --office-badge-legal-ink: #1E4B85;
+  --office-badge-visual-bg: #F6EEDB;
+  --office-badge-visual-ink: #8C5411;
+  --office-badge-briefing-bg: #ECE7F4;
+  --office-badge-briefing-ink: #53397C;
 }
 
 .dark {
@@ -202,6 +266,9 @@
   --destructive-foreground: #FFB3B3;
   --destructive-soft: rgba(251, 116, 116, 0.20);
   --destructive-border: rgba(251, 116, 116, 0.46);
+  /* 暗色实底危险按钮 calibrated WCAG AA (4.83:1 >= 4.5:1) */
+  --danger-solid: #DC2626;
+  --danger-solid-fg: #FFFFFF;
   --warning: oklch(0.8 0.155 78);
   --warning-foreground: #FCD34D;
   --warning-soft: rgba(251, 191, 36, 0.20);
@@ -241,6 +308,66 @@
   --memory-domain-user-bg: rgba(232, 237, 245, 0.12);
   --memory-domain-user-fg: #E2E6EC;
   --memory-domain-user-border: rgba(232, 237, 245, 0.24);
+  /* 办公视角「静谧编辑室」暗色 Token（温润深炭与低饱和深调几何徽章） */
+  --office-bg: #101113;
+  --office-bg-radial: #18191C;
+  --office-stage-well: #0B0C0E;
+  --office-sidebar: #141518;
+  --office-card: #191B1F;
+  --office-card-warm: #1D1F24;
+  --office-muted: #22242A;
+  --office-secondary: #272A32;
+  --office-hover: #2E323B;
+  --office-fg: #F3F2EE;
+  --office-fg-secondary: #C4C1B8;
+  --office-fg-muted: #949188;
+  --office-primary: #F3F2EE;
+  --office-primary-fg: #141413;
+  --office-vermilion: #F06440;
+  --office-vermilion-text: #FFB39B;
+  --office-vermilion-solid: #B83D1D;
+  --office-vermilion-on-solid: #FFFFFF;
+  --office-vermilion-soft: rgba(240, 100, 64, 0.16);
+  --office-vermilion-tint: rgba(240, 100, 64, 0.07);
+  --office-vermilion-border: rgba(240, 100, 64, 0.28);
+  --office-seg-active: #2D313B;
+  --office-scrim: rgba(0, 0, 0, 0.62);
+  --office-hotspot-fill: rgba(240, 100, 64, 0.14);
+  --office-hotspot-stroke: rgba(240, 100, 64, 0.78);
+  --office-brush-stroke: rgba(240, 100, 64, 0.48);
+  --office-hairline: rgba(243, 242, 238, 0.08);
+  --office-hairline-strong: rgba(243, 242, 238, 0.15);
+  --office-ring-line: rgba(243, 242, 238, 0.12);
+  --office-ring-faint: rgba(243, 242, 238, 0.055);
+  --office-shadow-desk: 0 24px 56px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(243, 242, 238, 0.085), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --office-shadow-desk-focus: 0 0 0 1px rgba(240, 100, 64, 0.36), 0 24px 60px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.065);
+  --office-shadow-card: 0 0 0 1px rgba(243, 242, 238, 0.065), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --office-shadow-lift: 0 20px 48px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(243, 242, 238, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --office-svg-paper: #2A2824;
+  --office-svg-paper-solid: #2A2824;
+  --office-svg-paper-stroke: rgba(244, 242, 236, 0.16);
+  --office-svg-paper-ink: #EDE9E0;
+  --office-svg-paper-muted: #938E84;
+  --office-svg-paper-bar: #3E3B35;
+  --office-svg-paper-bar-hi: #545048;
+  --office-svg-sheet-head: rgba(69, 214, 140, 0.16);
+  --office-svg-sheet-stroke: rgba(244, 242, 236, 0.16);
+  --office-svg-sheet-grid: rgba(244, 242, 236, 0.10);
+  --office-svg-sheet-hi: rgba(240, 100, 64, 0.22);
+  --office-svg-doc-stroke: rgba(244, 242, 236, 0.16);
+  --office-svg-doc-fold: rgba(108, 178, 255, 0.18);
+  --office-svg-rev-del: rgba(251, 116, 116, 0.24);
+  --office-svg-rev-add: rgba(69, 214, 140, 0.22);
+  --office-badge-finance-bg: rgba(69, 214, 140, 0.15);
+  --office-badge-finance-ink: #7EEBB3;
+  --office-badge-slides-bg: rgba(240, 100, 64, 0.16);
+  --office-badge-slides-ink: #FFB39B;
+  --office-badge-legal-bg: rgba(108, 178, 255, 0.16);
+  --office-badge-legal-ink: #A6D2FF;
+  --office-badge-visual-bg: rgba(251, 191, 36, 0.16);
+  --office-badge-visual-ink: #FDE07A;
+  --office-badge-briefing-bg: rgba(183, 148, 244, 0.18);
+  --office-badge-briefing-ink: #D5C0FF;
 }
 
 /* 可选主题强调色（支持浅色/暗色双态平滑联动 --primary / --ring / --sidebar-primary） */
@@ -576,6 +703,24 @@
 .rc-effort-track.is-ultra .rc-effort-fill {
   background-image: linear-gradient(90deg, #5b45e0 0%, #9333ea 54%, #d946ef 100%);
   box-shadow: 0 0 20px rgb(168 85 247 / 48%);
+}
+
+/* 办公视角推理强度滑轨去紫蓝渐变与粒子星点，改用暖炭与朱砂克制语义色阶 */
+.office-shell-root .rc-effort-track {
+  background: var(--office-secondary);
+}
+.office-shell-root .rc-effort-fill {
+  background: var(--office-primary);
+  background-image: none;
+  box-shadow: none;
+}
+.office-shell-root .rc-effort-track.is-ultra .rc-effort-fill {
+  background: var(--office-vermilion);
+  background-image: none;
+  box-shadow: none;
+}
+.office-shell-root .rc-effort-fill::after {
+  display: none;
 }
 
 .rc-effort-track.is-ultra .rc-effort-fill::after {
@@ -1831,8 +1976,179 @@
 :root[data-window-inactive="1"] .rc-login-orbit-spin-cw,
 :root[data-window-inactive="1"] .rc-login-radar-ring-pulse,
 :root[data-window-inactive="1"] .rc-dream-hero[data-running="true"]::after,
-:root[data-window-inactive="1"] .rc-dream-hero[data-running="true"] .rc-dream-emblem {
+:root[data-window-inactive="1"] .rc-dream-hero[data-running="true"] .rc-dream-emblem,
+:root[data-window-inactive="1"] .rc-office-pulse,
+:root[data-window-inactive="1"] .rc-office-skel {
   animation-play-state: paused !important;
+}
+
+/* 办公视角「静谧编辑室」暖纸微光画布与器物光影（零 backdrop-blur，零侧栏 transition: width） */
+.office-atelier-canvas {
+  background: radial-gradient(72% 58% at 56% 18%, var(--office-bg-radial) 0%, var(--office-bg) 76%);
+}
+
+.office-welcome-canvas {
+  background: radial-gradient(72% 58% at 50% 18%, var(--office-bg-radial) 0%, var(--office-bg) 78%);
+}
+
+.office-world-card-office {
+  background: radial-gradient(80% 70% at 80% 20%, #fffdf9 0%, #f4efe6 100%);
+  border: 1px solid #e3dcd0;
+  color: #161513;
+}
+
+.dark .office-world-card-office {
+  background: radial-gradient(80% 70% at 80% 20%, #24211d 0%, #191816 100%);
+  border-color: rgba(244, 242, 236, 0.12);
+  color: #f4f2ec;
+}
+
+.office-world-card-dev {
+  background: radial-gradient(75% 75% at 82% 24%, #202227 0%, #111215 100%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: #f4f2ec;
+}
+
+.office-desk-surface {
+  background: var(--office-card);
+  border: 0;
+  box-shadow: var(--office-shadow-desk);
+  transition: box-shadow 180ms ease;
+}
+
+.office-desk-surface:focus-within {
+  box-shadow: var(--office-shadow-desk-focus);
+}
+
+.office-desk-surface::after {
+  content: "";
+  position: absolute;
+  left: 28px;
+  right: 28px;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(217, 78, 42, 0.26), transparent);
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.office-card-surface {
+  background: var(--office-card);
+  border: 1px solid var(--office-hairline);
+  box-shadow: var(--office-shadow-card);
+}
+
+.office-serif {
+  font-family: var(--office-font-display);
+}
+
+/* Windows 跨平台现代黑体与字距/伪粗精修（方案 A：+0 KB 零新增字库包体） */
+:root[data-platform="win"] {
+  --rc-font-sans: "Geist Variable", "Segoe UI Variable Text", "Segoe UI",
+    "HarmonyOS Sans SC", "MiSans", "Alibaba PuHuiTi 3.0", "Source Han Sans SC",
+    "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --rc-font-mono: "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+  --rc-tracking-ui: 0em;
+  --rc-font-synthesis-weight: none;
+  font-synthesis-weight: none;
+  text-rendering: optimizeLegibility;
+}
+
+:root[data-platform="win"] body {
+  font-family: var(--rc-font-sans);
+  letter-spacing: 0em;
+}
+
+.office-danger-solid {
+  background-color: var(--danger-solid);
+  color: var(--danger-solid-fg);
+}
+
+@keyframes rc-office-pulse {
+  0%, 100% { box-shadow: 0 0 0 4px var(--office-vermilion-soft); }
+  50% { box-shadow: 0 0 0 6px transparent; }
+}
+
+.rc-office-pulse {
+  animation: rc-office-pulse 2.8s ease-in-out infinite;
+}
+
+@keyframes rc-office-skel {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.rc-office-skel {
+  animation: rc-office-skel 1.4s ease-in-out infinite;
+}
+
+.office-thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.office-thin-scroll:hover {
+  scrollbar-color: var(--office-hairline-strong) transparent;
+}
+.office-thin-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+.office-thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.office-thin-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+.office-thin-scroll:hover::-webkit-scrollbar-thumb {
+  background: var(--office-hairline-strong);
+}
+
+.office-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.office-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.office-scroll-fade-x {
+  mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 24px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 24px), transparent 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rc-office-pulse,
+  .rc-office-skel {
+    animation: none !important;
+  }
+  .rc-settings-highlight {
+    animation: none !important;
+    box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 42%, transparent);
+    transition: box-shadow 1.2s ease-out;
+  }
+}
+
+@keyframes rc-settings-highlight-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 0%, transparent);
+  }
+  18% {
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 45%, transparent);
+  }
+  42% {
+    box-shadow: 0 0 0 1px color-mix(in oklch, var(--primary) 20%, transparent);
+  }
+  65% {
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 40%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 0%, transparent);
+  }
+}
+
+.rc-settings-highlight {
+  animation: rc-settings-highlight-pulse 1.6s ease-out 1;
 }
 
 @utility tonal-surface {

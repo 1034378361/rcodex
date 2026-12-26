@@ -6,6 +6,18 @@ import type { PublicScheduleDraft } from "./schedule-draft-service.js";
 import type { ScheduleRunStatus } from "./schedule.js";
 import type { RemoteSession, SessionAttachment, SessionStatus } from "./session.js";
 import type { WorkspaceFileReference } from "./workspace-file.js";
+import type { MessageQuoteRef } from "./message-quote.js";
+import type { SessionFollowUpQueuePayload } from "./session/session-followup-queue.js";
+import type {
+  SessionReturnedAttachment,
+  SessionReturnedAttachmentsPayload,
+} from "./session/session-returned-attachments.js";
+export type {
+  MessageQuoteRef,
+  SessionFollowUpQueuePayload,
+  SessionReturnedAttachment,
+  SessionReturnedAttachmentsPayload,
+};
 
 export const EXTENSION_CENTER_HTTP_ROUTES = [
   "/extensions/sources",
@@ -26,6 +38,8 @@ export const SERVER_MESSAGE_TYPES = [
   "session-memory-citation",
   "session-memory-captured",
   "session-plan-updated",
+  "session-followup-queue",
+  "session-returned-attachments",
   "session-subagents-updated",
   "schedule-draft",
   "schedule-draft-updated",
@@ -95,6 +109,10 @@ export interface SessionUserInputPayload {
   clientUserMessageId?: string;
   attachments?: SessionAttachment[];
   workspaceFileRefs?: WorkspaceFileReference[];
+  /** 引用回复结构化锚点（服务端权威校验与截断）。 */
+  quote?: MessageQuoteRef;
+  /** 单轮办公「先出方案」瞬态标记（仅当本轮显式开启时写入事件元数据）。 */
+  officePlanMode?: boolean;
 }
 
 export interface SessionOutputPayload {
@@ -383,6 +401,8 @@ export type ServerMessage =
   | ServerEnvelope<"session-memory-citation", SessionMemoryCitationPayload>
   | ServerEnvelope<"session-memory-captured", SessionMemoryCapturedPayload>
   | ServerEnvelope<"session-plan-updated", SessionPlanUpdatedPayload>
+  | ServerEnvelope<"session-followup-queue", SessionFollowUpQueuePayload>
+  | ServerEnvelope<"session-returned-attachments", SessionReturnedAttachmentsPayload>
   | ServerEnvelope<"session-subagents-updated", SessionSubagentsUpdatedPayload>
   | ServerEnvelope<"schedule-draft", ScheduleDraftPayload>
   | ServerEnvelope<"schedule-draft-updated", ScheduleDraftUpdatedPayload>

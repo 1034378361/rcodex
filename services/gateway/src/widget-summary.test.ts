@@ -1149,3 +1149,26 @@ test("群成员同时执行独立任务或巡检时优先显示独立动态", as
     assert.equal(summary.primaryFocus?.id, bot.id);
   }
 });
+
+test("群排队不发完成，收尾只按消息时间去重，成员退出后不重复报完成", async () => {
+  const { TaskBotService } = await import("./taskbot-service.js");
+  const now = new Date();
+  const resultAt = new Date(+now - 1000).toISOString();
+  const service = Object.assign(Object.create(TaskBotService.prototype), {
+    store: { listBots: async () => [{ id: "b", name: "助手", enabled: true, lastActiveAt: resultAt,
+      activitySummary: { lastSource: "group", todayTotal: 1 } }] },
+    isBotBusy: () => false,
+  }) as TaskBotService;
+  const taskBots = await service.getWidgetBotSnapshots(new Set());
+  assert.equal(taskBots[0].groupOnly, true);
+  const read = (queuedWorkerCount: number) => buildWidgetSummary({
+    gatewayName: "g", gatewayVersion: "1", sessions: [], taskBots, now,
+    listApprovals: () => [], listInputRequests: () => [], listEvents: () => [],
+    botGroups: [{ id: "g", name: "群", enabled: true, activeWorkerCount: 0, runningWorkerCount: 0,
+      queuedWorkerCount, resultAt, lastActivityAt: now.toISOString(), lastMessagePreview: "交接",
+      waitingApprovalCount: 0, pendingAsk: false }],
+  }).overlaySessions;
+  assert.equal(read(1)[0].queuedWorkerCount, 1);
+  assert.equal(read(1)[0].resultMarker, undefined);
+  assert.deepEqual(read(0).map(row => row.resultMarker), [`botgroup:${resultAt}`]);
+});

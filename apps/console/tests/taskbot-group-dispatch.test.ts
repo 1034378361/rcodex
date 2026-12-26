@@ -297,7 +297,7 @@ test("gatewayApi 协作群投放与回传方法与单聊/群侧视图接入契�
     path.join(CONSOLE_ROOT, "src/components/taskbot-group-dispatch-card.tsx"),
     "utf8"
   )
-  const appSrc = fs.readFileSync(path.join(CONSOLE_ROOT, "src/App.tsx"), "utf8")
+  const appSrc = fs.readFileSync(path.join(CONSOLE_ROOT, "src/shells/dev-shell.tsx"), "utf8")
   assert.match(taskbotsSrc, /<TaskBotGroupDispatchCards/)
   assert.match(taskbotsSrc, /<TaskBotGroupDispatchPopover/)
   assert.match(taskbotsSrc, /composerAnchorRef/)

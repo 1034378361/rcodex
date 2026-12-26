@@ -1,4 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { prependQuoteContextToPrompt } from "../../message-quote.js";
+import { sanitizeSessionError } from "../../session-store.js";
+import {
+  applyOfficePlanModePrompt,
+  beginOfficePlanTurn,
+  endOfficePlanTurn,
+  isOfficePlanTurnActive,
+  OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+} from "../../office/office-plan-mode.js";
 import { evaluateDelegatedApproval } from "../../approval-delegation-policy.js";
 import {
   appendGatewayMemory,
@@ -125,19 +134,37 @@ export class PiRuntimeBridge {
 
     this.ctx.sessionStore.saveSession(session);
     this.ctx.events.emitSessionStarted(session);
-    this.ctx.events.emitSessionUserInput(sessionId, input.prompt, input.attachments, input.workspaceFileRefs);
+    this.ctx.events.emitSessionUserInput(
+      sessionId,
+      input.prompt,
+      input.attachments,
+      input.workspaceFileRefs,
+      undefined,
+      input.officePlanMode === true,
+    );
 
     const hiddenPrefix = input.hiddenInstructions?.trim();
-    const piPrompt = hiddenPrefix ? `${hiddenPrefix}\n\n${input.prompt ?? ""}` : (input.prompt ?? "");
-    return (await this.executeTurn({
-      sessionId,
-      workspacePath: executionWorkspace,
-      prompt: piPrompt,
-      attachments: input.attachments, workspaceFileRefs: input.workspaceFileRefs,
-      model: runtimeConfig.model,
-      reasoningEffort: runtimeConfig.reasoningEffort,
-      providerConfig: input.providerConfig?.type === "pi-agent" ? input.providerConfig : undefined,
-    })) ?? session;
+    const piPrompt = applyOfficePlanModePrompt(
+      hiddenPrefix ? `${hiddenPrefix}\n\n${input.prompt ?? ""}` : (input.prompt ?? ""),
+      input.officePlanMode,
+    );
+    if (input.officePlanMode === true) {
+      beginOfficePlanTurn(sessionId);
+    }
+    try {
+      return (await this.executeTurn({
+        sessionId,
+        workspacePath: executionWorkspace,
+        prompt: piPrompt,
+        attachments: input.attachments, workspaceFileRefs: input.workspaceFileRefs,
+        model: runtimeConfig.model,
+        reasoningEffort: runtimeConfig.reasoningEffort,
+        providerConfig: input.providerConfig?.type === "pi-agent" ? input.providerConfig : undefined,
+      })) ?? session;
+    } catch (error) {
+      endOfficePlanTurn(sessionId);
+      throw error;
+    }
   }
 
   async continueSession(
@@ -184,18 +211,21 @@ export class PiRuntimeBridge {
         ? { modelOverride: runtime.model, reasoningEffort: runtime.reasoningEffort }
         : {}),
     }));
+    const isPlanMode = input.officePlanMode === true || isOfficePlanTurnActive(session.id);
     this.ctx.events.emitSessionUserInput(
       session.id,
       input.prompt,
       input.attachments,
       input.workspaceFileRefs,
       input.clientUserMessageId,
+      isPlanMode,
+      input.quote,
     );
     if (preparing) this.ctx.events.emitSessionStatus(preparing);
     return this.executeTurn({
       sessionId: session.id,
       workspacePath: executionWorkspace,
-      prompt: input.prompt,
+      prompt: applyOfficePlanModePrompt(prependQuoteContextToPrompt(input.prompt, input.quote), isPlanMode),
       attachments: input.attachments,
       workspaceFileRefs: input.workspaceFileRefs,
       providerSessionId: session.providerSessionId,
@@ -299,6 +329,21 @@ export class PiRuntimeBridge {
         break;
       }
       case "approval-requested": {
+        if (isOfficePlanTurnActive(session.id)) {
+          this.ctx.piAgentClient?.resolvePermission(event.backendRequestId, "rejected");
+          this.ctx.events.emitSessionOutput({
+            sessionId: session.id,
+            stream: "event",
+            eventType: "office/plan-mode-blocked",
+            chunk: OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+            jsonPayload: {
+              officePlanMode: true,
+              blocked: true,
+              reason: OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+            },
+          });
+          break;
+        }
         const scope = event.approvalScope && /^[a-f0-9]{64}$/.test(event.approvalScope)
           ? event.approvalScope
           : undefined;
@@ -435,6 +480,9 @@ export class PiRuntimeBridge {
           (s) => ({
             ...s,
             status: finalStatus as RemoteSession["status"],
+            ...(finalStatus === "failed"
+              ? sanitizeSessionError(event.errorMessage ?? "PI Agent 会话执行失败", "pi_turn_failed")
+              : { errorCode: undefined, errorSummary: undefined }),
             activeTurnId: undefined,
             lastCompletedTurnId: event.activeTurnId,
             canResume: event.canResume === true,
@@ -500,6 +548,7 @@ export class PiRuntimeBridge {
           sessionId: input.sessionId,
           ...turn,
           exitStatus: "error",
+          errorMessage: error instanceof Error ? error.message : String(error),
           canResume: current.canResume,
         });
       }

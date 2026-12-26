@@ -1,8 +1,11 @@
 import '../di/app_scope.dart';
 import '../features/settings/state/gateway_update_page_controller.dart';
+import '../theme/app_theme_tokens.dart';
 import '../widgets/target_controller_state.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:rcodex_protocol/models/diagnostics_info.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../l10n/app_text.dart';
 import '../models/gateway_namespace.dart';
 
@@ -29,6 +32,8 @@ class _GatewayUpdateScreenState extends State<GatewayUpdateScreen>
           GatewayUpdateScreen,
           GatewayUpdatePageController
         > {
+  bool _highlightsExpanded = false;
+
   @override
   Object identityOf(GatewayUpdateScreen page) =>
       (page.namespace.id, page.namespace.config, page.api);
@@ -38,6 +43,134 @@ class _GatewayUpdateScreenState extends State<GatewayUpdateScreen>
     api: widget.api,
     binding: AppScope.read(context).binding,
   );
+
+  Future<void> _openReleaseNotes(String rawUrl) async {
+    final safe = GatewayUpdateInfoModel.sanitizeHttpUrl(rawUrl);
+    if (safe.isEmpty) return;
+    final uri = Uri.tryParse(safe);
+    if (uri == null) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Widget _buildReleaseHighlightsPanel(
+    BuildContext context, {
+    required List<String> highlights,
+    required String version,
+    required String releaseNotesUrl,
+  }) {
+    final tokens = context.appThemeTokens;
+    final hasOverflow = highlights.length > 3;
+    final visible = (!hasOverflow || _highlightsExpanded)
+        ? highlights
+        : highlights.take(3).toList(growable: false);
+    final safeUrl = GatewayUpdateInfoModel.sanitizeHttpUrl(releaseNotesUrl);
+
+    return SettingsPanel(
+      key: const ValueKey('gateway-update-highlights-panel'),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      context.tr('更新内容'),
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ),
+                  if (version.isNotEmpty)
+                    Text(
+                      'v$version',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontSize: 11.5,
+                        color: tokens.textMuted,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              for (var i = 0; i < visible.length; i++) ...[
+                if (i > 0) const SizedBox(height: 8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 7),
+                      child: Container(
+                        width: 5,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: i == 0 ? tokens.primary : tokens.textMuted,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        visible[i],
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontSize: 13.5,
+                          height: 1.48,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (hasOverflow || safeUrl.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (hasOverflow)
+                      TextButton(
+                        key: const ValueKey('gateway-highlights-toggle'),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () => setState(
+                          () => _highlightsExpanded = !_highlightsExpanded,
+                        ),
+                        child: Text(
+                          _highlightsExpanded
+                              ? context.tr('收起')
+                              : AppText.isCurrentEnglish
+                              ? 'Show all ${highlights.length}'
+                              : '展开全部 ${highlights.length} 条',
+                        ),
+                      ),
+                    if (safeUrl.isNotEmpty)
+                      TextButton(
+                        key: const ValueKey('gateway-release-notes-link'),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () => unawaited(_openReleaseNotes(safeUrl)),
+                        child: Text('${context.tr('查看完整说明')} ↗'),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
   Future<void> _restart() async {
     final controller = this.controller;
     final confirmed = await showSettingsConfirmDialog(
@@ -122,6 +255,18 @@ class _GatewayUpdateScreenState extends State<GatewayUpdateScreen>
             ],
           ),
           const SettingsSectionGap(),
+          if (controller.update.manifest?.releaseHighlights.isNotEmpty ==
+              true) ...[
+            _buildReleaseHighlightsPanel(
+              context,
+              highlights: controller.update.manifest!.releaseHighlights,
+              version: controller.update.targetVersion.isNotEmpty
+                  ? controller.update.targetVersion
+                  : controller.update.manifest!.latestVersion,
+              releaseNotesUrl: controller.update.manifest!.releaseNotesUrl,
+            ),
+            const SettingsSectionGap(),
+          ],
           SettingsPanel(
             children: [
               Padding(

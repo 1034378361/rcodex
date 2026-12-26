@@ -6,13 +6,13 @@ import JSZip from "jszip";
 import { XMLParser } from "fast-xml-parser";
 import type { SessionAttachment, SessionType } from "./session.js";
 
-export const MAX_ATTACHMENTS_PER_TURN = 5;
+export const MAX_ATTACHMENTS_PER_TURN = 20;
 // 上传本身没有大小上限；仅自动解析/内联图片保留内存预算，大文件按路径交给 Agent。
 export const MAX_INLINE_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 const MAX_EXTRACTED_TEXT_CHARS = 500_000;
 
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
-const OFFICE_EXTRACTABLE_EXTENSIONS = new Set([".docx", ".xlsx"]);
+const OFFICE_EXTRACTABLE_EXTENSIONS = new Set([".docx", ".xlsx", ".pptx"]);
 const IMAGE_MIME_TYPES = new Set([
   "image/png",
   "image/jpeg",
@@ -280,7 +280,9 @@ async function extractOfficeAttachmentText(
   const extension = path.extname(attachment.originalName).toLowerCase();
   const extractedText = extension === ".docx"
     ? await extractDocxText(attachment.absolutePath)
-    : await extractXlsxText(attachment.absolutePath);
+    : extension === ".pptx"
+      ? await extractPptxText(attachment.absolutePath)
+      : await extractXlsxText(attachment.absolutePath);
   const normalizedText = extractedText.trim();
   if (!normalizedText) {
     return attachment;
@@ -307,6 +309,95 @@ async function extractOfficeAttachmentText(
 async function extractDocxText(filePath: string): Promise<string> {
   const result = await mammoth.extractRawText({ path: filePath });
   return result.value;
+}
+
+async function extractPptxText(filePath: string): Promise<string> {
+  const buffer = await fs.readFile(filePath);
+  const zip = await JSZip.loadAsync(buffer);
+  const parser = new XMLParser({
+    ignoreAttributes: false,
+    attributeNamePrefix: "@_",
+    textNodeName: "#text",
+    parseTagValue: false,
+    trimValues: false,
+  });
+
+  const slideNames = Object.keys(zip.files)
+    .filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+    .sort((a, b) => {
+      const na = Number.parseInt(a.match(/slide(\d+)/)?.[1] ?? "0", 10);
+      const nb = Number.parseInt(b.match(/slide(\d+)/)?.[1] ?? "0", 10);
+      return na - nb;
+    });
+
+  const parts: string[] = [];
+  for (const slideName of slideNames) {
+    const pageNo = Number.parseInt(slideName.match(/slide(\d+)/)?.[1] ?? "1", 10);
+    const slideFile = zip.file(slideName);
+    if (!slideFile) continue;
+
+    const parsed = parser.parse(await slideFile.async("string"));
+    const paragraphs: string[] = [];
+    const walkParagraphs = (node: unknown): void => {
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node)) {
+        node.forEach(walkParagraphs);
+        return;
+      }
+      const record = node as Record<string, unknown>;
+      if (record["a:p"] !== undefined) {
+        for (const p of toArray(record["a:p"])) {
+          const line = collectAllXmlText(p).replace(/\s+/g, " ").trim();
+          if (line) paragraphs.push(line);
+        }
+      }
+      for (const [k, v] of Object.entries(record)) {
+        if (k === "a:p" || k.startsWith("@_")) continue;
+        walkParagraphs(v);
+      }
+    };
+    walkParagraphs(parsed);
+
+    const title = paragraphs[0] ?? `第 ${pageNo} 页`;
+    parts.push(`## 第 ${pageNo} 页：${title}`);
+    for (const bodyLine of paragraphs.slice(1)) {
+      parts.push(`- ${bodyLine}`);
+    }
+
+    const noteFile = zip.file(`ppt/notesSlides/notesSlide${pageNo}.xml`);
+    if (noteFile) {
+      const noteParsed = parser.parse(await noteFile.async("string"));
+      const noteText = collectAllXmlText(noteParsed).replace(/\s+/g, " ").trim();
+      if (noteText) {
+        parts.push(`> 演讲备注：${noteText}`);
+      }
+    }
+    parts.push("");
+  }
+
+  return parts.join("\n");
+}
+
+function collectAllXmlText(node: unknown): string {
+  if (typeof node === "string" || typeof node === "number" || typeof node === "boolean") {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(collectAllXmlText).join("");
+  }
+  if (node && typeof node === "object") {
+    const obj = node as Record<string, unknown>;
+    let out = "";
+    if (obj["#text"] !== undefined) {
+      out += String(obj["#text"]);
+    }
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === "#text" || k.startsWith("@_")) continue;
+      out += collectAllXmlText(v);
+    }
+    return out;
+  }
+  return "";
 }
 
 async function extractXlsxText(filePath: string): Promise<string> {
@@ -396,17 +487,24 @@ function readCellValue(cell: unknown, sharedStrings: string[]): string {
   }
 
   const cellType = String(record["@_t"] ?? "");
+  let valueText = "";
   if (cellType === "s") {
     const index = Number(record.v ?? -1);
-    return Number.isInteger(index) ? sharedStrings[index] ?? "" : "";
+    valueText = Number.isInteger(index) ? sharedStrings[index] ?? "" : "";
+  } else if (cellType === "inlineStr") {
+    valueText = extractRichText(record.is);
+  } else {
+    const rawValue = record.v;
+    valueText = rawValue == null ? "" : readTextValue(rawValue);
   }
 
-  if (cellType === "inlineStr") {
-    return extractRichText(record.is);
+  // 若单元格含真实公式，同时保留公式文本，方便数字员工理解并保留计算结构。
+  const rawFormula = record.f !== undefined ? readTextValue(record.f).trim() : "";
+  if (rawFormula) {
+    const formulaText = rawFormula.startsWith("=") ? rawFormula : `=${rawFormula}`;
+    return valueText ? `${valueText} [公式: ${formulaText}]` : `[公式: ${formulaText}]`;
   }
-
-  const rawValue = record.v;
-  return rawValue == null ? "" : String(rawValue);
+  return valueText;
 }
 
 function extractRichText(value: unknown): string {

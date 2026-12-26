@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Color
@@ -14,6 +16,7 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -52,6 +55,17 @@ class BackgroundGuardService : Service() {
     private val alertedKeys = linkedSetOf<String>()
     private lateinit var sessionOverlayController: SessionOverlayController
     private lateinit var sessionOverlayPreferences: SessionOverlayPreferences
+    @Volatile
+    private var screenInteractive = true
+    private var screenReceiverRegistered = false
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> handleScreenInteractiveChanged(false)
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> handleScreenInteractiveChanged(true)
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -59,7 +73,10 @@ class BackgroundGuardService : Service() {
         ensureChannels()
         sessionOverlayController = SessionOverlayController(applicationContext)
         sessionOverlayPreferences = SessionOverlayPreferences(applicationContext)
+        screenInteractive = isDeviceScreenInteractive()
+        sessionOverlayController.setScreenInteractive(screenInteractive)
         sessionOverlayController.setAppInForeground(appInForeground)
+        registerScreenStateReceiver()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -77,6 +94,7 @@ class BackgroundGuardService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterScreenStateReceiver()
         if (activeInstance === this) {
             activeInstance = null
         }
@@ -140,6 +158,7 @@ class BackgroundGuardService : Service() {
                     sessionOverlayController.update(
                         namespaceId = namespaceId,
                         sessions = plan.cached.summary.overlaySessions,
+                        primaryFocus = plan.cached.summary.primaryFocus,
                     )
                     RcodexWidgetProvider.renderCached(applicationContext)
                     buildRuntimeNotification(hydrated, namespaceId)
@@ -201,6 +220,13 @@ class BackgroundGuardService : Service() {
     private fun runLoop() {
         val client = WidgetSummaryClient(applicationContext)
         while (active.get()) {
+            // 熄屏且仅开启悬浮窗（未开后台守候）时暂停轮询，做到 0 网络请求、0 耗电。
+            if (!screenInteractive && !isBackgroundGuardEnabled(applicationContext)) {
+                if (!waitUntilWoken()) {
+                    return
+                }
+                continue
+            }
             val delayMs = try {
                 syncOnce(client)
             } catch (_: InterruptedException) {
@@ -215,7 +241,12 @@ class BackgroundGuardService : Service() {
                 }
                 IDLE_DELAY_MS
             }
-            waitForNextSync(delayMs)
+            val effectiveDelayMs = if (!screenInteractive && isBackgroundGuardEnabled(applicationContext)) {
+                SCREEN_OFF_GUARD_DELAY_MS
+            } else {
+                delayMs
+            }
+            waitForNextSync(effectiveDelayMs)
         }
     }
 
@@ -330,6 +361,7 @@ class BackgroundGuardService : Service() {
         sessionOverlayController.update(
             namespaceId = namespaceId,
             sessions = summary.overlaySessions,
+            primaryFocus = summary.primaryFocus,
         )
         updateRuntimeNotification(snapshot, namespaceId)
         if (isBackgroundGuardEnabled(applicationContext)) {
@@ -356,13 +388,13 @@ class BackgroundGuardService : Service() {
             title = if (backgroundGuardEnabled) {
                 "rCodex 连接不稳定"
             } else {
-                "rCodex 会话悬浮正在重试"
+                "桌宠消息提醒正在重试"
             },
             text = lastTitle,
             subText = if (backgroundGuardEnabled) {
                 "暂时无法同步，后台会自动重试"
             } else {
-                "暂时无法同步，恢复连接后会更新会话"
+                "暂时无法同步，恢复连接后会继续提醒"
             },
         )
     }
@@ -601,15 +633,15 @@ class BackgroundGuardService : Service() {
             title = if (backgroundGuardEnabled) {
                 ongoingTitle(snapshot)
             } else {
-                "rCodex 会话悬浮运行中"
+                "桌宠消息提醒运行中"
             },
             text = snapshot.displayTitle.ifBlank { "暂无近期任务" },
             subText = if (backgroundGuardEnabled) {
                 notificationDetail(snapshot).let { detail ->
-                    if (overlayEnabled) "$detail\n会话悬浮已开启" else detail
+                    if (overlayEnabled) "$detail\n消息提醒已开启" else detail
                 }
             } else {
-                snapshot.activitySummary.ifBlank { "离开 rCodex 后可快速打开近期任务" }
+                snapshot.activitySummary.ifBlank { "离开 rCodex 后有新消息轻巧提醒" }
             },
             contentIntent = targetPendingIntent(snapshot, namespaceId),
         )
@@ -627,7 +659,7 @@ class BackgroundGuardService : Service() {
         return when {
             backgroundGuardEnabled && overlayEnabled -> "rCodex 正在守候任务"
             backgroundGuardEnabled -> "rCodex 正在守候任务"
-            else -> "rCodex 会话悬浮运行中"
+            else -> "桌宠消息提醒运行中"
         }
     }
 
@@ -636,9 +668,9 @@ class BackgroundGuardService : Service() {
         overlayEnabled: Boolean,
     ): String {
         return when {
-            backgroundGuardEnabled && overlayEnabled -> "后台守候与会话悬浮已开启"
+            backgroundGuardEnabled && overlayEnabled -> "后台守候与消息提醒已开启"
             backgroundGuardEnabled -> "后台守候已开启"
-            else -> "离开 rCodex 后显示会话切换浮窗"
+            else -> "离开 rCodex 后有新消息轻巧提醒"
         }
     }
 
@@ -655,6 +687,56 @@ class BackgroundGuardService : Service() {
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }
+    }
+
+    private fun waitUntilWoken(): Boolean {
+        if (!active.get()) return false
+        return try {
+            wakeQueue.take()
+            active.get()
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
+
+    private fun handleScreenInteractiveChanged(interactive: Boolean) {
+        val wasInteractive = screenInteractive
+        screenInteractive = interactive
+        if (::sessionOverlayController.isInitialized) {
+            sessionOverlayController.setScreenInteractive(interactive)
+        }
+        if (shouldForceWakeOnScreenInteractive(wasInteractive = wasInteractive, nowInteractive = interactive)) {
+            // 亮屏唤醒必须绕过 3s 防抖无条件入队，防止仅悬浮窗熄屏暂停态永久卡死在 take()。
+            requestImmediateSync(force = true)
+        }
+    }
+
+    private fun isDeviceScreenInteractive(): Boolean {
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return powerManager?.isInteractive ?: true
+    }
+
+    private fun registerScreenStateReceiver() {
+        if (screenReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(screenStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(screenStateReceiver, filter)
+        }
+        screenReceiverRegistered = true
+    }
+
+    private fun unregisterScreenStateReceiver() {
+        if (!screenReceiverRegistered) return
+        runCatching { unregisterReceiver(screenStateReceiver) }
+        screenReceiverRegistered = false
     }
 
     private fun defaultNotificationSoundUri() =
@@ -716,6 +798,7 @@ class BackgroundGuardService : Service() {
         private const val FAILED_ALERT_NOTIFICATION_ID = 42143
         private const val ACTIVE_DELAY_MS = 15_000L
         private const val IDLE_DELAY_MS = 60_000L
+        private const val SCREEN_OFF_GUARD_DELAY_MS = 90_000L
         private const val IMMEDIATE_SYNC_DEBOUNCE_MS = 3_000L
 
         @Volatile
@@ -744,6 +827,36 @@ class BackgroundGuardService : Service() {
 
         fun refreshRuntime(context: Context) {
             reconcileRuntime(context)
+        }
+
+        fun notifyOverlayPreferencesChanged(context: Context) {
+            activeInstance?.let { instance ->
+                if (instance::sessionOverlayController.isInitialized) {
+                    instance.sessionOverlayController.onPreferencesChanged()
+                }
+            }
+            reconcileRuntime(context)
+        }
+
+        fun markOverlayTargetSeen(
+            context: Context,
+            namespaceId: String,
+            targetKind: String,
+            targetId: String,
+            resultMarker: String? = null,
+            urgentMarker: String? = null,
+        ) {
+            activeInstance?.let { instance ->
+                if (instance::sessionOverlayController.isInitialized) {
+                    instance.sessionOverlayController.markTargetSeen(
+                        namespaceId = namespaceId,
+                        kind = targetKind,
+                        targetId = targetId,
+                        resultMarker = resultMarker,
+                        urgentMarker = urgentMarker,
+                    )
+                }
+            }
         }
 
         fun applyExternalSummary(

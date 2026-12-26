@@ -6,7 +6,8 @@ import {
   callLightweightProvider,
   type LightweightLlmUsage,
 } from "./lightweight-llm-client.js";
-import type { ProviderType, StoredProviderConfig } from "./provider-config.js";
+import { createProxyFetch } from "./network-proxy-dispatcher.js";
+import { isChatProviderType, type ProviderType, type StoredProviderConfig } from "./provider-config.js";
 import type {
   RemoteSession,
   SessionProvider,
@@ -21,11 +22,11 @@ import type { TaskBotCuratorProviderAccess } from "./taskbot-memory-curator.js";
 import type { TaskBotSessionManager } from "./taskbot-service.js";
 import type { LightweightLlmUsageRecord } from "./usage-ledger.js";
 
-export const AI_DRAFT_FAST_PATH_TIMEOUT_MS = 25_000;
-export const AI_DRAFT_FAST_PATH_HIGH_EFFORT_TIMEOUT_MS = 50_000;
-export const AI_DRAFT_FALLBACK_PATH_TIMEOUT_MS = 45_000;
-export const AI_DRAFT_FALLBACK_PATH_HIGH_EFFORT_TIMEOUT_MS = 55_000;
-export const AI_DRAFT_MAX_TOKENS = 2_048;
+export const AI_DRAFT_FAST_PATH_TIMEOUT_MS = 60_000;
+export const AI_DRAFT_FAST_PATH_HIGH_EFFORT_TIMEOUT_MS = 120_000;
+export const AI_DRAFT_FALLBACK_PATH_TIMEOUT_MS = 120_000;
+export const AI_DRAFT_FALLBACK_PATH_HIGH_EFFORT_TIMEOUT_MS = 180_000;
+export const AI_DRAFT_MAX_TOKENS = 4_096;
 export const AI_DRAFT_TEMPERATURE = 0.35;
 export const AI_DRAFT_MAX_PROMPT_CHARS = 12_000;
 export const AI_DRAFT_MAX_INSTRUCTIONS_CHARS = 8_000;
@@ -143,6 +144,14 @@ export function resolveAiDraftFallbackTimeoutMs(
     : AI_DRAFT_FALLBACK_PATH_TIMEOUT_MS;
 }
 
+/** 统一构造 AI 草稿超时文案（避免误导用户精简短描述）。 */
+function formatAiDraftTimeoutMessage(
+  channel: "Fast Path" | "Fallback Path",
+  timeoutMs: number,
+): string {
+  return `AI 草稿生成超时（${channel} ${Math.round(timeoutMs / 1000)}s），请重试、降低推理强度或改用其他模型。`;
+}
+
 function normalizeReasoningEffort(effort: unknown): string | undefined {
   if (typeof effort !== "string") return undefined;
   const trimmed = effort.trim();
@@ -163,6 +172,9 @@ function resolveModelForProvider(
 }
 
 function sessionProviderForStoredType(type: ProviderType): SessionProvider {
+  if (!isChatProviderType(type)) {
+    throw new Error("voice_service_not_chat_provider");
+  }
   if (type === "openai-compatible") return "codex";
   return type;
 }
@@ -193,7 +205,7 @@ export function resolveAiDraftProviderPlan(input: {
   providers: TaskBotCuratorProviderAccess;
   sessions?: AiDraftSessionAccess;
 }): ResolvedAiDraftProviderPlan {
-  const enabledProviders = input.providers.list().filter((p) => p.enabled);
+  const enabledProviders = input.providers.list().filter((p) => p.enabled && isChatProviderType(p.type));
   const requestedConfigId = input.selection?.providerConfigId?.trim() || undefined;
   const requestedProviderType = input.selection?.provider?.trim() || undefined;
   const requestedModel = input.selection?.model?.trim() || undefined;
@@ -202,7 +214,7 @@ export function resolveAiDraftProviderPlan(input: {
   let selected: StoredProviderConfig | undefined;
   if (requestedConfigId) {
     const exact = input.providers.get(requestedConfigId);
-    if (exact?.enabled) {
+    if (exact?.enabled && isChatProviderType(exact.type)) {
       selected = exact;
     }
   }
@@ -587,7 +599,7 @@ async function runFastPath(
       instructions: input.instructions.slice(0, AI_DRAFT_MAX_INSTRUCTIONS_CHARS),
       userPrompt: input.userPrompt.slice(0, AI_DRAFT_MAX_PROMPT_CHARS),
       signal: linked.signal,
-      fetchImpl: input.fetchImpl,
+      fetchImpl: input.fetchImpl ?? createProxyFetch(),
       maxTokens: input.maxTokens ?? AI_DRAFT_MAX_TOKENS,
       temperature: input.temperature ?? AI_DRAFT_TEMPERATURE,
       ...(plan.reasoningEffort ? { reasoningEffort: plan.reasoningEffort } : {}),
@@ -627,7 +639,7 @@ async function runFastPath(
     }
     if (linked.wasTimedOut()) {
       throw new AiDraftGenerationError(
-        `AI 草稿生成超时（Fast Path ${Math.round(timeoutMs / 1000)}s），请重试或切换其他模型。`,
+        formatAiDraftTimeoutMessage("Fast Path", timeoutMs),
         "ai_draft_timeout",
         504,
       );
@@ -705,7 +717,7 @@ async function runFallbackSessionPath(
         throw new AiDraftGenerationError("请求已取消", "ai_draft_aborted", 499);
       }
       throw new AiDraftGenerationError(
-        `AI 草稿生成超时（Fallback Path ${Math.round(timeoutMs / 1000)}s），请重试或改用其他模型。`,
+        formatAiDraftTimeoutMessage("Fallback Path", timeoutMs),
         "ai_draft_timeout",
         504,
       );
@@ -730,7 +742,7 @@ async function runFallbackSessionPath(
     if (linked.wasTimedOut()) {
       await interruptOnce();
       throw new AiDraftGenerationError(
-        `AI 草稿生成超时（Fallback Path ${Math.round(timeoutMs / 1000)}s），请重试或改用其他模型。`,
+        formatAiDraftTimeoutMessage("Fallback Path", timeoutMs),
         "ai_draft_timeout",
         504,
       );
@@ -808,7 +820,7 @@ async function runFallbackSessionPath(
     if (linked.wasTimedOut()) {
       await interruptOnce();
       throw new AiDraftGenerationError(
-        `AI 草稿生成超时（Fallback Path ${Math.round(timeoutMs / 1000)}s），请重试或改用其他模型。`,
+        formatAiDraftTimeoutMessage("Fallback Path", timeoutMs),
         "ai_draft_timeout",
         504,
       );
@@ -816,7 +828,7 @@ async function runFallbackSessionPath(
     const detail = error instanceof Error ? error.message : String(error);
     if (detail === "session_terminal_wait_timeout") {
       throw new AiDraftGenerationError(
-        `AI 草稿生成超时（Fallback Path ${Math.round(timeoutMs / 1000)}s），请重试或改用其他模型。`,
+        formatAiDraftTimeoutMessage("Fallback Path", timeoutMs),
         "ai_draft_timeout",
         504,
       );

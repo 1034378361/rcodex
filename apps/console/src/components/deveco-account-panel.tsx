@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
+import { formatVersionLabel } from "@/lib/version-label"
 import {
   platformApi,
   type DevecoAccountState,
@@ -67,7 +68,7 @@ export function DevecoAccountPanel({ provider }: { provider: ProviderConfigItem 
         const parts = [
           "DevEco Code 已登录",
           next.userName?.trim(),
-          next.version?.trim() ? `v${next.version.trim()}` : "",
+          formatVersionLabel(next.version),
         ].filter(Boolean)
         setStatusText(parts.join(" · "))
       } else {

@@ -98,7 +98,7 @@ test("远端 401 不清除主控登录，控制面 401 仍走全局登录处理"
 test("左侧导航栏不再渲染切换主机下拉菜单，系统管理远程主机仍保留", () => {
   const consoleRoot = path.resolve(import.meta.dirname, "..")
   const appShellSrc = fs.readFileSync(path.join(consoleRoot, "src/components/app-shell.tsx"), "utf8")
-  const appSrc = fs.readFileSync(path.join(consoleRoot, "src/App.tsx"), "utf8")
+  const appSrc = fs.readFileSync(path.join(consoleRoot, "src/shells/dev-shell.tsx"), "utf8")
   const switcherSrc = fs.readFileSync(
     path.join(consoleRoot, "src/components/remote-node-switcher.tsx"),
     "utf8"

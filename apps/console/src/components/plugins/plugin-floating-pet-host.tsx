@@ -9,16 +9,18 @@ import {
   PluginPetContextMenuContent,
   PluginPetDropdownMenuContent,
 } from "@/components/plugins/plugin-pet-menu"
+import { usePetOutcome } from "./use-pet-outcome"
 import { usePluginPetAsset } from "@/components/plugins/use-plugin-pet-asset"
 import { useWindowActive } from "@/lib/window-activity"
 import {
   anchorToPetPosition,
   isPluginWidgetAnchor,
   isPluginWidgetSize,
-  PET_SIZE_DIMENSIONS,
+  petDimensions,
   readPetPreferences,
   readPetSessionHidden,
   resolveRenderedPetSize,
+  resolvePetCharacter,
   writePetPreferences,
   writePetSessionHidden,
   type PetPreferences,
@@ -79,8 +81,7 @@ const EDGE_INSET = 16
 const INTERACTION_THROTTLE_MS = 1_800
 const GLOBAL_BUBBLE_GAP_MS = 8_000
 const SAME_BUBBLE_COOLDOWN_MS = 45_000
-const FAILURE_DURATION_MS = 6_000
-const COMPLETION_DURATION_MS = 3_500
+
 
 function useViewportSize(): ViewportSize {
   const [size, setSize] = React.useState<ViewportSize>(() => ({
@@ -293,7 +294,6 @@ function FloatingPetWidget({
 
   const preferredSize = prefs.size ?? settingSize
   const renderedSize = resolveRenderedPetSize(preferredSize, viewport.width)
-  const dimensions = PET_SIZE_DIMENSIONS[renderedSize]
   const hitboxWidth = Math.min(1, Math.max(0.2, widget.hitbox?.widthRatio ?? 0.52))
   const hitboxHeight = Math.min(1, Math.max(0.2, widget.hitbox?.heightRatio ?? 0.86))
 
@@ -305,25 +305,27 @@ function FloatingPetWidget({
   })
   const stateEnteredAtRef = React.useRef(now)
 
-  const [failureActive, setFailureActive] = React.useState(false)
-  const [completionActive, setCompletionActive] = React.useState(false)
+  const outcome = usePetOutcome(signals)
   const [sleepReady, setSleepReady] = React.useState(false)
   const [idleFreezeReady, setIdleFreezeReady] = React.useState(false)
   const [interactionNonce, setInteractionNonce] = React.useState(0)
-  const failureTimerRef = React.useRef<number | null>(null)
-  const completionTimerRef = React.useRef<number | null>(null)
-  const lastFailurePulseRef = React.useRef(signals.failurePulse)
-  const lastCompletionFailurePulseRef = React.useRef(signals.failurePulse)
-  const previousRunningRef = React.useRef(signals.runningCount)
-
-  const [bubble, setBubble] = React.useState<string | null>(null)
+  const [bubble, setBubble] = React.useState<{ text: string; failed: boolean } | null>(null)
   const bubbleTimerRef = React.useRef<number | null>(null)
   const lastGlobalBubbleAtRef = React.useRef(0)
   const bubbleCooldownByStateRef = React.useRef(new Map<string, number>())
   const lastInteractionAtRef = React.useRef(0)
   const bubbleSequenceRef = React.useRef(0)
 
-  const states = widget.states
+  const savedCharacter = resolvePetCharacter(widget, plugin.settings.character)
+  const [preview, setPreview] = React.useState<string | null>(null)
+  const [savingCharacter, setSavingCharacter] = React.useState(false)
+  const character = resolvePetCharacter(widget, preview ?? savedCharacter)
+  const selected = widget.characters?.[character]
+  const dimensions = petDimensions(renderedSize, selected?.aspectRatio)
+  const states = selected?.states ?? widget.states
+  React.useEffect(() => {
+    setPreview(null)
+  }, [savedCharacter])
   const effectiveState = states[displayState] ? displayState : widget.defaultState
 
   React.useEffect(() => {
@@ -341,6 +343,8 @@ function FloatingPetWidget({
   })
   const asset = usePluginPetAsset({
     pluginId: plugin.id,
+    version: plugin.version,
+    character,
     states,
     state: effectiveState,
     enabled: plugin.enabled && !plugin.circuitOpen,
@@ -393,38 +397,6 @@ function FloatingPetWidget({
     }
   }, [])
 
-  React.useEffect(() => {
-    if (signals.failurePulse <= lastFailurePulseRef.current) return
-    lastFailurePulseRef.current = signals.failurePulse
-    setFailureActive(true)
-    setCompletionActive(false)
-    if (failureTimerRef.current !== null) window.clearTimeout(failureTimerRef.current)
-    failureTimerRef.current = window.setTimeout(() => {
-      failureTimerRef.current = null
-      setFailureActive(false)
-    }, FAILURE_DURATION_MS)
-  }, [signals.failurePulse])
-
-  React.useEffect(() => {
-    const previousRunning = previousRunningRef.current
-    previousRunningRef.current = signals.runningCount
-    const failureJustArrived = signals.failurePulse > lastCompletionFailurePulseRef.current
-    lastCompletionFailurePulseRef.current = signals.failurePulse
-    if (
-      previousRunning > 0 &&
-      signals.runningCount === 0 &&
-      !signals.disconnected &&
-      !failureJustArrived
-    ) {
-      setCompletionActive(true)
-      if (completionTimerRef.current !== null) window.clearTimeout(completionTimerRef.current)
-      completionTimerRef.current = window.setTimeout(() => {
-        completionTimerRef.current = null
-        setCompletionActive(false)
-      }, COMPLETION_DURATION_MS)
-    }
-  }, [signals.disconnected, signals.failurePulse, signals.runningCount])
-
   const activityKey = `${signals.pendingApprovalCount}:${signals.runningCount}:${signals.queuedCount}:${signals.disconnected}`
   React.useEffect(() => {
     setSleepReady(false)
@@ -456,10 +428,10 @@ function FloatingPetWidget({
   const candidateState = resolvePluginPetState({
     disconnected: signals.disconnected,
     pendingApprovalCount: signals.pendingApprovalCount,
-    runningCount: signals.runningCount,
+    runningCount: signals.runningCount || (outcome.inGrace ? 1 : 0),
     queuedCount: signals.queuedCount,
-    failureActive,
-    completionActive,
+    failureActive: outcome.final === "failed",
+    completionActive: outcome.final === "completed",
     sleepReady,
   })
 
@@ -488,14 +460,14 @@ function FloatingPetWidget({
   }, [])
 
   const showBubble = React.useCallback(
-    (text: string, durationMs: number, bypassGlobalGap = false) => {
+    (text: string, durationMs: number, bypassGlobalGap = false, failed = false) => {
       if (!showBubbleSetting || prefs.mutedBubbles || !pageVisible) return
       const timestamp = Date.now()
       if (!bypassGlobalGap && timestamp - lastGlobalBubbleAtRef.current < GLOBAL_BUBBLE_GAP_MS) {
         return
       }
       lastGlobalBubbleAtRef.current = timestamp
-      setBubble(text.slice(0, 12))
+      setBubble({ text: text.slice(0, 12), failed })
       if (bubbleTimerRef.current !== null) window.clearTimeout(bubbleTimerRef.current)
       bubbleTimerRef.current = window.setTimeout(() => {
         bubbleTimerRef.current = null
@@ -505,12 +477,20 @@ function FloatingPetWidget({
     [pageVisible, prefs.mutedBubbles, showBubbleSetting]
   )
 
+  const notified = React.useRef(outcome.notice)
+  React.useEffect(() => {
+    if (!outcome.notice || notified.current === outcome.notice) return
+    notified.current = outcome.notice
+    const failed = outcome.notice.kind === "failed"
+    showBubble(failed ? "有任务执行出错" : "有任务已完成", failed ? 6_000 : 4_500, failed, failed)
+  }, [outcome.notice, showBubble])
+
   React.useEffect(() => {
     if (displayState === "idle" || displayState === "sleep") {
       hideBubble()
       return
     }
-    const bubbles = states[displayState]?.bubbles ?? []
+    const bubbles = signals.disconnected && displayState === "failed" ? ["连接暂时断开"] : states[displayState]?.bubbles ?? []
     if (!showBubbleSetting || prefs.mutedBubbles || bubbles.length === 0) return
     const timestamp = Date.now()
     const lastSameState = bubbleCooldownByStateRef.current.get(displayState) ?? 0
@@ -519,13 +499,11 @@ function FloatingPetWidget({
     if (!urgent && timestamp - lastGlobalBubbleAtRef.current < GLOBAL_BUBBLE_GAP_MS) return
     const index = bubbleSequenceRef.current++ % bubbles.length
     bubbleCooldownByStateRef.current.set(displayState, timestamp)
-    showBubble(bubbles[index]!, urgent ? 6_000 : 3_200, urgent)
-  }, [displayState, hideBubble, prefs.mutedBubbles, showBubble, showBubbleSetting, states])
+    showBubble(bubbles[index]!, urgent ? 6_000 : displayState === "completed" ? 4_500 : 3_200, urgent)
+  }, [displayState, hideBubble, prefs.mutedBubbles, showBubble, showBubbleSetting, states, signals.disconnected])
 
   React.useEffect(
     () => () => {
-      if (failureTimerRef.current !== null) window.clearTimeout(failureTimerRef.current)
-      if (completionTimerRef.current !== null) window.clearTimeout(completionTimerRef.current)
       if (bubbleTimerRef.current !== null) window.clearTimeout(bubbleTimerRef.current)
     },
     []
@@ -581,6 +559,31 @@ function FloatingPetWidget({
     registerInteraction(displayState !== "approval" && displayState !== "failed")
     if (displayState === "approval" || displayState === "failed") navigateForTarget()
   }, [displayState, navigateForTarget, registerInteraction])
+
+  React.useLayoutEffect(() => {
+    hideBubble()
+    bubbleCooldownByStateRef.current.clear()
+    lastGlobalBubbleAtRef.current = 0
+  }, [character, hideBubble])
+
+  const applyCharacter = async (next: string) => {
+    if (savingCharacter || next === character || !Object.hasOwn(widget.characters ?? {}, next)) return
+    registerInteraction(false)
+    setSavingCharacter(true)
+    setPreview(next)
+    try {
+      await pluginsApi.updateSettings(plugin.id, { character: next })
+    } catch (error) {
+      setPreview(null)
+      toast.add({
+        title: "角色保存失败",
+        description: error instanceof Error ? error.message : "请重新选择角色",
+        type: "error",
+      })
+    } finally {
+      setSavingCharacter(false)
+    }
+  }
 
   const applySize = React.useCallback(
     (size: PluginWidgetSize) => {
@@ -747,6 +750,10 @@ function FloatingPetWidget({
     title: widget.title || plugin.name || "小牛娘",
     summary: pluginPetStatusSummary(signals),
     size: preferredSize,
+    character,
+    characters: Object.entries(widget.characters ?? {}),
+    savingCharacter,
+    onCharacterChange: applyCharacter,
     bubbleMuted: prefs.mutedBubbles || !showBubbleSetting,
     onSizeChange: applySize,
     onBubbleMutedChange: setBubbleMuted,
@@ -781,7 +788,7 @@ function FloatingPetWidget({
         <ContextMenu>
           <ContextMenuTrigger
             render={
-              // 外层画布保持完全穿透，只有角色中心紧凑热区承接交互，避免 16:9 透明留白挡住底层消息与按钮。
+              // 画布保持穿透，只让角色热区和菜单按钮承接交互。
               <div className="group relative size-full touch-none outline-none" />
             }
           >
@@ -834,7 +841,7 @@ function FloatingPetWidget({
                   <button
                     type="button"
                     aria-label="小牛娘快捷菜单"
-                    className="absolute right-1 top-1 flex size-[22px] cursor-pointer items-center justify-center rounded-full bg-popover/90 text-popover-foreground opacity-0 shadow-sm ring-1 ring-border/70 transition-opacity hover:bg-accent focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+                    className="pointer-events-auto absolute right-[20%] top-1 flex size-[22px] cursor-pointer items-center justify-center rounded-full bg-popover/90 text-popover-foreground opacity-0 shadow-sm ring-1 ring-border/70 transition-opacity hover:bg-accent focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
                     data-testid="pet-menu-trigger"
                   />
                 }
@@ -864,15 +871,54 @@ function FloatingPetWidget({
             )}
             onClick={() => {
               hideBubble()
-              if (urgentBubble) navigateForTarget()
+              if (bubble.failed) navigateForTarget(signals.failureTargetView)
+              else if (urgentBubble) navigateForTarget()
             }}
           >
-            {bubble}
+            {bubble.failed && <span aria-hidden className="mr-1 inline-block size-2 rounded-full bg-destructive" />}
+            {bubble.text}
           </button>
         )}
       </div>
     </div>
   )
+}
+
+function useDesktopPetActive(): boolean {
+  const [active, setActive] = React.useState(() => {
+    if (typeof document === "undefined") return false
+    return document.documentElement.dataset.desktopPetActive === "1"
+  })
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return
+    const bridge = (
+      window as unknown as {
+        rcodexDesktopShell?: {
+          getDesktopPetState?: () => Promise<{ active?: boolean } | null>
+          onDesktopPetStateChanged?: (cb: (payload: { active?: boolean }) => void) => () => void
+        }
+      }
+    ).rcodexDesktopShell
+    if (!bridge) return
+    let cancelled = false
+    void bridge.getDesktopPetState?.().then((state) => {
+      if (!cancelled && typeof state?.active === "boolean") {
+        setActive(state.active)
+      }
+    }).catch(() => undefined)
+    const unsubscribe = bridge.onDesktopPetStateChanged?.((payload) => {
+      if (typeof payload?.active === "boolean") {
+        setActive(payload.active)
+      }
+    })
+    return () => {
+      cancelled = true
+      unsubscribe?.()
+    }
+  }, [])
+
+  return active
 }
 
 export function PluginFloatingPetHost({
@@ -883,8 +929,30 @@ export function PluginFloatingPetHost({
   drawerWidth,
   onNavigateView,
 }: PluginFloatingPetHostProps) {
+  const desktopPetActive = useDesktopPetActive()
   const viewport = useViewportSize()
   const workspace = useWorkspaceBounds(viewport)
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return
+    const bridge = (
+      window as unknown as {
+        rcodexDesktopShell?: {
+          onDesktopOpenTarget?: (
+            cb: (payload: { kind?: string; id?: string }) => void
+          ) => () => void
+        }
+      }
+    ).rcodexDesktopShell
+    if (!bridge?.onDesktopOpenTarget) return
+    return bridge.onDesktopOpenTarget((payload) => {
+      const kind = payload?.kind
+      if (kind === "botgroup") onNavigateView("botgroups")
+      else if (kind === "taskbot") onNavigateView("taskbots")
+      else if (kind === "session") onNavigateView("sessions")
+      else if (kind === "plugins") onNavigateView("system")
+    })
+  }, [onNavigateView])
   const widgets = React.useMemo(
     () =>
       plugins.flatMap((plugin) =>
@@ -894,6 +962,11 @@ export function PluginFloatingPetHost({
       ),
     [plugins]
   )
+
+  // Desktop 独立透明桌宠开启时静默抑制页内重复桌宠，杜绝双影。
+  if (desktopPetActive) {
+    return null
+  }
 
   return widgets.map(({ plugin, widget }) => (
     <FloatingPetWidget

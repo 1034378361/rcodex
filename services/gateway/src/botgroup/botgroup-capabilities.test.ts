@@ -38,7 +38,10 @@ import {
   BotGroupActionToolPolicy,
 } from "./botgroup-action-tool-policy.js";
 import { BotGroupActionToolRouteService } from "./botgroup-action-tool-route.js";
-import { buildGroupChatStaticInstructions } from "./botgroup-prompt.js";
+import {
+  buildGroupChatStaticInstructions,
+  formatInitialGroupMessagesWithBudget,
+} from "./botgroup-prompt.js";
 import { BotGroupService } from "./botgroup-service.js";
 import { BotGroupTaskLedger } from "./botgroup-task-ledger.js";
 import type { StartSessionRequest } from "../codex-session-manager.js";
@@ -141,47 +144,36 @@ test("老配置缺省 capabilities 按 role 推导兼容集合且不自动授予
   assert.equal((RECOMMENDED_PROFILE_CAPABILITIES.qa_tester as readonly string[]).includes("code.write"), false);
 });
 
-test("显式 capabilities: [] 代表零授权，enforced 下严禁回退角色默认值", () => {
+test("显式 capabilities: [] 代表零授权，任何策略模式下均严禁回退默认值", () => {
   const devZero = makeMember({ role: "dev", capabilities: [] });
-  const shadow = resolveMemberCapabilities(devZero, "shadow");
-  assert.equal(shadow.source, "explicit");
-  assert.equal(shadow.effectiveCapabilities.has("code.write"), true, "shadow 保持现网行为");
-  assert.ok(shadow.shadowDiff?.removed.includes("code.write"));
-  assert.ok(shadow.shadowDiff?.removed.includes("git.commit_local"));
-
-  const enforced = resolveMemberCapabilities(devZero, "enforced");
-  assert.equal(enforced.source, "explicit");
-  assert.equal(enforced.effectiveCapabilities.size, 0);
-  for (const cap of BOTGROUP_CAPABILITIES) {
-    assert.equal(enforced.effectiveCapabilities.has(cap), false);
+  for (const mode of ["shadow", "enforced"] as const) {
+    const resolved = resolveMemberCapabilities(devZero, mode);
+    assert.equal(resolved.source, "explicit");
+    assert.equal(resolved.effectiveCapabilities.size, 0);
+    for (const cap of BOTGROUP_CAPABILITIES) {
+      assert.equal(resolved.effectiveCapabilities.has(cap), false);
+    }
+    assert.equal(canMemberWriteCode(devZero, mode), false);
+    assert.equal(canMemberCommitLocal(devZero, mode), false);
+    assert.equal(canMemberReviewCode(devZero, mode), false);
+    assert.equal(canMemberDelegate(devZero, mode), false);
+    assert.equal(canMemberRequestApproval(devZero, mode), false);
   }
-  assert.equal(canMemberWriteCode(devZero, "enforced"), false);
-  assert.equal(canMemberCommitLocal(devZero, "enforced"), false);
-  assert.equal(canMemberReviewCode(devZero, "enforced"), false);
-  assert.equal(canMemberDelegate(devZero, "enforced"), false);
-  assert.equal(canMemberRequestApproval(devZero, "enforced"), false);
-
-  // 切回 shadow 模式时立即恢复兼容语义
-  assert.equal(canMemberWriteCode(devZero, "shadow"), true);
 });
 
-test("enforced 模式按显式能力精准放行/拒绝，shadow 模式输出结构化差异", () => {
+test("统一按显式 capabilities 精准放行/拒绝（兼容 shadow 读态等价 enforced）", () => {
   const opsDeliveryOnly = makeMember({
     role: "ops",
     capabilities: [...RECOMMENDED_PROFILE_CAPABILITIES.ops_delivery],
   });
-  const shadow = resolveMemberCapabilities(opsDeliveryOnly, "shadow");
-  assert.deepEqual(shadow.shadowDiff?.added.sort(), ["git.push_feature", "pr.create"]);
-  assert.ok(shadow.shadowDiff?.removed.includes("code.write"));
-  assert.equal(canMemberWriteCode(opsDeliveryOnly, "shadow"), true);
-  assert.equal(canMemberPushFeature(opsDeliveryOnly, "shadow"), false);
-
-  assert.equal(canMemberWriteCode(opsDeliveryOnly, "enforced"), false);
-  assert.equal(canMemberCommitLocal(opsDeliveryOnly, "enforced"), false);
-  assert.equal(canMemberPushFeature(opsDeliveryOnly, "enforced"), true);
-  assert.equal(canMemberCreatePr(opsDeliveryOnly, "enforced"), true);
-  assert.equal(canMemberVerifyDeploy(opsDeliveryOnly, "enforced"), true);
-  assert.equal(canMemberDeployProduction(opsDeliveryOnly, "enforced"), false);
+  for (const mode of ["shadow", "enforced"] as const) {
+    assert.equal(canMemberWriteCode(opsDeliveryOnly, mode), false);
+    assert.equal(canMemberCommitLocal(opsDeliveryOnly, mode), false);
+    assert.equal(canMemberPushFeature(opsDeliveryOnly, mode), true);
+    assert.equal(canMemberCreatePr(opsDeliveryOnly, mode), true);
+    assert.equal(canMemberVerifyDeploy(opsDeliveryOnly, mode), true);
+    assert.equal(canMemberDeployProduction(opsDeliveryOnly, mode), false);
+  }
 
   const reviewerOnly = makeMember({
     role: "dev",
@@ -193,8 +185,9 @@ test("enforced 模式按显式能力精准放行/拒绝，shadow 模式输出结
   assert.equal(canMemberReviewCode(reviewerOnly, "enforced"), true);
 });
 
-test("非法 capabilityPolicyMode 与非法能力配置在写路径、读路径与运行时均拒绝生效（禁止静默降级 shadow）", async (t) => {
-  assert.equal(parseBotGroupCapabilityPolicyMode(undefined), "shadow");
+test("非法 capabilityPolicyMode 与非法能力配置在写路径、读路径与运行时均拒绝生效（禁止静默降级）", async (t) => {
+  assert.equal(parseBotGroupCapabilityPolicyMode(undefined), "enforced");
+  assert.equal(parseBotGroupCapabilityPolicyMode("shadow"), "shadow");
   assert.equal(parseBotGroupCapabilityPolicyMode("enforced"), "enforced");
   assert.throws(() => parseBotGroupCapabilityPolicyMode("invalid"), BotGroupValidationError);
   assert.throws(() => parseBotGroupCapabilityPolicyMode(""), BotGroupValidationError);
@@ -367,7 +360,7 @@ test("旧客户端全量更新成员列表未携带权限字段时，完整保�
   assert.equal(canMemberWriteCode(ops, updated.capabilityPolicyMode), false);
 });
 
-test("orchestrate.delegate 与 approval.request 动作权限绑定：shadow 记差异、enforced 硬拒并返回 capability_denied / 403", async () => {
+test("orchestrate.delegate 与 approval.request 动作权限绑定：统一硬拒并返回 capability_denied / 403", async () => {
   const noActionDev = makeMember({
     botId: "a",
     role: "dev",
@@ -375,11 +368,10 @@ test("orchestrate.delegate 与 approval.request 动作权限绑定：shadow 记�
     capabilities: ["code.write", "git.commit_local"],
   });
 
-  const shadowDel = evaluateMemberCapabilityGate(noActionDev, "orchestrate.delegate", "shadow");
-  assert.equal(shadowDel.allowed, true);
-  assert.equal(shadowDel.shadowDenied, true);
-  assert.equal(shadowDel.code, null);
-  assert.equal(shadowDel.statusCode, 200);
+  const compatDel = evaluateMemberCapabilityGate(noActionDev, "orchestrate.delegate", "shadow");
+  assert.equal(compatDel.allowed, false);
+  assert.equal(compatDel.code, "capability_denied");
+  assert.equal(compatDel.statusCode, 403);
 
   const enforcedDel = evaluateMemberCapabilityGate(noActionDev, "orchestrate.delegate", "enforced");
   assert.equal(enforcedDel.allowed, false);
@@ -1044,4 +1036,198 @@ test("提示词注入与实际生效能力严格一致（含运维、只读架�
   assert.match(qaPrompt, /branch:fix\/\*/);
   assert.match(qaPrompt, /orchestrate\.delegate/);
   assert.match(qaPrompt, /approval\.request/);
+  // 提示词彻底去 5 枚举角色味
+  for (const promptText of [opsPrompt, archPrompt, qaPrompt]) {
+    assert.doesNotMatch(promptText, /研发工程师（Dev）|领域专家（Specialist）|技术负责人（Lead）|角色：/);
+  }
+
+  const historyText = formatInitialGroupMessagesWithBudget([
+    {
+      seq: 1,
+      id: "m1",
+      groupId: "g-prompt",
+      senderType: "bot",
+      senderBotId: "lead-1",
+      senderName: "群负责人",
+      senderIsLead: true,
+      kind: "chat",
+      mentions: [],
+      content: "请按计划推进",
+      createdAt: "2026-12-26T00:00:00.000Z",
+    },
+    {
+      seq: 2,
+      id: "m2",
+      groupId: "g-prompt",
+      senderType: "bot",
+      senderBotId: "arch-1",
+      senderName: "架构师",
+      kind: "chat",
+      mentions: [],
+      content: "契约已定稿",
+      createdAt: "2026-12-26T00:01:00.000Z",
+    },
+  ]);
+  assert.match(historyText, /#1 群负责人\[负责人\]: 请按计划推进/);
+  assert.match(historyText, /#2 架构师: 契约已定稿/);
+  assert.doesNotMatch(historyText, /\[dev\]|\[specialist\]|\[reviewer\]|\[ops\]|\[lead\]/);
+});
+
+test("role 退役迁移与防扩权：canWriteFiles 冲突 400、开关增删、存量旧 group.json 与旧消息无损读兼容", async (t) => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-role-retire-"));
+  t.after(async () => {
+    await fs.rm(dataDir, { recursive: true, force: true });
+  });
+  const store = new BotGroupStore(dataDir);
+
+  // 1. 显式 capabilities 与 canWriteFiles 冲突必须 Fail-Closed 报 400 botgroup_conflicting_write_capability
+  await assert.rejects(
+    store.createGroup({
+      id: "conflict-group",
+      name: "冲突校验群",
+      members: [
+        { botId: "lead-bot", isLead: true, canWriteFiles: false, handle: "lead" },
+        {
+          botId: "dev-bot",
+          isLead: false,
+          canWriteFiles: true,
+          capabilities: ["code.review"],
+          handle: "dev",
+        },
+      ],
+    }),
+    (err: unknown) =>
+      err instanceof BotGroupValidationError
+      && err.statusCode === 400
+      && err.code === "botgroup_conflicting_write_capability",
+  );
+
+  // 2. 新建群落盘不含 role 与 shadow，canWriteFiles 开关增删且不自动授予高危远端/生产权限
+  const created = await store.createGroup({
+    id: "clean-group",
+    name: "净字段群",
+    capabilityPolicyMode: "shadow",
+    members: [
+      { botId: "lead-bot", isLead: true, canWriteFiles: false, handle: "lead" },
+      { botId: "worker-bot", isLead: false, canWriteFiles: false, handle: "worker" },
+    ],
+  });
+  const rawDisk = JSON.parse(
+    await fs.readFile(path.join(store.groupDir(created.id), "group.json"), "utf8"),
+  ) as Record<string, unknown>;
+  assert.equal(rawDisk.capabilityPolicyMode, undefined, "新落盘不得写入 shadow");
+  for (const m of rawDisk.members as Array<Record<string, unknown>>) {
+    assert.equal("role" in m, false, "新落盘不得包含 member.role");
+    assert.equal(typeof m.isLead, "boolean");
+    assert.ok(Array.isArray(m.capabilities));
+  }
+
+  // canWriteFiles: false -> true 增量补齐且不授予高危权限
+  const promoted = await store.updateGroup(created.id, {
+    members: [
+      { botId: "lead-bot", isLead: true, handle: "lead" },
+      { botId: "worker-bot", isLead: false, canWriteFiles: true, handle: "worker" },
+    ],
+  });
+  const promotedWorker = promoted.members.find((m) => m.botId === "worker-bot")!;
+  assert.equal(canMemberWriteCode(promotedWorker), true);
+  assert.equal(canMemberCommitLocal(promotedWorker), true);
+  assert.equal(canMemberExecuteTest(promotedWorker), true);
+  assert.equal(canMemberPushFeature(promotedWorker), false);
+  assert.equal(canMemberCreatePr(promotedWorker), false);
+  assert.equal(canMemberDeployProduction(promotedWorker), false);
+
+  // canWriteFiles: true -> false 精确回收 code.write 与 git.commit_local，保留 test.execute
+  const demoted = await store.updateGroup(created.id, {
+    members: [
+      { botId: "lead-bot", isLead: true, handle: "lead" },
+      { botId: "worker-bot", isLead: false, canWriteFiles: false, handle: "worker" },
+    ],
+  });
+  const demotedWorker = demoted.members.find((m) => m.botId === "worker-bot")!;
+  assert.equal(canMemberWriteCode(demotedWorker), false);
+  assert.equal(canMemberCommitLocal(demotedWorker), false);
+  assert.equal(canMemberExecuteTest(demotedWorker), true);
+
+  // 3. 存量旧 group.json（带旧 role、shadow 与显式零授权 capabilities: []）无损读迁移且绝不扩权
+  const legacyDir = store.groupDir("legacy-group");
+  await fs.mkdir(legacyDir, { recursive: true });
+  await fs.writeFile(
+    path.join(legacyDir, "group.json"),
+    JSON.stringify({
+      id: "legacy-group",
+      name: "存量老群",
+      description: "",
+      enabled: true,
+      capabilityPolicyMode: "shadow",
+      members: [
+        { botId: "old-lead", role: "lead", handle: "lead", focus: "统筹" },
+        { botId: "old-dev", role: "dev", handle: "dev", focus: "研发" },
+        { botId: "old-zero", role: "dev", handle: "zero", focus: "零授权", capabilities: [] },
+      ],
+      orchestration: { autonomousEnabled: true },
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    }),
+    "utf8",
+  );
+  const loadedLegacy = await store.getGroup("legacy-group");
+  assert.ok(loadedLegacy);
+  assert.equal(loadedLegacy.members.find((m) => m.botId === "old-lead")?.isLead, true);
+  assert.equal(canMemberWriteCode(loadedLegacy.members.find((m) => m.botId === "old-dev")!), true);
+  assert.deepEqual(loadedLegacy.members.find((m) => m.botId === "old-zero")?.capabilities, []);
+  assert.equal(canMemberWriteCode(loadedLegacy.members.find((m) => m.botId === "old-zero")!), false);
+
+  // 4. 存量旧 messages.ndjson（含 senderRole）无损读取为 senderIsLead 并剥离 senderRole
+  await fs.writeFile(
+    path.join(legacyDir, "messages.ndjson"),
+    [
+      JSON.stringify({
+        seq: 1,
+        id: "old-m1",
+        groupId: "legacy-group",
+        senderType: "bot",
+        senderBotId: "old-lead",
+        senderName: "老负责人",
+        senderRole: "lead",
+        kind: "chat",
+        mentions: [],
+        content: "历史负责人消息",
+        createdAt: "2026-12-01T00:00:00.000Z",
+      }),
+      JSON.stringify({
+        seq: 2,
+        id: "old-m2",
+        groupId: "legacy-group",
+        senderType: "bot",
+        senderBotId: "old-dev",
+        senderName: "老成员",
+        senderRole: "dev",
+        kind: "chat",
+        mentions: [],
+        content: "历史成员消息",
+        createdAt: "2026-12-01T00:01:00.000Z",
+      }),
+    ].join("\n") + "\n",
+    "utf8",
+  );
+  await fs.writeFile(
+    path.join(legacyDir, "messages-index.json"),
+    JSON.stringify({
+      latestSeq: 2,
+      totalCount: 2,
+      rollingSummary: "",
+      segments: [],
+      pendingAsk: false,
+      pendingAsks: [],
+      updatedAt: "2026-12-01T00:01:00.000Z",
+    }),
+    "utf8",
+  );
+  const queried = await store.queryMessages("legacy-group", { limit: 10 });
+  assert.equal(queried.messages.length, 2);
+  assert.equal(queried.messages[0]?.senderIsLead, true);
+  assert.equal("senderRole" in (queried.messages[0] as unknown as Record<string, unknown>), false);
+  assert.equal(queried.messages[1]?.senderIsLead, undefined);
+  assert.equal("senderRole" in (queried.messages[1] as unknown as Record<string, unknown>), false);
 });

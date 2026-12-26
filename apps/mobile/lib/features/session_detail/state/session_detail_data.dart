@@ -6,6 +6,8 @@ import 'package:rcodex_protocol/models/gateway_event.dart';
 import 'package:rcodex_protocol/models/schedule_draft.dart';
 import 'package:rcodex_protocol/models/session_token_usage.dart';
 import 'package:rcodex_protocol/models/session_plan_snapshot.dart';
+import 'package:rcodex_protocol/models/session_followup_queue.dart';
+import 'package:rcodex_protocol/models/message_quote_ref.dart';
 import 'package:rcodex_protocol/models/session_subagent_snapshot.dart';
 import '../../../models/chat_message.dart';
 import 'package:rcodex_protocol/models/agent_timeline_item.dart';
@@ -74,6 +76,50 @@ class SessionDetailData extends ChangeNotifier {
   SessionTokenUsageModel? tokenUsage;
   SessionPlanSnapshotModel? planSnapshot;
   SessionSubagentSnapshotModel? subagentSnapshot;
+  SessionFollowUpQueueSnapshot? followUpQueue;
+  MessageQuoteRef? activeQuote;
+
+  void setActiveQuote(MessageQuoteRef quote) {
+    change(() => activeQuote = quote);
+  }
+
+  void clearActiveQuote() {
+    if (activeQuote == null) return;
+    change(() => activeQuote = null);
+  }
+
+  /// 严格按当前 sessionId 隔离排队追问快照，忽略其他会话的广播。
+  void applyFollowUpQueue(SessionFollowUpQueueSnapshot snapshot) {
+    if (snapshot.sessionId != initialSession.id) return;
+    change(() {
+      followUpQueue = snapshot.isEmpty ? null : snapshot;
+    });
+  }
+
+  /// HTTP 入队回执立即可见（幂等去重，等待权威 SSE 对账）。
+  void recordQueuedInput(QueuedInputSummary item) {
+    final existing = followUpQueue?.items ?? const <QueuedInputSummary>[];
+    if (existing.any((e) => e.queueId == item.queueId)) return;
+    change(() {
+      followUpQueue = SessionFollowUpQueueSnapshot(
+        sessionId: initialSession.id,
+        items: List<QueuedInputSummary>.unmodifiable([...existing, item]),
+        reason: 'enqueued',
+      );
+    });
+  }
+
+  void replaceFollowUpQueueItems(List<QueuedInputSummary> items) {
+    change(() {
+      followUpQueue = items.isEmpty
+          ? null
+          : SessionFollowUpQueueSnapshot(
+              sessionId: initialSession.id,
+              items: List<QueuedInputSummary>.unmodifiable(items),
+              reason: followUpQueue?.reason,
+            );
+    });
+  }
   bool loading = true;
   bool awaitingFirstReplyHaptic = false;
   int firstReplyBaselineAssistantCount = 0;

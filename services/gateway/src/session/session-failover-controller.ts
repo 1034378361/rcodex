@@ -8,6 +8,7 @@ import {
   type AccountFailoverCoordinator,
   type AccountFailoverEventPayload,
 } from "../account-failover-coordinator.js";
+import { sanitizeSessionError } from "../session-store.js";
 import {
   extractCodexFailureSignalFromEvents,
   parseAntigravityQuotaWait,
@@ -465,6 +466,7 @@ export class SessionFailoverController {
       const failed = this.ctx.sessionStore.updateSession(session.id, (existing) => ({
         ...existing,
         status: "failed",
+        ...sanitizeSessionError(finalError, "account_failover_exhausted"),
         activeTurnId: undefined,
         finishedAt: nowIso(),
         lastTurnFinishedAt: nowIso(),

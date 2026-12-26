@@ -3,9 +3,12 @@ import {
   BOTGROUP_MAX_AUTONOMOUS_HOPS,
   BOTGROUP_MAX_GUIDELINES_CHARS,
   BOTGROUP_MAX_MEMBERS,
-  parseBotGroupRole,
+  hasWriteFilesCapability,
+  migrateLegacyRoleToCapabilities,
+  normalizeBotGroupCapabilities,
   parseBotGroupWorktreeMode,
-  type BotGroupRole,
+  parseLegacyBotGroupRole,
+  type BotGroupCapability,
   type BotGroupWorktreeMode,
 } from "../botgroup/botgroup-types.js";
 import type { SessionPermissionMode } from "../session.js";
@@ -26,7 +29,7 @@ import {
 } from "../taskbot-types.js";
 
 export type TemplateSource = "builtin" | "custom";
-export type TemplateCategory = "engineering" | "product-design" | "content-growth" | "general";
+export type TemplateCategory = "office" | "engineering" | "product-design" | "content-growth" | "general";
 export type ModelCapabilityHint = "coding" | "reasoning" | "general" | "fast";
 
 export const TEMPLATE_SCHEMA_VERSION = 1 as const;
@@ -43,6 +46,7 @@ export const TEMPLATE_MAX_TAG_CHARS = 24;
 export const TEMPLATE_MAX_RECOMMENDED_SKILLS = 24;
 
 export const TEMPLATE_CATEGORIES: readonly TemplateCategory[] = [
+  "office",
   "engineering",
   "product-design",
   "content-growth",
@@ -89,7 +93,9 @@ export interface RoleTemplateSummary {
   category: TemplateCategory;
   tags: string[];
   avatar: TemplateAvatarSnapshot;
-  recommendedRole: BotGroupRole;
+  defaultIsLead?: boolean;
+  defaultCanWriteFiles?: boolean;
+  defaultCapabilities?: BotGroupCapability[];
   defaultHandle: string;
   defaultFocus: string;
   executionMode: TaskBotExecutionMode;
@@ -116,7 +122,11 @@ export interface RoleTemplateInput {
   category?: TemplateCategory;
   tags?: string[];
   avatar?: Partial<TemplateAvatarSnapshot>;
-  recommendedRole?: BotGroupRole;
+  defaultIsLead?: boolean;
+  defaultCanWriteFiles?: boolean;
+  defaultCapabilities?: BotGroupCapability[];
+  /** 仅用于兼容读取旧模板 JSON，不再落盘。 */
+  recommendedRole?: string;
   defaultHandle?: string;
   defaultFocus?: string;
   executionMode?: TaskBotExecutionMode;
@@ -133,7 +143,9 @@ export interface OrgBlueprintMemberPreview {
   memberKey: string;
   roleTemplateId?: string;
   name: string;
-  role: BotGroupRole;
+  isLead: boolean;
+  canWriteFiles?: boolean;
+  capabilities?: BotGroupCapability[];
   handle: string;
   focus: string;
   avatar: TemplateAvatarSnapshot;
@@ -183,7 +195,11 @@ export interface OrgBlueprintMemberInput {
   memberKey?: string;
   roleTemplateId?: string;
   name?: string;
-  role: BotGroupRole;
+  isLead?: boolean;
+  canWriteFiles?: boolean;
+  capabilities?: BotGroupCapability[];
+  /** 仅用于兼容读取旧蓝图/市场模板 JSON，不再落盘。 */
+  role?: string;
   handle?: string;
   focus?: string;
   description?: string;
@@ -305,7 +321,7 @@ export function parseTemplateCategory(
     return value as TemplateCategory;
   }
   throw new TemplateValidationError(
-    "模板分类仅支持 engineering、product-design、content-growth 或 general",
+    "模板分类仅支持 office、engineering、product-design、content-growth 或 general",
     "template_invalid_category",
     400,
   );
@@ -534,10 +550,26 @@ function assertRoleTextSizes(identity: string, soul: string): void {
   }
 }
 
-export function normalizeRoleTemplateInput(raw: unknown): Required<Omit<RoleTemplateInput, "id" | "modelPreference" | "avatar">> & {
+export function normalizeRoleTemplateInput(raw: unknown): {
   id?: string;
+  name: string;
+  description: string;
+  category: TemplateCategory;
+  tags: string[];
   avatar: TemplateAvatarSnapshot;
+  defaultIsLead?: boolean;
+  defaultCanWriteFiles?: boolean;
+  defaultCapabilities?: BotGroupCapability[];
+  defaultHandle: string;
+  defaultFocus: string;
+  executionMode: TaskBotExecutionMode;
+  permissionMode: SessionPermissionMode;
+  worktreeMode: TaskBotWorktreeMode;
   modelPreference?: ModelCapabilityHint;
+  recommendedSkills: string[];
+  identity: string;
+  soul: string;
+  knowledgeFiles: TemplateKnowledgeFile[];
 } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new TemplateValidationError("角色模板请求体必须为 JSON 对象", "template_invalid_json", 400);
@@ -551,8 +583,35 @@ export function normalizeRoleTemplateInput(raw: unknown): Required<Omit<RoleTemp
   const category = parseTemplateCategory(obj.category, "general");
   const tags = parseTemplateTags(obj.tags);
   const id = typeof obj.id === "string" && obj.id.trim() ? assertValidTemplateId(obj.id) : undefined;
-  const recommendedRole = obj.recommendedRole !== undefined ? parseBotGroupRole(obj.recommendedRole) : "specialist";
-  const defaultHandle = normalizeTemplateHandle(obj.defaultHandle, recommendedRole);
+  const legacyRole = obj.recommendedRole !== undefined ? parseLegacyBotGroupRole(obj.recommendedRole, true) : undefined;
+  const defaultCapabilities = obj.defaultCapabilities !== undefined
+    ? normalizeBotGroupCapabilities(obj.defaultCapabilities, true)
+    : undefined;
+  if (obj.defaultCanWriteFiles !== undefined && typeof obj.defaultCanWriteFiles !== "boolean") {
+    throw new TemplateValidationError("defaultCanWriteFiles 必须是布尔值", "template_invalid_request", 400);
+  }
+  if (
+    defaultCapabilities !== undefined
+    && typeof obj.defaultCanWriteFiles === "boolean"
+    && obj.defaultCanWriteFiles !== defaultCapabilities.includes("code.write")
+  ) {
+    throw new TemplateValidationError(
+      "角色模板 defaultCapabilities 与 defaultCanWriteFiles 存在冲突",
+      "template_conflicting_write_capability",
+      400,
+    );
+  }
+  const defaultIsLead = typeof obj.defaultIsLead === "boolean"
+    ? obj.defaultIsLead
+    : (legacyRole === "lead" ? true : undefined);
+  const defaultCanWriteFiles = typeof obj.defaultCanWriteFiles === "boolean"
+    ? obj.defaultCanWriteFiles
+    : defaultCapabilities !== undefined
+      ? hasWriteFilesCapability(defaultCapabilities)
+      : legacyRole !== undefined
+        ? hasWriteFilesCapability(migrateLegacyRoleToCapabilities(legacyRole))
+        : undefined;
+  const defaultHandle = normalizeTemplateHandle(obj.defaultHandle, legacyRole ?? "agent");
   const defaultFocus = typeof obj.defaultFocus === "string" ? obj.defaultFocus.trim().slice(0, 300) : description;
   const executionMode = parseExecutionMode(obj.executionMode, "plan-then-execute");
   const permissionMode = parseTaskBotPermissionMode(obj.permissionMode, "auto");
@@ -572,7 +631,9 @@ export function normalizeRoleTemplateInput(raw: unknown): Required<Omit<RoleTemp
     category,
     tags,
     avatar,
-    recommendedRole,
+    ...(defaultIsLead !== undefined ? { defaultIsLead } : {}),
+    ...(defaultCanWriteFiles !== undefined ? { defaultCanWriteFiles } : {}),
+    ...(defaultCapabilities !== undefined ? { defaultCapabilities } : {}),
     defaultHandle,
     defaultFocus,
     executionMode,
@@ -613,7 +674,9 @@ export function normalizeOrgBlueprintInput(raw: unknown): {
   const description = typeof obj.description === "string" ? obj.description.trim().slice(0, 300) : "";
   const category = parseTemplateCategory(obj.category, "general");
   const tags = parseTemplateTags(obj.tags);
-  const requiresWorkspace = obj.requiresWorkspace === undefined ? category !== "content-growth" : Boolean(obj.requiresWorkspace);
+  const requiresWorkspace = obj.requiresWorkspace === undefined
+    ? (category !== "content-growth" && category !== "office")
+    : Boolean(obj.requiresWorkspace);
   const defaultWorktreeMode = parseBotGroupWorktreeMode(
     obj.defaultWorktreeMode,
     requiresWorkspace ? "isolated" : "direct",
@@ -654,8 +717,34 @@ export function normalizeOrgBlueprintInput(raw: unknown): {
       throw new TemplateValidationError("组织蓝图成员条目必须为对象", "template_invalid_member", 400);
     }
     const m = rawMember as Record<string, unknown>;
-    const role = parseBotGroupRole(m.role);
-    if (role === "lead") leadCount += 1;
+    const legacyRole = m.role !== undefined ? parseLegacyBotGroupRole(m.role, true) : undefined;
+    const isLead = typeof m.isLead === "boolean" ? m.isLead : legacyRole === "lead";
+    if (isLead) leadCount += 1;
+
+    const capabilities = m.capabilities !== undefined
+      ? normalizeBotGroupCapabilities(m.capabilities, true)
+      : undefined;
+    if (m.canWriteFiles !== undefined && typeof m.canWriteFiles !== "boolean") {
+      throw new TemplateValidationError("组织蓝图成员 canWriteFiles 必须是布尔值", "template_invalid_member", 400);
+    }
+    if (
+      capabilities !== undefined
+      && typeof m.canWriteFiles === "boolean"
+      && m.canWriteFiles !== capabilities.includes("code.write")
+    ) {
+      throw new TemplateValidationError(
+        "组织蓝图成员 capabilities 与 canWriteFiles 存在冲突",
+        "template_conflicting_write_capability",
+        400,
+      );
+    }
+    const canWriteFiles = typeof m.canWriteFiles === "boolean"
+      ? m.canWriteFiles
+      : capabilities !== undefined
+        ? hasWriteFilesCapability(capabilities)
+        : legacyRole !== undefined
+          ? hasWriteFilesCapability(migrateLegacyRoleToCapabilities(legacyRole))
+          : false;
 
     const roleTemplateId = typeof m.roleTemplateId === "string" && m.roleTemplateId.trim()
       ? assertValidTemplateId(m.roleTemplateId)
@@ -692,7 +781,9 @@ export function normalizeOrgBlueprintInput(raw: unknown): {
       memberKey,
       ...(roleTemplateId ? { roleTemplateId } : {}),
       name: memberName,
-      role,
+      isLead,
+      canWriteFiles,
+      ...(capabilities !== undefined ? { capabilities } : {}),
       handle,
       focus,
       description: memberDesc,
@@ -710,7 +801,7 @@ export function normalizeOrgBlueprintInput(raw: unknown): {
 
   if (leadCount !== 1) {
     throw new TemplateValidationError(
-      "组织蓝图必须且只能指定 1 名 Lead 成员",
+      "组织蓝图必须且只能指定 1 名群负责人",
       "template_lead_required",
       400,
     );
@@ -744,7 +835,9 @@ export function toRoleTemplateSummary(role: RoleTemplate): RoleTemplateSummary {
     category: role.category,
     tags: [...role.tags],
     avatar: { ...role.avatar },
-    recommendedRole: role.recommendedRole,
+    ...(role.defaultIsLead !== undefined ? { defaultIsLead: role.defaultIsLead } : {}),
+    ...(role.defaultCanWriteFiles !== undefined ? { defaultCanWriteFiles: role.defaultCanWriteFiles } : {}),
+    ...(role.defaultCapabilities !== undefined ? { defaultCapabilities: [...role.defaultCapabilities] } : {}),
     defaultHandle: role.defaultHandle,
     defaultFocus: role.defaultFocus,
     executionMode: role.executionMode,
@@ -775,7 +868,9 @@ export function toOrgBlueprintSummary(bp: OrgBlueprint): OrgBlueprintSummary {
       memberKey: m.memberKey,
       ...(m.roleTemplateId ? { roleTemplateId: m.roleTemplateId } : {}),
       name: m.name,
-      role: m.role,
+      isLead: m.isLead,
+      ...(m.canWriteFiles !== undefined ? { canWriteFiles: m.canWriteFiles } : {}),
+      ...(m.capabilities !== undefined ? { capabilities: [...m.capabilities] } : {}),
       handle: m.handle,
       focus: m.focus,
       avatar: { ...m.avatar },

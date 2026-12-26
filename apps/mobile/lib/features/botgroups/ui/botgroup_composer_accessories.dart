@@ -56,7 +56,7 @@ extension on _BotGroupComposerBarState {
         _MentionCandidate(
           handle: m.handle.isEmpty ? m.botId : m.handle,
           name: m.displayName,
-          roleLabel: botGroupRoleLabel(m.role),
+          roleLabel: m.isLead ? context.tr('负责人') : '',
           model: m.model ?? m.provider,
           avatar: m.avatar,
           botId: m.botId,

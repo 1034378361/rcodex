@@ -19,7 +19,7 @@ import { finalAnswerForScheduleRun } from "./schedule-run-output.js";
 import { MAX_ILINK_CONTENT_BYTES } from "./ilink-text-chunks.js";
 import { remainingScheduleRuntime, scheduleRecoveryReason } from "./schedule-recovery.js";
 
-const MAX_EXECUTION_CONCURRENCY = 2;
+const MAX_EXECUTION_CONCURRENCY = 8;
 const RESULT_SUMMARY_MAX_CHARS = 2_000;
 const RESULT_CONTENT_MAX_CHARS = 20_000;
 

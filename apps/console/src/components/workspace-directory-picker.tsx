@@ -21,11 +21,14 @@ export function WorkspaceDirectoryPicker({
   onSelect,
   onAuthorizingChange,
   authorizeOnSelect = true,
+  mobileTouchTargets = false,
 }: {
   initialPath: string
   onSelect: (path: string) => void
   onAuthorizingChange: (busy: boolean) => void
   authorizeOnSelect?: boolean
+  /** 移动端放大目录行与操作按钮热区至 >=44px。 */
+  mobileTouchTargets?: boolean
 }) {
   const [startPath] = React.useState(() =>
     initialPath.trim() ? initialPath : ""
@@ -203,7 +206,11 @@ export function WorkspaceDirectoryPicker({
               size="xs"
               variant={current === root ? "secondary" : "outline"}
               title={root}
-              className="max-w-full"
+              className={
+                mobileTouchTargets
+                  ? "max-w-full max-sm:min-h-[44px] max-sm:px-3"
+                  : "max-w-full"
+              }
               disabled={authorizing}
               onClick={() => void browse(root)}
             >
@@ -218,6 +225,9 @@ export function WorkspaceDirectoryPicker({
           size="icon-xs"
           variant="ghost"
           aria-label="返回上级目录"
+          className={
+            mobileTouchTargets ? "max-sm:min-h-[44px] max-sm:min-w-[44px]" : undefined
+          }
           disabled={authorizing || !page?.parentPath}
           onClick={() => page?.parentPath && void browse(page.parentPath)}
         >
@@ -229,7 +239,11 @@ export function WorkspaceDirectoryPicker({
           value={address}
           spellCheck={false}
           autoComplete="off"
-          className="min-w-0 flex-1 font-mono text-xs"
+          className={
+            mobileTouchTargets
+              ? "min-w-0 flex-1 font-mono text-xs max-sm:min-h-[44px]"
+              : "min-w-0 flex-1 font-mono text-xs"
+          }
           disabled={gettingRoots || authorizing}
           onChange={(event) => setAddress(event.target.value)}
           onKeyDown={(event) => {
@@ -244,6 +258,9 @@ export function WorkspaceDirectoryPicker({
           type="button"
           size="xs"
           variant="outline"
+          className={
+            mobileTouchTargets ? "max-sm:min-h-[44px] max-sm:px-3" : undefined
+          }
           disabled={gettingRoots || authorizing || !destination}
           onClick={jump}
         >
@@ -276,6 +293,7 @@ export function WorkspaceDirectoryPicker({
               entries={dirs}
               filtering={!!keyword}
               busy={authorizing}
+              mobileTouchTargets={mobileTouchTargets}
               onBrowse={browse}
               onSelect={select}
             />
@@ -297,7 +315,11 @@ export function WorkspaceDirectoryPicker({
               <Button
                 type="button"
                 size="xs"
-                className="self-end"
+                className={
+                  mobileTouchTargets
+                    ? "self-end max-sm:min-h-[44px] max-sm:px-3.5"
+                    : "self-end"
+                }
                 title={current}
                 disabled={authorizing || !canSelectCurrent}
                 onClick={() => void select(current)}
@@ -318,12 +340,14 @@ const DirectoryRows = React.memo(function DirectoryRows({
   entries: dirs,
   filtering,
   busy,
+  mobileTouchTargets,
   onBrowse,
   onSelect,
 }: {
   filtering: boolean
   entries: DirectoryPage["entries"]
   busy: boolean
+  mobileTouchTargets?: boolean
   onBrowse: (path: string) => void
   onSelect: (path: string) => void
 }) {
@@ -339,6 +363,7 @@ const DirectoryRows = React.memo(function DirectoryRows({
             key={dir.path}
             dir={dir}
             busy={busy}
+            mobileTouchTargets={mobileTouchTargets}
             onBrowse={onBrowse}
             onSelect={onSelect}
           />
@@ -352,11 +377,13 @@ const DirectoryRows = React.memo(function DirectoryRows({
 const DirectoryRow = React.memo(function DirectoryRow({
   dir,
   busy,
+  mobileTouchTargets,
   onBrowse,
   onSelect,
 }: {
   dir: DirectoryPage["entries"][number]
   busy: boolean
+  mobileTouchTargets?: boolean
   onBrowse: (path: string) => void
   onSelect: (path: string) => void
 }) {
@@ -367,7 +394,11 @@ const DirectoryRow = React.memo(function DirectoryRow({
         title={dir.path}
         disabled={busy}
         onClick={() => onBrowse(dir.path)}
-        className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left disabled:opacity-50"
+        className={
+          mobileTouchTargets
+            ? "flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left disabled:opacity-50 max-sm:min-h-[44px]"
+            : "flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left disabled:opacity-50"
+        }
       >
         <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
         <span data-i18n-ignore="true" className="truncate font-mono">
@@ -378,6 +409,9 @@ const DirectoryRow = React.memo(function DirectoryRow({
         type="button"
         size="xs"
         variant="ghost"
+        className={
+          mobileTouchTargets ? "max-sm:min-h-[44px] max-sm:min-w-[44px]" : undefined
+        }
         title={dir.path}
         disabled={busy}
         onClick={() => onSelect(dir.path)}

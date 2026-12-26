@@ -98,7 +98,7 @@ extension _SessionDetailFiles on _SessionDetailScreenState {
     if (_detail.attachments.picking || _detail.turn.submittingPrompt) return;
     final remaining = _detail.attachments.remaining;
     if (remaining <= 0) {
-      AppToast.show(context, context.tr('单条消息最多附带 5 个附件'));
+      AppToast.show(context, context.tr('单条消息最多附带 20 个附件'));
       return;
     }
     final target = _detail.currentSession.id;
@@ -114,9 +114,14 @@ extension _SessionDetailFiles on _SessionDetailScreenState {
       }
       final slots = _detail.attachments.remaining;
       final next = <PendingSessionAttachmentModel>[];
+      var totalBytes = _detail.attachments.totalAttachmentBytes;
       for (final file in files.take(slots)) {
-        if (file.sizeBytes > 20 * 1024 * 1024) {
+        if (file.sizeBytes > kMaxSingleAttachmentBytes) {
           AppToast.showError(context, context.tr('附件不能超过 20 MB'));
+          continue;
+        }
+        if (totalBytes + file.sizeBytes > kMaxTotalTurnAttachmentBytes) {
+          AppToast.showError(context, context.tr('单轮附件总大小不能超过 100 MB'));
           continue;
         }
         final path = file.path;
@@ -124,6 +129,7 @@ extension _SessionDetailFiles on _SessionDetailScreenState {
           AppToast.showError(context, context.tr('无法读取所选文件'));
           continue;
         }
+        totalBytes += file.sizeBytes;
         next.add(
           PendingSessionAttachmentModel(
             name: file.fileName,
@@ -136,7 +142,7 @@ extension _SessionDetailFiles on _SessionDetailScreenState {
       if (files.length > slots) {
         AppToast.show(
           context,
-          context.tr('最多附带 5 个附件，已保留前 N 个').replaceFirst('N', '$slots'),
+          context.tr('最多附带 20 个附件，已保留前 N 个').replaceFirst('N', '$slots'),
         );
       }
     } catch (error) {

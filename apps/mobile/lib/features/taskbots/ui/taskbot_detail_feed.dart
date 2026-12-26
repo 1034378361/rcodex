@@ -1,7 +1,12 @@
 part of '../../../screens/taskbot_detail_screen.dart';
 
 extension _TaskBotDetailFeed on _TaskBotDetailPresentation {
-  Widget _buildMessageTile(BuildContext context, TaskBotChatMessage msg) {
+  Widget _buildMessageTile(
+    BuildContext context,
+    TaskBotChatMessage msg, {
+    Widget? dispatchCards,
+    bool streaming = false,
+  }) {
     final epoch = targetEpoch;
     final tokens = context.appThemeTokens;
     return buildTaskBotMessageTile(
@@ -11,17 +16,52 @@ extension _TaskBotDetailFeed on _TaskBotDetailPresentation {
       receipt: queueDetail?.messageId == msg.id ? queueDetail?.receipt : null,
       tick: () => AppHaptics.tick(),
       interruptible: isViewInterruptible(detailView),
+      dispatchCards: dispatchCards,
+      streaming: streaming,
       reedit: () {
         if (current(epoch)) {
           MessageReeditScope.editFor(inputController, msg.content);
         }
+      },
+      onQuote: (quote) {
+        if (current(epoch)) {
+          detailOutbound.setActiveQuote(quote);
+        }
+      },
+      onOpenReturnedAttachment: (att) {
+        if (!current(epoch)) return;
+        final isOutput = att.scope == 'taskbot_output';
+        final scope = isOutput
+            ? TaskBotFileScope.home
+            : TaskBotFileScope.workspace;
+        final downloadPath =
+            isOutput && !att.relativePath.startsWith('outputs/')
+            ? 'outputs/${att.relativePath}'
+            : att.relativePath;
+        unawaited(
+          downloadTaskBotOnce(
+            '${widget.config.baseUrl}/${widget.namespaceId}/${detailBot.id}/${scope.wireValue}/$downloadPath',
+            () => downloadAndSaveRemoteFile(
+              context,
+              fileName: att.name,
+              download: (c, p) => widget.gatewayApi.downloadTaskBotWorkspaceFile(
+                widget.config,
+                botId: detailBot.id,
+                scope: scope,
+                path: downloadPath,
+                fileName: att.name,
+                cancellation: c,
+                onProgress: p,
+              ),
+            ),
+          ),
+        );
       },
       dispatch: () async {
         if (!current(epoch)) return;
         if (await _dispatch.edit(context, msg) &&
             context.mounted &&
             current(epoch)) {
-          AppToast.showSuccess(context, context.tr('已投放'));
           await loadChat(silent: true);
         }
       },
@@ -241,30 +281,68 @@ extension _TaskBotDetailFeed on _TaskBotDetailPresentation {
         if (!isEmptyFeed && msgIndex < messages.length) {
           final msg = messages[msgIndex];
           final turnId = msg.processTurnId;
-          Widget message = msg.groupCallback == null
-              ? _buildMessageTile(ctx, msg)
-              : CallbackReceiptCard(
-                  session: _dispatch,
-                  message: msg,
-                  open: _openDispatchGroup,
+          final isStreamingMsg =
+              !msg.isUser &&
+              turnId != null &&
+              turnId == view?.liveActivity?.processTurnId;
+          final dispatchCards = msg.groupDispatches.isEmpty
+              ? null
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final proposal in msg.groupDispatches)
+                      DispatchCard(
+                        key: ValueKey(proposal.id),
+                        session: _dispatch,
+                        message: msg,
+                        proposal: proposal,
+                        open: _openDispatchGroup,
+                        refresh: () => loadChat(silent: true),
+                        dispatchedLeftInset: msg.groupCallback == null ? 30 : 0,
+                      ),
+                  ],
                 );
-          if (msg.groupDispatches.isNotEmpty) {
-            message = Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                message,
-                for (final proposal in msg.groupDispatches)
-                  DispatchCard(
-                    key: ValueKey(proposal.id),
-                    session: _dispatch,
-                    message: msg,
-                    proposal: proposal,
-                    open: _openDispatchGroup,
-                    refresh: () => loadChat(silent: true),
-                  ),
-              ],
-            );
-          }
+          final hasCallbackCopyable = msg.content.trim().isNotEmpty;
+          final canForwardCallback =
+              hasCallbackCopyable || msg.attachments.isNotEmpty;
+          Widget message = msg.groupCallback == null
+              ? _buildMessageTile(
+                  ctx,
+                  msg,
+                  dispatchCards: dispatchCards,
+                  streaming: isStreamingMsg,
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    CallbackReceiptCard(
+                      session: _dispatch,
+                      message: msg,
+                      open: _openDispatchGroup,
+                    ),
+                    ?dispatchCards,
+                    if (!isStreamingMsg && canForwardCallback)
+                      TaskBotReplyQuickActions(
+                        key: ValueKey('taskbot-msg-quick-actions-${msg.id}'),
+                        messageId: msg.id,
+                        leftInset: 0,
+                        showCopy: hasCallbackCopyable,
+                        onCopy: () => TaskBotReplyQuickActions.copyText(
+                          ctx,
+                          msg.content,
+                          tick: () => AppHaptics.tick(),
+                        ),
+                        onForward: () async {
+                          if (!current(epoch)) return;
+                          if (await _dispatch.edit(ctx, msg) &&
+                              ctx.mounted &&
+                              current(epoch)) {
+                            await loadChat(silent: true);
+                          }
+                        },
+                      ),
+                  ],
+                );
           final showProcess =
               turnId != null &&
               turnId != view?.liveActivity?.processTurnId &&

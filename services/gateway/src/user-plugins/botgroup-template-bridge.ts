@@ -9,19 +9,21 @@ import {
   BOTGROUP_MAX_PINGPONG_LIMIT,
   BotGroupValidationError,
   clampInteger,
+  defaultCapabilitiesForMember,
+  hasWriteFilesCapability,
+  migrateLegacyRoleToCapabilities,
   normalizeBotGroupCapabilities,
   normalizeBotGroupResourceScopes,
   normalizeBotGroupSpecialties,
   normalizeMemberHandle,
   parseBotGroupCapabilityPolicyMode,
   parseBotGroupPolicyVersion,
-  parseBotGroupRole,
   parseBotGroupWorktreeMode,
+  parseLegacyBotGroupRole,
   type BotGroupCapability,
   type BotGroupCapabilityPolicyMode,
   type BotGroupConfig,
   type BotGroupPublicView,
-  type BotGroupRole,
   type BotGroupWorktreeMode,
   type CreateBotGroupInput,
 } from "../botgroup/botgroup-types.js";
@@ -97,10 +99,11 @@ export interface BotGroupTemplateBotV1 {
 
 export interface BotGroupTemplateMemberV1 {
   handle: string;
-  role: BotGroupRole;
+  isLead: boolean;
+  canWriteFiles?: boolean;
   focus: string;
   specialties?: string[];
-  /** 严格区分 undefined（按 role 推导）与 []（显式零授权）。 */
+  /** 严格保留 []（显式零授权）语义。 */
   capabilities?: BotGroupCapability[];
   resourceScopes?: string[];
   policyVersion?: number;
@@ -209,7 +212,8 @@ export interface BotGroupPreviewImportInput {
 
 export interface CloneMemberResolutionView {
   handle: string;
-  role: BotGroupRole;
+  isLead: boolean;
+  canWriteFiles: boolean;
   mode: "reuse" | "create";
   botName: string;
   reuseBotId?: string;
@@ -453,7 +457,8 @@ export function renderBotGroupTemplateMarkdown(template: BotGroupTemplateV1): st
       .join(" / ");
     lines.push("");
     lines.push(`### @${m.handle}（${m.bot.name}）`);
-    lines.push(`- 角色：${m.role}`);
+    lines.push(`- 身份：${m.isLead ? "群负责人" : "成员"}`);
+    lines.push(`- 文件写权限：${(m.canWriteFiles ?? hasWriteFilesCapability(m.capabilities)) ? "可改文件" : "只读"}`);
     if (m.focus) lines.push(`- 专注领域：${m.focus}`);
     if (m.bot.description) lines.push(`- 简介：${m.bot.description}`);
     if (modelText) lines.push(`- 模型参考：${modelText}`);
@@ -503,7 +508,7 @@ function parseTemplateObject(raw: unknown): BotGroupTemplateV1 {
     ? groupObj.sourceBlueprintId.trim().slice(0, 64)
     : undefined;
   const capabilityPolicyMode = groupObj.capabilityPolicyMode !== undefined
-    ? parseBotGroupCapabilityPolicyMode(groupObj.capabilityPolicyMode, "shadow")
+    ? parseBotGroupCapabilityPolicyMode(groupObj.capabilityPolicyMode, "enforced")
     : undefined;
 
   const orchObj = asObject(groupObj.orchestration) ?? {};
@@ -545,8 +550,13 @@ function parseTemplateObject(raw: unknown): BotGroupTemplateV1 {
     if (!mObj) {
       throw new PluginRpcError(400, "INVALID_PARAMS", `第 ${i + 1} 名成员格式无效`);
     }
-    const role = parseBotGroupRole(mObj.role);
-    if (role === "lead") leadCount += 1;
+    const legacyRole = mObj.role !== undefined ? parseLegacyBotGroupRole(mObj.role, true) : undefined;
+    const isLead = typeof mObj.isLead === "boolean" ? mObj.isLead : legacyRole === "lead";
+    if (isLead) leadCount += 1;
+
+    if (mObj.canWriteFiles !== undefined && typeof mObj.canWriteFiles !== "boolean") {
+      throw new PluginRpcError(400, "INVALID_PARAMS", `第 ${i + 1} 名成员 canWriteFiles 必须是布尔值`);
+    }
 
     const botObj = asObject(mObj.bot);
     if (!botObj) {
@@ -572,7 +582,22 @@ function parseTemplateObject(raw: unknown): BotGroupTemplateV1 {
 
     const focus = typeof mObj.focus === "string" ? mObj.focus.trim().slice(0, 300) : "";
     const specialties = normalizeBotGroupSpecialties(mObj.specialties, true);
-    const capabilities = normalizeBotGroupCapabilities(mObj.capabilities, true);
+    const explicitCapabilities = normalizeBotGroupCapabilities(mObj.capabilities, true);
+    if (
+      explicitCapabilities !== undefined
+      && typeof mObj.canWriteFiles === "boolean"
+      && mObj.canWriteFiles !== explicitCapabilities.includes("code.write")
+    ) {
+      throw new PluginRpcError(400, "INVALID_PARAMS", `第 ${i + 1} 名成员 capabilities 与 canWriteFiles 存在冲突`);
+    }
+    const capabilities = explicitCapabilities !== undefined
+      ? explicitCapabilities
+      : typeof mObj.canWriteFiles === "boolean"
+        ? defaultCapabilitiesForMember(isLead, mObj.canWriteFiles)
+        : legacyRole !== undefined
+          ? migrateLegacyRoleToCapabilities(legacyRole)
+          : defaultCapabilitiesForMember(isLead, false);
+    const canWriteFiles = hasWriteFilesCapability(capabilities);
     const rawScopes = normalizeBotGroupResourceScopes(mObj.resourceScopes, true);
     const dummyFindings: SanitizationFinding[] = [];
     const resourceScopes = filterSafeResourceScopes(rawScopes, i, dummyFindings);
@@ -594,10 +619,11 @@ function parseTemplateObject(raw: unknown): BotGroupTemplateV1 {
 
     members.push({
       handle,
-      role,
+      isLead,
+      canWriteFiles,
       focus,
       ...(specialties !== undefined ? { specialties } : {}),
-      ...(capabilities !== undefined ? { capabilities } : {}),
+      capabilities,
       ...(resourceScopes !== undefined ? { resourceScopes } : {}),
       ...(policyVersion !== undefined ? { policyVersion } : {}),
       bot: {
@@ -619,7 +645,7 @@ function parseTemplateObject(raw: unknown): BotGroupTemplateV1 {
   }
 
   if (leadCount !== 1) {
-    throw new PluginRpcError(400, "INVALID_PARAMS", "协作群必须且只能包含 1 名 Lead 成员");
+    throw new PluginRpcError(400, "INVALID_PARAMS", "协作群必须且只能包含 1 名群负责人");
   }
 
   return {
@@ -874,7 +900,8 @@ export class BotGroupTemplateBridge {
 
       members.push({
         handle: member.handle,
-        role: member.role,
+        isLead: member.isLead,
+        canWriteFiles: hasWriteFilesCapability(safeCapabilities),
         focus: safeFocus,
         ...(safeSpecialties && safeSpecialties.length > 0 ? { specialties: safeSpecialties } : {}),
         ...(safeCapabilities !== undefined ? { capabilities: safeCapabilities } : {}),
@@ -1216,7 +1243,8 @@ export class BotGroupTemplateBridge {
           errors.push(`成员 @${member.handle} 指定复用的智能体「${rawReuseId || "未选择"}」不存在`);
           memberResolutions.push({
             handle: member.handle,
-            role: member.role,
+            isLead: member.isLead,
+            canWriteFiles: member.canWriteFiles ?? hasWriteFilesCapability(member.capabilities),
             mode: "reuse",
             botName: member.bot.name,
             ...(rawReuseId ? { reuseBotId: rawReuseId } : {}),
@@ -1231,7 +1259,8 @@ export class BotGroupTemplateBridge {
           errors.push(`智能体「${reuseBot.name}」（${reuseBot.id}）不能在同一群内重复复用`);
           memberResolutions.push({
             handle: member.handle,
-            role: member.role,
+            isLead: member.isLead,
+            canWriteFiles: member.canWriteFiles ?? hasWriteFilesCapability(member.capabilities),
             mode: "reuse",
             botName: reuseBot.name,
             reuseBotId: reuseBot.id,
@@ -1256,7 +1285,8 @@ export class BotGroupTemplateBridge {
         });
         memberResolutions.push({
           handle: member.handle,
-          role: member.role,
+          isLead: member.isLead,
+          canWriteFiles: member.canWriteFiles ?? hasWriteFilesCapability(member.capabilities),
           mode: "reuse",
           botName: reuseBot.name,
           reuseBotId: reuseBot.id,
@@ -1308,7 +1338,8 @@ export class BotGroupTemplateBridge {
 
       memberResolutions.push({
         handle: member.handle,
-        role: member.role,
+        isLead: member.isLead,
+        canWriteFiles: member.canWriteFiles ?? hasWriteFilesCapability(member.capabilities),
         mode: "create",
         botName,
         mappingStatus: modelRes.mappingStatus,
@@ -1482,11 +1513,13 @@ export class BotGroupTemplateBridge {
           reusedBotIds.push(item.reuseBotId);
           groupMembers.push({
             botId: item.reuseBotId,
-            role: item.member.role,
+            isLead: item.member.isLead,
             handle: item.member.handle,
             focus: item.member.focus,
             ...(item.member.specialties !== undefined ? { specialties: item.member.specialties } : {}),
-            ...(item.member.capabilities !== undefined ? { capabilities: item.member.capabilities } : {}),
+            ...(item.member.capabilities !== undefined
+              ? { capabilities: item.member.capabilities }
+              : { canWriteFiles: Boolean(item.member.canWriteFiles) }),
             ...(item.member.resourceScopes !== undefined ? { resourceScopes: item.member.resourceScopes } : {}),
             ...(item.member.policyVersion !== undefined ? { policyVersion: item.member.policyVersion } : {}),
           });
@@ -1515,11 +1548,13 @@ export class BotGroupTemplateBridge {
         createdBotIds.push(created.bot.id);
         groupMembers.push({
           botId: created.bot.id,
-          role: item.member.role,
+          isLead: item.member.isLead,
           handle: item.member.handle,
           focus: item.member.focus,
           ...(item.member.specialties !== undefined ? { specialties: item.member.specialties } : {}),
-          ...(item.member.capabilities !== undefined ? { capabilities: item.member.capabilities } : {}),
+          ...(item.member.capabilities !== undefined
+            ? { capabilities: item.member.capabilities }
+            : { canWriteFiles: Boolean(item.member.canWriteFiles) }),
           ...(item.member.resourceScopes !== undefined ? { resourceScopes: item.member.resourceScopes } : {}),
           ...(item.member.policyVersion !== undefined ? { policyVersion: item.member.policyVersion } : {}),
         });

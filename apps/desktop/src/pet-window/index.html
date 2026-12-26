@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"
+  >
+  <title>rCodex 桌面桌宠</title>
+  <link rel="stylesheet" href="./pet-window.css">
+</head>
+<body>
+  <div id="petStage" class="pet-stage" data-dock-side="right" data-aspect="landscape" data-mood="idle">
+    <div
+      id="petBubble"
+      class="pet-bubble"
+      data-pet-interactive="1"
+      role="button"
+      tabindex="0"
+      hidden
+    >
+      <button
+        id="petBubbleClose"
+        class="pet-bubble-close"
+        type="button"
+        aria-label="关闭提醒"
+      >×</button>
+      <div class="pet-bubble-row">
+        <span id="petBubbleDot" class="pet-bubble-dot" aria-hidden="true"></span>
+        <span id="petBubbleTitle" class="pet-bubble-title"></span>
+      </div>
+      <div id="petBubbleSub" class="pet-bubble-sub"></div>
+      <div class="pet-bubble-progress-track" aria-hidden="true">
+        <div id="petBubbleProgress" class="pet-bubble-progress"></div>
+      </div>
+    </div>
+
+    <div
+      id="petFigure"
+      class="pet-figure"
+      data-pet-interactive="1"
+      role="button"
+      tabindex="0"
+      aria-label="rCodex 桌面桌宠"
+    >
+      <img id="petImage" class="pet-image" alt="rCodex 桌宠" draggable="false" />
+    </div>
+  </div>
+
+  <script type="module" src="./pet-window.js"></script>
+</body>
+</html>

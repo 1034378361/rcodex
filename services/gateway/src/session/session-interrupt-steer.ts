@@ -1,5 +1,8 @@
+import { sanitizeSessionError } from "../session-store.js";
 import { appendAttachmentPrompt } from "../attachment.js";
 import { isAssistantApiSession } from "../assistant-api-session-service.js";
+import { prependQuoteContextToPrompt, type MessageQuoteRef } from "../message-quote.js";
+import { providerCapabilitiesForSessionProvider } from "../provider-capabilities.js";
 import {
   appendGatewayMemory,
   gatewayMemoryReference,
@@ -15,11 +18,13 @@ import {
   appendWorkspaceFileReferencePrompt,
   type WorkspaceFileReference,
 } from "../workspace-file.js";
+import type { QueuedFollowUpSummary } from "./session-followup-queue.js";
 import type { SessionManagerContext } from "./session-manager-context.js";
 import {
   requireProviderSessionAction,
   SessionActionUnavailableError,
   type SteerSessionRequest,
+  type SteerSessionResult,
 } from "./session-manager-types.js";
 import {
   getProviderSessionId,
@@ -39,6 +44,8 @@ export class SessionInterruptSteerController {
     sessionId: string,
   ): Promise<RemoteSession | undefined> {
     this.ctx.onSessionInterrupted?.(sessionId);
+    // 手动停止必须先原子清空排队追问，防止中断收尾触发幽灵续发。
+    this.ctx.followUpQueue.clearOnInterrupt(sessionId);
     const session = this.ctx.getSessionById(sessionId);
     if (!session) {
       return undefined;
@@ -86,6 +93,7 @@ export class SessionInterruptSteerController {
           (existingSession) => ({
             ...existingSession,
             status: "failed",
+            ...sanitizeSessionError(error),
             activeTurnId: undefined,
             canResume: true,
             resumeStatus: "resumable",
@@ -149,6 +157,7 @@ export class SessionInterruptSteerController {
         const recovered = this.ctx.sessionStore.updateSession(session.id, (existing) => ({
           ...existing,
           status: "failed",
+          ...sanitizeSessionError("底层活动轮次已不存在", "missing_active_turn"),
           activeTurnId: undefined,
           canResume: true,
           resumeStatus: "resumable",
@@ -187,6 +196,7 @@ export class SessionInterruptSteerController {
         (existingSession) => ({
           ...existingSession,
           status: "failed",
+          ...sanitizeSessionError(error, "missing_active_turn"),
           activeTurnId: undefined,
           canResume: true,
           resumeStatus: "resumable",
@@ -214,6 +224,77 @@ export class SessionInterruptSteerController {
   async steerSession(
     input: SteerSessionRequest,
   ): Promise<RemoteSession | undefined> {
+    const result = await this.steerSessionWithResult(input);
+    return result?.session;
+  }
+
+  /**
+   * 按 queueId 原子立即发送完整排队消息（保留完整正文与附件）：
+   * - 运行中且有活动轮次：在 interruptGuard 下走 interrupt_and_send；
+   * - 非运行态（含 paused_on_error / failed / completed / cancelled）：走 continueSession 续发。
+   */
+  async sendQueuedInputNow(
+    sessionId: string,
+    queueId: string,
+  ): Promise<{ session: RemoteSession; queue: QueuedFollowUpSummary[] } | undefined> {
+    const existing = this.ctx.getSessionById(sessionId);
+    if (!existing) {
+      return undefined;
+    }
+    const dispatched = await this.ctx.followUpQueue.sendNow(sessionId, queueId, async (item) => {
+      const current = this.ctx.getSessionById(sessionId);
+      if (!current) {
+        throw new SessionActionUnavailableError(
+          "session_not_found",
+          "会话不存在",
+          sessionId,
+        );
+      }
+      if (current.status === "running" && current.activeTurnId) {
+        const steered = await this.steerSessionWithResult({
+          sessionId,
+          prompt: item.prompt,
+          clientUserMessageId: item.clientUserMessageId,
+          attachments: item.attachments,
+          workspaceFileRefs: item.workspaceFileRefs,
+          ...(item.quote ? { quote: item.quote } : {}),
+          deliveryMode: "interrupt_and_send",
+        });
+        if (!steered) {
+          throw new SessionActionUnavailableError(
+            "session_steer_unavailable",
+            "当前会话暂时无法打断并重发",
+            sessionId,
+          );
+        }
+        return steered.session;
+      }
+      const continued = await this.ctx.continueSession({
+        sessionId,
+        prompt: item.prompt,
+        clientUserMessageId: item.clientUserMessageId,
+        attachments: item.attachments,
+        workspaceFileRefs: item.workspaceFileRefs,
+        ...(item.quote ? { quote: item.quote } : {}),
+      });
+      if (!continued) {
+        throw new SessionActionUnavailableError(
+          "session_continue_unavailable",
+          "当前会话暂时无法继续发送",
+          sessionId,
+        );
+      }
+      return continued;
+    });
+    return {
+      session: dispatched.result,
+      queue: dispatched.queue,
+    };
+  }
+
+  async steerSessionWithResult(
+    input: SteerSessionRequest,
+  ): Promise<SteerSessionResult | undefined> {
     const session = this.ctx.getSessionById(input.sessionId);
     if (!session) {
       return undefined;
@@ -249,10 +330,32 @@ export class SessionInterruptSteerController {
         throw new Error("assistant_workspace_reference_unsupported");
       }
     }
+    const midTurnInputMode = providerCapabilitiesForSessionProvider(session.provider).actions.midTurnInputMode;
+    // ACP/agy 等 queue_default 引擎默认进入有界排队追问，不打断当前运行中回合。
+    if (midTurnInputMode === "queue_default" && input.deliveryMode !== "interrupt_and_send") {
+      const enqueued = this.ctx.followUpQueue.enqueue({
+        sessionId: session.id,
+        prompt: input.prompt,
+        clientUserMessageId: input.clientUserMessageId,
+        attachments,
+        workspaceFileRefs,
+        ...(input.quote ? { quote: input.quote } : {}),
+      });
+      return {
+        session,
+        queuedInput: {
+          queueId: enqueued.item.queueId,
+          position: enqueued.position,
+          createdAt: enqueued.item.createdAt,
+        },
+      };
+    }
+
     const latestPrompt = normalizeLatestPrompt(input.prompt);
+    const quotedPrompt = prependQuoteContextToPrompt(input.prompt, input.quote);
     let providerPrompt = session.provider === "pi-agent"
-      ? input.prompt
-      : appendAttachmentPrompt(input.prompt, attachments);
+      ? quotedPrompt
+      : appendAttachmentPrompt(quotedPrompt, attachments);
     if (sessionType === "development" && session.provider !== "pi-agent") {
       providerPrompt = await appendWorkspaceFileReferencePrompt(
         providerPrompt,
@@ -264,12 +367,13 @@ export class SessionInterruptSteerController {
       if (!this.ctx.piAgentClient) throw new Error("PI Agent 未启用");
       const memoryContext = memoryTurnContext(session, input.prompt, "pi-agent", input.clientUserMessageId);
       const preparedMemory = await prepareGatewayMemory(this.ctx.gatewayMemory, memoryContext);
+      const piDeliveryMode = input.deliveryMode === "followUp" ? "followUp" : "steer";
       try {
         await this.ctx.piAgentClient.steerSession(
           session.id,
           appendGatewayMemory(providerPrompt, preparedMemory),
           input.clientUserMessageId,
-          input.deliveryMode ?? "steer",
+          piDeliveryMode,
           { attachments, workspaceFileRefs },
         );
       } catch (error) {
@@ -285,34 +389,42 @@ export class SessionInterruptSteerController {
         attachments,
         workspaceFileRefs,
         input.clientUserMessageId,
+        undefined,
+        input.quote,
       );
       await this.ctx.recordMemoryDelivery(memoryContext, preparedMemory, session.activeTurnId);
       // await 期间可能已经结束；只更新提示和时间，不能把终态回写为 running。
-      return this.ctx.sessionStore.updateSession(session.id, (current) => ({
+      const updated = this.ctx.sessionStore.updateSession(session.id, (current) => ({
         ...current,
         latestPrompt: latestPrompt ?? current.latestPrompt,
         lastUpdatedAt: nowIso(),
       }));
+      return updated ? { session: updated } : undefined;
     }
     if (input.deliveryMode === "followUp") throw new Error("此 Provider 不支持排队输入");
     if (session.provider === "claude-code") {
-      return this.ctx.steerClaudeSession(
+      const updated = await this.ctx.steerClaudeSession(
         session,
         input.prompt,
         providerPrompt,
         attachments,
         workspaceFileRefs,
+        input.quote,
       );
+      return updated ? { session: updated } : undefined;
     }
     if (this.ctx.runtimeAdapters.isManaged(session.provider)) {
-      return this.steerAdapterSession(
-        session,
-        input.prompt,
-        providerPrompt,
-        attachments,
-        workspaceFileRefs,
-        input.clientUserMessageId,
-      );
+      const updated = await this.ctx.followUpQueue.runWithInterruptGuard(session.id, () =>
+        this.steerAdapterSession(
+          session,
+          input.prompt,
+          providerPrompt,
+          attachments,
+          workspaceFileRefs,
+          input.clientUserMessageId,
+          input.quote,
+        ));
+      return updated ? { session: updated } : undefined;
     }
     const generatedImageSnapshot = this.ctx.generatedImageCollector.snapshot();
     const generatedImageArchiveCursor =
@@ -345,6 +457,8 @@ export class SessionInterruptSteerController {
       attachments,
       workspaceFileRefs,
       input.clientUserMessageId,
+      undefined,
+      input.quote,
     );
 
     this.ctx.sessionStore.updateSession(session.id, (existingSession) => ({
@@ -356,7 +470,8 @@ export class SessionInterruptSteerController {
       lastUpdatedAt: nowIso(),
     }));
     await this.ctx.recordMemoryDelivery(memoryContext, preparedMemory, nextTurnId ?? session.activeTurnId);
-    return this.ctx.getSessionById(session.id);
+    const updated = this.ctx.getSessionById(session.id);
+    return updated ? { session: updated } : undefined;
   }
 
   /**
@@ -370,6 +485,7 @@ export class SessionInterruptSteerController {
     attachments: SessionAttachment[],
     workspaceFileRefs: WorkspaceFileReference[],
     clientUserMessageId?: string,
+    quote?: MessageQuoteRef,
   ): Promise<RemoteSession | undefined> {
     const adapter = this.ctx.runtimeAdapters.get(session.provider);
     const descriptor = this.ctx.runtimeAdapters.getManaged(session.provider);
@@ -387,6 +503,7 @@ export class SessionInterruptSteerController {
           attachments,
           workspaceFileRefs,
           clientUserMessageId,
+          ...(quote ? { quote } : {}),
         },
         () => this.ctx.checkProviderBinding(providerConfigId, adapter.providerType),
       );

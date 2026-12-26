@@ -3,7 +3,11 @@ const { contextBridge, ipcRenderer: ipc, webUtils: electronWebUtils } = require(
 const CHANNEL = "desktop:console-theme-changed";
 const GET_FILE_CAPABILITIES = "desktop:get-file-capabilities";
 const OPEN_REMOTE_OR_LOCAL_FILE = "desktop:open-remote-or-local-file";
+const GET_DESKTOP_PET_STATE = "desktop:get-desktop-pet-state";
+const NOTIFY_DESKTOP_PET_REFRESH = "desktop:notify-desktop-pet-refresh";
 const LOW_POWER_MODE_EVENT = "desktop:low-power-mode";
+const DESKTOP_PET_STATE_EVENT = "desktop:pet-state-changed";
+const DESKTOP_OPEN_TARGET_EVENT = "desktop:open-target";
 const THEME_MODES = new Set(["system", "light", "dark"]);
 const RESOLVED_THEME_MODES = new Set(["light", "dark"]);
 
@@ -87,6 +91,58 @@ if (process.isMainFrame) {
     return cleanup;
   };
 
+  const subscribeDesktopPetState = (listener) => {
+    if (typeof listener !== "function" || typeof ipc?.on !== "function") {
+      return () => {};
+    }
+    const wrapped = (_event, payload) => {
+      const active = Boolean(payload && typeof payload === "object" ? payload.active : payload);
+      if (document.documentElement) {
+        document.documentElement.dataset.desktopPetActive = active ? "1" : "0";
+      }
+      try {
+        listener({ active });
+      } catch {
+        // 忽略业务监听异常
+      }
+    };
+    ipc.on(DESKTOP_PET_STATE_EVENT, wrapped);
+    const cleanup = () => {
+      lowPowerCleanups.delete(cleanup);
+      if (typeof ipc.removeListener === "function") {
+        ipc.removeListener(DESKTOP_PET_STATE_EVENT, wrapped);
+      } else if (typeof ipc.off === "function") {
+        ipc.off(DESKTOP_PET_STATE_EVENT, wrapped);
+      }
+    };
+    lowPowerCleanups.add(cleanup);
+    return cleanup;
+  };
+
+  const subscribeDesktopOpenTarget = (listener) => {
+    if (typeof listener !== "function" || typeof ipc?.on !== "function") {
+      return () => {};
+    }
+    const wrapped = (_event, payload) => {
+      try {
+        listener(payload && typeof payload === "object" ? payload : {});
+      } catch {
+        // 忽略业务监听异常
+      }
+    };
+    ipc.on(DESKTOP_OPEN_TARGET_EVENT, wrapped);
+    const cleanup = () => {
+      lowPowerCleanups.delete(cleanup);
+      if (typeof ipc.removeListener === "function") {
+        ipc.removeListener(DESKTOP_OPEN_TARGET_EVENT, wrapped);
+      } else if (typeof ipc.off === "function") {
+        ipc.off(DESKTOP_OPEN_TARGET_EVENT, wrapped);
+      }
+    };
+    lowPowerCleanups.add(cleanup);
+    return cleanup;
+  };
+
   if (contextBridge && typeof contextBridge.exposeInMainWorld === "function") {
     contextBridge.exposeInMainWorld(
       "rcodexDesktopShell",
@@ -95,6 +151,10 @@ if (process.isMainFrame) {
         getCapabilities: () => ipc.invoke(GET_FILE_CAPABILITIES),
         openRemoteOrLocalFile: (request) => ipc.invoke(OPEN_REMOTE_OR_LOCAL_FILE, request, readConsoleToken()),
         onLowPowerMode: subscribeLowPowerMode,
+        getDesktopPetState: () => ipc.invoke(GET_DESKTOP_PET_STATE),
+        notifyDesktopPetRefresh: () => ipc.invoke(NOTIFY_DESKTOP_PET_REFRESH),
+        onDesktopPetStateChanged: subscribeDesktopPetState,
+        onDesktopOpenTarget: subscribeDesktopOpenTarget,
       })
     );
   }

@@ -2,6 +2,12 @@ import {materialize} from "../market/local-files.js"
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { READ_REGULAR_NOFOLLOW } from "../botgroup/botgroup-referenced-file-path.js";
+import {
+  SKILL_BUNDLE_MAX_FILE_BYTES,
+  SKILL_BUNDLE_MAX_FILES,
+  SKILL_BUNDLE_MAX_TOTAL_BYTES,
+} from "./bundle-importer.js";
 import { invalidateTaskBotSkillsCache, type TaskBotAvailableSkill } from "../taskbot-skills.js";
 import { resolveUserHomeDirectory } from "../user-paths.js";
 import {
@@ -62,9 +68,9 @@ export {
   type SkillTargetRuntime,
 };
 
-export const SKILL_CENTER_MAX_SKILLS = 200;
+export const SKILL_CENTER_MAX_SKILLS = 1000;
 export const SKILL_CENTER_MAX_SKILL_BYTES = 2 * 1024 * 1024;
-export const SKILL_CENTER_MAX_MCPS = 64;
+export const SKILL_CENTER_MAX_MCPS = 256;
 
 const SKILLS_DIRNAME = "skills";
 const SKILLS_REGISTRY_FILENAME = "skills-registry.json";
@@ -125,9 +131,34 @@ export interface SkillCenterSkillView extends PersistedCenterSkillMarketMeta {
   bindings: SkillBindings;
   projections: SkillProjectionStatusItem[];
   markdown?: string;
+  companionFileCount?: number;
   dirPath: string;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface SkillCenterFileListItem {
+  path: string;
+  bytes: number;
+  isEntry: boolean;
+  isScript: boolean;
+  isText: boolean;
+  previewable: boolean;
+}
+
+export interface SkillCenterFileListResult {
+  skillId: string;
+  totalFiles: number;
+  companionCount: number;
+  totalBytes: number;
+  files: SkillCenterFileListItem[];
+}
+
+export interface SkillCenterFileContentResult {
+  path: string;
+  bytes: number;
+  language: string;
+  content: string;
 }
 
 export interface SkillCenterMcpView {
@@ -316,13 +347,63 @@ function rewritePluginTemplateToSkillCenter(
   });
 }
 
+const SKILL_FILE_LIST_MAX_ITEMS = 200;
+const SKILL_FILE_PREVIEW_MAX_BYTES = 512 * 1024;
+const SKILL_SCRIPT_EXT_RE = /\.(?:py|sh|bash|js|mjs|cjs|ts|ps1|bat|cmd)$/i;
+const SKILL_TEXT_EXT_LANGUAGE: Record<string, string> = {
+  md: "markdown",
+  markdown: "markdown",
+  py: "python",
+  sh: "bash",
+  bash: "bash",
+  zsh: "bash",
+  js: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  ts: "typescript",
+  tsx: "tsx",
+  jsx: "jsx",
+  json: "json",
+  yaml: "yaml",
+  yml: "yaml",
+  toml: "toml",
+  ini: "ini",
+  txt: "plaintext",
+  csv: "csv",
+  xml: "xml",
+  html: "html",
+  htm: "html",
+  css: "css",
+  sql: "sql",
+  ps1: "powershell",
+  bat: "batch",
+  cmd: "batch",
+};
+
+function detectSkillFileLanguage(relativePath: string): string {
+  const ext = path.posix.extname(relativePath).slice(1).toLowerCase();
+  return SKILL_TEXT_EXT_LANGUAGE[ext] ?? "plaintext";
+}
+
+function isSkillFileLikelyText(relativePath: string): boolean {
+  const ext = path.posix.extname(relativePath).slice(1).toLowerCase();
+  if (Object.hasOwn(SKILL_TEXT_EXT_LANGUAGE, ext)) return true;
+  if (!ext) return true;
+  return !/\.(?:png|jpe?g|gif|webp|ico|bmp|pdf|woff2?|ttf|otf|eot|mp3|mp4|wav|zip|gz|tar|exe|dll|so|dylib|wasm|node)$/i.test(relativePath);
+}
+
+function isPathStrictlyInsideDir(realTarget: string, realRoot: string): boolean {
+  const normalizedRoot = realRoot.endsWith(path.sep) ? realRoot : `${realRoot}${path.sep}`;
+  return realTarget === realRoot || realTarget.startsWith(normalizedRoot);
+}
+
 function normalizePersistedSkillSource(raw: unknown): SkillCenterSkillSource {
-  if (raw === "git" || raw === "migrated" || raw === "adopted") return raw;
+  if (raw === "git" || raw === "migrated" || raw === "adopted" || raw === "imported") return raw;
   return "local";
 }
 
 /**
- * Gateway 级统一技能中心管理器：唯一真相源管理 Skills（≤200 / ≤2MB）与 MCP（≤64）及加密凭据，
+ * Gateway 级统一技能中心管理器：唯一真相源管理 Skills（≤1000 / ≤2MB）与 MCP（≤256）及加密凭据，
  * 协调跨 6 类 Provider 投影同步、本机存量 Skill 纳管（默认 move）以及 V1 插件原子迁移。
  */
 export class SkillCenterManager {
@@ -501,6 +582,7 @@ export class SkillCenterManager {
       const entry = this.skillsRegistry[id]!;
       const dirPath = path.join(this.skillsDir, entry.id);
       const markdown = await fs.readFile(path.join(dirPath, "SKILL.md"), "utf8").catch(() => undefined);
+      const companionFileCount = await this.countCompanionFiles(dirPath);
       out.push({
         id: entry.id,
         name: entry.name,
@@ -524,6 +606,7 @@ export class SkillCenterManager {
         bindings: entry.bindings,
         projections: this.projectionCoordinator.getSkillProjections(entry.id),
         ...(markdown !== undefined ? { markdown } : {}),
+        companionFileCount,
         dirPath,
         createdAt: entry.createdAt,
         updatedAt: entry.updatedAt,
@@ -533,6 +616,7 @@ export class SkillCenterManager {
     if (this.userPluginManager) {
       for (const legacy of this.userPluginManager.listLegacyPluginSkills()) {
         const markdown = await fs.readFile(path.join(legacy.dirPath, "SKILL.md"), "utf8").catch(() => undefined);
+        const companionFileCount = await this.countCompanionFiles(legacy.dirPath);
         out.push({
           id: `${legacy.pluginId}:${legacy.skillName}`,
           name: legacy.skillName,
@@ -546,11 +630,188 @@ export class SkillCenterManager {
           bindings: { scope: "global" },
           projections: [],
           ...(markdown !== undefined ? { markdown } : {}),
+          companionFileCount,
           dirPath: legacy.dirPath,
         });
       }
     }
     return out;
+  }
+
+  async hasSkillId(skillId: string): Promise<boolean> {
+    await this.ensureInitialized();
+    return Boolean(this.skillsRegistry[skillId.trim()]);
+  }
+
+  private async resolveRegisteredSkillDir(skillId: string): Promise<string> {
+    await this.ensureInitialized();
+    if (this.skillsRegistry[skillId]) {
+      return path.join(this.skillsDir, skillId);
+    }
+    if (this.userPluginManager) {
+      const legacy = this.userPluginManager
+        .listLegacyPluginSkills()
+        .find((item) => `${item.pluginId}:${item.skillName}` === skillId);
+      if (legacy) return legacy.dirPath;
+    }
+    throw new SkillCenterActionError(404, "skill_not_found", `未找到技能 "${skillId}"`);
+  }
+
+  private async collectSkillFilesSafe(dirPath: string): Promise<SkillCenterFileListItem[]> {
+    const rootStat = await fs.lstat(dirPath).catch(() => undefined);
+    if (!rootStat?.isDirectory() || rootStat.isSymbolicLink()) return [];
+    const realRoot = await fs.realpath(dirPath).catch(() => undefined);
+    if (!realRoot) return [];
+
+    const items: SkillCenterFileListItem[] = [];
+    const walk = async (currentDir: string, relPrefix: string, depth: number): Promise<void> => {
+      if (depth > 8 || items.length >= SKILL_FILE_LIST_MAX_ITEMS) return;
+      const entries = await fs.readdir(currentDir, { withFileTypes: true }).catch(() => []);
+      entries.sort((a, b) => a.name.localeCompare(b.name));
+      for (const entry of entries) {
+        if (items.length >= SKILL_FILE_LIST_MAX_ITEMS) break;
+        if (entry.name === ".git" || entry.name === "__pycache__" || entry.name === ".DS_Store") continue;
+        const absPath = path.join(currentDir, entry.name);
+        const stat = await fs.lstat(absPath).catch(() => undefined);
+        if (!stat || stat.isSymbolicLink()) continue;
+        const realPath = await fs.realpath(absPath).catch(() => undefined);
+        if (!realPath || !isPathStrictlyInsideDir(realPath, realRoot)) continue;
+        const relPath = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+        if (stat.isDirectory()) {
+          await walk(absPath, relPath, depth + 1);
+          continue;
+        }
+        if (!stat.isFile()) continue;
+        const isEntry = relPath === "SKILL.md";
+        const isScript = !isEntry && SKILL_SCRIPT_EXT_RE.test(relPath);
+        const isText = isSkillFileLikelyText(relPath);
+        items.push({
+          path: relPath,
+          bytes: stat.size,
+          isEntry,
+          isScript,
+          isText,
+          previewable: isText && stat.size <= SKILL_FILE_PREVIEW_MAX_BYTES,
+        });
+      }
+    };
+
+    await walk(dirPath, "", 0);
+    return items.sort((a, b) => {
+      if (a.isEntry) return -1;
+      if (b.isEntry) return 1;
+      return a.path.localeCompare(b.path);
+    });
+  }
+
+  private async countCompanionFiles(dirPath: string): Promise<number> {
+    const files = await this.collectSkillFilesSafe(dirPath);
+    return files.filter((item) => !item.isEntry).length;
+  }
+
+  /** 获取已注册技能目录下的附属文件只读清单（逐段 lstat 拒软链 + realpath 归属核验，上限 200 项）。 */
+  async listSkillFiles(skillId: string): Promise<SkillCenterFileListResult> {
+    const dirPath = await this.resolveRegisteredSkillDir(skillId);
+    const files = await this.collectSkillFilesSafe(dirPath);
+    const totalBytes = files.reduce((sum, item) => sum + item.bytes, 0);
+    const companionCount = files.filter((item) => !item.isEntry).length;
+    return {
+      skillId,
+      totalFiles: files.length,
+      companionCount,
+      totalBytes,
+      files,
+    };
+  }
+
+  /** 只读预览已注册技能目录下的单个文本/脚本文件（512KB 上限 + READ_REGULAR_NOFOLLOW + realpath 核验）。 */
+  async readSkillFileContent(skillId: string, relativePath: string): Promise<SkillCenterFileContentResult> {
+    const dirPath = await this.resolveRegisteredSkillDir(skillId);
+    const trimmed = relativePath.trim();
+    if (
+      !trimmed
+      || trimmed.length > 200
+      || trimmed.includes("\\")
+      || trimmed.startsWith("/")
+      || /[\x00-\x1f\x7f]/.test(trimmed)
+    ) {
+      throw new SkillCenterActionError(400, "skill_file_path_invalid", "技能文件路径无效");
+    }
+    const segments = trimmed.split("/");
+    if (segments.length > 8 || segments.some((seg) => !seg || seg === "." || seg === "..")) {
+      throw new SkillCenterActionError(400, "skill_file_path_invalid", "技能文件路径非法或试图越界");
+    }
+
+    const rootStat = await fs.lstat(dirPath).catch(() => undefined);
+    if (!rootStat?.isDirectory() || rootStat.isSymbolicLink()) {
+      throw new SkillCenterActionError(404, "skill_file_not_found", "技能目录不存在");
+    }
+    const realRoot = await fs.realpath(dirPath).catch(() => undefined);
+    if (!realRoot) {
+      throw new SkillCenterActionError(404, "skill_file_not_found", "技能目录不存在");
+    }
+
+    let current = dirPath;
+    for (const segment of segments) {
+      current = path.join(current, segment);
+      const segStat = await fs.lstat(current).catch(() => undefined);
+      if (!segStat) {
+        throw new SkillCenterActionError(404, "skill_file_not_found", "找不到指定的技能附属文件");
+      }
+      if (segStat.isSymbolicLink()) {
+        throw new SkillCenterActionError(403, "skill_file_symlink_forbidden", "安全策略禁止读取符号链接文件");
+      }
+    }
+
+    const handle = await fs.open(current, READ_REGULAR_NOFOLLOW).catch((error) => {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (code === "ELOOP") {
+        throw new SkillCenterActionError(403, "skill_file_symlink_forbidden", "安全策略禁止读取符号链接文件");
+      }
+      if (code === "ENOENT") {
+        throw new SkillCenterActionError(404, "skill_file_not_found", "找不到指定的技能附属文件");
+      }
+      throw error;
+    });
+
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile()) {
+        throw new SkillCenterActionError(400, "skill_file_not_regular", "目标不是可预览的普通文件");
+      }
+      const realTarget = await fs.realpath(current).catch(() => undefined);
+      if (!realTarget || !isPathStrictlyInsideDir(realTarget, realRoot)) {
+        throw new SkillCenterActionError(403, "skill_file_symlink_forbidden", "目标文件路径越界");
+      }
+      if (stat.size > SKILL_FILE_PREVIEW_MAX_BYTES) {
+        throw new SkillCenterActionError(413, "skill_file_too_large", "文件体积超过 512 KB 只读预览上限");
+      }
+      const buffer = Buffer.allocUnsafe(stat.size);
+      let offset = 0;
+      while (offset < stat.size) {
+        const { bytesRead } = await handle.read(buffer, offset, stat.size - offset, offset);
+        if (bytesRead === 0) break;
+        offset += bytesRead;
+      }
+      const bytes = buffer.subarray(0, offset);
+      if (bytes.includes(0)) {
+        throw new SkillCenterActionError(415, "skill_file_binary", "该文件为二进制资产，不支持文本预览");
+      }
+      let content: string;
+      try {
+        content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      } catch {
+        throw new SkillCenterActionError(415, "skill_file_binary", "该文件不是有效的 UTF-8 文本，不支持预览");
+      }
+      return {
+        path: segments.join("/"),
+        bytes: bytes.length,
+        language: detectSkillFileLanguage(trimmed),
+        content,
+      };
+    } finally {
+      await handle.close();
+    }
   }
 
   async createSkill(input: {
@@ -559,6 +820,7 @@ export class SkillCenterManager {
     description?: string;
     markdown?: string;
     bundle?: Map<string,Buffer>;
+    source?: "local" | "imported";
     repoUrl?: string;
     ref?: string;
     gitRef?: string;
@@ -595,7 +857,7 @@ export class SkillCenterManager {
       const description = typeof input.description === "string" ? input.description.trim().slice(0, 300) : "";
       const targetDir = path.join(this.skillsDir, id);
 
-      let source: "local" | "git" = "local";
+      let source: "local" | "git" | "imported" = input.source === "imported" ? "imported" : "local";
       let repoUrl: string | undefined;
       let gitRef: string | undefined;
       let subdir: string | undefined;
@@ -625,16 +887,33 @@ export class SkillCenterManager {
         if (Buffer.byteLength(markdown, "utf8") > SKILL_CENTER_MAX_SKILL_BYTES) {
           throw new SkillCenterActionError(413, "skill_too_large", "Skill 内容超出 2MB 上限");
         }
-        if(input.bundle){
-          const stage=await fs.mkdtemp(path.join(this.skillsDir,".relay-"))
-          try{
-            await materialize(stage,input.bundle)
-            if(await fs.lstat(targetDir).then(()=>true,(e:NodeJS.ErrnoException)=>{if(e.code==="ENOENT")return false;throw e}))throw new SkillCenterActionError(409,"skill_id_conflict","技能目录已存在")
-            await fs.rename(stage,targetDir)
-          }finally{await fs.rm(stage,{recursive:true,force:true})}
-        }else{
-        await fs.mkdir(targetDir, { recursive: true, mode: 0o700 });
-        await fs.writeFile(path.join(targetDir, "SKILL.md"), markdown, { encoding: "utf8", mode: 0o600 });
+        if (input.bundle) {
+          if (input.bundle.size > SKILL_BUNDLE_MAX_FILES) {
+            throw new SkillCenterActionError(400, "skill_bundle_too_many_files", "技能包有效文件数超过 100 个上限");
+          }
+          let totalBundleBytes = 0;
+          for (const [filePath, fileBuf] of input.bundle) {
+            if (fileBuf.length > SKILL_BUNDLE_MAX_FILE_BYTES) {
+              throw new SkillCenterActionError(413, "skill_bundle_file_too_large", `单文件超出 2 MB 上限: ${filePath}`);
+            }
+            totalBundleBytes += fileBuf.length;
+            if (totalBundleBytes > SKILL_BUNDLE_MAX_TOTAL_BYTES) {
+              throw new SkillCenterActionError(413, "skill_bundle_too_large", "技能包总有效体积超过 20 MB 上限");
+            }
+          }
+          const stage = await fs.mkdtemp(path.join(this.skillsDir, ".bundle-"));
+          try {
+            await materialize(stage, input.bundle);
+            if (await fs.lstat(targetDir).then(() => true, (e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return false; throw e; })) {
+              throw new SkillCenterActionError(409, "skill_id_conflict", "技能目录已存在");
+            }
+            await fs.rename(stage, targetDir);
+          } finally {
+            await fs.rm(stage, { recursive: true, force: true });
+          }
+        } else {
+          await fs.mkdir(targetDir, { recursive: true, mode: 0o700 });
+          await fs.writeFile(path.join(targetDir, "SKILL.md"), markdown, { encoding: "utf8", mode: 0o600 });
         }
       }
 
@@ -1323,11 +1602,11 @@ export class SkillCenterManager {
       }
 
       if (shouldMigrateSkills && Object.keys(this.skillsRegistry).length + snap.skills.length > SKILL_CENTER_MAX_SKILLS) {
-        throw new SkillCenterActionError(409, "skill_limit_reached", "迁移后独立 Skill 数量将超过上限（200）");
+        throw new SkillCenterActionError(409, "skill_limit_reached", "迁移后独立 Skill 数量将超过上限（1000）");
       }
       const mcpKeys = Object.keys(snap.mcpServers);
       if (shouldMigrateMcps && Object.keys(this.mcpRegistry).length + mcpKeys.length > SKILL_CENTER_MAX_MCPS) {
-        throw new SkillCenterActionError(409, "mcp_limit_reached", "迁移后独立 MCP 数量将超过上限（64）");
+        throw new SkillCenterActionError(409, "mcp_limit_reached", "迁移后独立 MCP 数量将超过上限（256）");
       }
 
       const createdSkillIds: string[] = [];

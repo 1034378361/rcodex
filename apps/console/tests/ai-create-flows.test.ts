@@ -78,9 +78,10 @@ test("pickDefaultAiModelValue 与 buildAiDraftModelPayload 正确挑选默认模
     reasoningEffort: "high",
   })
 
-  assert.equal(AI_DRAFT_HIGH_REASONING_REQUEST_TIMEOUT_MS, 105_000)
+  assert.equal(AI_DRAFT_REQUEST_TIMEOUT_MS, 135_000)
+  assert.equal(AI_DRAFT_HIGH_REASONING_REQUEST_TIMEOUT_MS, 195_000)
   for (const effort of ["high", "xhigh", "ultra", "max", " HIGH "]) {
-    assert.equal(resolveAiDraftRequestTimeoutMs(effort), 105_000)
+    assert.equal(resolveAiDraftRequestTimeoutMs(effort), 195_000)
   }
   for (const effort of ["minimal", "low", "medium", "", undefined, null]) {
     assert.equal(resolveAiDraftRequestTimeoutMs(effort), AI_DRAFT_REQUEST_TIMEOUT_MS)
@@ -105,12 +106,13 @@ test("hydrateBotGroupAiDraft 过滤幻觉成员 ID、保证负责人唯一并去
     worktreeMode: "isolated",
     guidelines: "先确认交互再写代码",
     members: [
-      { mode: "reuse", existingBotId: "ghost-id", role: "lead", handle: "ghost", focus: "幻觉成员" },
-      { mode: "reuse", existingBotId: "pm-bot", role: "lead", handle: "pm", focus: "产品统筹" },
-      { mode: "reuse", existingBotId: "pm-bot", role: "specialist", handle: "pm", focus: "重复成员" },
+      { mode: "reuse", existingBotId: "ghost-id", isLead: true, handle: "ghost", focus: "幻觉成员" },
+      { mode: "reuse", existingBotId: "pm-bot", isLead: true, handle: "pm", focus: "产品统筹" },
+      { mode: "reuse", existingBotId: "pm-bot", isLead: false, handle: "pm", focus: "重复成员" },
       {
         mode: "create",
-        role: "dev",
+        isLead: false,
+        canWriteFiles: true,
         handle: "pm",
         focus: "前端研发",
         newBotDraft: {
@@ -124,7 +126,7 @@ test("hydrateBotGroupAiDraft 过滤幻觉成员 ID、保证负责人唯一并去
       },
       {
         mode: "create",
-        role: "lead",
+        isLead: true,
         handle: "qa",
         focus: "质量验收",
         newBotDraft: {
@@ -138,42 +140,53 @@ test("hydrateBotGroupAiDraft 过滤幻觉成员 ID、保证负责人唯一并去
   const hydrated = hydrateBotGroupAiDraft(draft, existingBots, "/repo/app")
   assert.equal(hydrated.reusedMembers.length, 1)
   assert.equal(hydrated.reusedMembers[0]?.botId, "pm-bot")
-  assert.equal(hydrated.reusedMembers[0]?.role, "lead")
+  assert.equal(hydrated.reusedMembers[0]?.isLead, true)
+  assert.equal(hydrated.reusedMembers[0]?.canWriteFiles, false)
 
   assert.equal(hydrated.pendingNewBots.length, 2)
-  assert.equal(hydrated.pendingNewBots[0]?.role, "dev")
+  assert.equal(hydrated.pendingNewBots[0]?.isLead, false)
+  assert.equal(hydrated.pendingNewBots[0]?.canWriteFiles, true)
   assert.equal(hydrated.pendingNewBots[0]?.handle, "pm-2")
-  assert.equal(hydrated.pendingNewBots[1]?.role, "specialist")
+  assert.equal(hydrated.pendingNewBots[1]?.isLead, false)
+  assert.equal(hydrated.pendingNewBots[1]?.canWriteFiles, false)
   assert.ok(hydrated.localWarnings.some((w) => w.includes("ghost-id")))
 })
 
-test("hydrateBotGroupAiDraft 限制总成员不超过 12 且在无 lead 时自动提升首位", () => {
+test("hydrateBotGroupAiDraft 限制总成员不超过 32 且在无 lead 时自动提升首位", () => {
   const existingBots = [{ id: "b1", name: "B1" }]
-  const members: BotGroupAiDraft["members"] = Array.from({ length: 15 }, (_, idx) => ({
-    mode: "create" as const,
-    role: "specialist",
-    handle: `bot-${idx + 1}`,
-    focus: `分工 ${idx + 1}`,
-    newBotDraft: { name: `成员 ${idx + 1}` },
-  }))
+  const members: BotGroupAiDraft["members"] = Array.from(
+    { length: BOTGROUP_MAX_MEMBERS + 3 },
+    (_, idx) => ({
+      mode: "create" as const,
+      isLead: false,
+      canWriteFiles: false,
+      handle: `bot-${idx + 1}`,
+      focus: `分工 ${idx + 1}`,
+      newBotDraft: { name: `成员 ${idx + 1}` },
+    })
+  )
   const hydrated = hydrateBotGroupAiDraft(
     { name: "大团队", members },
     existingBots,
     ""
   )
   assert.equal(hydrated.pendingNewBots.length, BOTGROUP_MAX_MEMBERS)
-  assert.equal(hydrated.pendingNewBots[0]?.role, "lead")
+  assert.equal(hydrated.pendingNewBots[0]?.isLead, true)
+  assert.equal(hydrated.pendingNewBots[0]?.canWriteFiles, false)
   assert.ok(hydrated.localWarnings.length >= 1)
 })
 
 test("buildCommitBotGroupAiMembersPayload 支持勾选过滤、统一默认执行模型与单人模型覆盖", () => {
   const payload = buildCommitBotGroupAiMembersPayload({
-    reusedMembers: [{ botId: "pm-bot", role: "lead", handle: "pm", focus: "产品统筹" }],
+    reusedMembers: [
+      { botId: "pm-bot", isLead: true, canWriteFiles: false, handle: "pm", focus: "产品统筹" },
+    ],
     pendingNewBots: [
       {
         tempId: "t1",
         included: true,
-        role: "dev",
+        isLead: false,
+        canWriteFiles: true,
         handle: "fe",
         focus: "前端研发",
         bot: {
@@ -188,7 +201,8 @@ test("buildCommitBotGroupAiMembersPayload 支持勾选过滤、统一默认执�
       {
         tempId: "t2",
         included: true,
-        role: "specialist",
+        isLead: false,
+        canWriteFiles: false,
         handle: "qa",
         focus: "回归测试",
         modelOverride: {
@@ -202,7 +216,8 @@ test("buildCommitBotGroupAiMembersPayload 支持勾选过滤、统一默认执�
       {
         tempId: "t3",
         included: false,
-        role: "specialist",
+        isLead: false,
+        canWriteFiles: false,
         handle: "skip",
         focus: "未勾选",
         bot: { name: "忽略成员" },
@@ -221,7 +236,8 @@ test("buildCommitBotGroupAiMembersPayload 支持勾选过滤、统一默认执�
   assert.deepEqual(payload[0], {
     mode: "reuse",
     botId: "pm-bot",
-    role: "lead",
+    isLead: true,
+    canWriteFiles: false,
     handle: "pm",
     focus: "产品统筹",
   })
@@ -245,7 +261,9 @@ test("错误解析兼容 AI 生成故障码与 Saga 回滚详情", () => {
     formatAiDraftErrorMessage({ status: 422, code: "ai_draft_provider_unavailable" }),
     /切换其他模型/
   )
-  assert.match(formatAiDraftErrorMessage({ status: 408, code: "timeout" }), /超时/)
+  const timeoutMsg = formatAiDraftErrorMessage({ status: 408, code: "timeout" })
+  assert.equal(timeoutMsg, "生成超时，请重试、降低推理强度或改用其他模型")
+  assert.doesNotMatch(timeoutMsg, /精简描述/)
   assert.match(formatAiDraftErrorMessage({ status: 504 }), /超时/)
   assert.match(formatAiDraftErrorMessage({ code: "ai_draft_timeout" }), /超时/)
 
@@ -305,6 +323,9 @@ test("前后端契约接入、侧栏替代弹窗及 UI 防术语泄漏检查", (
     "utf8"
   )
   assert.match(aiCardSource, /showRuntimeControls=\{true\}/)
+  assert.match(aiCardSource, /elapsedSeconds >= 8/)
+  assert.match(aiCardSource, /tabular-nums/)
+  assert.match(aiCardSource, /clearInterval/)
   assert.match(aiCardSource, /showServiceTier=\{false\}/)
   assert.match(aiCardSource, /hideActionButton/)
   assert.match(aiCardSource, /extraFields/)
@@ -354,7 +375,7 @@ test("前后端契约接入、侧栏替代弹窗及 UI 防术语泄漏检查", (
   const undoIdx = groupDrawerSource.lastIndexOf("{removedUndo && (", layer2Idx)
   assert.ok(layer2Idx > 0 && undoIdx > 0 && undoIdx < layer2Idx)
   // P2: handleUndoRemove 校验唯一负责人约束避免双 lead
-  assert.match(groupDrawerSource, /const hasLeadAlready =[\s\S]*?pendingNewBots[\s\S]*?member\.role === "lead" && hasLeadAlready/)
+  assert.match(groupDrawerSource, /const hasLeadAlready =[\s\S]*?pendingNewBots[\s\S]*?member\.isLead && hasLeadAlready/)
 
   for (const src of [aiCardSource, taskbotDrawerSource, newBotsSectionSource, groupDrawerSource]) {
     assert.doesNotMatch(src, /\b(lightweight|Saga|Dry-Run)\b/i)

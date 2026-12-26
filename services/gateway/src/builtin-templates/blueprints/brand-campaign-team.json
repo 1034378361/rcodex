@@ -1,0 +1,49 @@
+{
+  "id": "builtin-bp-brand-campaign-team",
+  "name": "品牌活动运营小组",
+  "description": "免绑定代码目录的职场活动协作团队：活动策划统筹、新媒体文案、经营数据分析与品牌视觉协同交付。",
+  "category": "office",
+  "tags": [
+    "办公",
+    "活动运营",
+    "品牌传播",
+    "免绑定目录"
+  ],
+  "requiresWorkspace": false,
+  "defaultWorktreeMode": "direct",
+  "orchestration": {
+    "autonomousEnabled": true,
+    "maxAutonomousHops": 10,
+    "guidelines": "# 品牌活动运营小组协作约定\n\n1. **文档直出免建仓**：本小组面向市场与运营日常工作，无需绑定代码仓库即可直接协作并产出文档、表格与演示稿。\n2. **策划统筹**：@event-ops 先明确活动目标、人群、预算表与关键时间线。\n3. **内容与视觉**：@social-media 产出跨平台传播稿与脚本；@brand 提供封面构图与视觉规范。\n4. **数据复盘**：@biz-analyst 拆解核心指标与 ROI 对比表，最后由 @event-ops 汇总收口。"
+  },
+  "members": [
+    {
+      "memberKey": "event-ops",
+      "roleTemplateId": "builtin-role-event-ops",
+      "isLead": true,
+      "canWriteFiles": false,
+      "handle": "event-ops"
+    },
+    {
+      "memberKey": "social-media",
+      "roleTemplateId": "builtin-role-social-media",
+      "isLead": false,
+      "canWriteFiles": false,
+      "handle": "social-media"
+    },
+    {
+      "memberKey": "biz-analyst",
+      "roleTemplateId": "builtin-role-biz-analyst",
+      "isLead": false,
+      "canWriteFiles": false,
+      "handle": "biz-analyst"
+    },
+    {
+      "memberKey": "brand",
+      "roleTemplateId": "builtin-role-brand",
+      "isLead": false,
+      "canWriteFiles": false,
+      "handle": "brand"
+    }
+  ]
+}

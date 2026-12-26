@@ -31,6 +31,8 @@ export interface CreateSessionImportJobInput {
   threadId: string;
   provider: "codex" | "claude-code" | "pi-agent" | "deepseek-harness" | "antigravity";
   title?: string;
+  accountId?: string;
+  authorizeWorkspace?: boolean;
 }
 
 export interface SessionImportJobExecutorInput
@@ -51,10 +53,12 @@ export interface SessionImportJobServiceOptions {
 
 interface StoredSessionImportJob extends PublicSessionImportJob {
   key: string;
+  accountId?: string;
+  authorizeWorkspace?: boolean;
   terminalAtMs?: number;
 }
 
-const DEFAULT_MAX_CONCURRENT = 2;
+const DEFAULT_MAX_CONCURRENT = 3;
 const DEFAULT_MAX_JOBS = 100;
 const DEFAULT_TERMINAL_TTL_MS = 30 * 60 * 1000;
 const MAX_PUBLIC_ERROR_LENGTH = 500;
@@ -113,6 +117,8 @@ export class SessionImportJobService {
       threadId: input.threadId,
       provider: input.provider,
       title: input.title,
+      ...(input.accountId ? { accountId: input.accountId } : {}),
+      ...(input.authorizeWorkspace ? { authorizeWorkspace: true } : {}),
       status: "queued",
       bytesRead: 0,
       totalBytes: 0,
@@ -179,6 +185,8 @@ export class SessionImportJobService {
         threadId: job.threadId,
         provider: job.provider,
         title: job.title,
+        ...(job.accountId ? { accountId: job.accountId } : {}),
+        ...(job.authorizeWorkspace ? { authorizeWorkspace: true } : {}),
         onProgress: async (progress) => {
           this.applyProgress(job, progress);
         },

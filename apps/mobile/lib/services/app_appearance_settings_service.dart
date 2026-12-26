@@ -118,6 +118,10 @@ class AppAppearanceSettingsService extends ChangeNotifier {
   static const String _enterToSendKey = 'app_enter_to_send';
   bool _enterToSend = false;
   bool get enterToSend => _enterToSend;
+  static const String _wideSplitSidebarEnabledKey =
+      'app_wide_split_sidebar_enabled';
+  bool _wideSplitSidebarEnabled = false;
+  bool get wideSplitSidebarEnabled => _wideSplitSidebarEnabled;
 
   static const String _themePresetKey = 'app_theme_preset';
   static const List<String> _legacyThemePresetKeys = <String>[
@@ -164,6 +168,7 @@ class AppAppearanceSettingsService extends ChangeNotifier {
   Future<void> initialize() async {
     _autoLoadImagesOnCellular = await loadAutoLoadImagesOnCellular();
     _enterToSend = await loadEnterToSend();
+    _wideSplitSidebarEnabled = await loadWideSplitSidebarEnabled();
     _themePreset = await loadThemePreset();
     _textScalePreset = await loadTextScalePreset();
     _localePreset = await loadLocalePreset();
@@ -213,6 +218,26 @@ class AppAppearanceSettingsService extends ChangeNotifier {
     }
     if (_enterToSend == value) return;
     _enterToSend = value;
+    notifyListeners();
+  }
+
+  Future<bool> loadWideSplitSidebarEnabled() async {
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.getBool(_wideSplitSidebarEnabledKey) ?? false;
+  }
+
+  Future<void> saveWideSplitSidebarEnabled(bool value) async {
+    final preferences = await SharedPreferences.getInstance();
+    try {
+      if (!await preferences.setBool(_wideSplitSidebarEnabledKey, value)) {
+        throw StateError('保存失败');
+      }
+    } catch (_) {
+      await preferences.reload();
+      rethrow;
+    }
+    if (_wideSplitSidebarEnabled == value) return;
+    _wideSplitSidebarEnabled = value;
     notifyListeners();
   }
 

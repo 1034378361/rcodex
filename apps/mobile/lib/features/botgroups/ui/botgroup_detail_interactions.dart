@@ -348,6 +348,11 @@ extension _BotGroupDetailInteractions on _BotGroupDetailPresentation {
       dismissAsk: detailAsk.dismissAsk,
       prefill: _prefillDraftAndFocus,
       current: chat.isCurrent,
+      onQuote: (quote) {
+        if (!chat.isCurrent()) return;
+        detailOutbound.setActiveQuote(quote);
+        _composerFocusNode.requestFocus();
+      },
     );
   }
 

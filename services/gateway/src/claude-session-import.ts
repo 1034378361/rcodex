@@ -1,8 +1,20 @@
+import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import readline from "node:readline";
 import type { ImportableThreadSummary, ImportedSessionReplay } from "./codex-session-import.js";
 import type { ServerMessage, SessionOutputPayload } from "./protocol.js";
+
+const SUMMARY_HEAD_LINE_LIMIT = 32;
+const SUMMARY_TAIL_BYTES = 16 * 1024;
+const SUMMARY_CACHE_LIMIT = 1_000;
+
+interface CachedClaudeSummary {
+  mtimeMs: number;
+  size: number;
+  summary: ImportableThreadSummary | null;
+}
 
 interface ClaudeArchiveLine {
   timestamp?: string;
@@ -50,6 +62,7 @@ async function listJsonlFiles(directoryPath: string): Promise<string[]> {
 
 export class ClaudeSessionImportService {
   private readonly claudeProjectsRootPath: string;
+  private readonly summaryCache = new Map<string, CachedClaudeSummary>();
 
   constructor(claudeHomePath = path.join(os.homedir(), ".claude")) {
     this.claudeProjectsRootPath = path.join(claudeHomePath, "projects");
@@ -65,8 +78,28 @@ export class ClaudeSessionImportService {
         continue;
       }
 
-      const lines = await this.readArchiveLines(filePath);
-      const summary = buildClaudeSummaryFromLines(sessionId, lines);
+      const stats = await fs.stat(filePath).catch(() => undefined);
+      if (!stats?.isFile() || stats.size <= 0) {
+        continue;
+      }
+
+      const cached = this.summaryCache.get(filePath);
+      if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
+        // 刷新 LRU 顺序
+        this.summaryCache.delete(filePath);
+        this.summaryCache.set(filePath, cached);
+        if (cached.summary) {
+          summaries.push(cached.summary);
+        }
+        continue;
+      }
+
+      const summary = await this.readSummaryStreaming(sessionId, filePath, stats.size, stats.mtime.toISOString());
+      this.rememberSummaryCache(filePath, {
+        mtimeMs: stats.mtimeMs,
+        size: stats.size,
+        summary: summary ?? null,
+      });
       if (summary) {
         summaries.push(summary);
       }
@@ -82,6 +115,108 @@ export class ClaudeSessionImportService {
     }
 
     return buildClaudeReplayFromLines(sessionId, await this.readArchiveLines(archiveFilePath));
+  }
+
+  private rememberSummaryCache(filePath: string, entry: CachedClaudeSummary): void {
+    this.summaryCache.delete(filePath);
+    this.summaryCache.set(filePath, entry);
+    while (this.summaryCache.size > SUMMARY_CACHE_LIMIT) {
+      const oldest = this.summaryCache.keys().next().value as string | undefined;
+      if (!oldest) break;
+      this.summaryCache.delete(oldest);
+    }
+  }
+
+  /**
+   * 列表扫描极速通道：仅流式读取前 32 行提取 title/preview/workspacePath/createdAt，
+   * 并读取尾部 16KB 提取最新 updatedAt（与末尾 ai-title），避免全量读入几十 MB 历史文件。
+   */
+  private async readSummaryStreaming(
+    sessionId: string,
+    filePath: string,
+    fileSize: number,
+    mtimeIso: string,
+  ): Promise<ImportableThreadSummary | undefined> {
+    const headLines = await readHeadJsonlLines(filePath, SUMMARY_HEAD_LINE_LIMIT);
+    const tailLines = await readTailJsonlLines(filePath, fileSize, SUMMARY_TAIL_BYTES);
+    if (headLines.length === 0 && tailLines.length === 0) {
+      return undefined;
+    }
+
+    let title = sessionId;
+    let prompt = "";
+    let workspacePath = "";
+    let createdAt = "";
+    let updatedAt = "";
+    let hasReplayableHistory = false;
+
+    for (const line of headLines) {
+      const payload = claudeLinePayload(line);
+      if (line.timestamp && Date.parse(line.timestamp)) {
+        const ts = new Date(line.timestamp).toISOString();
+        if (!createdAt) createdAt = ts;
+        updatedAt = ts;
+      }
+      if (line.type === "ai-title") {
+        title = normalizeText(payload.aiTitle) || title;
+        continue;
+      }
+      workspacePath = normalizeText(payload.cwd) || workspacePath;
+      if (line.type === "user") {
+        const userText = extractClaudeUserText(payload);
+        if (userText.length > 0 && !isClaudeToolResult(payload)) {
+          if (!prompt) {
+            prompt = userText;
+            if (title === sessionId) {
+              title = userText.slice(0, 48) || title;
+            }
+          }
+          hasReplayableHistory = true;
+        }
+      } else if (line.type === "assistant") {
+        if (extractClaudeAssistantText(payload).length > 0 || extractClaudeToolCalls(payload).length > 0) {
+          hasReplayableHistory = true;
+        }
+      }
+    }
+
+    // 尾部 16KB 补齐最新 updatedAt 与可能写在末尾的 ai-title / cwd
+    for (const line of tailLines) {
+      const payload = claudeLinePayload(line);
+      if (line.timestamp && Date.parse(line.timestamp)) {
+        const ts = new Date(line.timestamp).toISOString();
+        if (!createdAt) createdAt = ts;
+        if (!updatedAt || ts > updatedAt) {
+          updatedAt = ts;
+        }
+      }
+      if (line.type === "ai-title") {
+        title = normalizeText(payload.aiTitle) || title;
+      }
+      if (!workspacePath) {
+        workspacePath = normalizeText(payload.cwd) || workspacePath;
+      }
+      if (!hasReplayableHistory && (line.type === "user" || line.type === "assistant")) {
+        hasReplayableHistory = true;
+      }
+    }
+
+    if (!prompt && title === sessionId) {
+      return undefined;
+    }
+
+    const baseTime = createdAt || mtimeIso || new Date(0).toISOString();
+    const finalUpdatedAt = updatedAt || mtimeIso || baseTime;
+    return {
+      id: sessionId,
+      provider: "claude-code",
+      title,
+      preview: (prompt || title).slice(0, 200),
+      workspacePath,
+      createdAt: baseTime,
+      updatedAt: finalUpdatedAt,
+      hasReplayableHistory,
+    };
   }
 
   private async findArchiveFileBySessionId(sessionId: string): Promise<string | undefined> {
@@ -100,25 +235,69 @@ export class ClaudeSessionImportService {
   }
 }
 
-function buildClaudeSummaryFromLines(
-  sessionId: string,
-  lines: ClaudeArchiveLine[],
-): ImportableThreadSummary | undefined {
-  const replay = buildClaudeReplayFromLines(sessionId, lines);
-  if (!replay) {
-    return undefined;
+async function readHeadJsonlLines(filePath: string, maxLines: number): Promise<ClaudeArchiveLine[]> {
+  const results: ClaudeArchiveLine[] = [];
+  const stream = createReadStream(filePath, {
+    encoding: "utf-8",
+    highWaterMark: 16 * 1024,
+  });
+  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  try {
+    for await (const rawLine of rl) {
+      const trimmed = rawLine.trim();
+      if (!trimmed) continue;
+      const parsed = safeJsonParse(trimmed);
+      if (parsed) {
+        results.push(parsed);
+        if (results.length >= maxLines) {
+          break;
+        }
+      }
+    }
+  } catch {
+    // 读取失败时返回已收集到的前导行
+  } finally {
+    rl.close();
+    stream.destroy();
   }
+  return results;
+}
 
-  return {
-    id: sessionId,
-    provider: "claude-code",
-    title: replay.title,
-    preview: replay.prompt,
-    workspacePath: replay.workspacePath,
-    createdAt: replay.createdAt,
-    updatedAt: replay.updatedAt,
-    hasReplayableHistory: replay.events.length > 0,
-  };
+async function readTailJsonlLines(
+  filePath: string,
+  fileSize: number,
+  maxBytes: number,
+): Promise<ClaudeArchiveLine[]> {
+  if (fileSize <= 0 || maxBytes <= 0) return [];
+  const readLength = Math.min(fileSize, maxBytes);
+  const startOffset = Math.max(0, fileSize - readLength);
+  let handle: fs.FileHandle | undefined;
+  try {
+    handle = await fs.open(filePath, "r");
+    const buffer = Buffer.allocUnsafe(readLength);
+    let offset = 0;
+    while (offset < readLength) {
+      const { bytesRead } = await handle.read(buffer, offset, readLength - offset, startOffset + offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    const text = buffer.subarray(0, offset).toString("utf-8");
+    const rawLines = text.split("\n");
+    // 若从文件中间截断，首行可能不完整，跳过它以避免误解析半截 JSON
+    const candidateLines = startOffset > 0 ? rawLines.slice(1) : rawLines;
+    const results: ClaudeArchiveLine[] = [];
+    for (const rawLine of candidateLines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed) continue;
+      const parsed = safeJsonParse(trimmed);
+      if (parsed) results.push(parsed);
+    }
+    return results;
+  } catch {
+    return [];
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
 }
 
 function buildClaudeReplayFromLines(

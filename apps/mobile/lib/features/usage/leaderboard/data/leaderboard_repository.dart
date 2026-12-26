@@ -3,15 +3,17 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart' show sha256;
+import 'package:flutter/foundation.dart';
 import 'package:rcodex_protocol/models/auth_config.dart';
 import 'package:rcodex_protocol/models/leaderboard_board.dart';
 import 'package:rcodex_protocol/models/leaderboard_honors.dart';
 import 'package:rcodex_protocol/models/leaderboard_settings.dart';
-import 'package:rcodex_protocol/services/gateway_api.dart';
+import 'package:rcodex_protocol/services/gateway_api.dart' as protocol;
 import 'package:rcodex_protocol/services/gateway_api_exception.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../l10n/app_text.dart';
+import '../../../../services/gateway_api.dart';
 import 'leaderboard_demo.dart';
 
 /// 演示模式下发起写入操作时抛出的局部提示异常。
@@ -35,6 +37,9 @@ enum LeaderboardInvalidationKind {
   synced,
   identityCleared,
 }
+
+/// 排行榜与成就馆功能开放三态：明确开放 / 明确隐藏 / 尚未探测。
+enum LeaderboardFeatureVisibility { open, hidden, unknown }
 
 class LeaderboardInvalidationEvent {
   const LeaderboardInvalidationEvent({
@@ -62,7 +67,7 @@ class _CacheEntry<T> {
 /// - 演示模式（config.isDemo）在仓库层截断全部网络与写操作。
 class LeaderboardRepository {
   LeaderboardRepository({
-    GatewayApi? gatewayApi,
+    protocol.GatewayApi? gatewayApi,
     DateTime Function()? clock,
     Future<SharedPreferences> Function()? preferencesProvider,
     this.boardTtl = const Duration(seconds: 30),
@@ -78,8 +83,13 @@ class LeaderboardRepository {
   static const int maxDedupEventsPerIdentity = 64;
   static const String _bannerDismissedPrefix =
       'rcodex_leaderboard_banner_dismissed_';
+  static const String _featureOpenHintPrefix =
+      'rcodex_leaderboard_feature_open_hint_';
 
-  final GatewayApi _gatewayApi;
+  final protocol.GatewayApi _gatewayApi;
+
+  @visibleForTesting
+  protocol.GatewayApi get gatewayApiForTest => _gatewayApi;
   final DateTime Function() _clock;
   final Future<SharedPreferences> Function() _preferencesProvider;
   final Duration boardTtl;
@@ -101,6 +111,8 @@ class LeaderboardRepository {
   final Map<String, Future<Object?>> _inFlight = <String, Future<Object?>>{};
   final Map<String, Future<void>> _writeChains = <String, Future<void>>{};
   final Map<String, int> _writeGeneration = <String, int>{};
+  final Map<String, int> _cacheEpoch = <String, int>{};
+  final Map<String, bool> _featureOpenHints = <String, bool>{};
   final Map<String, LinkedHashSet<String>> _seenEventKeys =
       <String, LinkedHashSet<String>>{};
 
@@ -132,6 +144,92 @@ class LeaderboardRepository {
         '${namespaceId.trim()}|${config.baseUrl.trim()}|${config.activeRemoteNodeId?.trim() ?? ''}|${config.username.trim()}';
     final digest = sha256.convert(utf8.encode(raw)).toString().substring(0, 24);
     return '$_bannerDismissedPrefix$digest';
+  }
+
+  /// 仅按账号与节点持久化 1-bit 非敏感功能开放提示（严禁含 token、排名或用量）。
+  static String _featureOpenHintPrefKey(String namespaceId, AuthConfig config) {
+    final raw =
+        '${namespaceId.trim()}|${config.baseUrl.trim()}|${config.activeRemoteNodeId?.trim() ?? ''}|${config.username.trim()}';
+    final digest = sha256.convert(utf8.encode(raw)).toString().substring(0, 24);
+    return '$_featureOpenHintPrefix$digest';
+  }
+
+  bool? peekFeatureOpenHint({
+    required String namespaceId,
+    required AuthConfig config,
+  }) {
+    if (config.isDemo) return true;
+    return _featureOpenHints[_featureOpenHintPrefKey(namespaceId, config)];
+  }
+
+  Future<bool?> loadFeatureOpenHint({
+    required String namespaceId,
+    required AuthConfig config,
+  }) async {
+    if (config.isDemo) return true;
+    final prefKey = _featureOpenHintPrefKey(namespaceId, config);
+    if (_featureOpenHints.containsKey(prefKey)) {
+      return _featureOpenHints[prefKey];
+    }
+    try {
+      final prefs = await _preferencesProvider();
+      final stored = prefs.getBool(prefKey);
+      if (stored != null) {
+        _featureOpenHints[prefKey] = stored;
+      }
+      return stored;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveFeatureOpenHint({
+    required String namespaceId,
+    required AuthConfig config,
+    required bool open,
+  }) async {
+    if (config.isDemo) return;
+    final prefKey = _featureOpenHintPrefKey(namespaceId, config);
+    _featureOpenHints[prefKey] = open;
+    try {
+      final prefs = await _preferencesProvider();
+      await prefs.setBool(prefKey, open);
+    } catch (_) {}
+  }
+
+  /// 首帧同步解析排行榜与成就馆功能开放三态（Demo / 404 负缓存 / 内存缓存 / 1-bit Hint / unknown）。
+  LeaderboardFeatureVisibility resolveFeatureVisibilitySync({
+    required String namespaceId,
+    required String idKey,
+    required AuthConfig config,
+  }) {
+    if (config.isDemo) return LeaderboardFeatureVisibility.open;
+    if (isReportMarkedUnsupported(idKey) || isBoardMarkedUnsupported(idKey)) {
+      return LeaderboardFeatureVisibility.hidden;
+    }
+    final report = peekUsageReport(idKey);
+    if (report != null) {
+      return (report.enabled && !report.lockedByEnv)
+          ? LeaderboardFeatureVisibility.open
+          : LeaderboardFeatureVisibility.hidden;
+    }
+    final board = peekBoard(
+      idKey: idKey,
+      period: LeaderboardPeriod.today,
+      page: 1,
+    );
+    if (board != null) {
+      return (board.telemetryEnabled && !board.lockedByEnv)
+          ? LeaderboardFeatureVisibility.open
+          : LeaderboardFeatureVisibility.hidden;
+    }
+    final hint = peekFeatureOpenHint(namespaceId: namespaceId, config: config);
+    if (hint != null) {
+      return hint
+          ? LeaderboardFeatureVisibility.open
+          : LeaderboardFeatureVisibility.hidden;
+    }
+    return LeaderboardFeatureVisibility.unknown;
   }
 
   int currentWriteGeneration(String idKey) => _writeGeneration[idKey] ?? 0;
@@ -225,15 +323,20 @@ class LeaderboardRepository {
       return await existing as LeaderboardBoardModel;
     }
 
+    final requestEpoch = _currentCacheEpoch(idKey);
     final future = _gatewayApi
         .fetchLeaderboardBoard(config, period: period, page: page, pageSize: 20)
         .then((board) {
-          _boardUnsupportedUntil.remove(idKey);
-          _putBoardCache(idKey, key, board);
+          if (_currentCacheEpoch(idKey) == requestEpoch) {
+            _boardUnsupportedUntil.remove(idKey);
+            _putBoardCache(idKey, key, board);
+          }
           return board;
         })
         .catchError((Object error, StackTrace stack) {
-          if (error is GatewayApiException && error.statusCode == 404) {
+          if (_currentCacheEpoch(idKey) == requestEpoch &&
+              error is GatewayApiException &&
+              error.statusCode == 404) {
             _boardUnsupportedUntil[idKey] = _clock().add(unsupportedTtl);
           }
           Error.throwWithStackTrace(error, stack);
@@ -515,6 +618,7 @@ class LeaderboardRepository {
 
   /// 关闭统计时立即清理本人、成就、事件记录与相关缓存。
   void clearSensitiveIdentityData(String idKey) {
+    _bumpCacheEpoch(idKey);
     _badgesCache.remove(idKey);
     _seenEventKeys.remove(idKey);
     final boardKeys = _boardCache.keys
@@ -551,7 +655,16 @@ class LeaderboardRepository {
     );
   }
 
+  int _currentCacheEpoch(String idKey) => _cacheEpoch[idKey] ?? 0;
+
+  void _bumpCacheEpoch(String idKey) {
+    _cacheEpoch[idKey] = _currentCacheEpoch(idKey) + 1;
+    // 移除失效前的在途榜单读句柄，避免后续新请求复用到过期在途 Future。
+    _inFlight.removeWhere((k, _) => k.startsWith('board|$idKey|'));
+  }
+
   void _clearBoardAndBadgesForIdentity(String idKey) {
+    _bumpCacheEpoch(idKey);
     _badgesCache.remove(idKey);
     _boardCache.removeWhere((k, _) => k.startsWith('$idKey|'));
   }

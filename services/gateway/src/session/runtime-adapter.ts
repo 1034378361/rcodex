@@ -1,3 +1,4 @@
+import type { MessageQuoteRef } from "../message-quote.js";
 import type { ApprovalRequest, ApprovalResolveMode } from "../approval.js";
 import type {
   RemoteSession,
@@ -22,6 +23,7 @@ export interface SteerRuntimeInput {
   attachments?: SessionAttachment[];
   workspaceFileRefs?: WorkspaceFileReference[];
   clientUserMessageId?: string;
+  quote?: MessageQuoteRef;
 }
 
 /**

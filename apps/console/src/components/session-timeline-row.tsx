@@ -6,7 +6,16 @@ import {
   CircleIcon,
   ListChecksIcon,
   MoreHorizontalIcon,
+  QuoteIcon,
 } from "lucide-react"
+import { MessageQuoteBubbleBlock } from "@/components/message-quote-widgets"
+import { SessionReturnedAttachmentsCard } from "@/components/session-returned-attachments-card"
+import {
+  normalizeQuoteExcerpt,
+  type MessageQuoteRef,
+} from "@/lib/message-quote"
+import { sessionsApi } from "@/lib/sessions-api"
+import type { SessionReturnedAttachment } from "@/lib/session-returned-attachments"
 import { FileArtifactCard } from "@/components/file-viewer/file-artifact-card"
 import {
   FileContextMenu,
@@ -75,6 +84,7 @@ export interface SessionTimelineRowProps {
   buildTurnFileSource: (filePath: string) => FileViewerSource
   createSessionHrefSource: (sessionId: string, href: string, label: string) => FileViewerSource
   onOpenViewerModal: (source: FileViewerSource, req: FileOpenActionRequest) => void
+  onOpenOfficeAttachment?: (attachment: import("@/lib/sessions-api").SessionMessageAttachment) => void
   onLocateFile: (relPath: string) => void
   onPreviewImage: (url: string, name: string) => void
   onRememberConclusion: (rawText: string, messageId: string) => void
@@ -86,6 +96,9 @@ export interface SessionTimelineRowProps {
   }) => React.ReactNode
   onRetryErrorPrompt: (text: string) => void
   onPrefillErrorPrompt: (text: string) => void
+  onQuoteMessage?: (quote: MessageQuoteRef) => void
+  onJumpToQuote?: (quote: MessageQuoteRef) => void
+  isQuoteHighlighted?: boolean
 }
 
 /**
@@ -106,6 +119,7 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
   buildTurnFileSource,
   createSessionHrefSource,
   onOpenViewerModal,
+  onOpenOfficeAttachment,
   onLocateFile,
   onPreviewImage,
   onRememberConclusion,
@@ -113,12 +127,35 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
   renderFileLink,
   onRetryErrorPrompt,
   onPrefillErrorPrompt,
+  onQuoteMessage,
+  onJumpToQuote,
+  isQuoteHighlighted = false,
 }: SessionTimelineRowProps) {
   const handleTurnOpenFile = React.useCallback(
     (file: { path: string }) => {
       onOpenDiffFile(file.path)
     },
     [onOpenDiffFile]
+  )
+
+  const handleDownloadReturnedAttachment = React.useCallback(
+    async (att: SessionReturnedAttachment) => {
+      if (!sessionId) return
+      try {
+        const blob = await sessionsApi.downloadSessionFileBlob(sessionId, att.relativePath)
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement("a")
+        link.href = url
+        link.download = att.name
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      } catch {
+        onOpenFileLink(att.relativePath, att.name)
+      }
+    },
+    [onOpenFileLink, sessionId]
   )
 
   const handleTurnReviewAll = React.useCallback(() => {
@@ -266,8 +303,34 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
     ? extractPluginFileLinks(item.content, userPlugins)
     : []
 
+  const handleQuoteClick = React.useCallback(() => {
+    if (!onQuoteMessage) return
+    const hasImage = Array.isArray(item.attachments)
+      ? item.attachments.some((att) => att.kind === "image")
+      : false
+    const hasFile = Array.isArray(item.attachments)
+      ? item.attachments.some((att) => att.kind !== "image")
+      : false
+    const excerpt = normalizeQuoteExcerpt(item.content, { hasImage, hasFile })
+    if (!excerpt) return
+    onQuoteMessage({
+      messageId: item.quoteMessageId || item.id,
+      senderRole: isUser ? "user" : "assistant",
+      senderName: isUser ? "我" : assistantLabel,
+      excerpt,
+    })
+  }, [assistantLabel, isUser, item.attachments, item.content, item.id, item.quoteMessageId, onQuoteMessage])
+
   return (
-    <MessageScrollerItem messageId={item.id} scrollAnchor={isUser}>
+    <MessageScrollerItem
+      messageId={item.id}
+      data-quote-message-id={item.quoteMessageId}
+      scrollAnchor={isUser}
+      className={cn(
+        "rounded-xl transition-colors duration-500",
+        isQuoteHighlighted && "bg-primary/10 ring-1 ring-primary/35"
+      )}
+    >
       <Message align={isUser ? "end" : "start"}>
         <MessageContent className="gap-3">
           <MessageHeader className="gap-2 px-0">
@@ -295,25 +358,46 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
                 align="end"
                 onPreviewImage={onPreviewImage}
                 onOpenFile={onOpenViewerModal}
+                onOpenOfficeAttachment={onOpenOfficeAttachment}
                 onLocateFile={onLocateFile}
               />
             )}
 
-          {item.content.trim().length > 0 && (
+          {(item.content.trim().length > 0 || item.quote) && (
             <Bubble
               variant={isUser ? "secondary" : "ghost"}
               align={isUser ? "end" : "start"}
               className={cn(!isUser && "max-w-full")}
             >
-              <BubbleContent className={cn(!isUser && "w-full")}>
-                <MarkdownContent
-                  content={item.content}
-                  onOpenFileLink={onOpenFileLink}
-                  renderFileLink={renderFileLink}
-                />
+              <BubbleContent className={cn(!isUser && "w-full", "flex flex-col gap-2")}>
+                {item.quote && (
+                  <MessageQuoteBubbleBlock
+                    quote={item.quote}
+                    onPrimaryBubble={isUser}
+                    onClick={onJumpToQuote}
+                  />
+                )}
+                {item.content.trim().length > 0 && (
+                  <MarkdownContent
+                    content={item.content}
+                    onOpenFileLink={onOpenFileLink}
+                    renderFileLink={renderFileLink}
+                  />
+                )}
               </BubbleContent>
             </Bubble>
           )}
+
+          {!isUser &&
+            Array.isArray(item.returnedAttachments) &&
+            item.returnedAttachments.length > 0 && (
+              <SessionReturnedAttachmentsCard
+                attachments={item.returnedAttachments}
+                truncatedCount={item.returnedAttachmentsTruncatedCount}
+                onPreview={(att) => onOpenFileLink(att.relativePath, att.name)}
+                onDownload={(att) => void handleDownloadReturnedAttachment(att)}
+              />
+            )}
 
           {pluginLinks.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -330,23 +414,37 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
           {!isUser && item.memoryTrace && <MemoryRecallTraceBar trace={item.memoryTrace} />}
           {!isUser && item.memoryCapture && <ChatMemoryCaptureCapsule event={item.memoryCapture} />}
 
-          {item.content.trim().length > 0 && !item.streaming && (
+          {(item.content.trim().length > 0 || (item.attachments && item.attachments.length > 0)) && !item.streaming && (
             <div
               data-slot="message-actions"
               className="flex items-center gap-1 opacity-80 transition-opacity focus-within:opacity-100 sm:opacity-50 sm:group-hover/message:opacity-100 sm:hover:opacity-100"
             >
-              <CopyMessageAction text={item.content} />
-              {isUser && <EditMessageAction text={item.content} />}
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
-                onClick={() => onRememberConclusion(item.content, item.id)}
-              >
-                <BookmarkPlusIcon className="size-3" />
-                记住此结论
-              </Button>
+              {onQuoteMessage && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                  onClick={handleQuoteClick}
+                >
+                  <QuoteIcon className="size-3" />
+                  引用
+                </Button>
+              )}
+              {item.content.trim().length > 0 && <CopyMessageAction text={item.content} />}
+              {isUser && item.content.trim().length > 0 && <EditMessageAction text={item.content} />}
+              {item.content.trim().length > 0 && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                  onClick={() => onRememberConclusion(item.content, item.id)}
+                >
+                  <BookmarkPlusIcon className="size-3" />
+                  记住此结论
+                </Button>
+              )}
               <MessagePluginActions
                 scope="session"
                 targetId={sessionId}

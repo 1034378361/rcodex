@@ -6,6 +6,9 @@ import path from "node:path";
 import type { ComputerAction } from "../computer-use/computer-action.js";
 import { ComputerUseError } from "../computer-use/computer-use-errors.js";
 import type { GuestActionDriver } from "./agent-server.js";
+import { CdpBrokerClient, DEFAULT_CDP_BROKER_SOCKET_PATH, DEFAULT_CDP_BROKER_TOKEN_PATH } from "./cdp-pipe-broker.js";
+import { CdpPipeClient, type CdpTransport } from "./cdp-pipe-client.js";
+import { GuestCdpSemanticEngine, type BrowserSemanticCommand, type BrowserSemanticResult } from "./guest-cdp-semantic.js";
 import { resolveGuestBrowserBinary, type GuestBrowserBinary } from "./guest-browser-driver.js";
 import {
   buildX11ChildEnv,
@@ -16,6 +19,7 @@ import {
   type SpawnProcess,
 } from "./guest-x11-capture.js";
 import { GuestX11Input } from "./guest-x11-input.js";
+import { PERSISTENT_SPACE_ID_RE } from "./vm-runtime.js";
 
 const WMCTRL_BINARY = "/usr/bin/wmctrl";
 const WINDOW_READY_TIMEOUT_MS = 10_000;
@@ -23,8 +27,8 @@ const WINDOW_CLASS_FALLBACK_AFTER_MS = 2000;
 const CHILD_KILL_GRACE_MS = 1500;
 const PERSISTENT_STOP_GRACE_MS = 3500;
 const PERSISTENT_PROFILES_ROOT = "/var/lib/rcodex/browser-profiles";
-const PERSISTENT_SPACE_ID_RE = /^bot-[A-Za-z0-9][A-Za-z0-9_-]{1,96}$/;
 const CHROME_LOCK_FILES = ["SingletonLock", "SingletonCookie", "SingletonSocket", "DevToolsActivePort"] as const;
+const CHROME_DISK_CACHE_SIZE_BYTES = 67_108_864;
 
 export interface GuestX11BrowserDriverOptions {
   preferredBinary?: GuestBrowserBinary;
@@ -164,6 +168,10 @@ export class GuestX11BrowserDriver implements GuestActionDriver {
   private browserBinary?: GuestBrowserBinary;
   private profile?: string;
   private persistentProfile = false;
+  private sharedPersistBrowser = false;
+  private reusedExistingBrowser = false;
+  private cdpTransport?: CdpTransport;
+  private semanticEngine?: GuestCdpSemanticEngine;
   private stopped = false;
 
   constructor(private readonly options: GuestX11BrowserDriverOptions = {}) {
@@ -269,6 +277,34 @@ export class GuestX11BrowserDriver implements GuestActionDriver {
     return targetReal;
   }
 
+  /** Docker 沙箱容器模式：直接使用外部挂载的 RCODEX_BROWSER_PROFILE_DIR（校验非软链；共享保活模式下允许复用已运行实例）。 */
+  private async prepareMountedProfileDir(
+    rawDir: string,
+    options: { allowRunning?: boolean } = {},
+  ): Promise<{ dir: string; alreadyRunning: boolean }> {
+    const resolved = path.resolve(rawDir.trim());
+    if (!path.isAbsolute(rawDir.trim()) || resolved === "/") {
+      throw new ComputerUseError("COMPUTER_USE_VM_FAILED");
+    }
+    await mkdir(resolved, { recursive: true, mode: 0o700 }).catch(() => undefined);
+    const stat = await lstat(resolved).catch(() => undefined);
+    if (!stat || !stat.isDirectory() || stat.isSymbolicLink()) {
+      throw new ComputerUseError("COMPUTER_USE_VM_FAILED");
+    }
+    const real = await realpath(resolved);
+    const running = await this.hasRunningBrowserForDir(real);
+    if (running) {
+      if (options.allowRunning) {
+        return { dir: real, alreadyRunning: true };
+      }
+      throw new ComputerUseError("COMPUTER_USE_VM_FAILED");
+    }
+    for (const lockName of CHROME_LOCK_FILES) {
+      await this.rmFn(path.join(real, lockName), { recursive: false, force: true }).catch(() => undefined);
+    }
+    return { dir: real, alreadyRunning: false };
+  }
+
   async clearProfile(spaceId: string): Promise<void> {
     if (!PERSISTENT_SPACE_ID_RE.test(spaceId)) {
       throw new ComputerUseError("COMPUTER_USE_VM_FAILED");
@@ -318,9 +354,23 @@ export class GuestX11BrowserDriver implements GuestActionDriver {
     }
     const binary = this.browserBinary ?? await resolveGuestBrowserBinary(this.options.preferredBinary, this.canExecute);
     this.browserBinary = binary;
+    const env = this.options.env ?? process.env;
     const incognito = initOptions?.incognito === true;
     const spaceId = !incognito ? initOptions?.persistentBrowserSpaceId : undefined;
-    if (spaceId) {
+    const sharedPersist = env.RCODEX_SHARED_PERSIST_BROWSER === "1" && !incognito;
+    const mountedProfileDir = env.RCODEX_BROWSER_PROFILE_DIR?.trim();
+    const allowContainerNoSandbox = env.RCODEX_GUEST_CHROME_NO_SANDBOX === "1";
+
+    this.sharedPersistBrowser = sharedPersist;
+    this.reusedExistingBrowser = false;
+
+    let alreadyRunningBrowser = false;
+    if (mountedProfileDir && !incognito) {
+      this.persistentProfile = true;
+      const prepared = await this.prepareMountedProfileDir(mountedProfileDir, { allowRunning: sharedPersist });
+      this.profile = prepared.dir;
+      alreadyRunningBrowser = prepared.alreadyRunning;
+    } else if (spaceId) {
       this.persistentProfile = true;
       this.profile = await this.preparePersistentProfileDir(spaceId);
     } else {
@@ -328,11 +378,41 @@ export class GuestX11BrowserDriver implements GuestActionDriver {
       this.profile = await this.mkdtempFn(path.join(os.tmpdir(), "rcodex-guest-browser-"));
     }
 
-    // 完整 UI 启动：严禁 --remote-debugging-port / --remote-debugging-address 与无头参数。
+    // 共享常驻模式：优先接入或拉起 --cdp-broker 以保留跨会话零端口 CDP 管道；若 Broker 不可用则回退既有复用逻辑
+    if (sharedPersist && this.profile) {
+      const brokerConnected = await this.tryConnectOrStartCdpBroker(binary, this.profile, initialUrl, allowContainerNoSandbox, env);
+      if (brokerConnected) {
+        this.reusedExistingBrowser = true;
+        const winId = await this.waitForVisibleWindow(undefined, true);
+        if (winId) await this.maximizeAndFocusWindow(winId);
+        return;
+      }
+      if (alreadyRunningBrowser) {
+        const existingWindowId = await this.findVisibleWindowId(undefined, true);
+        if (existingWindowId) {
+          this.reusedExistingBrowser = true;
+          if (initialUrl !== "about:blank") {
+            await this.runOptionalCommand(binary, [
+              `--user-data-dir=${this.profile}`,
+              ...(allowContainerNoSandbox ? ["--no-sandbox"] : []),
+              initialUrl,
+            ]);
+          }
+          await this.maximizeAndFocusWindow(existingWindowId);
+          return;
+        }
+      }
+    }
+
+    // 完整 UI 启动：严禁 --remote-debugging-port / --remote-debugging-address 与 --enable-automation。
+    const useDirectPipe = !this.options.spawnProcess;
     const child = this.spawnProcess(
       binary,
       [
         `--user-data-dir=${this.profile}`,
+        `--disk-cache-size=${CHROME_DISK_CACHE_SIZE_BYTES}`,
+        ...(useDirectPipe ? ["--remote-debugging-pipe"] : []),
+        ...(allowContainerNoSandbox ? ["--no-sandbox"] : []),
         ...(incognito ? ["--incognito"] : []),
         "--window-position=0,0",
         `--window-size=${X11_DISPLAY_WIDTH},${X11_DISPLAY_HEIGHT}`,
@@ -345,13 +425,25 @@ export class GuestX11BrowserDriver implements GuestActionDriver {
         "--disable-blink-features=AutomationControlled",
         initialUrl,
       ],
-      { stdio: "ignore", shell: false, env: this.childEnv, detached: true },
+      {
+        stdio: useDirectPipe ? ["ignore", "ignore", "ignore", "pipe", "pipe"] : "ignore",
+        shell: false,
+        env: this.childEnv,
+        detached: true,
+      },
     );
     this.browser = child;
     await new Promise<void>((resolve, reject) => {
       child.once("spawn", resolve);
       child.once("error", () => reject(new ComputerUseError("COMPUTER_USE_VM_FAILED")));
     });
+    if (useDirectPipe) {
+      const fd3 = child.stdio?.[3] as NodeJS.WritableStream | null | undefined;
+      const fd4 = child.stdio?.[4] as NodeJS.ReadableStream | null | undefined;
+      if (fd3 && fd4) {
+        this.attachCdpTransport(new CdpPipeClient(fd3, fd4));
+      }
+    }
 
     const startedAt = this.now();
     const deadline = startedAt + WINDOW_READY_TIMEOUT_MS;
@@ -373,7 +465,8 @@ export class GuestX11BrowserDriver implements GuestActionDriver {
   }
 
   async health(): Promise<boolean> {
-    if (this.stopped || !this.browser || this.browser.exitCode !== null || this.browser.signalCode !== null) {
+    if (this.stopped) return false;
+    if (!this.reusedExistingBrowser && (!this.browser || this.browser.exitCode !== null || this.browser.signalCode !== null)) {
       return false;
     }
     try {
@@ -381,7 +474,7 @@ export class GuestX11BrowserDriver implements GuestActionDriver {
       if (!geometry || geometry.width !== X11_DISPLAY_WIDTH || geometry.height !== X11_DISPLAY_HEIGHT) {
         return false;
       }
-      const windowId = await this.findVisibleWindowId(this.browser.pid, true);
+      const windowId = await this.findVisibleWindowId(this.browser?.pid, true);
       return Boolean(windowId);
     } catch {
       return false;
@@ -400,8 +493,20 @@ export class GuestX11BrowserDriver implements GuestActionDriver {
     return null;
   }
 
+  async semantic(command: BrowserSemanticCommand): Promise<BrowserSemanticResult> {
+    if (this.stopped) throw new ComputerUseError("COMPUTER_USE_VM_FAILED");
+    if (!this.semanticEngine) {
+      return { ok: false, errorCode: "CDP_UNAVAILABLE", reason: "cdp_not_connected" };
+    }
+    return await this.semanticEngine.execute(command);
+  }
+
   async stop(): Promise<void> {
     this.stopped = true;
+    const cdp = this.cdpTransport;
+    this.cdpTransport = undefined;
+    this.semanticEngine = undefined;
+    await cdp?.close().catch(() => undefined);
     this.capture.stop();
     this.input.stop();
     for (const cancel of [...this.sleepWaiters]) cancel();
@@ -411,6 +516,18 @@ export class GuestX11BrowserDriver implements GuestActionDriver {
     this.activeChildren.clear();
     const browser = this.browser;
     this.browser = undefined;
+    const persistBrowserAcrossSessions = this.sharedPersistBrowser;
+    this.sharedPersistBrowser = false;
+    this.reusedExistingBrowser = false;
+
+    if (persistBrowserAcrossSessions) {
+      // 共享常驻模式：仅停止瞬时截图/输入子进程，保留常驻 Chromium 与已登录页面
+      browser?.unref?.();
+      await Promise.allSettled(transientChildren.map((child) => terminateChild(child)));
+      this.persistentProfile = false;
+      this.profile = undefined;
+      return;
+    }
 
     const graceMs = this.persistentProfile ? PERSISTENT_STOP_GRACE_MS : CHILD_KILL_GRACE_MS;
     await Promise.allSettled([
@@ -427,6 +544,85 @@ export class GuestX11BrowserDriver implements GuestActionDriver {
         await this.rmFn(profile, { recursive: true, force: true });
       }
     }
+  }
+
+  private attachCdpTransport(transport: CdpTransport): void {
+    this.cdpTransport = transport;
+    this.semanticEngine = new GuestCdpSemanticEngine(transport, {
+      leftClick: (x, y) => this.input.execute({ type: "left_click", coordinate: [x, y] }),
+      keypress: (keys) => this.input.execute({ type: "keypress", keys }),
+      sleep: (ms) => this.sleep(ms),
+    });
+  }
+
+  private async tryConnectOrStartCdpBroker(
+    binary: string,
+    profileDir: string,
+    initialUrl: string,
+    allowNoSandbox: boolean,
+    env: NodeJS.ProcessEnv,
+  ): Promise<boolean> {
+    if (this.options.spawnProcess) return false;
+    const socketPath = env.RCODEX_CDP_BROKER_SOCKET || DEFAULT_CDP_BROKER_SOCKET_PATH;
+    const tokenPath = env.RCODEX_CDP_BROKER_TOKEN || DEFAULT_CDP_BROKER_TOKEN_PATH;
+    const tryConnect = async () => {
+      const client = await CdpBrokerClient.connect(socketPath, tokenPath, 1_500);
+      try {
+        await client.send("Browser.getVersion", undefined, undefined, 1_500);
+        return client;
+      } catch {
+        await client.close().catch(() => undefined);
+        return undefined;
+      }
+    };
+
+    let client = await tryConnect().catch(() => undefined);
+    if (!client && process.argv[1]) {
+      const brokerProc = spawn(process.execPath, [process.argv[1], "--cdp-broker"], {
+        detached: true,
+        stdio: "ignore",
+        shell: false,
+        env: {
+          ...this.childEnv,
+          RCODEX_CDP_BROKER_BINARY: binary,
+          RCODEX_BROWSER_PROFILE_DIR: profileDir,
+          RCODEX_VM_INITIAL_URL: initialUrl,
+          RCODEX_GUEST_CHROME_NO_SANDBOX: allowNoSandbox ? "1" : "0",
+          RCODEX_CDP_BROKER_SOCKET: socketPath,
+          RCODEX_CDP_BROKER_TOKEN: tokenPath,
+        },
+      });
+      brokerProc.unref();
+      const deadline = this.now() + 8_000;
+      while (this.now() < deadline && !this.stopped) {
+        client = await tryConnect().catch(() => undefined);
+        if (client) break;
+        await this.sleep(150);
+      }
+    }
+    if (!client) return false;
+    this.attachCdpTransport(client);
+    if (initialUrl !== "about:blank") {
+      try {
+        const created = await client.send<{ targetId?: string }>("Target.createTarget", { url: initialUrl }, undefined, 3_000);
+        if (created.targetId) {
+          await client.send("Target.activateTarget", { targetId: created.targetId }, undefined, 2_000).catch(() => undefined);
+        }
+      } catch {
+        // 忽略新标签打开失败，保持现有页面可用
+      }
+    }
+    return true;
+  }
+
+  private async waitForVisibleWindow(pid: number | undefined, allowClassFallback: boolean): Promise<string | undefined> {
+    const deadline = this.now() + WINDOW_READY_TIMEOUT_MS;
+    while (this.now() < deadline && !this.stopped) {
+      const winId = await this.findVisibleWindowId(pid, allowClassFallback);
+      if (winId) return winId;
+      await this.sleep(100);
+    }
+    return undefined;
   }
 
   private async findVisibleWindowId(pid: number | undefined, allowClassFallback: boolean): Promise<string | undefined> {

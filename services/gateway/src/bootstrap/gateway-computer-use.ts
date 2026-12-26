@@ -9,11 +9,15 @@ import type { ApprovalStore } from "../approval-store.js";
 import { isInternalManagedSession } from "../session.js";
 import type { ComputerUseBackend } from "../computer-use/computer-use-backend.js";
 import { ComputerUseService } from "../computer-use/computer-use-service.js";
+import { ComputerUseSettingsStore } from "../computer-use/computer-use-settings-store.js";
 import { ComputerUseError } from "../computer-use/computer-use-errors.js";
 import { sanitizeComputerUseSnapshot, type ComputerUseUpdatedEvent } from "../computer-use/computer-use-session-bridge.js";
 import { createComputerUseRoutes } from "../routes/computer-use-routes.js";
+import { createComputerUseSandboxRoutes } from "../routes/computer-use-sandbox-routes.js";
 import { BrowserMcpRouteService } from "../computer-use/browser-mcp-route.js";
+import { BrowserSecretStore } from "../computer-use/browser-secret-store.js";
 import { BrowserToolTokenRegistry } from "../computer-use/browser-tool-policy.js";
+import { DockerImageManager } from "../vm/docker-image-manager.js";
 import { VmStreamService } from "../vm/vm-stream-service.js";
 import { attachVmStreamWebSocket } from "../vm/vm-stream-websocket.js";
 import { VncProxyService } from "../vm/vnc-proxy-service.js";
@@ -22,7 +26,9 @@ import type { TaskBotService } from "../taskbot-service.js";
 export type TaskBotComputerUseAccess = Pick<
   TaskBotService,
   "ensureThreadSession" | "getThreadComputerUseSessionId" | "findThreadBySessionId"
->;
+> & {
+  store?: Pick<TaskBotService["store"], "chatAttachmentsDir">;
+};
 
 export function createGatewayComputerUse(
   config: GatewayConfig,
@@ -33,16 +39,41 @@ export function createGatewayComputerUse(
   providers: UnifiedProviderConfigService,
   taskBotService?: TaskBotComputerUseAccess,
   browserTokenRegistry?: BrowserToolTokenRegistry,
+  dataDir?: string,
 ) {
   // Gateway当前为单管理员鉴权；授权来源固定为已鉴权的Gateway主体，不能从正文接收ownerId。
   const ownerId = createHash("sha256").update(config.authUsername).digest("hex");
   const updatedListeners = new Set<(event: ComputerUseUpdatedEvent) => void>();
   const resolvedBrowserTokenRegistry = browserTokenRegistry ?? new BrowserToolTokenRegistry({ defaultOwnerId: ownerId });
+  const resolvedDataDir = dataDir || config.dataDir || "./data";
+  const settingsStore = new ComputerUseSettingsStore(resolvedDataDir);
+  const imageManager = new DockerImageManager({ dataDir: resolvedDataDir });
+  const secretStore = new BrowserSecretStore(resolvedDataDir);
+
+  // 启动时按 settings.json 惰性对齐动态开关（无文件时 0 目录创建、0 Docker 探测）
+  void settingsStore.load().then((effective) => {
+    if (effective.enabled !== backend.enabled) {
+      return backend.applyConfig(settingsStore.toComputerUseConfig(effective));
+    }
+    return undefined;
+  }).catch(() => undefined);
 
   const service = new ComputerUseService({
     runtime: backend.runtime,
+    backend: backend.backendKind,
     enabled: config.computerUse?.enabled ?? false,
     limits: config.computerUse?.limits ?? backend.limits,
+    getRuntime: () => backend.runtime,
+    getEnabled: () => backend.enabled,
+    getLimits: () => backend.limits,
+    getBackend: () => backend.backendKind,
+    getDockerMode: () => backend.dockerMode,
+    isSharedLeaseVm: (vmId) => backend.isSharedLeaseVm(vmId),
+    getPersistentReady: () => backend.backendKind === "docker" || backend.backendKind === "remote",
+    persistentReady: backend.backendKind === "docker" || backend.backendKind === "remote",
+    onSessionRemoved: (sessionId) => {
+      void backend.fileBridge?.cleanupSession(sessionId);
+    },
     store,
     approvals,
     // 仅放行普通用户会话与显式 internalOrigin=taskbot；继续拒绝 botgroup/schedule 等内部会话。
@@ -94,7 +125,7 @@ export function createGatewayComputerUse(
   let vncProxy: VncProxyService | undefined;
   const streams = new VmStreamService(service, Date.now, (taskId) => vncProxy?.hasActiveConnection(taskId) === true);
   vncProxy = new VncProxyService(service, {
-    getSshOptions: () => backend.getRemoteSshOptions(),
+    openUpstream: ({ vmId }) => backend.openVncUpstream(vmId),
     onConnectionOpened: (connOwnerId, taskId, vncConnectionId) => {
       streams.emitControlEvent(connOwnerId, taskId, { event: "vnc-ready", vncConnectionId });
     },
@@ -102,18 +133,41 @@ export function createGatewayComputerUse(
   const browserMcpRouteService = new BrowserMcpRouteService({
     computerUseService: service,
     tokenRegistry: resolvedBrowserTokenRegistry,
+    getFileBridge: () => backend.fileBridge,
+    secretStore,
+    ...(taskBotService?.store
+      ? {
+          resolveTaskBotAttachmentTarget: (taskBotId: string) => ({
+            botId: taskBotId,
+            attachmentsDir: taskBotService.store!.chatAttachmentsDir(taskBotId),
+          }),
+        }
+      : {}),
+  });
+  const sandboxRoutes = createComputerUseSandboxRoutes({
+    settingsStore,
+    backend,
+    service,
+    imageManager,
+    secretStore,
   });
   manager.setComputerUseApprovalWaitingCheck((gatewaySessionId, computerSessionId) => (
     service.isWaitingHumanInput(gatewaySessionId, computerSessionId)
   ));
   let stopSocket: (() => Promise<void>) | undefined;
-  backend.registerShutdown(async () => { await stopSocket?.(); await service.shutdown(); });
+  backend.registerShutdown(async () => {
+    imageManager.cancelPull();
+    await stopSocket?.();
+    await service.shutdown();
+  });
   return {
     ownerId,
     service,
+    settingsStore,
+    imageManager,
     browserMcpRouteService,
     vncProxy,
-    handle: createComputerUseRoutes(service, streams, () => ownerId, vncProxy),
+    handle: createComputerUseRoutes(service, streams, () => ownerId, vncProxy, sandboxRoutes),
     attach: (server: http.Server) => {
       stopSocket = attachVmStreamWebSocket(server, config, ownerId, service, streams, vncProxy);
     },

@@ -502,7 +502,9 @@ void main() {
     expect(result!['name'], '核心BOT群');
     final members = (result!['members'] as List).cast<Map<String, dynamic>>();
     expect(members.single['botId'], 'bot-lead');
-    expect(members.single['role'], 'lead');
+    expect(members.single['isLead'], isTrue);
+    expect(members.single['canWriteFiles'], isFalse);
+    expect(members.single.containsKey('role'), isFalse);
     expect(
       (result!['orchestration'] as Map<String, dynamic>)['maxAutonomousHops'],
       11,
@@ -652,14 +654,14 @@ void main() {
     final savedMembers =
         (capturedPayload?['members'] as List).cast<Map<String, dynamic>>();
     expect(savedMembers, hasLength(2));
-    expect(
-      savedMembers.firstWhere((m) => m['botId'] == 'bot-pm')['role'],
-      'dev',
-    );
-    expect(
-      savedMembers.firstWhere((m) => m['botId'] == 'bot-dev')['role'],
-      'lead',
-    );
+    final pmPayload = savedMembers.firstWhere((m) => m['botId'] == 'bot-pm');
+    final devPayload = savedMembers.firstWhere((m) => m['botId'] == 'bot-dev');
+    expect(pmPayload['isLead'], isFalse);
+    expect(pmPayload['canWriteFiles'], isTrue);
+    expect(pmPayload.containsKey('role'), isFalse);
+    expect(devPayload['isLead'], isTrue);
+    expect(devPayload['canWriteFiles'], isFalse);
+    expect(devPayload.containsKey('role'), isFalse);
   });
 
   test('extractBotGroupMentions 支持 @昵称、@handle 与 @全体成员 解析', () {

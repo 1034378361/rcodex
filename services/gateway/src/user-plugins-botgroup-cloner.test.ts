@@ -836,6 +836,7 @@ test("外部插件 rcodex.botgroup-cloner 清单校验、默认禁用、Logo 转
     assert.ok(plugin, "应物化外部插件 rcodex.botgroup-cloner");
     assert.equal(plugin?.schemaVersion, 2);
     assert.equal(plugin?.enabled, false, "含 botgroup:write 的插件默认必须处于禁用态");
+    assert.equal(plugin?.needsPermissionConfirm, true, "含 botgroup:write 的默认禁用预置插件不得被静默预批权限");
     assert.deepEqual(plugin?.capabilities.declaredCapabilities, ["botgroup:read", "botgroup:write", "ui:notify"]);
     assert.equal(plugin?.capabilities.panels[0]?.id, "cloner");
     assert.equal(plugin?.capabilities.panels[0]?.placement, "sidebar.nav");

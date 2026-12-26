@@ -19,6 +19,7 @@ import type {
   SlashCommand,
 } from "@anthropic-ai/claude-agent-sdk";
 import { buildClaudeCodeProcessEnv } from "./claude-code-config-service.js";
+import { discoverLocalCli, isExecutableInProcessPath } from "./cli-discovery.js";
 import { createClaudeSettingsOverlay, type ClaudeSettingsOverlay } from "./claude-code-settings-overlay.js";
 import type { ClaudeCodeRuntimeConfig } from "./claude-code-config.js";
 import type { GatewayConfig } from "./config.js";
@@ -39,6 +40,13 @@ import { ClaudeContextUsageObserver, extractClaudeContextWindow, type ClaudeCont
 import type { SessionPlanStep, SessionPlanStepStatus } from "./protocol.js";
 
 const require = createRequire(import.meta.url);
+
+function resolveClaudeSdkExecutable(command: string): string | undefined {
+  if (command !== "claude") return command;
+  // 在 launchd/systemd 最小 PATH 下若 PATH 中找不到 claude，则回退使用统一发现引擎命中的绝对路径。
+  if (isExecutableInProcessPath("claude")) return undefined;
+  return discoverLocalCli("claude-code").executable;
+}
 
 export interface ClaudeTurnInput {
   sessionId: string;
@@ -419,9 +427,12 @@ function extractResultUsage(message: SDKMessage): ClaudeTokenUsage | undefined {
   }
 
   const source = usage as Record<string, unknown>;
-  const inputTokens = readUsageInt(source, "input_tokens");
-  const outputTokens = readUsageInt(source, "output_tokens");
+  const uncachedInputTokens = readUsageInt(source, "input_tokens");
+  const cacheCreationInputTokens = readUsageInt(source, "cache_creation_input_tokens");
   const cachedInputTokens = readUsageInt(source, "cache_read_input_tokens");
+  const outputTokens = readUsageInt(source, "output_tokens");
+  // 与 UsageLedger 契约对齐：Anthropic 原生 input_tokens 不含缓存读写，inputTokens 须统计含缓存的总输入量。
+  const inputTokens = uncachedInputTokens + cacheCreationInputTokens + cachedInputTokens;
   const totalTokens = inputTokens + outputTokens;
   if (totalTokens <= 0) {
     return undefined;
@@ -565,8 +576,7 @@ export class ClaudeCodeRuntimeClient {
         options: {
           abortController: controller,
           ...settingsOverlay.options,
-          pathToClaudeCodeExecutable:
-            runtimeConfig.command === "claude" ? undefined : runtimeConfig.command,
+          pathToClaudeCodeExecutable: resolveClaudeSdkExecutable(runtimeConfig.command),
           env: buildClaudeCodeProcessEnv(runtimeConfig),
         },
       });
@@ -607,8 +617,7 @@ export class ClaudeCodeRuntimeClient {
           abortController: controller,
           cwd: workspacePath,
           ...settingsOverlay.options,
-          pathToClaudeCodeExecutable:
-            runtimeConfig.command === "claude" ? undefined : runtimeConfig.command,
+          pathToClaudeCodeExecutable: resolveClaudeSdkExecutable(runtimeConfig.command),
           env: buildClaudeCodeProcessEnv(runtimeConfig),
         },
       });
@@ -735,10 +744,7 @@ export class ClaudeCodeRuntimeClient {
           ...(input.reasoningEffort
             ? { effort: input.reasoningEffort as NonNullable<Parameters<typeof query>[0]["options"]>["effort"] }
             : {}),
-          pathToClaudeCodeExecutable:
-            runtimeConfig.command === "claude"
-              ? undefined
-              : runtimeConfig.command,
+          pathToClaudeCodeExecutable: resolveClaudeSdkExecutable(runtimeConfig.command),
           includePartialMessages: true,
           // 0.3.299 与 lock 的 0.3.311 均支持；以结构展开兼容较旧安装声明。
           ...{ forwardSubagentText: true },

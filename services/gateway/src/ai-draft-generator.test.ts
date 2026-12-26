@@ -243,7 +243,7 @@ test("generateAiDraftJson 处理无可用 Provider、超时、非法 JSON 与断
       && err.code === "ai_draft_provider_unavailable",
   );
 
-  // 2. Fast Path 超时 -> 504 ai_draft_timeout
+  // 2. Fast Path 超时 -> 504 ai_draft_timeout（文案统一建议重试/降低推理强度/换模型，不含“精简描述”）
   const httpProvider = makeHttpProvider();
   await assert.rejects(
     generateAiDraftJson({
@@ -259,7 +259,9 @@ test("generateAiDraftJson 处理无可用 Provider、超时、非法 JSON 与断
     (err: unknown) =>
       err instanceof AiDraftGenerationError
       && err.statusCode === 504
-      && err.code === "ai_draft_timeout",
+      && err.code === "ai_draft_timeout"
+      && err.message.includes("请重试、降低推理强度或改用其他模型")
+      && !err.message.includes("精简描述"),
   );
 
   // 3. Fast Path 非法 JSON -> 502 ai_draft_parse_failed
@@ -450,6 +452,12 @@ test("generateAiDraftJson Fast Path 推理强度归一化（off->none、default 
   assert.equal(isHighReasoningEffort("default"), false);
   assert.equal(isHighReasoningEffort(undefined), false);
 
+  assert.equal(AI_DRAFT_FAST_PATH_TIMEOUT_MS, 60_000);
+  assert.equal(AI_DRAFT_FAST_PATH_HIGH_EFFORT_TIMEOUT_MS, 120_000);
+  assert.equal(AI_DRAFT_FALLBACK_PATH_TIMEOUT_MS, 120_000);
+  assert.equal(AI_DRAFT_FALLBACK_PATH_HIGH_EFFORT_TIMEOUT_MS, 180_000);
+  assert.equal(AI_DRAFT_MAX_TOKENS, 4_096);
+
   assert.equal(resolveAiDraftFastTimeoutMs({ reasoningEffort: "high" }), AI_DRAFT_FAST_PATH_HIGH_EFFORT_TIMEOUT_MS);
   assert.equal(resolveAiDraftFastTimeoutMs({ reasoningEffort: "xhigh" }), AI_DRAFT_FAST_PATH_HIGH_EFFORT_TIMEOUT_MS);
   assert.equal(resolveAiDraftFastTimeoutMs({ reasoningEffort: "ultra" }), AI_DRAFT_FAST_PATH_HIGH_EFFORT_TIMEOUT_MS);
@@ -463,6 +471,43 @@ test("generateAiDraftJson Fast Path 推理强度归一化（off->none、default 
   );
   assert.equal(resolveAiDraftFallbackTimeoutMs({ reasoningEffort: "medium" }), AI_DRAFT_FALLBACK_PATH_TIMEOUT_MS);
   assert.equal(resolveAiDraftFallbackTimeoutMs({ reasoningEffort: "max" }, 2345), 2345);
+
+  // Fallback Path 超时 -> 504 ai_draft_timeout，立即中断本地会话并释放单并发锁
+  const timeoutInterrupted: string[] = [];
+  const codexProvider = makeCliProvider("codex");
+  const timeoutSessions: AiDraftSessionAccess = {
+    async startSession() {
+      return { id: "draft_timeout_1", status: "running", provider: "codex" } as RemoteSession;
+    },
+    hideSession: () => undefined,
+    waitForSessionTerminal(_id, opts) {
+      const signal = typeof opts === "object" ? opts.abortSignal : undefined;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(new Error("session_terminal_wait_timeout")), { once: true });
+      });
+    },
+    listRecentSessionEvents: () => [],
+    async interruptSession(sessionId) {
+      timeoutInterrupted.push(sessionId);
+      return undefined;
+    },
+  };
+  await assert.rejects(
+    generateAiDraftJson({
+      instructions: "sys",
+      userPrompt: "小秘书二号",
+      providers: { list: () => [codexProvider], get: () => codexProvider },
+      sessions: timeoutSessions,
+      fallbackTimeoutMs: 60,
+    }),
+    (err: unknown) =>
+      err instanceof AiDraftGenerationError
+      && err.statusCode === 504
+      && err.code === "ai_draft_timeout"
+      && err.message.includes("请重试、降低推理强度或改用其他模型")
+      && !err.message.includes("精简描述"),
+  );
+  assert.deepEqual(timeoutInterrupted, ["draft_timeout_1"]);
 
   const httpProvider = makeHttpProvider();
   const capturedBodies: Array<Record<string, unknown>> = [];

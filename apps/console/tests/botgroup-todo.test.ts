@@ -50,20 +50,21 @@ test("多行快记保留说明缩进、空行和超过容量的原文以供校�
 import {
   acceptTodoFiles,
   existingFiles,
+  todoFileLimit,
   todoFilePatch,
   todoByteLimit,
 } from "../src/lib/botgroup-todo-files.ts"
-test("附件校验包含50MB边界，空文件和超限不占位置，已有附件计入5个", () => {
+test("附件校验包含50MB边界，空文件和超限不占位置，已有附件计入20个", () => {
   const input = [0, todoByteLimit + 1, todoByteLimit, 1].map(
     (size) => ({ size, name: String(size) }) as File
   )
-  const result = acceptTodoFiles(input, 4)
+  const result = acceptTodoFiles(input, todoFileLimit - 1)
   assert.deepEqual(result.accepted, [input[2]])
   assert.deepEqual(
     result.warnings.map((x) => x.reason),
     ["empty", "size", "limit"]
   )
-  assert.equal(acceptTodoFiles(input, 5).accepted.length, 0)
+  assert.equal(acceptTodoFiles(input, todoFileLimit).accepted.length, 0)
 })
 test("附件只发送ID，编辑未改省略、删除清空，未上传完不允许序列化", () => {
   const original = [

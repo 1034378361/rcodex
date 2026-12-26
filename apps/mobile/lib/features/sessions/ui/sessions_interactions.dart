@@ -1,7 +1,9 @@
 part of '../../../screens/sessions_screen.dart';
 
 extension _SessionsInteractions on _SessionsScreenState {
-  Future<void> _openTokenUsageDashboard() async {
+  Future<void> _openTokenUsageDashboard({
+    TokenUsageDashboardTab initialTab = TokenUsageDashboardTab.personal,
+  }) => _usageDashboardNavigationGate.run(() async {
     _shellScaffoldKey.currentState?.closeDrawer();
     await Future<void>.delayed(Duration.zero);
     if (!mounted) return;
@@ -11,14 +13,18 @@ extension _SessionsInteractions on _SessionsScreenState {
         namespaceId: widget.namespaceId,
         config: widget.config,
         service: _shell.tokenUsageService,
+        initialTab: initialTab,
         onOpenSession: (sessionId) {
           Navigator.of(routeContext).pop();
           _shell.home.markSessionInteraction(sessionId);
         },
       ),
     );
-    if (mounted) unawaited(_shell.catalog.loadUsage(forceRefresh: true));
-  }
+    if (mounted) {
+      unawaited(_shell.catalog.loadUsage(forceRefresh: true));
+      unawaited(_shell.catalog.loadLeaderboardToday(forceRefresh: false));
+    }
+  });
 
   Future<void> _openCreateBotGroupFromDrawer() async {
     final catalog = _shell.catalog;

@@ -3050,7 +3050,7 @@ test("插件主动版本检测：ls-remote 秒判、新版本/同版本新提交
   });
 });
 
-test("Bot World 花名册 botgroups.listBots 脱敏/100条上限、三层归属解析与权限门控", async () => {
+test("Bot World 花名册 botgroups.listBots 脱敏/500条上限、三层归属解析与权限门控", async () => {
   await withTempEnv(async ({ pluginsDir, stateDir, skillsDir, workspaceDir }) => {
     const nowMs = Date.UTC(2026, 11, 9, 8, 0, 0);
 
@@ -3099,8 +3099,8 @@ test("Bot World 花名册 botgroups.listBots 脱敏/100条上限、三层归属�
     await manager.enablePlugin("alice.bot-world", { confirmPermissions: true });
     await manager.enablePlugin("alice.no-botgroup", { confirmPermissions: true });
 
-    // 2. 构造 105 个 Bot（含禁用 Bot、含敏感路径/邮箱/webhook/知识库路径字段）与 35 个群
-    const mockBots = Array.from({ length: 105 }, (_, idx) => ({
+    // 2. 构造 505 个 Bot（含禁用 Bot、含敏感路径/邮箱/webhook/知识库路径字段）与 35 个群
+    const mockBots = Array.from({ length: 505 }, (_, idx) => ({
       id: `bot-${String(idx + 1).padStart(3, "0")}`,
       name:
         idx === 0
@@ -3155,7 +3155,7 @@ test("Bot World 花名册 botgroups.listBots 脱敏/100条上限、三层归属�
 
     // 校验 buildSanitizedBotRoster 上限与严格脱敏
     const rosterDefault = buildSanitizedBotRoster(mockBots as never, mockGroups as never);
-    assert.equal(rosterDefault.length, 100, "花名册硬上限必须为 100 条");
+    assert.equal(rosterDefault.length, 500, "花名册硬上限必须为 500 条");
     assert.equal(rosterDefault.some((b) => b.id === "bot-105"), false, "默认应过滤已禁用 Bot");
     const serializedRoster = JSON.stringify(rosterDefault);
     assert.equal(serializedRoster.includes("/home/demo-user"), false, "严禁透出本机绝对路径");

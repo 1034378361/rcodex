@@ -65,7 +65,7 @@ class _BotGroupClaimMessageItemState extends State<BotGroupClaimMessageItem> {
       );
     }
 
-    final roleLabel = member != null ? botGroupRoleLabel(member.role) : '';
+    final roleLabel = member?.isLead == true ? context.tr('负责人') : '';
     final modelAndEffort = formatBotGroupModelAndEffort(
       model: member?.model,
       provider: member?.provider,

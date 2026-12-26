@@ -2,9 +2,10 @@ import { parseComputerAction, validComputerId, type DisplaySize } from "./comput
 import { ControlLease, type ControlLeaseSnapshot } from "./control-lease.js";
 import { ComputerUseError, invalidControl } from "./computer-use-errors.js";
 import { sanitizeCompletionSummary } from "./computer-use-provider-adapter.js";
-import type { VmRuntime } from "../vm/vm-runtime.js";
+import type { VmBackend, VmRuntime } from "../vm/vm-runtime.js";
 import { vmLimits, type VmResourceLimits } from "../vm/vm-runtime.js";
 import type { VmExecutor } from "../vm/vm-agent-client.js";
+import type { BrowserSemanticCommand, BrowserSemanticResult } from "../vm/guest-cdp-semantic.js";
 import { VmFrameCache, type ComputerUseState, type ScreenFrame, type UserInputFrame, parseVmStreamFrame } from "../vm/vm-stream-protocol.js";
 export type HumanInputRisk = "login" | "mfa" | "captcha" | "payment" | "download" | "user_request";
 export interface ComputerUseSnapshot {
@@ -14,6 +15,7 @@ export interface ComputerUseSnapshot {
 export interface ComputerUseSessionOptions {
   sessionId: string; gatewaySessionId: string; ownerId: string; vmId: string;
   runtime: VmRuntime; executor: VmExecutor; display: DisplaySize;
+  backend?: VmBackend;
   now?: () => number; limits?: Partial<VmResourceLimits>;
   onState?: (snapshot: ComputerUseSnapshot) => void;
   onHumanInput?: (risk: HumanInputRisk) => void;
@@ -43,11 +45,12 @@ export class ComputerUseSession {
   private readonly listeners = new Set<(snapshot: ComputerUseSnapshot) => void>();
   private risk?: HumanInputRisk;
   private completionSummary?: string;
+  get vmId(): string { return this.options.vmId; }
   constructor(private readonly options: ComputerUseSessionOptions) {
     if (![options.sessionId, options.gatewaySessionId, options.ownerId, options.vmId].every(validComputerId))
       throw new ComputerUseError("COMPUTER_USE_NOT_FOUND");
     this.now = options.now ?? Date.now;
-    this.limits = vmLimits(options.limits); this.lastActiveAt = this.now();
+    this.limits = vmLimits(options.limits, options.backend); this.lastActiveAt = this.now();
     this.expiresAt = this.lastActiveAt + this.limits.taskTimeoutMs;
     this.lease = new ControlLease(this.now, this.expiresAt);
     const disconnected = options.executor.disconnected;
@@ -258,6 +261,39 @@ export class ComputerUseSession {
       await this.finish("failed");
       throw new ComputerUseError("COMPUTER_USE_VM_FAILED");
     }
+  }
+  /** 宿主机 CLI 直控语义动作入口（AXTree 快照 / ref 操控 / 凭据隔离填表），绝不将敏感参数写入日志或事件。 */
+  async agentSemantic(command: BrowserSemanticCommand): Promise<BrowserSemanticResult> {
+    await this.tick();
+    if (this.state !== "agent_running" || this.pending || this.sensitive) {
+      throw new ComputerUseError(
+        this.sensitive || this.state === "waiting_user" || this.state === "user_control"
+          ? "COMPUTER_USE_SENSITIVE_INPUT_BLOCKED"
+          : "COMPUTER_USE_CONTROL_REQUIRED",
+      );
+    }
+    if (!this.options.executor.semantic) {
+      throw new ComputerUseError("COMPUTER_USE_UNAVAILABLE");
+    }
+    if (command.type !== "snapshot" && command.type !== "read_text" && this.actions >= this.limits.maxActions) {
+      await this.finish("expired");
+      return invalidControl();
+    }
+    let result: BrowserSemanticResult | undefined;
+    try {
+      await this.run(async (signal) => {
+        if (this.state !== "agent_running") return;
+        result = await this.options.executor.semantic!(command, signal);
+        if (command.type !== "snapshot" && command.type !== "read_text") {
+          this.actions++;
+        }
+      });
+    } catch (error) {
+      if (error instanceof ComputerUseError) throw error;
+      throw new ComputerUseError("COMPUTER_USE_VM_FAILED");
+    }
+    if (!result) throw new ComputerUseError("COMPUTER_USE_VM_FAILED");
+    return result;
   }
   subscribe(listener: (snapshot: ComputerUseSnapshot) => void): () => void {
     if (this.listeners.size >= 8) throw new ComputerUseError("COMPUTER_USE_BUSY");

@@ -8,6 +8,14 @@ internal fun shouldDismissPendingAlert(
     currentPendingTotal: Int,
 ): Boolean = previousPendingTotal > 0 && currentPendingTotal <= 0
 
+/**
+ * 从熄屏切回亮屏时必须绕过防抖强制唤醒后台轮询线程，避免在仅悬浮窗模式下永久卡死在 take()。
+ */
+internal fun shouldForceWakeOnScreenInteractive(
+    wasInteractive: Boolean,
+    nowInteractive: Boolean,
+): Boolean = !wasInteractive && nowInteractive
+
 internal sealed interface InitialNotificationPlan {
     data class UseSnapshot(val snapshot: GuardSnapshot) : InitialNotificationPlan
     data class HydrateCached(val cached: WidgetCachedSummary) : InitialNotificationPlan

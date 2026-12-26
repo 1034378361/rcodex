@@ -1,3 +1,4 @@
+import 'package:rcodex_protocol/models/message_quote_ref.dart';
 import '../../../services/attachment_write_through_service.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
@@ -15,6 +16,7 @@ class PendingTaskBotOutbound {
     required this.content,
     this.pendingAttachments = const [],
     this.uploadedAttachments = const [],
+    this.quote,
     this.uploadingAttachments = false,
     this.failed = false,
     this.errorMessage,
@@ -24,6 +26,7 @@ class PendingTaskBotOutbound {
   final String content;
   final List<PendingSessionAttachmentModel> pendingAttachments;
   final List<SessionAttachmentModel> uploadedAttachments;
+  final MessageQuoteRef? quote;
   final bool uploadingAttachments;
   final bool failed;
   final String? errorMessage;
@@ -40,6 +43,7 @@ class PendingTaskBotOutbound {
       content: content,
       pendingAttachments: pendingAttachments,
       uploadedAttachments: uploadedAttachments ?? this.uploadedAttachments,
+      quote: quote,
       uploadingAttachments: uploadingAttachments ?? this.uploadingAttachments,
       failed: failed ?? this.failed,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
@@ -97,8 +101,19 @@ class TaskBotOutboundController extends ChangeNotifier {
 
   bool sending = false;
   bool pickingAttachment = false;
+  MessageQuoteRef? activeQuote;
   List<PendingSessionAttachmentModel> pendingAttachments = const [];
   List<PendingTaskBotOutbound> pendingOutbound = const [];
+
+  void setActiveQuote(MessageQuoteRef quote) {
+    if (_disposed) return;
+    _change(() => activeQuote = quote);
+  }
+
+  void clearActiveQuote() {
+    if (_disposed || activeQuote == null) return;
+    _change(() => activeQuote = null);
+  }
   void removeAttachment(int index) {
     if (_disposed || index < 0 || index >= pendingAttachments.length) return;
     _change(
@@ -108,7 +123,7 @@ class TaskBotOutboundController extends ChangeNotifier {
 
   Future<void> pickAttachments(SessionAddAction action) async {
     if (_disposed || pickingAttachment || sending || saving()) return;
-    final remaining = 5 - pendingAttachments.length;
+    final remaining = kMaxSessionAttachments - pendingAttachments.length;
     if (remaining <= 0) {
       limitToast(0);
       return;
@@ -117,14 +132,24 @@ class TaskBotOutboundController extends ChangeNotifier {
     try {
       final files = await pick(remaining, action);
       if (_disposed || files.isEmpty) return;
-      final slots = 5 - pendingAttachments.length;
+      final slots = kMaxSessionAttachments - pendingAttachments.length;
       final next = [...pendingAttachments];
+      var totalBytes = next.fold<int>(0, (sum, item) => sum + item.size);
       for (final file in files.take(slots)) {
+        if (file.sizeBytes > kMaxSingleAttachmentBytes) {
+          errorToast('附件不能超过 20 MB');
+          continue;
+        }
+        if (totalBytes + file.sizeBytes > kMaxTotalTurnAttachmentBytes) {
+          errorToast('单轮附件总大小不能超过 100 MB');
+          continue;
+        }
         final path = file.path;
         if (path == null || path.isEmpty) {
           errorToast('无法读取所选文件');
           continue;
         }
+        totalBytes += file.sizeBytes;
         next.add(
           PendingSessionAttachmentModel(
             name: file.fileName,
@@ -163,17 +188,20 @@ class TaskBotOutboundController extends ChangeNotifier {
     final pending = [...pendingAttachments];
     if (content.isEmpty && pending.isEmpty) return;
 
+    final boundQuote = activeQuote;
     final localId = 'pending-${DateTime.now().microsecondsSinceEpoch}';
     final outbound = PendingTaskBotOutbound(
       localId: localId,
       content: content,
       pendingAttachments: pending,
+      quote: boundQuote,
       uploadingAttachments: pending.isNotEmpty,
     );
 
     beforeSend();
     _change(() {
       sending = true;
+      activeQuote = null;
       pendingAttachments = const [];
       pendingOutbound = [...pendingOutbound, outbound];
     });
@@ -281,6 +309,7 @@ class TaskBotOutboundController extends ChangeNotifier {
         providerConfigId: providerId() ?? '',
         model: bot().model ?? '',
         reasoningEffort: bot().reasoningEffort ?? '',
+        quote: current.quote,
       );
       if (_disposed) return;
       // 网关已接收，后续刷新失败不能将此消息置为可重发。

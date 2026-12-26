@@ -615,3 +615,213 @@ test("shouldSkipPlaintextEventSource matches E2EE activation lifecycle and notif
   assert.equal(shouldSkipPlaintextEventSource(), false)
   unsubscribe()
 })
+
+test("E2eeRelayWebSocket forwards sec-websocket-protocol in open frame and never sends close before open", async () => {
+  const gw = await createMockE2eeGateway()
+  const subtle = globalThis.crypto.subtle
+  let decryptedOpenMsg: {
+    type?: string
+    path?: string
+    headers?: Record<string, string>
+    protocols?: string[]
+  } | null = null
+
+  class ProtocolInspectWebSocket extends EventTarget {
+    readyState = 0
+    url: string
+    onopen: ((ev: Event) => unknown) | null = null
+    onmessage: ((ev: MessageEvent) => unknown) | null = null
+    onclose: ((ev: CloseEvent) => unknown) | null = null
+    onerror: ((ev: Event) => unknown) | null = null
+    private streamKeys: {
+      c2gKey: CryptoKey
+      g2cKey: CryptoKey
+      c2gIvSalt: Uint8Array
+      g2cIvSalt: Uint8Array
+    } | null = null
+    private streamNonce = ""
+    private sessionId = ""
+    private outSeq = 0
+
+    constructor(url: string) {
+      super()
+      this.url = url
+      const parsed = new URL(url)
+      this.sessionId = parsed.searchParams.get("sessionId") || ""
+      this.streamNonce = parsed.searchParams.get("streamNonce") || ""
+      queueMicrotask(() => {
+        void this.initOpen()
+      })
+    }
+
+    private async initOpen() {
+      const sess = gw.sessions.get(this.sessionId)!
+      const ikm = new Uint8Array(64)
+      ikm.set(sess.c2gRaw, 0)
+      ikm.set(sess.g2cRaw, 32)
+      const hkdf = await subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"])
+      const bits = new Uint8Array(
+        await subtle.deriveBits(
+          {
+            name: "HKDF",
+            hash: "SHA-256",
+            salt: unb64u(this.streamNonce),
+            info: textEncoder.encode(`${PROTOCOL_TAG}|ws-keys|${GATEWAY_ID}|${this.sessionId}`),
+          },
+          hkdf,
+          72 * 8,
+        ),
+      )
+      const [c2gKey, g2cKey] = await Promise.all([
+        subtle.importKey("raw", bits.slice(0, 32), "AES-GCM", false, ["decrypt"]),
+        subtle.importKey("raw", bits.slice(32, 64), "AES-GCM", false, ["encrypt"]),
+      ])
+      this.streamKeys = {
+        c2gKey,
+        g2cKey,
+        c2gIvSalt: bits.slice(64, 68),
+        g2cIvSalt: bits.slice(68, 72),
+      }
+      this.readyState = 1
+      this.dispatchEvent(new Event("open"))
+    }
+
+    send(raw: string) {
+      void this.handleClientFrame(raw)
+    }
+
+    private async handleClientFrame(raw: string) {
+      const frame = JSON.parse(raw) as { seq: number; ciphertextBase64: string }
+      const keys = this.streamKeys!
+      const aad = new Uint8Array(
+        textEncoder.encode(
+          `${PROTOCOL_TAG}|ws-c2g|${GATEWAY_ID}|${this.sessionId}|${this.streamNonce}|${frame.seq}`,
+        ),
+      )
+      const plain = new Uint8Array(
+        await subtle.decrypt(
+          { name: "AES-GCM", iv: makeIv(keys.c2gIvSalt, frame.seq), additionalData: aad },
+          keys.c2gKey,
+          unb64(frame.ciphertextBase64),
+        ),
+      )
+      const msg = JSON.parse(textDecoder.decode(plain)) as {
+        type?: string
+        path?: string
+        headers?: Record<string, string>
+        protocols?: string[]
+      }
+      if (msg.type === "open") {
+        decryptedOpenMsg = msg
+        this.outSeq += 1
+        const seq = this.outSeq
+        const resAad = new Uint8Array(
+          textEncoder.encode(
+            `${PROTOCOL_TAG}|ws-g2c|${GATEWAY_ID}|${this.sessionId}|${this.streamNonce}|${seq}`,
+          ),
+        )
+        const cipher = new Uint8Array(
+          await subtle.encrypt(
+            { name: "AES-GCM", iv: makeIv(keys.g2cIvSalt, seq), additionalData: resAad },
+            keys.g2cKey,
+            textEncoder.encode(JSON.stringify({ type: "ready", protocol: "binary" })),
+          ),
+        )
+        this.dispatchEvent(
+          new MessageEvent("message", {
+            data: JSON.stringify({ seq, ciphertextBase64: b64(cipher) }),
+          }),
+        )
+      }
+    }
+
+    close(code = 1000, reason = "") {
+      this.readyState = 3
+      this.dispatchEvent(new CloseEvent("close", { code, reason }))
+    }
+  }
+
+  const transport = createConsoleE2eeTransport({
+    basePath: PREFIX,
+    storage: makeMemoryStorage(),
+    WebSocketImpl: ProtocolInspectWebSocket as unknown as RelayE2eeWebSocketConstructor,
+    fetchImpl: async (input, init) => {
+      if (String(input) === `${PREFIX}/e2ee/handshake`) {
+        return gw.handleHandshake(String(init?.body || "{}"))
+      }
+      throw new Error(`Unexpected fetch: ${String(input)}`)
+    },
+  })
+
+  const ws = transport.createWebSocket(
+    `wss://relay.rcodex.org${PREFIX}/computer-use/sessions/s1/vnc?token=t`,
+    ["binary"],
+  )
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("VNC open timeout")), 3000)
+    ws.onopen = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    ws.onerror = () => {
+      clearTimeout(timer)
+      reject(new Error("Unexpected VNC WS error"))
+    }
+  })
+
+  assert.equal(decryptedOpenMsg?.type, "open")
+  assert.equal(decryptedOpenMsg?.headers?.["sec-websocket-protocol"], "binary")
+  assert.deepEqual(decryptedOpenMsg?.protocols, ["binary"])
+  assert.equal(ws.protocol, "binary")
+  ws.close(1000, "done")
+
+  // Verify close() before open never sends an encrypted close frame (prevents 1008 e2ee_ws_open_expected)
+  let rawSentBeforeOpen = 0
+  let rawClosed = false
+  class NeverOpenedSocket extends EventTarget {
+    readyState = 0
+    url: string
+    onopen: ((ev: Event) => unknown) | null = null
+    onmessage: ((ev: MessageEvent) => unknown) | null = null
+    onclose: ((ev: CloseEvent) => unknown) | null = null
+    onerror: ((ev: Event) => unknown) | null = null
+    constructor(url: string) {
+      super()
+      this.url = url
+      // 模拟极端竞态：底层 readyState 置为 1 但尚未触发 open 回调
+      queueMicrotask(() => {
+        this.readyState = 1
+      })
+    }
+    send() {
+      rawSentBeforeOpen += 1
+    }
+    close(code = 1000, reason = "") {
+      rawClosed = true
+      this.readyState = 3
+      this.dispatchEvent(new CloseEvent("close", { code, reason }))
+    }
+  }
+
+  const transport2 = createConsoleE2eeTransport({
+    basePath: PREFIX,
+    storage: makeMemoryStorage(),
+    WebSocketImpl: NeverOpenedSocket as unknown as RelayE2eeWebSocketConstructor,
+    fetchImpl: async (input, init) => {
+      if (String(input) === `${PREFIX}/e2ee/handshake`) {
+        return gw.handleHandshake(String(init?.body || "{}"))
+      }
+      throw new Error(`Unexpected fetch: ${String(input)}`)
+    },
+  })
+  const earlyCloseWs = transport2.createWebSocket(
+    `wss://relay.rcodex.org${PREFIX}/computer-use/sessions/s2/vnc`,
+    ["binary"],
+  )
+  // 等待握手与 NeverOpenedSocket 构造完成，但未触发 open 事件
+  await new Promise((r) => setTimeout(r, 30))
+  earlyCloseWs.close(1000, "abort_before_open")
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(rawClosed, true)
+  assert.equal(rawSentBeforeOpen, 0)
+})

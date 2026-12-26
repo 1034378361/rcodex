@@ -1,3 +1,4 @@
+import 'package:rcodex_protocol/models/message_quote_ref.dart';
 import '../../../models/session_attachment.dart';
 
 /// 待回复的拍板卡片定位信息：随「补充说明」回填草稿绑定，发送或清空后清除。
@@ -25,6 +26,7 @@ final class PendingOutboundMessage {
     this.uploadedAttachments = const [],
     this.preferQueue = false,
     this.replyTarget,
+    this.quote,
     this.uploadingAttachments = false,
     this.failed = false,
     this.errorMessage,
@@ -38,6 +40,7 @@ final class PendingOutboundMessage {
   final List<SessionAttachmentModel> uploadedAttachments;
   final bool preferQueue;
   final PendingAskReplyTarget? replyTarget;
+  final MessageQuoteRef? quote;
   final bool uploadingAttachments;
   final bool failed;
   final String? errorMessage;
@@ -58,6 +61,7 @@ final class PendingOutboundMessage {
       uploadedAttachments: uploadedAttachments ?? this.uploadedAttachments,
       preferQueue: preferQueue,
       replyTarget: replyTarget,
+      quote: quote,
       uploadingAttachments: uploadingAttachments ?? this.uploadingAttachments,
       failed: failed ?? this.failed,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),

@@ -50,8 +50,7 @@ extension _ManualMemberRow on _BotGroupManualCreateViewState {
   ) {
     final tokens = context.appThemeTokens;
     final expanded = _expandedBotId == item.bot.id;
-    final canWrite =
-        _hasWorkspace && isWritableBotGroupRole(item.role) && !item.isLead;
+    final canWrite = _hasWorkspace && item.canWriteFiles && !item.isLead;
     final (String badgeLabel, BotGroupBadgeTone tone) = item.isLead
         ? (context.tr('负责人'), BotGroupBadgeTone.lead)
         : canWrite

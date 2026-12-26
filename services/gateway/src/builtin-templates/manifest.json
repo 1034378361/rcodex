@@ -11,11 +11,21 @@
     "qa.json",
     "ops.json",
     "growth.json",
-    "writer.json"
+    "writer.json",
+    "office-secretary.json",
+    "office-event-ops.json",
+    "office-social-media.json",
+    "office-biz-analyst.json",
+    "office-hr-recruiter.json",
+    "office-legal-reviewer.json",
+    "office-finance-budget.json",
+    "office-biz-advisor.json"
   ],
   "blueprints": [
     "fullstack-dev.json",
     "product-design.json",
-    "content-growth.json"
+    "content-growth.json",
+    "brand-campaign-team.json",
+    "admin-finance-legal.json"
   ]
 }

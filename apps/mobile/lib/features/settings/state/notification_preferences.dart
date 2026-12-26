@@ -65,6 +65,144 @@ extension NotificationPreferences on ExperiencePreferencesController {
     }
   }
 
+  Future<void> setSessionOverlayDisplayMode(
+    AndroidOverlayDisplayMode mode,
+  ) async {
+    final current = sessionOverlayStatus;
+    if (!mounted ||
+        !supportsSystemOverlay ||
+        updatingSessionOverlay ||
+        current == null ||
+        current.displayMode == mode) {
+      return;
+    }
+    AppHaptics.tick();
+    final previous = current;
+    _change(() {
+      _overlayRevision++;
+      updatingSessionOverlay = true;
+      sessionOverlayStatus = current.copyWith(displayMode: mode);
+    });
+    try {
+      final status = await deps.sessionOverlay.setDisplayMode(mode);
+      if (!mounted) return;
+      _change(() {
+        sessionOverlayStatus = status;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      _change(() {
+        sessionOverlayStatus = previous;
+      });
+      onError(AppText.current('保存失败，请重试。'));
+    } finally {
+      if (mounted) {
+        _change(() {
+          updatingSessionOverlay = false;
+        });
+      }
+    }
+  }
+
+  Future<void> setSessionOverlaySize(AndroidOverlaySize size) async {
+    final current = sessionOverlayStatus;
+    if (!mounted ||
+        !supportsSystemOverlay ||
+        updatingSessionOverlay ||
+        current == null ||
+        current.overlaySize == size) {
+      return;
+    }
+    AppHaptics.tick();
+    final previous = current;
+    _change(() {
+      _overlayRevision++;
+      updatingSessionOverlay = true;
+      sessionOverlayStatus = current.copyWith(overlaySize: size);
+    });
+    try {
+      final status = await deps.sessionOverlay.setOverlaySize(size);
+      if (!mounted) return;
+      _change(() {
+        sessionOverlayStatus = status;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      _change(() {
+        sessionOverlayStatus = previous;
+      });
+      onError(AppText.current('保存失败，请重试。'));
+    } finally {
+      if (mounted) {
+        _change(() {
+          updatingSessionOverlay = false;
+        });
+      }
+    }
+  }
+
+  Future<void> setSessionOverlayHideDetails(bool hideDetails) async {
+    final current = sessionOverlayStatus;
+    if (!mounted ||
+        !supportsSystemOverlay ||
+        updatingSessionOverlay ||
+        current == null ||
+        current.hideDetails == hideDetails) {
+      return;
+    }
+    AppHaptics.tick();
+    final previous = current;
+    _change(() {
+      _overlayRevision++;
+      updatingSessionOverlay = true;
+      sessionOverlayStatus = current.copyWith(hideDetails: hideDetails);
+    });
+    try {
+      final status = await deps.sessionOverlay.setHideDetails(hideDetails);
+      if (!mounted) return;
+      _change(() {
+        sessionOverlayStatus = status;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      _change(() {
+        sessionOverlayStatus = previous;
+      });
+      onError(AppText.current('保存失败，请重试。'));
+    } finally {
+      if (mounted) {
+        _change(() {
+          updatingSessionOverlay = false;
+        });
+      }
+    }
+  }
+
+  /// 只在原生端确认缓存可用后切换，允许点当前角色重试或撤销在途选择。
+  Future<void> setSessionOverlayCharacter(
+    AndroidOverlayCharacter character,
+  ) async {
+    if (!mounted || !supportsSystemOverlay || sessionOverlayStatus?.enabled != true) return;
+    AppHaptics.tick();
+    final revision = ++_selectionRevision;
+    _change(() => downloadingCharacter = character);
+    try {
+      final status = await deps.sessionOverlay.setCharacter(character);
+      if (!mounted || revision != _selectionRevision) return;
+      _change(() {
+        _overlayRevision++;
+        sessionOverlayStatus = sessionOverlayStatus?.copyWith(character: status.character);
+      });
+    } catch (_) {
+      if (!mounted || revision != _selectionRevision || sessionOverlayStatus?.enabled != true) return;
+      onError(AppText.current('桌宠下载失败，请检查网络和插件后重试。'));
+    } finally {
+      if (mounted && revision == _selectionRevision) {
+        _change(() => downloadingCharacter = null);
+      }
+    }
+  }
+
   void resume({bool initial = false}) {
     if (!mounted || !notifications) return;
     unawaited(_refresh(initial));

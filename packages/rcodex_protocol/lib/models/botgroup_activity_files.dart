@@ -71,7 +71,7 @@ class BotGroupLiveActivityModel {
     required this.botName,
     required this.status,
     required this.label,
-    this.role,
+    this.isLead = false,
     this.model,
     this.sessionId,
     this.sourceMessageSeqs,
@@ -91,7 +91,7 @@ class BotGroupLiveActivityModel {
   final String botName;
   final String status;
   final String label;
-  final String? role;
+  final bool isLead;
   final String? model;
   final String? sessionId;
   final List<int>? sourceMessageSeqs;
@@ -122,7 +122,9 @@ class BotGroupLiveActivityModel {
       botName: json['botName']?.toString() ?? '',
       status: json['status']?.toString() ?? 'running',
       label: json['label']?.toString() ?? '',
-      role: json['role']?.toString(),
+      isLead: json['isLead'] is bool
+          ? json['isLead'] as bool
+          : json['role']?.toString().trim().toLowerCase() == 'lead',
       model: json['model']?.toString(),
       sessionId: json['sessionId']?.toString(),
       sourceMessageSeqs: BotGroupMessageModel._parseSeqList(

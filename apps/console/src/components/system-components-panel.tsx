@@ -5,6 +5,7 @@ import { ItemSeparator } from "@/components/ui/item"
 import { OpenVikingInstallGuideDrawer } from "@/components/openviking-install-guide-drawer"
 import { MemorySyncDialog } from "@/components/memory-governance/memory-sync-dialog"
 import { memoryV2Api, notifyMemoryBadgeSync } from "@/lib/memory-api"
+import { formatVersionLabel } from "@/lib/version-label"
 import * as React from "react"
 import {
   AlertTriangleIcon,
@@ -268,8 +269,8 @@ export function SystemComponentsPanel({
       } else if (runtime.status === "healthy") {
         toast.add({
           title: "配置已保存",
-          description: runtime.version
-            ? `已连接 OpenViking v${runtime.version}`
+          description: formatVersionLabel(runtime.version)
+            ? `已连接 OpenViking ${formatVersionLabel(runtime.version)}`
             : "OpenViking 连接正常",
           type: "success",
         })

@@ -2,9 +2,13 @@ import type { TaskBotAvatar } from "./gateway-api"
 
 export type TemplateSource = "builtin" | "custom"
 export type TemplateSourceFilter = "all" | TemplateSource
-export type TemplateCategory = "engineering" | "product-design" | "content-growth" | "general"
+export type TemplateCategory =
+  | "office"
+  | "engineering"
+  | "product-design"
+  | "content-growth"
+  | "general"
 export type TemplateCategoryFilter = "all" | TemplateCategory
-export type RoleKind = "lead" | "dev" | "ops" | "reviewer" | "specialist"
 export type SanitizationSeverity = "warn" | "block"
 export type TemplateLibraryTab = "blueprints" | "roles"
 
@@ -33,7 +37,9 @@ export interface RoleTemplateSummary {
   name: string
   description: string
   category: TemplateCategory
-  recommendedRole: RoleKind
+  defaultIsLead?: boolean
+  defaultCanWriteFiles?: boolean
+  defaultCapabilities?: string[]
   defaultHandle?: string
   defaultFocus?: string
   avatar: TaskBotAvatar
@@ -58,7 +64,9 @@ export interface OrgBlueprintMemberPreview {
   memberKey: string
   roleTemplateId?: string
   name: string
-  role: RoleKind
+  isLead?: boolean
+  canWriteFiles?: boolean
+  capabilities?: string[]
   handle: string
   focus: string
   avatar: TaskBotAvatar
@@ -145,7 +153,9 @@ export interface ApplyOrgBlueprintInput {
     memberKey: string
     enabled?: boolean
     reuseBotId?: string
-    role?: RoleKind
+    isLead?: boolean
+    canWriteFiles?: boolean
+    capabilities?: string[]
     handle?: string
     modelSelection?: BlueprintModelSelectionInput
   }>
@@ -178,6 +188,8 @@ export interface FromBotOrGroupScanResponse<T> {
 export interface TemplateListQuery {
   source?: TemplateSourceFilter
   category?: TemplateCategoryFilter
+  domain?: "office" | "dev"
+  includeAll?: boolean
   q?: string
 }
 
@@ -189,6 +201,7 @@ export const TEMPLATE_SOURCE_OPTIONS: Array<{ id: TemplateSourceFilter; label: s
 
 export const TEMPLATE_CATEGORY_OPTIONS: Array<{ id: TemplateCategoryFilter; label: string }> = [
   { id: "all", label: "全部分类" },
+  { id: "office", label: "办公职场" },
   { id: "engineering", label: "研发工程" },
   { id: "product-design", label: "产品设计" },
   { id: "content-growth", label: "内容增长" },
@@ -196,6 +209,7 @@ export const TEMPLATE_CATEGORY_OPTIONS: Array<{ id: TemplateCategoryFilter; labe
 ]
 
 export const TEMPLATE_EDIT_CATEGORY_OPTIONS: Array<{ id: TemplateCategory; label: string }> = [
+  { id: "office", label: "办公职场" },
   { id: "engineering", label: "研发工程" },
   { id: "product-design", label: "产品设计" },
   { id: "content-growth", label: "内容增长" },
@@ -204,6 +218,7 @@ export const TEMPLATE_EDIT_CATEGORY_OPTIONS: Array<{ id: TemplateCategory; label
 
 export const TEMPLATE_CATEGORY_FILTER_ITEMS: Record<TemplateCategoryFilter, string> = {
   all: "全部分类",
+  office: "办公职场",
   engineering: "研发工程",
   "product-design": "产品设计",
   "content-growth": "内容增长",
@@ -211,6 +226,7 @@ export const TEMPLATE_CATEGORY_FILTER_ITEMS: Record<TemplateCategoryFilter, stri
 }
 
 export const TEMPLATE_EDIT_CATEGORY_ITEMS: Record<TemplateCategory, string> = {
+  office: "办公职场",
   engineering: "研发工程",
   "product-design": "产品设计",
   "content-growth": "内容增长",
@@ -219,6 +235,8 @@ export const TEMPLATE_EDIT_CATEGORY_ITEMS: Record<TemplateCategory, string> = {
 
 export function getTemplateCategoryLabel(category: TemplateCategory | string | undefined): string {
   switch (category) {
+    case "office":
+      return "办公职场"
     case "engineering":
       return "研发工程"
     case "product-design":
@@ -231,37 +249,24 @@ export function getTemplateCategoryLabel(category: TemplateCategory | string | u
   }
 }
 
-export function getRoleKindLabel(roleKind: RoleKind | string | undefined): string {
-  switch (roleKind) {
-    case "lead":
-      return "负责人"
-    case "dev":
-      return "研发"
-    case "ops":
-      return "运维"
-    case "reviewer":
-      return "评审"
-    case "specialist":
-    default:
-      return "专家"
-  }
+/** 根据正交权限字段返回协作群成员标签（仅负责人或可改文件，其余返回空）。 */
+export function getMemberPrivilegeLabel(opts: {
+  isLead?: boolean
+  canWriteFiles?: boolean
+}): string {
+  if (opts.isLead) return "负责人"
+  if (opts.canWriteFiles) return "可改文件"
+  return ""
 }
 
-/** 根据 UI 视觉标尺返回成员角色徽章语义类名，严禁手写裸色值。 */
-export function getRoleKindBadgeClass(roleKind: RoleKind | string | undefined): string {
-  switch (roleKind) {
-    case "lead":
-      return "border-primary/25 bg-primary/10 text-primary"
-    case "dev":
-      return "border-info-border bg-info-soft text-info-foreground"
-    case "ops":
-      return "border-warning-border bg-warning-soft text-warning-foreground"
-    case "reviewer":
-      return "border-success-border bg-success-soft text-success-foreground"
-    case "specialist":
-    default:
-      return "border-border bg-muted text-muted-foreground"
-  }
+/** 根据 UI 视觉标尺返回成员权限徽章语义类名，严禁手写裸色值。 */
+export function getMemberPrivilegeBadgeClass(opts: {
+  isLead?: boolean
+  canWriteFiles?: boolean
+}): string {
+  if (opts.isLead) return "border-primary/25 bg-primary/10 text-primary"
+  if (opts.canWriteFiles) return "border-success-border bg-success-soft text-success-foreground"
+  return "border-border bg-muted text-muted-foreground"
 }
 
 export function getExecutionModeLabel(mode: string | undefined): string {

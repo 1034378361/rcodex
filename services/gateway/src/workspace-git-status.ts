@@ -101,6 +101,10 @@ export class WorkspaceGitStatusService {
   addAllowedFilesystemRoot(canonicalRoot: string): void {
     if (!this.allowedRoots.includes(canonicalRoot)) this.allowedRoots.push(canonicalRoot);
   }
+  removeAllowedFilesystemRoot(canonicalRoot: string): void {
+    const index = this.allowedRoots.indexOf(canonicalRoot);
+    if (index !== -1) this.allowedRoots.splice(index, 1);
+  }
 
   async invalidate(): Promise<void> {
     await Promise.allSettled([...this.pending.values()]);

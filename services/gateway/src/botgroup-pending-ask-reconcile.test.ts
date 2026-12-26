@@ -6,7 +6,7 @@ import test from "node:test";
 import { extractPendingAskUsersFromMessages } from "./botgroup/botgroup-router.js";
 import { BotGroupService } from "./botgroup/botgroup-service.js";
 import { BotGroupStore, resolvePendingAsksFromTail } from "./botgroup/botgroup-store.js";
-import { BOTGROUP_LEDGER_MAX_TASK_INTENTS, BotGroupTaskLedger } from "./botgroup/botgroup-task-ledger.js";
+import { BotGroupTaskLedger } from "./botgroup/botgroup-task-ledger.js";
 import {
   BotGroupValidationError,
   type BotGroupAskUpdatedPayload,
@@ -349,27 +349,32 @@ test("sendGroupMessage 台账登记失败（409 容量满）时：仍完成待�
     true,
   );
 
-  // 将单波次意图塞满至上限（单波次不可压缩），使后续拍板 addWave 必然触发 409 botgroup_ledger_full
-  await ledger.update(task.identity.taskId, undefined, (rec) => {
-    const baseIntent = rec.intents[0]!;
-    while (rec.intents.length < BOTGROUP_LEDGER_MAX_TASK_INTENTS) {
-      rec.intents.push({
-        ...baseIntent,
-        intentId: `fill-intent-${rec.intents.length}`,
-      });
-    }
-  });
   assert.equal((await ledger.getTask(task.identity.taskId))?.status, "waiting_user");
+
+  // 注入一次台账登记异常（409 botgroup_ledger_full），验证 sendGroupMessage 仍先核销待拍板并清理悬空 pendingAskSeqs
+  const origUpdate = BotGroupTaskLedger.prototype.update;
+  let injected = false;
+  BotGroupTaskLedger.prototype.update = async function (...args) {
+    if (!injected) {
+      injected = true;
+      throw new BotGroupValidationError("任务台账容量已满，请新起一条消息继续", "botgroup_ledger_full", 409);
+    }
+    return origUpdate.apply(this, args);
+  };
 
   const replyPayload = {
     content: "选择方案 1：继续",
     replyToAskSeq: ask.seq,
     replyToAskId: ask.id,
   };
-  await assert.rejects(
-    () => service.sendGroupMessage(group.id, replyPayload),
-    (err: unknown) => err instanceof BotGroupValidationError && err.statusCode === 409 && err.code === "botgroup_ledger_full",
-  );
+  try {
+    await assert.rejects(
+      () => service.sendGroupMessage(group.id, replyPayload),
+      (err: unknown) => err instanceof BotGroupValidationError && err.statusCode === 409 && err.code === "botgroup_ledger_full",
+    );
+  } finally {
+    BotGroupTaskLedger.prototype.update = origUpdate;
+  }
 
   // 1. 系统已记录登记中断提示，但待拍板必须已被原子核销，绝不残留僵尸 pendingAsk
   const indexAfter = await store.getMessageIndex(group.id);

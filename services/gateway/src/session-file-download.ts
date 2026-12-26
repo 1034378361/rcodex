@@ -23,6 +23,8 @@ export function parseSessionDownloadRange(
   return first < size && first <= end ? { start: first, end } : null;
 }
 
+const ACTIVE_CONTENT_EXTENSIONS = /\.(?:html?|xhtml|svgz?|xml)$/i;
+
 export async function streamSessionFileDownload(
   req: IncomingMessage,
   res: ServerResponse,
@@ -33,12 +35,15 @@ export async function streamSessionFileDownload(
   try {
     const stats = await handle.stat();
     const etag = sessionFileETag(stats);
-    const common = {
+    const isActiveContent = ACTIVE_CONTENT_EXTENSIONS.test(file.displayName);
+    const effectiveInlineMimeType = isActiveContent ? undefined : options?.inlineMimeType;
+    const common: Record<string, string> = {
       "Accept-Ranges": "bytes",
       "Cache-Control": "private, no-store",
       "ETag": etag,
       "Last-Modified": stats.mtime.toUTCString(),
       "X-Content-Type-Options": "nosniff",
+      ...(isActiveContent ? { "Content-Security-Policy": "sandbox" } : {}),
     };
     // 使用已打开文件的版本与长度，避免解析后文件被替换而拼接出混合内容。
     if (!stats.isFile() || etag !== file.etag || (req.headers["if-match"] && req.headers["if-match"] !== etag)) {
@@ -62,9 +67,9 @@ export async function streamSessionFileDownload(
     const fallbackName = file.displayName.replaceAll(/[^A-Za-z0-9._-]/g, "_") || "download";
     res.writeHead(range ? 206 : 200, {
       ...common,
-      "Content-Type": options?.inlineMimeType ?? "application/octet-stream",
+      "Content-Type": effectiveInlineMimeType ?? "application/octet-stream",
       "Content-Length": range ? range.end - range.start + 1 : stats.size,
-      "Content-Disposition": `${options?.inlineMimeType ? "inline" : "attachment"}; filename="${fallbackName}"; filename*=UTF-8''${encodeURIComponent(file.displayName)}`,
+      "Content-Disposition": `${effectiveInlineMimeType ? "inline" : "attachment"}; filename="${fallbackName}"; filename*=UTF-8''${encodeURIComponent(file.displayName)}`,
       ...(range ? { "Content-Range": `bytes ${range.start}-${range.end}/${stats.size}` } : {}),
     });
     if (stats.size === 0 || req.method === "HEAD") {

@@ -182,7 +182,7 @@ test("本地文件链接优先保留真实包含数字后缀的文件名", async
   });
 });
 
-test("本地文件链接拒绝外部协议、工作区外路径、路径上探、目录和不存在文件", async () => {
+test("本地文件链接拒绝外部协议、未授权外部路径、路径上探和不存在文件，并支持目录安全解析", async () => {
   await withWorkspace(async (workspacePath) => {
     await fs.mkdir(path.join(workspacePath, "folder"));
     const outsidePath = path.join(path.dirname(workspacePath), "outside.txt");
@@ -190,9 +190,7 @@ test("本地文件链接拒绝外部协议、工作区外路径、路径上探�
     try {
       const cases = [
         ["https://example.com/file.ts", /session_file_link_external/],
-        [outsidePath, /session_file_path_escape/],
         ["../outside.txt", /invalid_document_path/],
-        ["folder", /session_file_not_found/],
         ["missing.ts", /session_file_not_found/],
       ] as const;
       for (const [href, error] of cases) {
@@ -202,6 +200,36 @@ test("本地文件链接拒绝外部协议、工作区外路径、路径上探�
           allowedFilesystemRoots: [workspacePath],
         }), error);
       }
+
+      // 工作区外未授权普通路径返回精确错误码 session_external_root_not_allowed + suggestedRoot
+      await assert.rejects(
+        () => resolveSessionFileLink({
+          session: session(workspacePath),
+          href: outsidePath,
+          allowedFilesystemRoots: [workspacePath],
+        }),
+        (err: unknown) =>
+          err instanceof Error
+          && (err as { code?: string }).code === "session_external_root_not_allowed"
+          && Boolean((err as { details?: { suggestedRoot?: string } }).details?.suggestedRoot),
+      );
+
+      // 工作区内真实目录解析返回 entryType: "directory"，而 readSessionTextFile 对目录返回 session_file_is_directory
+      const dirResolved = await resolveSessionFileLink({
+        session: session(workspacePath),
+        href: "folder",
+        allowedFilesystemRoots: [workspacePath],
+      });
+      assert.equal(dirResolved.entryType, "directory");
+      assert.equal(dirResolved.relativePath, "folder");
+      await assert.rejects(
+        () => readSessionTextFile({
+          session: session(workspacePath),
+          relativePath: "folder",
+          allowedFilesystemRoots: [workspacePath],
+        }),
+        (err: unknown) => (err as { code?: string }).code === "session_file_is_directory",
+      );
     } finally {
       await fs.rm(outsidePath, { force: true });
     }

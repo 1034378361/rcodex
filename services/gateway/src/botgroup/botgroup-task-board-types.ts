@@ -1,5 +1,4 @@
 import type { TaskBotAvatarConfig } from "../taskbot-types.js";
-import type { BotGroupRole } from "./botgroup-types.js";
 
 export const BOARD_MAX_TASKS_PER_GROUP = 300;
 export const BOARD_RETENTION_DAYS = 30;
@@ -153,7 +152,7 @@ export interface BotGroupTaskBoardBadgeResponse {
 export interface BoardMemberProfile {
   botId: string;
   name: string;
-  role: BotGroupRole;
+  isLead: boolean;
   handle: string;
   avatar?: TaskBotAvatarConfig;
 }

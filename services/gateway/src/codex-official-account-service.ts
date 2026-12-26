@@ -10,7 +10,7 @@ import {
 import type { GatewayCodexRateLimit } from "./codex-account-service.js";
 
 const DEFAULT_ACCOUNT_ID = "default";
-const MAX_ACCOUNT_SLOTS = 12;
+const MAX_ACCOUNT_SLOTS = 64;
 const MAX_ACCOUNT_LABEL_LENGTH = 64;
 const LOGIN_SESSION_TTL_MS = 10 * 60_000;
 const ACCOUNT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -113,7 +113,7 @@ export interface CodexOfficialAccountServiceOptions {
  * 单官方 Codex 多账号槽位管理器：
  * - `default` 槽位直接继承 `codex-providers/<officialId>`，零迁移兼容老版本；
  * - 新增账号槽位隔离在 `codex-providers/<officialId>__<accountId>` 各自独立 `CODEX_HOME`；
- * - 元数据落盘于 `codex-official-accounts.json`（0600 原子写），最多支持 12 个槽位。
+ * - 元数据落盘于 `codex-official-accounts.json`（0600 原子写），最多支持 64 个槽位。
  */
 export class CodexOfficialAccountService {
   private accounts: CodexOfficialAccountSlotMeta[] = [];

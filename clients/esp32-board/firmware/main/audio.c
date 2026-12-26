@@ -25,20 +25,20 @@ static SemaphoreHandle_t s_mutex = NULL;
 static bool s_enabled = true;
 static bool s_touch_enabled = true;
 static bool s_alert_enabled = true;
+static bool s_user_muted = false;
+static bool s_standby_silenced = false;
 static uint8_t s_volume = 60;
 
-/* 将音频事件映射为“触摸反馈”或“提醒音”两类，方便分别开关。 */
-static bool audio_event_allowed(audio_event_t event)
+/* 将音频事件映射为“触摸反馈”或“提醒音”两类，方便分别开关；须在持 s_mutex 时调用。 */
+static bool audio_event_allowed_locked(audio_event_t event)
 {
-    if (!s_enabled) {
+    if (!s_enabled || s_user_muted || s_standby_silenced) {
         return false;
     }
 
     switch (event) {
     case AUDIO_CONFIRM:
     case AUDIO_CANCEL:
-        /* “确认/取消”属于授权结果反馈，不应随着普通触摸音一起被关掉。
-         * 只要提醒铃声开启，就仍然应该有明确反馈；若两者都开，也同样允许播放。 */
         return s_alert_enabled || s_touch_enabled;
 
     case AUDIO_NEW_ACTION:
@@ -89,7 +89,9 @@ static void apply_volume_locked(void)
         ESP_LOGW(TAG, "设置 codec 音量失败: rc=%d volume=%u", rc, s_volume);
     }
 
-    rc = esp_codec_dev_set_out_mute(s_speaker, !s_enabled || (!s_touch_enabled && !s_alert_enabled));
+    bool hw_muted = !s_enabled || s_user_muted || s_standby_silenced ||
+                    (!s_touch_enabled && !s_alert_enabled);
+    rc = esp_codec_dev_set_out_mute(s_speaker, hw_muted);
     if (rc != 0) {
         ESP_LOGW(TAG, "设置 codec 静音状态失败: rc=%d", rc);
     }
@@ -161,10 +163,16 @@ esp_err_t audio_init(void)
 
 void audio_play(audio_event_t event)
 {
-    static int16_t buf[SAMPLE_RATE * AUDIO_CHANNELS]; /* 最多缓存 1 秒立体声音频。 */
+    static int16_t buf[SAMPLE_RATE * AUDIO_CHANNELS]; /* 最多缓存 1 秒立体声音频，全程在 s_mutex 内访问。 */
     int total_frames = 0;
 
-    if (!audio_event_allowed(event) || !s_mutex) {
+    if (!s_mutex || xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
+        return;
+    }
+
+    /* 锁内二次校验双静音标志，根治在飞 poll_once() 待机响铃与并发 PCM 缓冲竞态。 */
+    if (!audio_event_allowed_locked(event)) {
+        xSemaphoreGive(s_mutex);
         return;
     }
 
@@ -207,14 +215,9 @@ void audio_play(audio_event_t event)
         break;
     }
 
-    if (total_frames <= 0) {
-        return;
+    if (total_frames > 0) {
+        play_buffer_locked(buf, total_frames);
     }
-
-    if (xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
-        return;
-    }
-    play_buffer_locked(buf, total_frames);
     xSemaphoreGive(s_mutex);
 }
 
@@ -257,6 +260,40 @@ void audio_set_alert_enabled(bool enabled)
     s_alert_enabled = enabled;
     apply_volume_locked();
     xSemaphoreGive(s_mutex);
+}
+
+void audio_set_user_muted(bool muted)
+{
+    if (!s_mutex || xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
+        s_user_muted = muted;
+        return;
+    }
+
+    s_user_muted = muted;
+    apply_volume_locked();
+    xSemaphoreGive(s_mutex);
+}
+
+bool audio_is_user_muted(void)
+{
+    return s_user_muted;
+}
+
+void audio_set_standby_silenced(bool silenced)
+{
+    if (!s_mutex || xSemaphoreTake(s_mutex, portMAX_DELAY) != pdTRUE) {
+        s_standby_silenced = silenced;
+        return;
+    }
+
+    s_standby_silenced = silenced;
+    apply_volume_locked();
+    xSemaphoreGive(s_mutex);
+}
+
+bool audio_is_standby_silenced(void)
+{
+    return s_standby_silenced;
 }
 
 void audio_set_volume(uint8_t volume)

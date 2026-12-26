@@ -261,3 +261,52 @@ test('host-bridge --probe 返回完整能力字段且 --vnc 强制限制仅连�
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('RemoteVmRuntime 仅在远端探测支持 persistentProfile 时放行合法持久化空间并拒绝非法 ID', async () => {
+  const agentOpts = { host: 'localhost', port: 22, user: 'browser', identityFile: '', knownHostsFile: '' };
+
+  // 1. 远端支持 persistentProfile 时正常创建
+  const supported = new RemoteVmRuntime({
+    provider: new FixedRemoteVmLeaseProvider('rcodex-chrome', async () => ({
+      available: true,
+      vnc: true,
+      persistentProfile: true,
+    })),
+    agent: agentOpts,
+  });
+  const vm = await supported.create({ ownerId: 'user-one', persistentBrowserSpaceId: 'bot-analyst-1' });
+  assert.equal(vm.id, 'rcodex-chrome');
+  assert.equal(vm.persistent, true);
+  await supported.destroy(vm.id);
+
+  // 2. 非法空间 ID（含非 bot- 前缀、过短、路径穿越与超长）抛 COMPUTER_USE_NOT_FOUND
+  for (const invalidSpaceId of ['../escape', 'space-one', 'bot-a', '-bad', `bot-${'x'.repeat(110)}`]) {
+    await assert.rejects(
+      () => supported.create({ ownerId: 'user-one', persistentBrowserSpaceId: invalidSpaceId }),
+      { code: 'COMPUTER_USE_NOT_FOUND' },
+      `create 应拒绝非法空间 ID: ${invalidSpaceId}`,
+    );
+  }
+  const vm2 = await supported.create({ ownerId: 'user-one' });
+  assert.throws(
+    () => supported.agent(vm2.id, 'session-invalid', undefined, { persistentBrowserSpaceId: 'space-one' }),
+    { code: 'COMPUTER_USE_NOT_FOUND' },
+  );
+  await supported.destroy(vm2.id);
+  await supported.shutdown();
+
+  // 3. 远端不支持 persistentProfile 时拒绝持久化空间，不静默降级
+  const unsupported = new RemoteVmRuntime({
+    provider: new FixedRemoteVmLeaseProvider('rcodex-chrome', async () => ({
+      available: true,
+      vnc: true,
+      persistentProfile: false,
+    })),
+    agent: agentOpts,
+  });
+  await assert.rejects(
+    () => unsupported.create({ ownerId: 'user-one', persistentBrowserSpaceId: 'bot-analyst-1' }),
+    { code: 'COMPUTER_USE_UNAVAILABLE' },
+  );
+  await unsupported.shutdown();
+});

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -240,12 +242,132 @@ void main() {
 
     expect(find.text('会话快速切换'), findsOneWidget);
     expect(find.text('显示在其他应用上层'), findsOneWidget);
+    expect(find.text('提醒方式'), findsNothing);
+    expect(find.text('隐藏消息详情'), findsNothing);
     await tester.scrollUntilVisible(
       find.text('关键状态提示音'),
       250,
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('锁屏隐藏详情'), findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('Android 悬浮提醒开启后展开 4 项配置与双分组 7 角色单活预览并可切换', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    var displayMode = 'popup';
+    var hideDetails = false;
+    var character = 'classic';
+    final slowDeer = Completer<Map<String, Object>>();
+    var overlaySize = 'standard';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(sessionOverlayChannel, (call) async {
+          if (call.method == 'loadCharacterPreview') {
+            return null;
+          }
+          if (call.method == 'setDisplayMode') {
+            displayMode = (call.arguments as Map)['displayMode'] as String;
+          } else if (call.method == 'setHideDetails') {
+            hideDetails = (call.arguments as Map)['hideDetails'] as bool;
+          } else if (call.method == 'setCharacter') {
+            final requested = (call.arguments as Map)['character'] as String;
+            if (requested == 'deer') return slowDeer.future;
+            if (requested == 'cow-maid') {
+              return {'assetIssue': 'PLUGIN', 'assetResult': 'PLUGIN', 'character': character};
+            }
+            character = requested;
+          } else if (call.method == 'setOverlaySize') {
+            overlaySize = (call.arguments as Map)['overlaySize'] as String;
+          }
+          return {
+            'supported': true,
+            'permissionGranted': true,
+            'enabled': true,
+            'running': true,
+            'message': '已开启',
+            'displayMode': displayMode,
+            'hideDetails': hideDetails,
+            'character': character,
+            'overlaySize': overlaySize,
+          };
+        });
+
+    await tester.pumpWidget(
+      const MaterialApp(home: ExperiencePreferencesScreen(notifications: true)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('显示在其他应用上层'), findsOneWidget);
+    expect(find.text('提醒方式'), findsOneWidget);
+    expect(find.text('仅新消息弹出'), findsOneWidget);
+    expect(find.text('贴边常驻'), findsOneWidget);
+    expect(find.text('悬浮窗大小'), findsOneWidget);
+    expect(find.text('小'), findsOneWidget);
+    expect(find.text('标准'), findsOneWidget);
+    expect(find.text('大'), findsOneWidget);
+    expect(find.text('桌宠角色'), findsOneWidget);
+    expect(find.text('Q版'), findsOneWidget);
+    expect(find.text('立绘'), findsOneWidget);
+    expect(find.text('隐藏消息详情'), findsOneWidget);
+
+    // 单活解码校验：仅 classic 为 anim，其余 6 卡全为 static
+    expect(
+      find.byKey(const ValueKey('overlay-char-preview-classic-anim')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('overlay-char-preview-fox-static')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('overlay-display-mode-docked')));
+    await tester.pumpAndSettle();
+    expect(displayMode, 'docked');
+
+    await tester.tap(find.byKey(const ValueKey('overlay-size-large')));
+    await tester.pumpAndSettle();
+    expect(overlaySize, 'large');
+    await tester.tap(find.byKey(const ValueKey('overlay-size-small')));
+    await tester.pumpAndSettle();
+    expect(overlaySize, 'small');
+
+    final foxCard = find.byKey(const ValueKey('overlay-character-fox'));
+    await tester.ensureVisible(foxCard);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('overlay-character-deer')));
+    await tester.pump();
+    expect(character, 'classic');
+    await tester.tap(foxCard);
+    await tester.pump();
+    slowDeer.complete({'character': 'deer'});
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('overlay-character-cow-maid')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Gateway 插件管理'), findsOneWidget);
+    expect(character, 'fox');
+    await tester.tap(foxCard);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Gateway 插件管理'), findsNothing);
+    expect(character, 'fox');
+    expect(
+      find.byKey(const ValueKey('overlay-char-preview-fox-anim')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('overlay-char-preview-classic-static')),
+      findsOneWidget,
+    );
+
+    final hideRow = find.byKey(
+      const ValueKey('settings-overlay-hide-details-switch'),
+    );
+    await tester.ensureVisible(hideRow);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: hideRow, matching: find.byType(Switch)));
+    await tester.pumpAndSettle();
+    expect(hideDetails, isTrue);
     debugDefaultTargetPlatformOverride = null;
   });
 
@@ -458,5 +580,72 @@ void main() {
       AppIconPreset.vermilionLight,
       syncNative: false,
     );
+  });
+
+  testWidgets('320dp 窄屏与 1.3x 字号下悬浮窗大小分段控件零溢出、热区 >= 44dp 且失败回滚', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    SharedPreferences.setMockInitialValues({});
+    var overlaySize = 'standard';
+    var failNext = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(sessionOverlayChannel, (call) async {
+          if (call.method == 'loadCharacterPreview') return null;
+          if (call.method == 'setOverlaySize') {
+            if (failNext) {
+              throw PlatformException(code: 'write_failed', message: 'boom');
+            }
+            overlaySize = (call.arguments as Map)['overlaySize'] as String;
+          }
+          return {
+            'supported': true,
+            'permissionGranted': true,
+            'enabled': true,
+            'running': true,
+            'message': '已开启',
+            'displayMode': 'docked',
+            'hideDetails': false,
+            'character': 'classic',
+            'overlaySize': overlaySize,
+          };
+        });
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(320, 720),
+          textScaler: TextScaler.linear(1.3),
+        ),
+        child: const MaterialApp(
+          home: ExperiencePreferencesScreen(notifications: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final standardFinder = find.byKey(const ValueKey('overlay-size-standard'));
+    expect(standardFinder, findsOneWidget);
+    // 单段视觉高 >= 38dp，加外槽上下各 3dp 合计 >= 44dp 触控热区
+    final segmentHeight = tester.getSize(standardFinder).height;
+    expect(segmentHeight, greaterThanOrEqualTo(38));
+    expect(segmentHeight + 6, greaterThanOrEqualTo(44));
+
+    // 模拟写入失败，验证乐观态正确回滚并弹出错误提示
+    failNext = true;
+    await tester.tap(find.byKey(const ValueKey('overlay-size-large')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(overlaySize, 'standard');
+    expect(find.text('保存失败，请重试。'), findsOneWidget);
+    AppToast.dismiss();
+    await tester.pump();
+    debugDefaultTargetPlatformOverride = null;
   });
 }

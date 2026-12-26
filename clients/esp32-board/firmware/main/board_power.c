@@ -1,18 +1,21 @@
 /**
  * rCodex 看板屏幕电源管理
  *
- * 复用旧固件已验证过的背光策略：空闲降亮、到时熄屏、第一次触摸只唤醒。
- * BSP 没有按键能力定义，因此这里用 BOOT(GPIO0) 做一个轻量轮询按键。
+ * 零漏光软待机：音频硬件静音 + 全屏防穿透待机幕布 + 背光归零 + 暂停轮询/重绘 + C6 WiFi 轻休眠。
+ * 待机状态仅存 RAM，断电重插始终正常开机；配网/绑定页面（pinned）受守卫保护不自动息屏。
  */
 
 #include "board_power.h"
 #include "board_gateway_client.h"
+#include "board_ui.h"
 #include "audio.h"
+#include "wifi_comm.h"
 #include "bsp/esp32_p4_wifi6_touch_lcd_4b.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include <stddef.h>
 
@@ -26,7 +29,8 @@ static const char *TAG = "board_power";
 #define BOARD_BUTTON_MIN_PRESS_MS 50
 #define BOARD_BUTTON_MAX_PRESS_MS 1200
 
-static board_power_level_t s_level = BOARD_POWER_ACTIVE;
+static SemaphoreHandle_t s_lock = NULL;
+static volatile board_power_level_t s_level = BOARD_POWER_ACTIVE;
 static uint8_t s_brightness = 80;
 static uint32_t s_screen_off_sec = 300;
 static int64_t s_last_activity_us = 0;
@@ -48,23 +52,49 @@ static void apply_backlight(uint8_t pct)
     }
 }
 
-static void apply_level(board_power_level_t level, bool force)
+static bool lock_take(void)
 {
-    if (!force && s_level == level) {
+    return !s_lock || xSemaphoreTake(s_lock, portMAX_DELAY) == pdTRUE;
+}
+
+static void lock_give(void)
+{
+    if (s_lock) {
+        xSemaphoreGive(s_lock);
+    }
+}
+
+static void apply_level_locked(board_power_level_t level, bool force)
+{
+    board_power_level_t prev = s_level;
+    if (!force && prev == level) {
         return;
     }
 
-    if (level == BOARD_POWER_SCREEN_OFF) {
+    bool entering_off = (prev != BOARD_POWER_SCREEN_OFF && level == BOARD_POWER_SCREEN_OFF) ||
+                        (force && level == BOARD_POWER_SCREEN_OFF);
+    bool waking = prev == BOARD_POWER_SCREEN_OFF && level != BOARD_POWER_SCREEN_OFF;
+
+    if (entering_off) {
+        audio_set_standby_silenced(true);
+        board_ui_on_standby_changed(true);
         apply_backlight(0);
+        wifi_comm_set_low_power(true);
     } else if (level == BOARD_POWER_DIM) {
         apply_backlight(dim_brightness_pct(s_brightness));
     } else {
         apply_backlight(s_brightness);
     }
-    bool waking = s_level == BOARD_POWER_SCREEN_OFF && level != BOARD_POWER_SCREEN_OFF;
+
     s_level = level;
-    // 物理按键与触控共用唤醒路径，打断息屏等待。
-    if (waking) board_gateway_client_request_refresh();
+
+    if (waking) {
+        audio_set_standby_silenced(false);
+        wifi_comm_set_low_power(false);
+        board_ui_on_standby_changed(false);
+        /* 物理按键与触控共用唤醒路径，立即触发一次 Gateway 刷新。 */
+        board_gateway_client_request_refresh();
+    }
 }
 
 static void power_poll_cb(void *arg)
@@ -73,7 +103,14 @@ static void power_poll_cb(void *arg)
     uint32_t idle_sec = 0;
 
     (void)arg;
+    if (board_ui_is_pinned()) {
+        return;
+    }
+    if (!lock_take()) {
+        return;
+    }
     if (s_forced_off || s_screen_off_sec == 0) {
+        lock_give();
         return;
     }
     if (s_last_activity_us > 0 && now_us > s_last_activity_us) {
@@ -81,12 +118,13 @@ static void power_poll_cb(void *arg)
     }
 
     if (idle_sec >= s_screen_off_sec) {
-        apply_level(BOARD_POWER_SCREEN_OFF, false);
+        apply_level_locked(BOARD_POWER_SCREEN_OFF, false);
     } else if (idle_sec >= BOARD_POWER_DIM_SEC) {
-        apply_level(BOARD_POWER_DIM, false);
+        apply_level_locked(BOARD_POWER_DIM, false);
     } else {
-        apply_level(BOARD_POWER_ACTIVE, false);
+        apply_level_locked(BOARD_POWER_ACTIVE, false);
     }
+    lock_give();
 }
 
 static void button_task(void *arg)
@@ -128,8 +166,19 @@ esp_err_t board_power_init(void)
         .intr_type = GPIO_INTR_DISABLE,
     };
 
-    s_last_activity_us = esp_timer_get_time();
-    apply_level(BOARD_POWER_ACTIVE, true);
+    if (!s_lock) {
+        s_lock = xSemaphoreCreateMutex();
+        if (!s_lock) {
+            return ESP_ERR_NO_MEM;
+        }
+    }
+
+    if (lock_take()) {
+        s_forced_off = false;
+        s_last_activity_us = esp_timer_get_time();
+        apply_level_locked(BOARD_POWER_ACTIVE, true);
+        lock_give();
+    }
 
     if (!s_poll_timer) {
         ESP_ERROR_CHECK(esp_timer_create(&timer_args, &s_poll_timer));
@@ -153,32 +202,67 @@ esp_err_t board_power_init(void)
 
 void board_power_activity(void)
 {
+    if (!lock_take()) {
+        return;
+    }
     s_forced_off = false;
     s_last_activity_us = esp_timer_get_time();
-    apply_level(BOARD_POWER_ACTIVE, false);
+    apply_level_locked(BOARD_POWER_ACTIVE, false);
+    lock_give();
+}
+
+void board_power_enter_standby(void)
+{
+    if (board_ui_is_pinned()) {
+        return;
+    }
+    if (!lock_take()) {
+        return;
+    }
+    s_forced_off = true;
+    apply_level_locked(BOARD_POWER_SCREEN_OFF, true);
+    lock_give();
+    ESP_LOGI(TAG, "进入待机模式");
+}
+
+void board_power_wake(void)
+{
+    board_power_activity();
+}
+
+bool board_power_is_standby(void)
+{
+    return s_level == BOARD_POWER_SCREEN_OFF;
 }
 
 bool board_power_consume_wake(void)
 {
-    bool was_off = s_forced_off || s_level != BOARD_POWER_ACTIVE;
-    board_power_activity();
+    bool was_off = false;
+    if (!lock_take()) {
+        return false;
+    }
+    was_off = s_forced_off || s_level != BOARD_POWER_ACTIVE;
+    s_forced_off = false;
+    s_last_activity_us = esp_timer_get_time();
+    apply_level_locked(BOARD_POWER_ACTIVE, false);
+    lock_give();
     return was_off;
 }
 
 void board_power_toggle_screen(void)
 {
-    if (s_forced_off || s_level == BOARD_POWER_SCREEN_OFF) {
-        s_forced_off = false;
-        board_power_activity();
+    if (board_power_is_standby()) {
+        board_power_wake();
         audio_play(AUDIO_CONNECTED);
         ESP_LOGI(TAG, "物理按键唤醒屏幕");
         return;
     }
 
-    audio_play(AUDIO_CANCEL);
-    s_forced_off = true;
-    apply_level(BOARD_POWER_SCREEN_OFF, true);
-    ESP_LOGI(TAG, "物理按键关闭屏幕");
+    if (board_ui_is_pinned()) {
+        return;
+    }
+    board_power_enter_standby();
+    ESP_LOGI(TAG, "物理按键进入待机");
 }
 
 void board_power_set_brightness(uint8_t pct)
@@ -190,20 +274,28 @@ void board_power_set_brightness(uint8_t pct)
         pct = 10;
     }
 
+    if (!lock_take()) {
+        return;
+    }
     s_brightness = pct;
     if (!s_forced_off && s_level != BOARD_POWER_SCREEN_OFF) {
-        apply_level(s_level, true);
+        apply_level_locked(s_level, true);
     }
+    lock_give();
     ESP_LOGI(TAG, "屏幕亮度=%u%%", s_brightness);
 }
 
 void board_power_set_screen_off_sec(uint32_t sec)
 {
+    if (!lock_take()) {
+        return;
+    }
     s_screen_off_sec = sec;
     s_last_activity_us = esp_timer_get_time();
     if (sec == 0 && !s_forced_off) {
-        apply_level(BOARD_POWER_ACTIVE, true);
+        apply_level_locked(BOARD_POWER_ACTIVE, true);
     }
+    lock_give();
     ESP_LOGI(TAG, "自动息屏=%lus", (unsigned long)s_screen_off_sec);
 }
 

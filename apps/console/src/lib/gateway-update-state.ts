@@ -24,6 +24,10 @@ export interface GatewayUpdateStoreSnapshot {
   loading: boolean
   loaded: boolean
   checkError: string
+  /** 乐观锁定的进行中阶段，防止点击更新后在短轮询与重启间隙闪烁回退为可点击态。 */
+  optimisticPhase: "installing" | "restarting" | null
+  /** 进入重启升级乐观锁时的基线版本号，用于区分重启前旧进程回包与新版本就绪。 */
+  optimisticBaselineVersion: string
 }
 
 export interface GatewayUpdatePresentation {
@@ -56,6 +60,8 @@ const INITIAL_SNAPSHOT: GatewayUpdateStoreSnapshot = {
   loading: false,
   loaded: false,
   checkError: "",
+  optimisticPhase: null,
+  optimisticBaselineVersion: "",
 }
 
 let snapshot: GatewayUpdateStoreSnapshot = { ...INITIAL_SNAPSHOT }
@@ -158,8 +164,16 @@ function resolveVersionRelation(
   return "unknown"
 }
 
-export function shouldPollGatewayUpdate(status?: GatewayUpdateStatus | null): boolean {
-  return status?.phase === "installing" || status?.phase === "restarting"
+export function shouldPollGatewayUpdate(
+  status?: GatewayUpdateStatus | null,
+  optimisticPhase?: "installing" | "restarting" | null
+): boolean {
+  return (
+    status?.phase === "installing" ||
+    status?.phase === "restarting" ||
+    optimisticPhase === "installing" ||
+    optimisticPhase === "restarting"
+  )
 }
 
 export function deriveGatewayUpdatePresentation(input: {
@@ -167,11 +181,23 @@ export function deriveGatewayUpdatePresentation(input: {
   runtimeStatus?: GatewayUpdateStatus | null
   fallbackVersion?: string | null
   checkError?: string | null
+  optimisticPhase?: "installing" | "restarting" | null
 }): GatewayUpdatePresentation {
   const manifestUpdate: DiagnosticsGatewayUpdate | null = input.diagnostics?.gatewayUpdate ?? null
   const runtimeStatus = input.runtimeStatus ?? null
-  const phase = cleanText(runtimeStatus?.phase) || "idle"
-  const stage = cleanText(runtimeStatus?.stage) || phase
+  const rawPhase = cleanText(runtimeStatus?.phase) || "idle"
+  const optimisticPhase = input.optimisticPhase ?? null
+  // 乐观锁定期间，在收到明确终态（ready/failed 或重启后恢复 idle）前稳定停留在进行中阶段，杜绝按钮回退闪烁。
+  const phase =
+    optimisticPhase === "installing" && rawPhase === "idle"
+      ? "installing"
+      : optimisticPhase === "restarting" && (rawPhase === "ready" || rawPhase === "installing")
+        ? "restarting"
+        : rawPhase
+  const stage =
+    phase !== rawPhase
+      ? phase
+      : cleanText(runtimeStatus?.stage) || phase
   const currentVersion =
     cleanText(runtimeStatus?.currentVersion) ||
     cleanText(input.diagnostics?.gatewayVersion) ||
@@ -449,8 +475,52 @@ export function useGatewayUpdateState(): GatewayUpdateStoreSnapshot {
   )
 }
 
+function resolveNextOptimisticPhase(
+  currentOptimistic: "installing" | "restarting" | null,
+  nextStatus: GatewayUpdateStatus | null
+): "installing" | "restarting" | null {
+  if (!currentOptimistic) return null
+  if (!nextStatus) return currentOptimistic
+  const phase = cleanText(nextStatus.phase) || "idle"
+  if (phase === "failed") return null
+  if (currentOptimistic === "installing") {
+    if (phase === "ready" || phase === "restarting") return null
+    return currentOptimistic
+  }
+  if (currentOptimistic === "restarting") {
+    if (phase === "idle") return null
+    return currentOptimistic
+  }
+  return null
+}
+
+export function beginOptimisticGatewayUpdate(phase: "installing" | "restarting"): void {
+  const baselineVersion =
+    cleanText(snapshot.runtimeStatus?.currentVersion) ||
+    cleanText(snapshot.diagnostics?.gatewayVersion)
+  setSnapshot({
+    optimisticPhase: phase,
+    optimisticBaselineVersion: baselineVersion,
+    checkError: "",
+  })
+}
+
+export function clearOptimisticGatewayUpdate(): void {
+  if (snapshot.optimisticPhase === null && !snapshot.optimisticBaselineVersion) return
+  setSnapshot({
+    optimisticPhase: null,
+    optimisticBaselineVersion: "",
+  })
+}
+
 export function applyRuntimeUpdateStatus(status: GatewayUpdateStatus | null): void {
-  setSnapshot({ runtimeStatus: status, loaded: true })
+  const nextOptimistic = resolveNextOptimisticPhase(snapshot.optimisticPhase, status)
+  setSnapshot({
+    runtimeStatus: status,
+    loaded: true,
+    optimisticPhase: nextOptimistic,
+    ...(nextOptimistic === null ? { optimisticBaselineVersion: "" } : {}),
+  })
 }
 
 export function resetGatewayUpdateState(): void {
@@ -470,9 +540,10 @@ export async function refreshGatewayUpdateState(options?: {
 
   lastRefreshedAt = Date.now()
   const epoch = activeEpoch
+  // 静默刷新在已加载状态下绝不翻动 loading 标志，避免短轮询或后台补检触发按钮与骨架闪烁。
   if (!options?.silent) {
     setSnapshot({ loading: true, checkError: "" })
-  } else {
+  } else if (!snapshot.loaded) {
     setSnapshot({ loading: true })
   }
 
@@ -501,12 +572,18 @@ export async function refreshGatewayUpdateState(options?: {
       checkError = updateMessage(nextDiagnostics.gatewayUpdate.errorMessage)
     }
 
+    const nextOptimistic = resolveNextOptimisticPhase(
+      snapshot.optimisticPhase,
+      nextRuntimeStatus
+    )
     setSnapshot({
       diagnostics: nextDiagnostics,
       runtimeStatus: nextRuntimeStatus,
       loading: false,
       loaded: true,
       checkError,
+      optimisticPhase: nextOptimistic,
+      ...(nextOptimistic === null ? { optimisticBaselineVersion: "" } : {}),
     })
     return snapshot
   })().finally(() => {

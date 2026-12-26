@@ -111,7 +111,8 @@ const memoryFilesEnglish = <String, String>{
   '从文件选择': 'Choose from Files',
   '选择文件': 'Choose Files',
   '还可添加 N 个': 'Up to N more',
-  '最多附带 5 个附件，已保留前 N 个': 'Limit 5. Kept the first N.',
+  '最多附带 20 个附件，已保留前 N 个': 'Limit 20. Kept the first N.',
+  '单轮附件总大小不能超过 100 MB': 'Total attachment size cannot exceed 100 MB per turn',
   '相机暂不可用': 'Camera unavailable',
   '请先完成当前选择': 'Finish the current selection first',
   '无法打开选择器': 'Cannot open picker',
@@ -430,9 +431,9 @@ const memoryFilesEnglish = <String, String>{
   '系统路径': 'System PATH',
   '工作区文件': 'Workspace Files',
   '记忆中心': 'Memory Center',
-  '单条消息最多附带 5 个附件': 'Up to 5 attachments per message',
-  '单条消息最多上传 5 个附件，超出的文件已忽略。':
-      'Up to 5 attachments per message; extra files were ignored.',
+  '单条消息最多附带 20 个附件': 'Up to 20 attachments per message',
+  '单条消息最多上传 20 个附件，超出的文件已忽略。':
+      'Up to 20 attachments per message; extra files were ignored.',
   '正在上传附件并发送…': 'Uploading attachments and sending…',
   '已送达，暂未收到实时状态 · 点此刷新': 'Delivered; no live status yet · Tap to refresh',
   '删除记忆条目': 'Delete Memory Entry',

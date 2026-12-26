@@ -114,3 +114,5 @@ void board_ui_show_status(board_ui_state_t state,
                           const char *title,
                           const char *subtitle,
                           int energy_percent);
+bool board_ui_is_pinned(void);
+void board_ui_on_standby_changed(bool standby);

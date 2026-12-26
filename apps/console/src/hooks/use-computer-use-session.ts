@@ -2,6 +2,7 @@ import * as React from "react"
 import {
   computerUseApi,
   computerUseErrorMessage,
+  isComputerUseNotFoundError,
   type ComputerUseApi,
 } from "../lib/computer-use-api.ts"
 import {
@@ -27,6 +28,7 @@ export type ComputerUseStreamFactory = (
 export function useComputerUseSession({
   sessionId,
   active = true,
+  framesEnabled = true,
   onFrame,
   onSessionChange,
   api = computerUseApi,
@@ -34,8 +36,12 @@ export function useComputerUseSession({
 }: {
   sessionId: string
   active?: boolean
+  framesEnabled?: boolean
   onFrame(frame: ComputerUseScreenFrame | null): void
-  onSessionChange?(session: ComputerUseSession | null): void
+  onSessionChange?(
+    session: ComputerUseSession | null,
+    staleSessionId?: string
+  ): void
   api?: ComputerUseApi
   streamFactory?: ComputerUseStreamFactory
 }) {
@@ -55,9 +61,12 @@ export function useComputerUseSession({
   const errorRef = React.useRef("")
   const lifecycle = React.useRef<AbortController | null>(null)
   const activeRef = React.useRef(active)
+  const framesEnabledRef = React.useRef(framesEnabled)
+  const prevFramesEnabledRef = React.useRef(framesEnabled)
   const onSessionChangeRef = React.useRef(onSessionChange)
   React.useLayoutEffect(() => {
     activeRef.current = active
+    framesEnabledRef.current = framesEnabled
     onSessionChangeRef.current = onSessionChange
   })
   const streamEpoch = React.useRef(0)
@@ -165,6 +174,7 @@ export function useComputerUseSession({
         try {
           const stream = streamFactory({
             sessionId,
+            framesEnabled: framesEnabledRef.current,
             onFrame: (frame) => {
               if (active()) onFrame(frame)
             },
@@ -256,6 +266,15 @@ export function useComputerUseSession({
       })
       .catch((cause) => {
         if (!controller.signal.aborted) {
+          if (isComputerUseNotFoundError(cause)) {
+            // 网关重启或容器销毁后旧任务已回收，通知外层清理失效 sessionId，回到可重新打开浏览器的初始态。
+            sessionRef.current = null
+            setSession(null)
+            setConnection("disconnected")
+            connectionRef.current = "disconnected"
+            onSessionChangeRef.current?.(null, sessionId)
+            return
+          }
           const message = computerUseErrorMessage(cause)
           errorRef.current = message
           setError(message)
@@ -276,6 +295,25 @@ export function useComputerUseSession({
       busy.current = false
     }
   }, [sessionId, api, streamFactory, attempt, onFrame, forgetLease])
+
+  // VNC 与 JPEG 画面模式切换（如 VNC 降级至 JPEG）时，按新 framesEnabled 标记重连伴随 /stream。
+  React.useEffect(() => {
+    if (prevFramesEnabledRef.current === framesEnabled) return
+    prevFramesEnabledRef.current = framesEnabled
+    const controller = lifecycle.current
+    const current = sessionRef.current
+    if (
+      !controller ||
+      controller.signal.aborted ||
+      !current ||
+      isTerminalComputerUseStatus(current.status)
+    ) {
+      return
+    }
+    if (streamRef.current || activeRef.current || leaseRef.current) {
+      void openRef.current?.().catch(() => {})
+    }
+  }, [framesEnabled])
 
   // 侧栏收起且未持有人工接管租约时暂停实时画面流；持有租约时保持控制连接不释放租约。
   React.useEffect(() => {
@@ -313,7 +351,15 @@ export function useComputerUseSession({
             await openRef.current?.()
           }
         })
-        .catch(() => {})
+        .catch((cause) => {
+          if (!controller.signal.aborted && isComputerUseNotFoundError(cause)) {
+            sessionRef.current = null
+            setSession(null)
+            setConnection("disconnected")
+            connectionRef.current = "disconnected"
+            onSessionChangeRef.current?.(null, sessionId)
+          }
+        })
     }
   }, [active, api, sessionId, onFrame])
   const runTakeover = React.useCallback(

@@ -47,7 +47,7 @@ const ANTIGRAVITY_ACCOUNT_ERRORS: Array<{
     pattern: /antigravity_account_limit_reached/,
     statusCode: 409,
     error: "antigravity_account_limit_reached",
-    message: "Antigravity 账号槽位已达上限（最多 12 个），请先移除闲置账号后再试。",
+    message: "Antigravity 账号槽位已达上限（最多 64 个），请先移除闲置账号后再试。",
   },
   {
     pattern: /antigravity_account_not_found/,

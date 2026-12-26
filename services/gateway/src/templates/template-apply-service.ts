@@ -2,18 +2,23 @@ import path from "node:path";
 import type { BotGroupService } from "../botgroup/botgroup-service.js";
 import type { BotGroupStore } from "../botgroup/botgroup-store.js";
 import {
+  applyCanWriteFilesToggle,
   BOTGROUP_MAX_GROUPS,
   BOTGROUP_MAX_MEMBERS,
   BotGroupValidationError,
+  hasWriteFilesCapability,
+  migrateLegacyRoleToCapabilities,
+  normalizeBotGroupCapabilities,
   normalizeMemberHandle,
-  parseBotGroupRole,
   parseBotGroupWorktreeMode,
+  parseLegacyBotGroupRole,
+  type BotGroupCapability,
   type BotGroupPublicView,
-  type BotGroupRole,
   type BotGroupWorktreeMode,
   type CreateBotGroupInput,
 } from "../botgroup/botgroup-types.js";
 import {
+  isChatProviderType,
   isProviderRuntimeEnabled,
   providerTypeToSessionProvider,
   type StoredProviderConfig,
@@ -78,7 +83,11 @@ export interface ApplyOrgBlueprintInput {
     memberKey: string;
     enabled?: boolean;
     reuseBotId?: string;
-    role?: BotGroupRole;
+    isLead?: boolean;
+    canWriteFiles?: boolean;
+    capabilities?: BotGroupCapability[];
+    /** 仅用于兼容旧客户端输入 */
+    role?: string;
     handle?: string;
     modelSelection?: TemplateModelSelectionInput;
   }>;
@@ -187,7 +196,7 @@ function resolveDefaultModelFromProviders(
   providers: readonly StoredProviderConfig[],
 ): TemplateModelSelectionInput | undefined {
   const enabled = providers
-    .filter((item) => isProviderRuntimeEnabled(item))
+    .filter((item) => isChatProviderType(item.type) && isProviderRuntimeEnabled(item))
     .slice()
     .sort((a, b) => a.order - b.order);
   if (enabled.length === 0) return undefined;
@@ -396,7 +405,8 @@ export class TemplateApplyService {
 
     const memberEntries: Array<{
       bot: NonNullable<Awaited<ReturnType<TaskBotStore["getBot"]>>>;
-      role: BotGroupRole;
+      isLead: boolean;
+      capabilities: BotGroupCapability[];
       handle: string;
       focus: string;
       identity: string;
@@ -425,7 +435,8 @@ export class TemplateApplyService {
       }
       memberEntries.push({
         bot,
-        role: member.role,
+        isLead: member.isLead,
+        capabilities: [...member.capabilities],
         handle: member.handle,
         focus: member.focus,
         identity: coreFiles.identity,
@@ -602,7 +613,9 @@ export class TemplateApplyService {
       {
         enabled: boolean;
         reuseBotId?: string;
-        role?: BotGroupRole;
+        isLead?: boolean;
+        canWriteFiles?: boolean;
+        capabilities?: BotGroupCapability[];
         handle?: string;
         modelSelection?: TemplateModelSelectionInput;
       }
@@ -613,12 +626,44 @@ export class TemplateApplyService {
         const rec = item as Record<string, unknown>;
         const key = typeof rec.memberKey === "string" ? rec.memberKey.trim().toLowerCase() : "";
         if (!key) continue;
+        const legacyRole = rec.role !== undefined ? parseLegacyBotGroupRole(rec.role, true) : undefined;
+        const capabilities = rec.capabilities !== undefined
+          ? normalizeBotGroupCapabilities(rec.capabilities, true)
+          : undefined;
+        if (rec.canWriteFiles !== undefined && typeof rec.canWriteFiles !== "boolean") {
+          throw new TemplateValidationError("成员 canWriteFiles 必须是布尔值", "template_invalid_member", 400);
+        }
+        if (
+          capabilities !== undefined
+          && typeof rec.canWriteFiles === "boolean"
+          && rec.canWriteFiles !== capabilities.includes("code.write")
+        ) {
+          throw new TemplateValidationError(
+            "成员 capabilities 与 canWriteFiles 存在冲突",
+            "template_conflicting_write_capability",
+            400,
+          );
+        }
+        const isLead = typeof rec.isLead === "boolean"
+          ? rec.isLead
+          : legacyRole !== undefined
+            ? legacyRole === "lead"
+            : undefined;
+        const canWriteFiles = typeof rec.canWriteFiles === "boolean"
+          ? rec.canWriteFiles
+          : capabilities !== undefined
+            ? hasWriteFilesCapability(capabilities)
+            : legacyRole !== undefined
+              ? hasWriteFilesCapability(migrateLegacyRoleToCapabilities(legacyRole))
+              : undefined;
         selectedByKey.set(key, {
           enabled: rec.enabled !== false,
           ...(typeof rec.reuseBotId === "string" && rec.reuseBotId.trim()
             ? { reuseBotId: assertValidBotId(rec.reuseBotId) }
             : {}),
-          ...(rec.role !== undefined ? { role: parseBotGroupRole(rec.role) } : {}),
+          ...(isLead !== undefined ? { isLead } : {}),
+          ...(canWriteFiles !== undefined ? { canWriteFiles } : {}),
+          ...(capabilities !== undefined ? { capabilities } : {}),
           ...(typeof rec.handle === "string" && rec.handle.trim() ? { handle: rec.handle.trim() } : {}),
           modelSelection: normalizeExplicitModelSelection(rec.modelSelection),
         });
@@ -629,14 +674,19 @@ export class TemplateApplyService {
       | {
           mode: "reuse";
           botId: string;
-          role: BotGroupRole;
+          isLead: boolean;
+          canWriteFiles: boolean;
+          capabilities?: BotGroupCapability[];
           handle: string;
           focus: string;
+          modelSelection?: TemplateModelSelectionInput;
         }
       | {
           mode: "create";
           spec: OrgBlueprintMemberSpec;
-          role: BotGroupRole;
+          isLead: boolean;
+          canWriteFiles: boolean;
+          capabilities?: BotGroupCapability[];
           handle: string;
           focus: string;
           modelSelection: TemplateModelSelectionInput;
@@ -666,7 +716,9 @@ export class TemplateApplyService {
       override?: {
         enabled: boolean;
         reuseBotId?: string;
-        role?: BotGroupRole;
+        isLead?: boolean;
+        canWriteFiles?: boolean;
+        capabilities?: BotGroupCapability[];
         handle?: string;
         modelSelection?: TemplateModelSelectionInput;
       };
@@ -703,8 +755,20 @@ export class TemplateApplyService {
     let createCount = 0;
 
     for (const { spec, override } of activeSpecEntries) {
-      const role = override?.role ?? spec.role;
-      if (role === "lead") leadCount += 1;
+      const isLead = override?.isLead ?? spec.isLead;
+      if (isLead) leadCount += 1;
+      const capabilities = override?.capabilities !== undefined
+        ? override.capabilities
+        : override?.canWriteFiles !== undefined
+          ? (spec.capabilities !== undefined
+              ? applyCanWriteFilesToggle(spec.capabilities, override.canWriteFiles)
+              : undefined)
+          : spec.capabilities;
+      const canWriteFiles = override?.canWriteFiles !== undefined
+        ? override.canWriteFiles
+        : capabilities !== undefined
+          ? hasWriteFilesCapability(capabilities)
+          : Boolean(spec.canWriteFiles);
 
       let handle = normalizeMemberHandle(override?.handle ?? spec.handle, spec.memberKey);
       if (usedHandles.has(handle.toLowerCase())) {
@@ -745,12 +809,16 @@ export class TemplateApplyService {
 
       if (matchedReuseBot) {
         usedReuseBotIds.add(matchedReuseBot.id);
+        const reuseModelSelection = override?.modelSelection ?? defaultModelSelection;
         plannedMembers.push({
           mode: "reuse",
           botId: matchedReuseBot.id,
-          role,
+          isLead,
+          canWriteFiles,
+          ...(capabilities !== undefined ? { capabilities } : {}),
           handle,
           focus: spec.focus,
+          ...(reuseModelSelection ? { modelSelection: reuseModelSelection } : {}),
         });
         continue;
       }
@@ -781,7 +849,9 @@ export class TemplateApplyService {
       plannedMembers.push({
         mode: "create",
         spec,
-        role,
+        isLead,
+        canWriteFiles,
+        ...(capabilities !== undefined ? { capabilities } : {}),
         handle,
         focus: spec.focus,
         modelSelection,
@@ -791,7 +861,7 @@ export class TemplateApplyService {
 
     if (leadCount !== 1) {
       throw new TemplateValidationError(
-        "每个协作群必须且只能指定 1 名 Lead 成员",
+        "每个协作群必须且只能指定 1 名群负责人",
         "template_lead_required",
         400,
       );
@@ -813,10 +883,24 @@ export class TemplateApplyService {
     try {
       for (const item of plannedMembers) {
         if (item.mode === "reuse") {
+          if (item.modelSelection) {
+            // 复用已有智能体建群时同步应用本次新选模型，避免残留旧模型。
+            await this.deps.taskBotStore.updateBot(item.botId, {
+              provider: item.modelSelection.provider,
+              providerConfigId: item.modelSelection.providerConfigId ?? null,
+              model: item.modelSelection.model ?? null,
+              ...(item.modelSelection.reasoningEffort !== undefined
+                ? { reasoningEffort: item.modelSelection.reasoningEffort }
+                : {}),
+            });
+          }
           reusedBotIds.push(item.botId);
           groupMembers.push({
             botId: item.botId,
-            role: item.role,
+            isLead: item.isLead,
+            ...(item.capabilities !== undefined
+              ? { capabilities: item.capabilities }
+              : { canWriteFiles: item.canWriteFiles }),
             handle: item.handle,
             focus: item.focus,
           });
@@ -850,7 +934,10 @@ export class TemplateApplyService {
         createdBotIds.push(created.bot.id);
         groupMembers.push({
           botId: created.bot.id,
-          role: item.role,
+          isLead: item.isLead,
+          ...(item.capabilities !== undefined
+            ? { capabilities: item.capabilities }
+            : { canWriteFiles: item.canWriteFiles }),
           handle: item.handle,
           focus: item.focus,
         });

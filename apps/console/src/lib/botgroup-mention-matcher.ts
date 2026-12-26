@@ -19,7 +19,7 @@ export interface BotGroupMentionMatcher {
   entries: ReadonlyArray<CompiledMentionAlias>
 }
 
-export const ALL_MENTION_ALIASES = ["全体成员", "所有人", "all"] as const
+export const ALL_MENTION_ALIASES = ["全体成员", "全部专家", "所有人", "all"] as const
 const ALL_MENTION_SET = new Set<string>(ALL_MENTION_ALIASES)
 
 const FALLBACK_SHORT_TOKEN_RE = /^([\p{L}\p{N}_.-]{1,32})/u

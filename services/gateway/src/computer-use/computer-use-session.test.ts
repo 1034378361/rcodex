@@ -62,7 +62,7 @@ test("任务时长、动作配额和启动健康失败触发回收", async () =>
   const f = setup({ limits: { maxActions: 1 } }); await f.session.start();
   await f.session.agentAction({ type: "wait", milliseconds: 50 });
   await assert.rejects(() => f.session.agentAction({ type: "screenshot" })); assert.equal(f.session.snapshot().status, "expired");
-  const g = setup(); await g.session.start(); g.setNow(30 * 60000); await g.session.tick(); assert.equal(g.destroyed(), 1);
+  const g = setup(); await g.session.start(); g.setNow(120 * 60000); await g.session.tick(); assert.equal(g.destroyed(), 1);
   const h = setup(); h.setHealth(false); await assert.rejects(() => h.session.start()); assert.equal(h.destroyed(), 1);
 });
 test("停止与启动并发时不会复活任务", async () => {

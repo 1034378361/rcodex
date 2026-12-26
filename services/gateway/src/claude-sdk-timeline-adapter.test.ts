@@ -561,7 +561,8 @@ test("Claude result 生成 usage、最终补偿文本和 turn 终态", () => {
 
   assert.ok(events.some(
     (event) => event.type === "usage-updated"
-      && event.usage.totalTokens === 130
+      && event.usage.inputTokens === 120
+      && event.usage.totalTokens === 150
       && event.usage.cachedInputTokens === 20
       && event.usage.modelContextWindow === 200000,
   ));
@@ -570,6 +571,33 @@ test("Claude result 生成 usage、最终补偿文本和 turn 终态", () => {
     (item) => item.operation === "complete"
       && item.patch.kind === "assistant-message"
       && item.patch.text === "最终补偿文本",
+  ));
+});
+
+test("Claude result 将 cache_read/cache_creation 计入 inputTokens，避免缓存量大于总输入导致虚高 100%", () => {
+  const events = translateAll([
+    {
+      type: "result",
+      subtype: "success",
+      uuid: "result-cache-align",
+      session_id: "claude-session",
+      is_error: false,
+      result: "ok",
+      usage: {
+        input_tokens: 14,
+        cache_creation_input_tokens: 1000,
+        cache_read_input_tokens: 168568,
+        output_tokens: 2117,
+      },
+    },
+  ]);
+
+  assert.ok(events.some(
+    (event) => event.type === "usage-updated"
+      && event.usage.inputTokens === 169582
+      && event.usage.cachedInputTokens === 168568
+      && event.usage.outputTokens === 2117
+      && event.usage.totalTokens === 171699,
   ));
 });
 

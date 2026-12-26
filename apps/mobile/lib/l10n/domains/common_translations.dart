@@ -62,6 +62,24 @@ const commonEnglish = <String, String>{
   '暂未获取到最新版本': 'Latest version unavailable',
   '前往 TestFlight 更新': 'Update in TestFlight',
   '官方与开源': 'Official links & open source',
+  '社群与资源': 'Community & resources',
+  '官方交流群': 'Official community',
+  '微信 / 企业微信扫码加入': 'Scan with WeChat or WeCom',
+  '正在加载二维码…': 'Loading QR code…',
+  'rCodex 官方交流群二维码': 'rCodex official community QR code',
+  '微信 / 企业微信扫码，或保存后在相册识别':
+      'Scan with WeChat/WeCom, or save to scan from Photos',
+  '保存二维码': 'Save QR code',
+  '已保存至相册，可用微信或企业微信扫一扫识别':
+      'Saved to Photos. Open WeChat or WeCom to scan',
+  '分享失败，请重试': 'Failed to share. Please try again.',
+  '二维码加载失败': 'Failed to load QR code',
+  '请检查网络后重试，或前往官网获取':
+      'Check your connection and retry, or visit our website',
+  '前往官网': 'Visit website',
+  '已等待': 'Elapsed',
+  '深度思考可能需要 30~90 秒，可随时取消':
+      'Deep reasoning may take 30–90s. You can cancel anytime.',
   '官方网站': 'Website',
   'GitHub 开源仓库': 'GitHub repository',
   '问题反馈': 'Feedback',

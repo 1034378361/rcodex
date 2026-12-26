@@ -17,9 +17,17 @@ export type BrowserMcpOperation =
   | "browser_navigate"
   | "browser_screenshot"
   | "browser_act"
+  | "browser_snapshot"
+  | "browser_click_ref"
+  | "browser_fill_ref"
+  | "browser_select_ref"
+  | "browser_read_text"
+  | "browser_fill_secret"
   | "browser_request_human"
   | "browser_status"
-  | "browser_close";
+  | "browser_close"
+  | "browser_list_downloads"
+  | "browser_export_download";
 
 export interface BrowserProgressEvent {
   progress: number;
@@ -210,6 +218,123 @@ export const BROWSER_MCP_TOOLS: Tool[] = [
           description: "可选浏览器任务 ID；省略时关闭当前对话关联的活跃任务。",
         },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "browser_list_downloads",
+    description: "列出当前受控隔离浏览器已完成下载的文件列表（自动跳过未完成的临时下载文件）。",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "browser_snapshot",
+    description:
+      "获取当前页面的精简无障碍交互树（AXTree）并为可交互元素分配短编号 [e1]..[eN]，默认不截图，适合纯文本低消耗精准定位与操控。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        scope: {
+          type: "string",
+          enum: ["viewport", "full"],
+          description: "采集范围：viewport（默认，优先当前视口）或 full（整页，受 300 节点 / 16KB 预算截断）。",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "browser_click_ref",
+    description:
+      "按 browser_snapshot 返回的元素编号（如 e12）执行存在性与遮挡校验后进行真实物理点击；默认不返回截图。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ref: { type: "string", pattern: "^e[1-9]\\d{0,4}$", description: "来自最新 browser_snapshot 的元素编号。" },
+        waitMs: { type: "integer", minimum: 0, maximum: 5000, description: "可选点击后等待页面稳定或异步跳转的毫秒数（0..5000）。" },
+        includeScreenshot: { type: "boolean", description: "是否在点击后附带最新截图，默认 false。" },
+      },
+      required: ["ref"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "browser_fill_ref",
+    description:
+      "按元素编号聚焦输入框并填写普通非敏感文本（支持中文与受控表单）；填写密码请改用 browser_fill_secret。默认不返回截图。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ref: { type: "string", pattern: "^e[1-9]\\d{0,4}$", description: "目标输入框编号。" },
+        text: { type: "string", maxLength: 4096, description: "待填写的普通文本（<=4096 字）。" },
+        clearFirst: { type: "boolean", description: "填写前是否先清空原内容，默认 true。" },
+        submit: { type: "boolean", description: "填写完成后是否按回车提交，默认 false。" },
+        waitMs: { type: "integer", minimum: 0, maximum: 5000, description: "可选提交/填写后等待页面稳定的毫秒数（0..5000）。" },
+        includeScreenshot: { type: "boolean", description: "是否在填写后附带最新截图，默认 false。" },
+      },
+      required: ["ref", "text"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "browser_select_ref",
+    description: "按元素编号选择下拉框选项（支持 value 或可见选项文本）；默认不返回截图。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ref: { type: "string", pattern: "^e[1-9]\\d{0,4}$", description: "目标下拉框编号。" },
+        value: { type: "string", minLength: 1, maxLength: 512, description: "选项值或可见文本。" },
+        includeScreenshot: { type: "boolean", description: "是否在选择后附带最新截图，默认 false。" },
+      },
+      required: ["ref", "value"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "browser_read_text",
+    description: "提取当前页面或指定元素编号的可见纯文本（自动包裹防注入隔离标签，默认上限 8000 字）。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ref: { type: "string", pattern: "^e[1-9]\\d{0,4}$", description: "可选元素编号；省略时读取主页面正文。" },
+        maxChars: { type: "integer", minimum: 200, maximum: 16000, description: "最大返回字符数（200..16000），默认 8000。" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "browser_fill_secret",
+    description:
+      "使用保险箱中已保存的网站凭据（secretId，可从 browser_status.availableSecrets 查询）安全填写账号或密码；来宾侧强制校验顶层与目标 Frame Origin 严格全等，全链路零明文、零截图。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ref: { type: "string", pattern: "^e[1-9]\\d{0,4}$", description: "目标输入框编号。" },
+        secretId: { type: "string", pattern: "^sec_[a-f0-9]{12}$", description: "凭据编号。" },
+        field: { type: "string", enum: ["username", "password"], description: "要填写的字段：username 或 password。" },
+        submit: { type: "boolean", description: "填写后是否回车提交，默认 false。" },
+      },
+      required: ["ref", "secretId", "field"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "browser_export_download",
+    description: "将当前受控隔离浏览器中已下载的指定文件导出为正式任务附件，供对话引用或发送给用户。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        fileName: {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          description: "要导出的下载文件名（来自 browser_list_downloads 返回列表）。",
+        },
+      },
+      required: ["fileName"],
       additionalProperties: false,
     },
   },

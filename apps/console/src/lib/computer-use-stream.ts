@@ -34,17 +34,32 @@ export interface ComputerUseStreamHandle {
 }
 export interface ComputerUseStreamOptions extends ComputerUseStreamCallbacks {
   sessionId: string
+  framesEnabled?: boolean
   createSocket?: () => RelayE2eeWebSocketLike
   now?: () => number
 }
-function createSocket(sessionId: string): RelayE2eeWebSocketLike {
+export function buildComputerUseStreamUrl(
+  sessionId: string,
+  framesEnabled = true
+): string {
   const url = new URL(
     resolveGatewayUrl(`${computerUseSessionPath(sessionId)}/stream`),
     window.location.origin
   )
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:"
   url.searchParams.set("token", getStoredToken())
-  return createRelayAwareWebSocket(url.toString())
+  if (framesEnabled === false) {
+    url.searchParams.set("frames", "0")
+  }
+  return url.toString()
+}
+function createSocket(
+  sessionId: string,
+  framesEnabled = true
+): RelayE2eeWebSocketLike {
+  return createRelayAwareWebSocket(
+    buildComputerUseStreamUrl(sessionId, framesEnabled)
+  )
 }
 export class ComputerUseStream implements ComputerUseStreamHandle {
   private socket: RelayE2eeWebSocketLike | null = null
@@ -79,7 +94,8 @@ export class ComputerUseStream implements ComputerUseStreamHandle {
     this.options.onConnection("connecting")
     try {
       this.socket = (
-        options.createSocket ?? (() => createSocket(options.sessionId))
+        options.createSocket ??
+        (() => createSocket(options.sessionId, options.framesEnabled ?? true))
       )()
       this.socket.onopen = () => {
         if (this.closed) return

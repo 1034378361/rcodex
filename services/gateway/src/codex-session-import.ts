@@ -26,12 +26,22 @@ export interface ImportableThreadSummary {
   /** 向后兼容别名，与 id 保持一致（供旧/新客户端统一读取 threadId）。 */
   threadId?: string;
   provider: "codex" | "claude-code" | "pi-agent" | "deepseek-harness" | "antigravity";
+  /** Antigravity 多账号槽位标识（宿主默认目录为 "default"，隔离槽位为槽位名）。 */
+  accountId?: string;
   title: string;
   preview: string;
   workspacePath: string;
   createdAt: string;
   updatedAt: string;
   hasReplayableHistory: boolean;
+  /** 该历史会话是否已导入到 Gateway。 */
+  alreadyImported?: boolean;
+  /** 已导入时对应的 Gateway 会话 ID，供前端一键直达打开。 */
+  existingSessionId?: string;
+  /** 该会话所属工作区是否已在 Gateway 授权根目录内。 */
+  workspaceAuthorized?: boolean;
+  /** 导入后是否支持原生续聊。 */
+  canResume?: boolean;
 }
 
 export interface ImportedSessionReplay {
@@ -39,6 +49,8 @@ export interface ImportedSessionReplay {
   title: string;
   latestPrompt?: string;
   workspacePath: string;
+  /** Antigravity 多账号槽位命中标识（供导入绑定 antigravityAccountId）。 */
+  accountId?: string;
   modelLabel?: string;
   modelProvider?: string;
   createdAt: string;

@@ -57,6 +57,23 @@ export class GatewayProxyDispatcher extends Dispatcher {
 
 let active:GatewayProxyDispatcher | undefined;
 const listeners = new Set<() => void>();
+export function getActiveProxyDispatcher(): GatewayProxyDispatcher | undefined {
+  return active;
+}
+/**
+ * 统一构造绑定当前活跃 GatewayProxyDispatcher 的 fetch 包装器：
+ * 若全局代理分发器已启用且调用方未显式传入 init.dispatcher，则自动注入 dispatcher，
+ * 避免多份 undici 实例或默认 fetch 绕过全局代理；命中 NO_PROXY 时由 dispatcher 走直连。
+ */
+export function createProxyFetch(baseFetch: typeof fetch = fetch): typeof fetch {
+  return ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const dispatcher = active;
+    if (!dispatcher || (init && "dispatcher" in (init as Record<string, unknown>))) {
+      return baseFetch(input, init);
+    }
+    return baseFetch(input, { ...(init ?? {}), dispatcher } as RequestInit);
+  }) as typeof fetch;
+}
 export function onRelayProxyChange(fn:()=>void) {
   listeners.add(fn);
   return ()=>listeners.delete(fn);

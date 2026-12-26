@@ -1,3 +1,4 @@
+import 'package:rcodex_protocol/models/message_quote_ref.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../../models/botgroup.dart';
@@ -79,6 +80,7 @@ class BotGroupOutboundController extends ChangeNotifier {
   bool pickingAttachment = false;
   bool preferQueue = false;
   PendingAskReplyTarget? pendingAskReply;
+  MessageQuoteRef? activeQuote;
   bool _pendingAskHadNonEmptyDraft = false;
   List<PendingSessionAttachmentModel> pendingAttachments = const [];
   List<PendingOutboundMessage> pendingOutbound = const [];
@@ -88,6 +90,15 @@ class BotGroupOutboundController extends ChangeNotifier {
 
   final _retrying = <String>{};
   void setPreferQueue(bool value) => _change(() => preferQueue = value);
+
+  void setActiveQuote(MessageQuoteRef quote) {
+    _change(() => activeQuote = quote);
+  }
+
+  void clearActiveQuote() {
+    if (activeQuote == null) return;
+    _change(() => activeQuote = null);
+  }
 
   /// 绑定或覆盖待补充回复的拍板卡片目标；空模板回填时延迟到用户清空非空文本后再解绑。
   void bindPendingAskReply(
@@ -127,23 +138,33 @@ class BotGroupOutboundController extends ChangeNotifier {
 
   Future<void> pickAttachments(SessionAddAction action) async {
     if (!_active || pickingAttachment || sending) return;
-    final remaining = 5 - pendingAttachments.length;
+    final remaining = kMaxSessionAttachments - pendingAttachments.length;
     if (remaining <= 0) {
       limitToast(0);
       return;
     }
     _change(() => pickingAttachment = true);
     try {
-      final files = await pick(remaining,action);
+      final files = await pick(remaining, action);
       if (!_active || files.isEmpty) return;
-      final slots = 5 - pendingAttachments.length;
+      final slots = kMaxSessionAttachments - pendingAttachments.length;
       final next = [...pendingAttachments];
+      var totalBytes = next.fold<int>(0, (sum, item) => sum + item.size);
       for (final file in files.take(slots)) {
+        if (file.sizeBytes > kMaxSingleAttachmentBytes) {
+          errorToast('附件不能超过 20 MB');
+          continue;
+        }
+        if (totalBytes + file.sizeBytes > kMaxTotalTurnAttachmentBytes) {
+          errorToast('单轮附件总大小不能超过 100 MB');
+          continue;
+        }
         final path = file.path;
         if (path == null || path.isEmpty) {
           errorToast('无法读取所选文件');
           continue;
         }
+        totalBytes += file.sizeBytes;
         next.add(
           PendingSessionAttachmentModel(
             name: file.fileName,
@@ -265,6 +286,7 @@ class BotGroupOutboundController extends ChangeNotifier {
     if ((text.isEmpty && pending.isEmpty) || draft.composing) return;
     final sendPreferQueue = draft.canSteer && preferQueue;
     final boundAsk = pendingAskReply;
+    final boundQuote = activeQuote;
     final localId = 'pending-${DateTime.now().microsecondsSinceEpoch}';
     final outbound = PendingOutboundMessage(
       localId: localId,
@@ -274,6 +296,7 @@ class BotGroupOutboundController extends ChangeNotifier {
       pendingAttachments: pending,
       preferQueue: sendPreferQueue,
       replyTarget: boundAsk,
+      quote: boundQuote,
       uploadingAttachments: pending.isNotEmpty,
     );
 
@@ -283,6 +306,7 @@ class BotGroupOutboundController extends ChangeNotifier {
       sending = true;
       pendingAttachments = const [];
       pendingAskReply = null;
+      activeQuote = null;
       _pendingAskHadNonEmptyDraft = false;
       pendingOutbound = [...pendingOutbound, outbound];
       dispatchHandoff = null;

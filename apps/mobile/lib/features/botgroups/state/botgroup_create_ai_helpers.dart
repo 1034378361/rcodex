@@ -126,14 +126,11 @@ extension BotGroupCreateAi on BotGroupCreateController {
       errorMessage = null;
       item.selected = selected;
       if (!selected && item.isLead) {
-        item.role = item.preservedWritableRole ?? 'specialist';
+        item.isLead = false;
         for (final candidate in aiMembers) {
           if (candidate.selected && candidate != item) {
-            candidate.preservedWritableRole = preservedWritableBotGroupRoleFor(
-              candidate.role,
-              candidate.preservedWritableRole,
-            );
-            candidate.role = 'lead';
+            candidate.isLead = true;
+            candidate.canWriteFiles = false;
             break;
           }
         }
@@ -142,9 +139,7 @@ extension BotGroupCreateAi on BotGroupCreateController {
           (m) => m != item && m.selected && m.isLead,
         );
         if (hasOtherLead) {
-          item.role = _hasWorkspace
-              ? (item.preservedWritableRole ?? 'dev')
-              : 'specialist';
+          item.isLead = false;
         }
       }
     });
@@ -157,15 +152,10 @@ extension BotGroupCreateAi on BotGroupCreateController {
       errorMessage = null;
       for (final m in aiMembers) {
         if (m == target) {
-          m.preservedWritableRole = preservedWritableBotGroupRoleFor(
-            m.role,
-            m.preservedWritableRole,
-          );
-          m.role = 'lead';
+          m.isLead = true;
+          m.canWriteFiles = false;
         } else if (m.isLead) {
-          m.role = _hasWorkspace
-              ? (m.preservedWritableRole ?? 'dev')
-              : 'specialist';
+          m.isLead = false;
         }
       }
     });
@@ -179,20 +169,7 @@ extension BotGroupCreateAi on BotGroupCreateController {
     _change(() {
       _markAiDraftMutatedAfterFailure();
       errorMessage = null;
-      if (allowWrite) {
-        final restored =
-            (target.role == 'ops' || target.preservedWritableRole == 'ops')
-            ? 'ops'
-            : 'dev';
-        target.role = restored;
-        target.preservedWritableRole = restored;
-      } else {
-        target.preservedWritableRole = preservedWritableBotGroupRoleFor(
-          target.role,
-          target.preservedWritableRole,
-        );
-        target.role = 'specialist';
-      }
+      target.canWriteFiles = allowWrite;
     });
   }
 
@@ -214,7 +191,8 @@ extension BotGroupCreateAi on BotGroupCreateController {
 
     // 兜底保障唯一负责人。
     if (!selected.any((m) => m.isLead)) {
-      selected.first.role = 'lead';
+      selected.first.isLead = true;
+      selected.first.canWriteFiles = false;
     }
 
     final reqId = _aiClientRequestId ?? createBotGroupIdempotencyRequestId();
@@ -228,17 +206,20 @@ extension BotGroupCreateAi on BotGroupCreateController {
     final memberPayloads = selected
         .map((m) {
           final focus = m.focusController.text.trim();
+          final canWriteFiles = !m.isLead && _hasWorkspace && m.canWriteFiles;
           if (m.isReuse && m.existingBotId != null) {
             return BotGroupAiCommitMemberPayload.reuse(
               botId: m.existingBotId!,
-              role: m.role,
+              isLead: m.isLead,
+              canWriteFiles: canWriteFiles,
               handle: m.handle,
               focus: focus,
             );
           }
           final botDraft = m.newBotDraft;
           return BotGroupAiCommitMemberPayload.create(
-            role: m.role,
+            isLead: m.isLead,
+            canWriteFiles: canWriteFiles,
             handle: m.handle,
             focus: focus,
             bot: TaskBotCreatePayload(

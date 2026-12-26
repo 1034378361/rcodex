@@ -94,6 +94,12 @@ test("跨根浏览后，普通列表、工作区文件操作与所有 Git 路由
   }
   const switched = await request("/filesystem/workspace/git-switch", flags, true, { workspacePath: outside, ref: "main" });
   assert.equal(switched.status, 403);
+  for (const pathname of ["/filesystem/workspace/list", "/filesystem/workspace/search", "/filesystem/read", "/filesystem/download"]) {
+    assert.equal((await request(pathname, { workspacePath: outside, path: "notes.txt", query: "notes" }, false)).status, 401, pathname);
+  }
+  // /filesystem/list 无论是否带 allowOutsideRoots=1 均要求用户认证（401）。
+  assert.equal((await request("/filesystem/list", { path: outside }, false)).status, 401);
+  assert.equal((await request("/filesystem/list", { path: outside, directoriesOnly: "1" }, false)).status, 401);
 });
 
 test("目录选择器为相对路径、缺失路径、普通文件及权限错误返回中文提示", async (t) => {
@@ -118,4 +124,19 @@ test("目录选择器为相对路径、缺失路径、普通文件及权限错�
     assert.equal(result.status, 403);
     assert.match(result.body.message, /无权访问/);
   }
+});
+
+test("GET /filesystem/list?allowOutsideRoots=1&directoriesOnly=1 对敏感目录返回 403 filesystem_path_sensitive", async (t) => {
+  const { outside, request } = await fixture(t);
+  const sshDir = path.join(outside, ".ssh");
+  await fs.mkdir(sshDir, { recursive: true });
+  const result = await request("/filesystem/list", {
+    path: sshDir,
+    allowOutsideRoots: "1",
+    directoriesOnly: "1",
+  });
+  assert.equal(result.status, 403);
+  assert.equal(result.body.error, "forbidden");
+  assert.equal(result.body.code, "filesystem_path_sensitive");
+  assert.match(result.body.message, /安全保护/);
 });

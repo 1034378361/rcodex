@@ -20,6 +20,10 @@ import {
   getActiveRemoteNode,
   subscribeRemoteNodeSelection,
 } from "@/lib/remote-node-selection"
+import {
+  dispatchDevOfficePreview,
+  useBuiltinCapabilityEnabled,
+} from "@/components/plugins/builtin-tool-slots"
 import { cn } from "@/lib/utils"
 
 type Props = {
@@ -126,6 +130,7 @@ function Frame({
     href = items[index],
     name = fileName(href),
     n = items.length
+  const officePreviewEnabled = useBuiltinCapabilityEnabled("builtin.office-preview", "dev")
   const ref = React.useRef<HTMLDivElement>(null)
   const [photo, set] = React.useState<Loaded>()
   const [error, fail] = React.useState(0)
@@ -134,6 +139,36 @@ function Frame({
   const width = n === 1 ? 720 : 360,
     modal = !show
   const { group, bot, session } = owner
+  const previewOwner = group
+    ? ({ sourceKind: "botgroup", sourceId: group } as const)
+    : bot
+      ? ({ sourceKind: "taskbot", sourceId: bot } as const)
+      : session
+        ? ({ sourceKind: "session", sourceId: session } as const)
+        : null
+  const canOpenOfficeMarkup = Boolean(
+    officePreviewEnabled && previewOwner && photo && !photo.gif
+  )
+  const openOfficeMarkupDrawer = React.useCallback(() => {
+    if (!previewOwner || !photo) return
+    const cleanName = /\.[a-z0-9]{2,5}$/i.test(name) ? name : `${name || "image"}.png`
+    dispatchDevOfficePreview({
+      fileName: cleanName,
+      sizeBytes: photo.size || photo.blob.size,
+      sourceKind: previewOwner.sourceKind,
+      sourceId: previewOwner.sourceId,
+      downloadBlob: async (signal) => {
+        if (!photo.thumb) return photo.blob
+        const full = await loadPicture(
+          { group, bot, session },
+          href,
+          0,
+          signal ?? new AbortController().signal
+        )
+        return full.blob
+      },
+    })
+  }, [bot, group, href, name, photo, previewOwner, session])
   React.useEffect(() => {
     const element = ref.current!
     let controller: AbortController | undefined,
@@ -250,7 +285,13 @@ function Frame({
           <button
             type="button"
             disabled={modal}
-            onClick={show}
+            onClick={() => {
+              if (!modal && canOpenOfficeMarkup && !(index === 3 && n > 4)) {
+                openOfficeMarkupDrawer()
+                return
+              }
+              show?.()
+            }}
             className="relative size-full"
             aria-label={index === 3 && n > 4 ? name + " +" + (n - 4) : name}
           >
@@ -297,6 +338,11 @@ function Frame({
             {!modal && photo.gif && (
               <span className="absolute bottom-2 left-2 rounded-md bg-black/65 px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-white">
                 GIF
+              </span>
+            )}
+            {!modal && canOpenOfficeMarkup && !(index === 3 && n > 4) && (
+              <span className="pointer-events-none absolute right-1.5 bottom-1.5 inline-flex items-center rounded-md bg-background/95 px-2 py-0.5 text-[11px] font-medium text-foreground shadow-xs ring-1 ring-border/70">
+                预览 / 标记
               </span>
             )}
             {!modal && index === 3 && n > 4 && (

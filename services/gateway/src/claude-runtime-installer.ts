@@ -7,11 +7,21 @@ import { pathToFileURL } from "node:url";
 import { type ChildProcess, type spawn } from "node:child_process";
 import type { query as ClaudeSdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { spawnPlatformCommand, type PlatformSpawn } from "./platform-command.js";
+import { sanitizeCodexInstallerOutput } from "./codex-runtime-installer.js";
 
 export const CLAUDE_SDK_PACKAGE_NAME = "@anthropic-ai/claude-agent-sdk";
 export const CLAUDE_SDK_RECOMMENDED_VERSION = "0.3.311";
 const DEFAULT_INSTALL_TIMEOUT_MS = 5 * 60 * 1_000;
 const LATEST_VERSION_TTL_MS = 10 * 60 * 1_000;
+const MAX_INSTALL_ERROR_TAIL_BYTES = 1024;
+
+export interface RuntimeInstallJobStatus {
+  phase: "idle" | "installing" | "succeeded" | "failed";
+  startedAt?: string;
+  finishedAt?: string;
+  errorCode?: string;
+  errorMessage?: string;
+}
 
 const validVersion = (value: unknown): value is string =>
   typeof value === "string" && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(value);
@@ -101,6 +111,7 @@ export function findManagedClaudeSdkEntrySync(runtimeDir: string): ManagedClaude
 export class ClaudeRuntimeInstaller {
   private installPromise: Promise<ManagedClaudeSdkEntry> | undefined;
   private latestVersionCache: { version: string; checkedAt: number } | undefined;
+  private installJob: RuntimeInstallJobStatus = { phase: "idle" };
 
   constructor(
     readonly runtimeDir: string,
@@ -111,6 +122,10 @@ export class ClaudeRuntimeInstaller {
 
   get installing(): boolean {
     return Boolean(this.installPromise);
+  }
+
+  getInstallJobStatus(): RuntimeInstallJobStatus {
+    return { ...this.installJob };
   }
 
   findInstalledSync(): ManagedClaudeSdkEntry | undefined {
@@ -168,12 +183,64 @@ export class ClaudeRuntimeInstaller {
     if (this.installPromise) {
       return this.installPromise;
     }
+    const nowIso = () => new Date(this.options.now?.() ?? Date.now()).toISOString();
+    this.installJob = {
+      phase: "installing",
+      startedAt: nowIso(),
+    };
     const promise = this.installVersion(version);
     this.installPromise = promise;
     void promise.then(
-      () => { if (this.installPromise === promise) this.installPromise = undefined; },
-      () => { if (this.installPromise === promise) this.installPromise = undefined; },
+      () => {
+        if (this.installPromise === promise) this.installPromise = undefined;
+        this.installJob = {
+          phase: "succeeded",
+          startedAt: this.installJob.startedAt,
+          finishedAt: nowIso(),
+        };
+      },
+      (error: unknown) => {
+        if (this.installPromise === promise) this.installPromise = undefined;
+        const errorCode = error instanceof Error && error.message ? error.message : "claude_runtime_install_failed";
+        const detail =
+          error && typeof error === "object" && "detail" in error && typeof (error as { detail?: unknown }).detail === "string"
+            ? sanitizeCodexInstallerOutput((error as { detail: string }).detail)
+            : "";
+        this.installJob = {
+          phase: "failed",
+          startedAt: this.installJob.startedAt,
+          finishedAt: nowIso(),
+          errorCode,
+          errorMessage: detail
+            ? `安装 Claude Code SDK 失败：${detail}`
+            : "安装 Claude Code SDK 失败，请检查网络连接或 npm 镜像配置后重试。",
+        };
+      },
     );
+    return promise;
+  }
+
+  /**
+   * 单飞异步补齐/安装入口：若已在安装中直接复用同一 Promise，安装成功后触发回调。
+   */
+  startInstallAsync(
+    version = CLAUDE_SDK_RECOMMENDED_VERSION,
+    onSucceeded?: (entry: ManagedClaudeSdkEntry) => void,
+  ): Promise<ManagedClaudeSdkEntry> {
+    const alreadyInFlight = Boolean(this.installPromise);
+    const promise = this.ensureInstalled(version);
+    if (!alreadyInFlight && onSucceeded) {
+      void promise.then(
+        (entry) => {
+          try {
+            onSucceeded(entry);
+          } catch (error) {
+            console.warn("[runtime] Claude SDK 就绪回调异常:", error instanceof Error ? error.message : String(error));
+          }
+        },
+        () => undefined,
+      );
+    }
     return promise;
   }
 
@@ -265,32 +332,42 @@ export class ClaudeRuntimeInstaller {
     }
 
     let output = "";
+    let stderrTail = "";
     child.stdout?.on("data", (chunk: Buffer) => {
       if (capture) output = (output + chunk.toString("utf8")).slice(0, 4096);
     });
-    child.stderr?.on("data", () => undefined);
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderrTail = (stderrTail + chunk.toString("utf8")).slice(-MAX_INSTALL_ERROR_TAIL_BYTES);
+    });
 
     await new Promise<void>((resolve, reject) => {
       let settled = false;
+      const makeFailure = (cause?: unknown) => {
+        const err = new Error("claude_runtime_install_failed", cause ? { cause } : undefined) as Error & { detail?: string };
+        const cleanDetail = sanitizeCodexInstallerOutput(stderrTail);
+        if (cleanDetail) err.detail = cleanDetail;
+        return err;
+      };
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
         child.kill();
-        reject(new Error("claude_runtime_install_failed"));
+        reject(makeFailure());
       }, this.options.installTimeoutMs ?? DEFAULT_INSTALL_TIMEOUT_MS);
+      timer.unref?.();
 
       child.once("error", (error) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        reject(new Error("claude_runtime_install_failed", { cause: error }));
+        reject(makeFailure(error));
       });
       child.once("exit", (code) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         if (code === 0) resolve();
-        else reject(new Error("claude_runtime_install_failed"));
+        else reject(makeFailure());
       });
     });
     return output;

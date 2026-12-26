@@ -1,4 +1,6 @@
-export const MAX_SESSION_ATTACHMENTS = 5
+/** 全站单轮/单条消息与待办统一附件数量上限（对齐后端 MAX_ATTACHMENTS_PER_TURN / MAX_TODO_ATTACHMENTS）。 */
+export const MAX_ATTACHMENTS_PER_TURN = 20
+export const MAX_SESSION_ATTACHMENTS = MAX_ATTACHMENTS_PER_TURN
 export const MAX_SESSION_ATTACHMENT_BYTES = 20 * 1024 * 1024
 
 const SESSION_IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i
@@ -17,7 +19,7 @@ export interface AppendSessionFilesResult {
 }
 
 /**
- * 校验并追加会话待发附件（20 MB 上限、单轮最多 5 个）。
+ * 校验并追加会话待发附件（20 MB 上限、单轮最多 20 个）。
  */
 export function appendSessionPendingFiles(
   prevFiles: File[],

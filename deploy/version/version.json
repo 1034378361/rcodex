@@ -1,24 +1,24 @@
 {
   "channel": "stable",
-  "publishedAt": "2026-12-23T14:04:00Z",
+  "publishedAt": "2026-12-26T15:56:00Z",
   "gateway": {
-    "latestVersion": "2.2.4",
+    "latestVersion": "2.2.8",
     "npmPackage": "@rcodex-lab/gateway",
     "installCommand": "npm install -g @rcodex-lab/gateway",
     "upgradeDocUrl": "https://dl.rcodex.org/rcodex/deploy.html",
     "releaseHighlights": [
-      "智能体模型分组 V2：新增全览调度台与随手快切，支持全局锁、原子批量换源与冲突提示",
-      "跨端文件与首轮发图：普通会话支持首条纯图/图文发送与草稿保留，日常助手支持通用文件上传与有界预览",
-      "移动端陪伴动效与细节打磨：单智能体对话页新增居中悬浮花瓣头像，执行态花瓣自转且下滑平滑微缩不重叠",
-      "协作群与多端稳定性修复：优化汇总派单、任务隔离游标与长上下文去噪，放开 ACP 长任务超时并补齐 Relay 版本演化时间轴"
+      "协作群角色模型简化升级：统一收敛为「唯一群负责人」与「可修改工作区文件」权限，兼容自动迁移旧版配置",
+      "全端互动体验增强：支持普通会话/智能体/协作群统一引用回复与回跳、结构化附件卡片预览，以及运行中默认排队追问与确认打断",
+      "移动端与控制台打磨：新增 Token 用量顶部导航与时间轨视觉改版、排行榜与成就馆入口（按统计开关展示）、折叠屏可选双栏分屏、办公模式抽屉拖拽调宽及同群实时工作态势防撞车提示",
+      "稳定性与构建安全加固：修复排队立即发送原子性与待办池草稿并发防重入，放宽 AI 创建超时并补齐等待秒数反馈，修复 Android 打包 XDG_CONFIG_HOME 抢读异签并增加指纹强校验"
     ],
-    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.4.html"
+    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.8.html"
   },
   "app": {
-    "latestVersion": "2.2.4",
+    "latestVersion": "2.2.8",
     "apkUrl": "https://dl.rcodex.org/rcodex/rCodex-latest.apk",
     "ipaUrl": "https://dl.rcodex.org/rcodex/rCodex-latest.ipa",
-    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/latest.html"
+    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.8.html"
   },
   "compatibility": {
     "minAppVersion": "2.0.0",

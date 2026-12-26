@@ -17,7 +17,6 @@ import {
   type BotGroupConfig,
   type BotGroupLiveMemberActivity,
   type BotGroupMessage,
-  type BotGroupRole,
 } from "./botgroup-types.js";
 
 const ASK_USER_REPLY_RE = /^(?:我?选(?:择)?方案|方案|Option)\s*[A-Za-z0-9一二三四五六_.-]+/i;
@@ -34,22 +33,9 @@ function truncateChars(text: string, maxChars: number): string {
   return `${chars.slice(0, Math.max(1, maxChars - 1)).join("")}…`;
 }
 
-/** 将成员角色枚举映射为 ≤6 字的中文角色简称。 */
-export function formatBoardRoleLabel(role?: BotGroupRole | string): string {
-  switch (role) {
-    case "lead":
-      return "统筹";
-    case "dev":
-      return "研发";
-    case "ops":
-      return "运维";
-    case "reviewer":
-      return "评审";
-    case "specialist":
-      return "专家";
-    default:
-      return "成员";
-  }
+/** 仅群负责人展示「负责人」，普通成员返回空串（不再映射旧 5 枚举角色标签）。 */
+export function formatBoardRoleLabel(isLead?: boolean): string {
+  return isLead ? "负责人" : "";
 }
 
 /** 剥离 @mention、代码块、Markdown 语法与前缀客套词，生成低噪标题。 */
@@ -187,14 +173,14 @@ function isShortConfirmationMessage(msg: BotGroupMessage): boolean {
 function resolveMemberProfile(
   botId: string | undefined,
   fallbackName: string,
-  fallbackRole: BotGroupRole | undefined,
+  fallbackIsLead: boolean | undefined,
   memberByBotId: ReadonlyMap<string, BoardMemberProfile>,
 ): { botId?: string; name: string; roleLabel: string; avatar?: BoardMemberProfile["avatar"] } {
   const profile = botId ? memberByBotId.get(botId) : undefined;
   return {
     ...(botId ? { botId } : {}),
     name: profile?.name?.trim() || fallbackName.trim() || botId || "成员",
-    roleLabel: formatBoardRoleLabel(profile?.role ?? fallbackRole),
+    roleLabel: formatBoardRoleLabel(profile?.isLead ?? fallbackIsLead),
     ...(profile?.avatar ? { avatar: profile.avatar } : {}),
   };
 }
@@ -716,7 +702,7 @@ export function projectGroupTaskBoardIncremental(input: {
       const member = resolveMemberProfile(
         msg.senderBotId,
         msg.senderName,
-        msg.senderRole,
+        msg.senderIsLead,
         input.memberByBotId,
       );
       const isInterrupted = msg.meta?.interrupted === true;
@@ -957,7 +943,7 @@ export function overlayTaskBoardRuntimeState(input: {
             : live.status === "queued"
               ? "queued"
               : "running";
-        const member = resolveMemberProfile(live.botId, live.botName, live.role, input.memberByBotId);
+        const member = resolveMemberProfile(live.botId, live.botName, live.isLead, input.memberByBotId);
         const nowIso = Number.isFinite(input.nowMs) ? new Date(input.nowMs).toISOString() : new Date().toISOString();
         const liveAt = live.startedAt || nowIso;
         const startedMs = live.startedAt ? Date.parse(live.startedAt) : NaN;
@@ -1006,7 +992,7 @@ export function overlayTaskBoardRuntimeState(input: {
       }
       delete task.completedAt;
       const firstLive = liveList.find((l) => l.status !== "queued") ?? liveList[0]!;
-      const ownerMember = resolveMemberProfile(firstLive.botId, firstLive.botName, firstLive.role, input.memberByBotId);
+      const ownerMember = resolveMemberProfile(firstLive.botId, firstLive.botName, firstLive.isLead, input.memberByBotId);
       task.owner = {
         botId: firstLive.botId,
         name: ownerMember.name,

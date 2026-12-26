@@ -1,4 +1,5 @@
 import 'input_request.dart';
+import 'message_quote_ref.dart';
 import 'session_attachment.dart';
 import 'session_plan_snapshot.dart';
 import 'taskbot.dart';
@@ -12,7 +13,11 @@ part 'botgroup_activity_files.dart';
 class BotGroupMemberModel {
   const BotGroupMemberModel({
     required this.botId,
-    required this.role,
+    this.isLead = false,
+    this.canWriteFiles = false,
+    this.capabilities = const [],
+    this.resourceScopes,
+    this.policyVersion,
     required this.handle,
     this.focus = '',
     this.name = '',
@@ -29,7 +34,11 @@ class BotGroupMemberModel {
   });
 
   final String botId;
-  final String role;
+  final bool isLead;
+  final bool canWriteFiles;
+  final List<String> capabilities;
+  final List<String>? resourceScopes;
+  final int? policyVersion;
   final String handle;
   final String focus;
   final String name;
@@ -48,7 +57,11 @@ class BotGroupMemberModel {
 
   Map<String, dynamic> toJson() => {
     'botId': botId,
-    'role': role,
+    'isLead': isLead,
+    'canWriteFiles': canWriteFiles,
+    if (capabilities.isNotEmpty) 'capabilities': capabilities,
+    if (resourceScopes != null) 'resourceScopes': resourceScopes,
+    if (policyVersion != null) 'policyVersion': policyVersion,
     'handle': handle,
     'focus': focus,
     'name': name,
@@ -67,9 +80,36 @@ class BotGroupMemberModel {
   factory BotGroupMemberModel.fromJson(Map<String, dynamic> json) {
     final rawAvatar = json['avatar'];
     final rawEffort = json['reasoningEffort']?.toString().trim();
+    final hasExplicitCapabilities = json['capabilities'] is List;
+    final parsedCapabilities = hasExplicitCapabilities
+        ? BotGroupMessageModel._parseStringList(json['capabilities'])
+        : const <String>[];
+    final legacyRole = json['role']?.toString().trim().toLowerCase();
+    final isLead = json['isLead'] is bool
+        ? json['isLead'] as bool
+        : legacyRole == 'lead';
+    // 遵循防扩权规则：显式 canWriteFiles > 显式 capabilities（含空列表零授权）> 旧 role 兜底
+    final canWriteFiles = json['canWriteFiles'] is bool
+        ? json['canWriteFiles'] as bool
+        : hasExplicitCapabilities
+        ? parsedCapabilities.contains('code.write')
+        : (legacyRole == 'dev' ||
+              legacyRole == 'developer' ||
+              legacyRole == 'ops');
+    final parsedScopes = json['resourceScopes'] is List
+        ? BotGroupMessageModel._parseStringList(json['resourceScopes'])
+        : null;
+    final rawPolicyVersion = json['policyVersion'];
+    final parsedPolicyVersion = rawPolicyVersion is num
+        ? rawPolicyVersion.toInt()
+        : int.tryParse(rawPolicyVersion?.toString() ?? '');
     return BotGroupMemberModel(
       botId: json['botId']?.toString() ?? '',
-      role: json['role']?.toString() ?? 'specialist',
+      isLead: isLead,
+      canWriteFiles: canWriteFiles,
+      capabilities: parsedCapabilities,
+      resourceScopes: parsedScopes,
+      policyVersion: parsedPolicyVersion,
       handle: json['handle']?.toString() ?? json['botId']?.toString() ?? 'bot',
       focus: json['focus']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
@@ -540,7 +580,7 @@ class BotGroupMessageModel {
     required this.senderType,
     this.senderBotId,
     required this.senderName,
-    this.senderRole,
+    this.senderIsLead = false,
     this.senderModel,
     this.senderReasoningEffort,
     this.senderAvatar,
@@ -577,6 +617,7 @@ class BotGroupMessageModel {
     this.memoryTrace,
     this.memoryCapture,
     this.plan,
+    this.quote,
     required this.content,
     this.createdAt,
   });
@@ -587,7 +628,7 @@ class BotGroupMessageModel {
   final String senderType;
   final String? senderBotId;
   final String senderName;
-  final String? senderRole;
+  final bool senderIsLead;
   final String? senderModel;
   final String? senderReasoningEffort;
   final TaskBotAvatarConfig? senderAvatar;
@@ -627,6 +668,7 @@ class BotGroupMessageModel {
   final BotGroupMemoryTraceModel? memoryTrace;
   final BotGroupMemoryCaptureModel? memoryCapture;
   final SessionPlanSnapshotModel? plan;
+  final MessageQuoteRef? quote;
   final String content;
   final String? createdAt;
 
@@ -665,7 +707,7 @@ class BotGroupMessageModel {
       senderType: senderType,
       senderBotId: senderBotId,
       senderName: senderName,
-      senderRole: senderRole,
+      senderIsLead: senderIsLead,
       senderModel: senderModel,
       senderReasoningEffort: senderReasoningEffort,
       senderAvatar: senderAvatar,
@@ -702,6 +744,7 @@ class BotGroupMessageModel {
       memoryTrace: memoryTrace,
       memoryCapture: memoryCapture,
       plan: plan,
+      quote: quote,
       content: content,
       createdAt: createdAt,
     );
@@ -725,6 +768,7 @@ class BotGroupMessageModel {
     final rawEffort = json['senderReasoningEffort']?.toString().trim();
     return BotGroupMessageModel(
       liveTurnId: _trimOrNull(meta?['liveTurnId']),
+      quote: MessageQuoteRef.tryFromJson(meta?['quote'] ?? json['quote']),
       imageSessionId: json['senderType'] == 'bot' && sessionId is String
           ? sessionId
           : null,
@@ -734,7 +778,9 @@ class BotGroupMessageModel {
       senderType: json['senderType']?.toString() ?? 'system',
       senderBotId: json['senderBotId']?.toString(),
       senderName: json['senderName']?.toString() ?? '',
-      senderRole: json['senderRole']?.toString(),
+      senderIsLead: json['senderIsLead'] is bool
+          ? json['senderIsLead'] as bool
+          : json['senderRole']?.toString().trim().toLowerCase() == 'lead',
       senderModel: json['senderModel']?.toString(),
       senderReasoningEffort: (rawEffort != null && rawEffort.isNotEmpty)
           ? rawEffort

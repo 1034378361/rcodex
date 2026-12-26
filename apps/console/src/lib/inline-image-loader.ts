@@ -76,10 +76,16 @@ export function loadPicture(
         ? await gatewayApi.resolveBotGroupFileLink(group, href, signal)
         : await gatewayApi.resolveTaskBotFileLink(bot!, href, signal)
       check()
-      if ("fileToken" in file) qs.set("fileToken", file.fileToken)
-      else {
+      // 目录链接严禁发起图片下载，直接静默跳过防破图。
+      if (file.entryType === "directory") {
+        throw new GatewayApiError("Directory", 400, "file_is_directory")
+      }
+      if ("fileToken" in file && file.fileToken) qs.set("fileToken", file.fileToken)
+      else if ("scope" in file && file.scope && file.scope !== "external") {
         qs.set("scope", file.scope)
-        qs.set("path", file.relativePath)
+        qs.set("path", file.relativePath || "")
+      } else {
+        throw new GatewayApiError("Unavailable", 403)
       }
     }
     let headers = new Headers()

@@ -1,4 +1,10 @@
 import { SessionBusyError } from "../session-turn-lock.js";
+import {
+  applyOfficePlanModePrompt,
+  beginOfficePlanTurn,
+  endOfficePlanTurn,
+  OFFICE_PLAN_MODE_PROMPT_INSTRUCTION,
+} from "../office/office-plan-mode.js";
 import { hasAttachmentUpload } from "../attachment-chunked-upload.js";
 import { appendAttachmentPrompt } from "../attachment.js";
 import { appendWorkspaceFileReferencePrompt } from "../workspace-file.js";
@@ -454,7 +460,7 @@ export class SessionStartAndBranchController {
         providerConfigId: input.providerConfigId,
         sessionId,
         workspacePath: input.workspacePath,
-        permissionMode: runtimeConfig.permissionMode,
+        permissionMode: input.officePlanMode === true ? "ask" : runtimeConfig.permissionMode,
         prompt: input.prompt,
         forceRefresh: sessionType === "assistant",
         scheduleToolsEnabled: input.scheduleToolsEnabled,
@@ -559,7 +565,9 @@ export class SessionStartAndBranchController {
           ?? threadResponse.modelProvider,
         reasoningEffort: runtimeConfig.reasoningEffort,
         serviceTier: runtimeConfig.serviceTier ?? undefined,
-        permissionMode: executionContext.permissionMode,
+        permissionMode: input.officePlanMode === true
+          ? runtimeConfig.permissionMode
+          : executionContext.permissionMode,
         ...(input.approvalDelegationPolicy
           ? { approvalDelegationPolicy: input.approvalDelegationPolicy }
           : {}),
@@ -582,10 +590,20 @@ export class SessionStartAndBranchController {
       const generatedImageSnapshot = this.ctx.generatedImageCollector.snapshot();
       const generatedImageArchiveCursor =
         await this.ctx.generatedImages.captureArchiveCursor(providerSessionId);
+      const codexTurnPrompt = applyOfficePlanModePrompt(
+        await appendWorkspaceFileReferencePrompt(
+          appendAttachmentPrompt(input.prompt, input.attachments ?? []),
+          workspacePath,
+          input.workspaceFileRefs ?? [],
+        ),
+        input.officePlanMode,
+      );
+      if (input.officePlanMode === true) {
+        beginOfficePlanTurn(sessionId);
+      }
       const activeTurnId = await this.ctx.appServerClient.startTurn({
         threadId: providerSessionId,
-        prompt: await appendWorkspaceFileReferencePrompt(appendAttachmentPrompt(input.prompt, input.attachments ?? []),
-          workspacePath, input.workspaceFileRefs ?? []),
+        prompt: codexTurnPrompt,
         gatewayMemoryReference: gatewayMemoryReference(preparedMemory),
         attachments: input.attachments ?? [],
         cwd: workspacePath,
@@ -605,7 +623,14 @@ export class SessionStartAndBranchController {
         activeTurnId,
         generatedImageArchiveCursor,
       );
-      this.ctx.events.emitSessionUserInput(sessionId, input.prompt, input.attachments, input.workspaceFileRefs);
+      this.ctx.events.emitSessionUserInput(
+        sessionId,
+        input.prompt,
+        input.attachments,
+        input.workspaceFileRefs,
+        undefined,
+        input.officePlanMode === true,
+      );
 
       const runningSession = this.ctx.sessionStore.updateSession(
         sessionId,
@@ -626,6 +651,7 @@ export class SessionStartAndBranchController {
       }
       return session;
     } catch (error) {
+      endOfficePlanTurn(sessionId);
       if (input.providerConfig?.type === "openai-compatible" && error instanceof Error) {
         webCapabilities(this.ctx.config.dataDir).failure(sessionId, error.message);
       }
@@ -900,13 +926,21 @@ export class SessionStartAndBranchController {
         });
       }
       const at = nowIso();
-      const hiddenInstructions = sessionType === "assistant"
+      const baseHiddenInstructions = sessionType === "assistant"
         ? mergeAssistantHiddenInstructions(input.hiddenInstructions)
         : await this.mergeDynamicSkillHiddenInstructions(
             input,
             adapter.provider,
             workspacePath,
           );
+      const hiddenInstructions = input.officePlanMode === true
+        ? (baseHiddenInstructions?.trim()
+          ? `${OFFICE_PLAN_MODE_PROMPT_INSTRUCTION}\n\n${baseHiddenInstructions}`
+          : OFFICE_PLAN_MODE_PROMPT_INSTRUCTION)
+        : baseHiddenInstructions;
+      if (input.officePlanMode === true) {
+        beginOfficePlanTurn(sessionId);
+      }
       const resolvedAntigravityAccountId = adapter.provider === "antigravity"
         ? (input.antigravityAccountId?.trim() || this.ctx.resolveActiveAntigravityAccountId?.() || "default")
         : undefined;
@@ -941,6 +975,7 @@ export class SessionStartAndBranchController {
         hiddenAt: input.hiddenAt,
       }, () => this.ctx.checkProviderBinding(provider.id, adapter.providerType), input.attachments ?? [], hiddenInstructions, input.workspaceFileRefs);
     } catch (error) {
+      endOfficePlanTurn(sessionId);
       if (assistantWorkspaceCreated && !input.draftSessionId) {
         await this.ctx.assistantSessionRuntime.removeWorkspace(sessionId).catch(() => undefined);
       }

@@ -58,7 +58,7 @@ export interface AssistantSessionPolicy {
 }
 
 export interface AssistantSessionPolicyServiceOptions {
-  memoryRootPath: string;
+  memoryRootPath?: string;
   cacheTtlMs?: number;
   now?: () => number;
   allowedMcpServerNames?: string[];
@@ -95,7 +95,7 @@ export class AssistantSessionPolicyService {
   };
   private readonly cacheTtlMs: number;
   private readonly now: () => number;
-  private readonly memoryRootPath: string;
+  private readonly memoryRootPath?: string;
   private readonly allowedMcpServerNames: Set<string>;
 
   constructor(
@@ -104,7 +104,8 @@ export class AssistantSessionPolicyService {
   ) {
     this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
     this.now = options.now ?? Date.now;
-    this.memoryRootPath = path.resolve(options.memoryRootPath);
+    const trimmedMemoryRoot = options.memoryRootPath?.trim();
+    this.memoryRootPath = trimmedMemoryRoot ? path.resolve(trimmedMemoryRoot) : undefined;
     this.allowedMcpServerNames = new Set(options.allowedMcpServerNames ?? []);
   }
 
@@ -123,15 +124,15 @@ export class AssistantSessionPolicyService {
       ? ASSISTANT_MEMORY_WRITE_PERMISSION
       : ASSISTANT_WEB_PERMISSION;
 
-    const readFilesystem = {
+    const readFilesystem: Record<string, string> = {
       ":root": "deny",
       ":minimal": "read",
       ":workspace_roots": "read",
-      [this.memoryRootPath]: "read",
+      ...(this.memoryRootPath ? { [this.memoryRootPath]: "read" } : {}),
     };
-    const writeFilesystem = {
+    const writeFilesystem: Record<string, string> = {
       ...readFilesystem,
-      [this.memoryRootPath]: "write",
+      ...(this.memoryRootPath ? { [this.memoryRootPath]: "write" } : {}),
     };
     const disabledMcpServers = Object.fromEntries(
       inventory.mcpServerNames

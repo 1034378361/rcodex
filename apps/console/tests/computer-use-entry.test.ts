@@ -1025,6 +1025,332 @@ test(
         await act(async () => root.render(null))
       }
     )
+
+    await context.test(
+      "网关重启销毁旧容器后：getActive 返回 null 与 getSession 返回 404 均自动清理失效 sessionId 并回到可重开初始态",
+      async () => {
+        const { GatewayApiError } = await import("../src/lib/gateway-api.ts")
+        const staleFailedSnap: ComputerUseSession = {
+          sessionId: "stale-dead-session",
+          gatewaySessionId: "gw-restart-1",
+          status: "failed",
+          control: "none",
+          sensitiveInput: false,
+          expiresAt: new Date(Date.now() + 1800_000).toISOString(),
+          reason: "Gateway 重启",
+        }
+        let getSessionCalls = 0
+        let getActiveResult: ComputerUseSession | null = null
+        let throwNotFoundOnGet = false
+
+        const recoveryApi: ComputerUseApi = {
+          ...api,
+          getActive: async () => getActiveResult,
+          getSession: async (id) => {
+            getSessionCalls += 1
+            if (throwNotFoundOnGet) {
+              throw new GatewayApiError(
+                "Not found",
+                404,
+                "COMPUTER_USE_NOT_FOUND"
+              )
+            }
+            return { ...staleFailedSnap, sessionId: id }
+          },
+        }
+        const streamFactory: ComputerUseStreamFactory = () => ({
+          setLease() {},
+          setSensitive() {},
+          isInputPending: () => false,
+          sendInput: () => true,
+          close() {},
+        })
+
+        function RecoveryHarness({
+          initialSnapshot,
+          initialSessionId,
+        }: {
+          initialSnapshot?: ComputerUseSession | null
+          initialSessionId?: string
+        }) {
+          const wsCtrl = workspaceHooks.useComputerUseWorkspace({
+            active: true,
+            open: true,
+            onRequestOpen: () => {},
+            gatewaySessionId: "gw-restart-1",
+            initialSnapshot: initialSnapshot ?? null,
+            initialSessionId,
+            api: recoveryApi,
+            subscribeMessages: () => () => {},
+          })
+          return createElement(
+            "div",
+            null,
+            createElement(
+              "span",
+              { "data-testid": "bound-session-id" },
+              wsCtrl.launch.sessionId || "NONE"
+            ),
+            createElement(ComputerUseSidePanel, {
+              open: true,
+              onOpenChange: () => {},
+              capabilityStatus: wsCtrl.capabilityStatus,
+              capabilities: wsCtrl.capabilities,
+              snapshot: wsCtrl.snapshot,
+              launch: wsCtrl.launch,
+              catalog,
+              catalogLoaded: true,
+              api: recoveryApi,
+              streamFactory,
+              onSessionChange: wsCtrl.handlePanelSessionChange,
+            })
+          )
+        }
+
+        // 场景 1：会话落盘了 failed 的旧 sessionId，但 getActive 返回 null -> 自动清理，回到初始启动态
+        await act(async () => {
+          root.render(
+            createElement(RecoveryHarness, {
+              initialSnapshot: staleFailedSnap,
+              initialSessionId: staleFailedSnap.sessionId,
+            })
+          )
+          await new Promise((r) => setTimeout(r, 60))
+        })
+        assert.equal(
+          container.querySelector('[data-testid="bound-session-id"]')
+            ?.textContent,
+          "NONE"
+        )
+        assert.ok(
+          !container.textContent?.includes("浏览器任务不存在或无权访问")
+        )
+
+        // 场景 2：getActive 暂返回快照，但 getSession 收到 404 COMPUTER_USE_NOT_FOUND -> 自动回调清理，不卡死报错
+        getSessionCalls = 0
+        throwNotFoundOnGet = true
+        const disappearingSnap: ComputerUseSession = {
+          ...staleFailedSnap,
+          sessionId: "disappearing-session-2",
+          status: "agent_running",
+          control: "agent",
+        }
+        getActiveResult = disappearingSnap
+        await act(async () => {
+          root.render(null)
+        })
+        await act(async () => {
+          root.render(
+            createElement(RecoveryHarness, {
+              initialSnapshot: disappearingSnap,
+              initialSessionId: disappearingSnap.sessionId,
+            })
+          )
+          await new Promise((r) => setTimeout(r, 80))
+        })
+        assert.ok(getSessionCalls >= 1)
+        assert.equal(
+          container.querySelector('[data-testid="bound-session-id"]')
+            ?.textContent,
+          "NONE"
+        )
+        assert.ok(
+          !container.textContent?.includes("浏览器任务不存在或无权访问")
+        )
+
+        // 场景 3：getActive() pending 期间实时推送到达全新任务，随后慢 getActive() resolve null -> 严禁误清或 markSessionStale 新任务
+        let resolveSlowGetActive:
+          | ((snap: ComputerUseSession | null) => void)
+          | null = null
+        let slowListener: ((msg: ConsoleRealtimeMessage) => void) | null = null
+        const freshPushedSnap: ComputerUseSession = {
+          sessionId: "fresh-pushed-session-3",
+          gatewaySessionId: "gw-restart-1",
+          status: "agent_running",
+          control: "agent",
+          sensitiveInput: false,
+          expiresAt: new Date(Date.now() + 1800_000).toISOString(),
+        }
+        const slowApi: ComputerUseApi = {
+          ...api,
+          getActive: () =>
+            new Promise<ComputerUseSession | null>((resolve) => {
+              resolveSlowGetActive = resolve
+            }),
+          getSession: async (id) => ({ ...freshPushedSnap, sessionId: id }),
+        }
+        function SlowRaceHarness() {
+          const wsCtrl = workspaceHooks.useComputerUseWorkspace({
+            active: true,
+            open: true,
+            onRequestOpen: () => {},
+            gatewaySessionId: "gw-restart-1",
+            api: slowApi,
+            subscribeMessages: (
+              listener: (msg: ConsoleRealtimeMessage) => void
+            ) => {
+              slowListener = listener
+              return () => {
+                slowListener = null
+              }
+            },
+          })
+          return createElement(
+            "div",
+            null,
+            createElement(
+              "span",
+              { "data-testid": "bound-session-id" },
+              wsCtrl.launch.sessionId || "NONE"
+            )
+          )
+        }
+        await act(async () => {
+          root.render(null)
+        })
+        await act(async () => {
+          root.render(createElement(SlowRaceHarness))
+          await new Promise((r) => setTimeout(r, 40))
+        })
+        assert.ok(resolveSlowGetActive, "慢 getActive 应处于飞行中")
+        await act(async () => {
+          slowListener?.({
+            type: "computer-use-updated",
+            timestamp: new Date().toISOString(),
+            payload: {
+              gatewaySessionId: "gw-restart-1",
+              snapshot: freshPushedSnap,
+            },
+          })
+        })
+        assert.equal(
+          container.querySelector('[data-testid="bound-session-id"]')
+            ?.textContent,
+          "fresh-pushed-session-3"
+        )
+        await act(async () => {
+          resolveSlowGetActive?.(null)
+          await new Promise((r) => setTimeout(r, 40))
+        })
+        assert.equal(
+          container.querySelector('[data-testid="bound-session-id"]')
+            ?.textContent,
+          "fresh-pushed-session-3"
+        )
+
+        await act(async () => root.render(null))
+      }
+    )
+
+    await context.test(
+      "共享浏览器 409 占用时展示原位无痕引导卡，保留起始网址并支持普通会话直接无痕另开",
+      async () => {
+        const busyError = Object.assign(new Error("shared browser busy"), {
+          status: 409,
+          code: "COMPUTER_USE_BUSY",
+          details: {
+            busyReason: "shared_lease_occupied",
+            activeLease: {
+              sessionId: "secret-uuid-lease-999",
+              taskBotId: "bot-finance",
+              sessionTitle: "财务对账",
+              status: "user_control",
+            },
+          },
+        })
+        const submitted: Array<CreateComputerUseRequest> = []
+        let failOnce = true
+        const busyApi: ComputerUseApi = {
+          ...api,
+          create: async (input) => {
+            submitted.push(input)
+            if (failOnce && !input.incognito) {
+              failOnce = false
+              throw busyError
+            }
+            return { ...snapshot, incognito: Boolean(input.incognito) }
+          },
+          start: async () => ({
+            ...snapshot,
+            status: "agent_running",
+            control: "agent",
+          }),
+        }
+        let launchState!: ReturnType<typeof useComputerUseLaunch>
+        function SharedBusyHarness() {
+          launchState = launchHooks.useComputerUseLaunch({
+            gatewaySessionId: "gw-normal-1",
+            api: busyApi,
+          })
+          return createElement(ComputerUseCreateForm, {
+            targetKey: "session:gw-normal-1",
+            pending: launchState.pending,
+            isTaskBot: false,
+            error: launchState.error,
+            sharedLeaseBusy: launchState.sharedLeaseBusy,
+            onDismissSharedLeaseBusy: launchState.clearSharedLeaseBusy,
+            resolveTaskBotName: (id: string) =>
+              id === "bot-finance" ? "对账机器人" : undefined,
+            onSubmit: (inVal: {
+              mode: "manual"
+              initialUrl?: string
+              incognito?: boolean
+            }) => {
+              void launchState.launch(inVal)
+            },
+          })
+        }
+
+        await act(async () => root.render(createElement(SharedBusyHarness)))
+
+        const inputEl = container.querySelector<HTMLInputElement>("input")!
+        const setter = Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          "value"
+        )?.set
+        await act(async () => {
+          setter?.call(inputEl, "github.com/rcodex")
+          inputEl.dispatchEvent(new Event("input", { bubbles: true }))
+        })
+        await act(async () => {
+          container
+            .querySelector("form")!
+            .dispatchEvent(
+              new Event("submit", { bubbles: true, cancelable: true })
+            )
+        })
+
+        // 遇 409 shared_lease_occupied：不设顶栏红条 error，展示原位引导卡且不裸露 UUID
+        assert.equal(launchState.error, "")
+        assert.ok(launchState.sharedLeaseBusy)
+        assert.ok(
+          container.textContent?.includes("共享浏览器正被「对账机器人」使用中")
+        )
+        assert.ok(container.textContent?.includes("用无痕模式另开"))
+        assert.ok(container.textContent?.includes("稍后重试"))
+        assert.equal(
+          container.textContent?.includes("secret-uuid-lease-999"),
+          false
+        )
+        assert.equal(inputEl.value, "github.com/rcodex")
+
+        // 点击「用无痕模式另开」沿用 initialUrl 并传 incognito: true
+        const incognitoLaunchBtn = Array.from(
+          container.querySelectorAll("button")
+        ).find((b) => b.textContent?.includes("用无痕模式另开"))!
+        assert.ok(incognitoLaunchBtn)
+        await act(async () => incognitoLaunchBtn.click())
+
+        assert.equal(submitted.length, 2)
+        assert.equal(submitted[0].incognito, undefined)
+        assert.equal(submitted[1].initialUrl, "https://github.com/rcodex")
+        assert.equal(submitted[1].incognito, true)
+        assert.equal(launchState.sharedLeaseBusy, null)
+        assert.equal(launchState.sessionId, "computer-one")
+
+        await act(async () => root.render(null))
+      }
+    )
     assert.deepEqual(errors, [])
   }
 )

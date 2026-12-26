@@ -356,3 +356,205 @@ test("文件引用允许 10 份、单文件 2 MiB、总计 6 MiB，超限拒绝"
   await fs.truncate(path.join(workspacePath, "0.txt"), limit + 1);
   await assert.rejects(validate(), /workspace_file_ref_too_large/);
 });
+
+test("builtinReadonlyRoots 允许只读访问 /tmp 与 AGY brain，同时过滤并拒绝敏感文件", async (t) => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-ws-builtin-"));
+  const brainDir = path.join(dataDir, "antigravity-profiles", "slot1", ".gemini", "antigravity-cli", "brain");
+  const convDir = path.join(brainDir, "conv-a");
+  await fs.mkdir(convDir, { recursive: true });
+  await fs.writeFile(path.join(convDir, "summary.md"), "# 摘要\nok");
+  await fs.writeFile(path.join(convDir, ".env"), "SECRET=1");
+  await fs.writeFile(path.join(convDir, ".env.example"), "SECRET=");
+  t.after(() => fs.rm(dataDir, { recursive: true, force: true }));
+
+  const warnings: string[] = [];
+  const origWarn = console.warn;
+  console.warn = (...args: unknown[]) => { warnings.push(args.join(" ")); };
+  t.after(() => { console.warn = origWarn; });
+
+  const doc = await readWorkspaceFile({
+    workspacePath: brainDir,
+    relativePath: "conv-a/summary.md",
+    allowedFilesystemRoots: [],
+    builtinReadonlyRoots: [brainDir],
+    dataDir,
+  });
+  assert.equal(doc.title, "摘要");
+
+  const listing = await listWorkspaceDirectory({
+    workspacePath: brainDir,
+    relativePath: "conv-a",
+    allowedFilesystemRoots: [],
+    builtinReadonlyRoots: [brainDir],
+    dataDir,
+  });
+  assert.deepEqual(listing.entries.map((entry) => entry.name).sort(), [".env.example", "summary.md"]);
+
+  await assert.rejects(
+    () => readWorkspaceFile({
+      workspacePath: brainDir,
+      relativePath: "conv-a/.env",
+      allowedFilesystemRoots: [],
+      builtinReadonlyRoots: [brainDir],
+      dataDir,
+    }),
+    /document_path_escape/,
+  );
+  assert.ok(warnings.some((line) => line.includes("[filesystem-security]") && line.includes("sensitive_path_blocked")));
+
+  const searched = await searchWorkspaceFiles({
+    workspacePath: brainDir,
+    query: "env",
+    allowedFilesystemRoots: [],
+    builtinReadonlyRoots: [brainDir],
+    dataDir,
+  });
+  assert.deepEqual(searched.map((item) => item.name), [".env.example"]);
+
+  const outerGemini = path.join(dataDir, "antigravity-profiles", "slot1", ".gemini", "antigravity-cli");
+  await fs.writeFile(path.join(outerGemini, "creds.json"), "{}");
+  await assert.rejects(
+    () => readWorkspaceFile({
+      workspacePath: outerGemini,
+      relativePath: "creds.json",
+      allowedFilesystemRoots: [],
+      builtinReadonlyRoots: [brainDir],
+      dataDir,
+    }),
+    /workspace_not_allowed/,
+  );
+
+  // 非 ~/.rcodex 的 dataDir 根目录及其下核心凭据文件即使加入 allowedFilesystemRoots 也必须拦截；
+  // 仅精确豁免 botgroups/<id>/workspace、botgroups/_worktrees、taskbots/<id>/workspace 与 AGY brain。
+  for (const name of ["providers.json", "gateway.env", "codex-provider-config.json", "claude-code-config.json"]) {
+    await fs.writeFile(path.join(dataDir, name), "{}");
+    await assert.rejects(
+      () => readWorkspaceFile({
+        workspacePath: dataDir,
+        relativePath: name,
+        allowedFilesystemRoots: [dataDir],
+        builtinReadonlyRoots: [brainDir],
+        dataDir,
+      }),
+      /document_path_escape/,
+      name,
+    );
+  }
+  const wsDir = path.join(dataDir, "botgroups", "group-alpha", "workspace");
+  const wtDir = path.join(dataDir, "botgroups", "_worktrees", "wt-demo");
+  await fs.mkdir(wsDir, { recursive: true });
+  await fs.mkdir(wtDir, { recursive: true });
+  await fs.writeFile(path.join(wsDir, "ok.md"), "# OK");
+  await fs.writeFile(path.join(wtDir, "ok.md"), "# WT");
+  assert.equal((await readWorkspaceFile({
+    workspacePath: wsDir, relativePath: "ok.md", allowedFilesystemRoots: [dataDir], dataDir,
+  })).title, "OK");
+  assert.equal((await readWorkspaceFile({
+    workspacePath: wtDir, relativePath: "ok.md", allowedFilesystemRoots: [dataDir], dataDir,
+  })).title, "WT");
+  // /tmp 下的核心凭据文件同样拦截。
+  await fs.writeFile(path.join(convDir, "gateway.env"), "TOKEN=1");
+  await assert.rejects(
+    () => readWorkspaceFile({
+      workspacePath: brainDir, relativePath: "conv-a/gateway.env",
+      allowedFilesystemRoots: [], builtinReadonlyRoots: [brainDir], dataDir,
+    }),
+    /document_path_escape/,
+  );
+});
+
+test("listWorkspaceDirectory 支持 mtime/name 排序分页与缓存失效，searchWorkspaceFiles 受深度预算保护", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-ws-perf-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const total = 240;
+  const baseTime = Date.UTC(2026, 0, 1, 0, 0, 0) / 1000;
+  await Promise.all(
+    Array.from({ length: total }, async (_, i) => {
+      const name = `f-${String(i).padStart(3, "0")}.txt`;
+      const fullPath = path.join(dir, name);
+      await fs.writeFile(fullPath, String(i));
+      await fs.utimes(fullPath, baseTime + i, baseTime + i);
+    }),
+  );
+
+  // mtime 倒序 + 分页（首屏 200，第二页 40）
+  const page1 = await listWorkspaceDirectory({
+    workspacePath: dir,
+    allowedFilesystemRoots: [dir],
+    sort: "mtime",
+    offset: 0,
+    limit: 200,
+    bypassCache: true,
+  });
+  assert.equal(page1.totalCount, total);
+  assert.equal(page1.entries.length, 200);
+  assert.equal(page1.hasMore, true);
+  assert.equal(page1.nextOffset, 200);
+  assert.equal(page1.truncated, true);
+  assert.equal(page1.entries[0]?.name, "f-239.txt");
+  assert.equal(page1.entries[199]?.name, "f-040.txt");
+
+  const page2 = await listWorkspaceDirectory({
+    workspacePath: dir,
+    allowedFilesystemRoots: [dir],
+    sort: "mtime",
+    offset: 200,
+    limit: 200,
+  });
+  assert.equal(page2.entries.length, 40);
+  assert.equal(page2.hasMore, false);
+  assert.equal(page2.nextOffset, null);
+  assert.equal(page2.entries[0]?.name, "f-039.txt");
+  assert.equal(page2.entries[39]?.name, "f-000.txt");
+
+  // 名称排序
+  const byName = await listWorkspaceDirectory({
+    workspacePath: dir,
+    allowedFilesystemRoots: [dir],
+    sort: "name",
+    offset: 0,
+    limit: 2,
+  });
+  assert.deepEqual(byName.entries.map((entry) => entry.name), ["f-000.txt", "f-001.txt"]);
+
+  // search 深度上限（MAX_SEARCH_DEPTH = 8）：第 10 层深文件不应被无界扫描
+  let deep = dir;
+  for (let d = 0; d < 10; d++) {
+    deep = path.join(deep, `d${d}`);
+  }
+  await fs.mkdir(deep, { recursive: true });
+  await fs.writeFile(path.join(deep, "too-deep-target.txt"), "deep");
+  const deepHits = await searchWorkspaceFiles({
+    workspacePath: dir,
+    query: "too-deep-target",
+    allowedFilesystemRoots: [dir],
+  });
+  assert.deepEqual(deepHits, []);
+});
+
+test("readWorkspaceFile 默认上限提升至 2MB，超过 2MB 抛出 document_too_large", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-ws-2mb-"));
+  t.after(async () => {
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  const mediumText = "a".repeat(1_500_000);
+  await fs.writeFile(path.join(dir, "medium.log"), mediumText, "utf8");
+  const doc = await readWorkspaceFile({
+    workspacePath: dir,
+    relativePath: "medium.log",
+    allowedFilesystemRoots: [dir],
+  });
+  assert.equal(doc.markdown.length, 1_500_000);
+
+  const oversizedText = "b".repeat(2 * 1_048_576 + 16);
+  await fs.writeFile(path.join(dir, "oversized.log"), oversizedText, "utf8");
+  await assert.rejects(
+    readWorkspaceFile({
+      workspacePath: dir,
+      relativePath: "oversized.log",
+      allowedFilesystemRoots: [dir],
+    }),
+    /document_too_large/,
+  );
+});

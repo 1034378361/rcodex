@@ -14,7 +14,14 @@ import { handleManagedWorkspaceRootRoute } from "../managed-workspace-root-route
 import { handleChunkedAttachmentUploadRoute } from "../attachment-chunked-upload.js";
 import { isAuthenticatedChannelPluginRoute } from "../channel-plugin-route.js";
 import { isAuthenticatedSkillCenterRoute } from "../skill-center/route.js";
+import {
+  SKILL_BUNDLE_MAX_ARCHIVE_BYTES,
+  SKILL_BUNDLE_MAX_JSON_BODY_BYTES,
+} from "../skill-center/bundle-importer.js";
+import { handleOfficeRoutes, isAuthenticatedOfficeRoute } from "../office/office-routes.js";
+import { handleUiStylePacksRoutes, isUiStylePacksRoute } from "./ui-style-packs-route.js";
 import { isAuthenticatedUserPluginRoute } from "../user-plugins/route.js";
+import { handleCustomPetsRoute, isCustomPetsRoute } from "../custom-pets/route.js";
 import { matchCodexExtensionRoute } from "../codex-extension-route.js";
 import { CodexExtensionValidationError } from "../codex-extension-service.js";
 import { handleConsoleGatewayUpdateRoute } from "../console-gateway-update-route.js";
@@ -29,6 +36,7 @@ import { handleSystemComponentsRoute } from "../memory-bridge/system-components-
 import { isAuthenticatedScheduleRoute } from "../schedule-route.js";
 import { sessionTypeOf } from "../session.js";
 import { handleSessionSubagentStopRoute } from "../session-subagent-stop-route.js";
+import { handleBotGroupCuratedFilesRoute } from "../botgroup/botgroup-curated-files.js";
 import {
   handleBotGroupAttachmentRoute,
   handleBotGroupFileRoute,
@@ -114,6 +122,8 @@ export async function handlePlatformRoutes(
     res,
     service: deps.taskBotService,
     allowedFilesystemRoots,
+    builtinReadonlyRoots: deps.getBuiltinReadonlyRoots?.() ?? deps.builtinReadonlyRoots,
+    dataDir: deps.config.dataDir,
   });
   if (taskBotFileHandled) {
     return true;
@@ -202,6 +212,21 @@ export async function handlePlatformRoutes(
     return true;
   }
 
+  const botGroupCuratedHandled = await handleBotGroupCuratedFilesRoute({
+    method,
+    pathname,
+    searchParams: requestUrl.searchParams,
+    authorized: authorizedAsUser,
+    req,
+    res,
+    service: deps.botGroupService,
+    deliverablesIndex: deps.officeDeliverablesIndex,
+    allowedFilesystemRoots,
+  });
+  if (botGroupCuratedHandled) {
+    return true;
+  }
+
   const botGroupFileHandled = await handleBotGroupFileRoute({
     method,
     pathname,
@@ -211,6 +236,7 @@ export async function handlePlatformRoutes(
     res,
     service: deps.botGroupService,
     allowedFilesystemRoots,
+    builtinReadonlyRoots: deps.getBuiltinReadonlyRoots?.() ?? deps.builtinReadonlyRoots,
   });
   if (botGroupFileHandled) {
     return true;
@@ -572,6 +598,18 @@ export async function handlePlatformRoutes(
     }
   }
 
+  if (deps.customPetStore && isCustomPetsRoute(pathname)) {
+    return handleCustomPetsRoute({
+      req,
+      res,
+      method,
+      pathname,
+      authorized: authorizedAsUser,
+      store: deps.customPetStore,
+      characterBridge: deps.customPetCharacterBridge,
+    });
+  }
+
   if (!authorizedAsUser && /^\/(?:user-)?plugins\/market\/relay\//.test(pathname)) {
     writeJson(res, 401, { error: "unauthorized" });
     return true;
@@ -620,21 +658,168 @@ export async function handlePlatformRoutes(
     return true
   }
   if (deps.skillCenterRouteService && isAuthenticatedSkillCenterRoute(pathname)) {
+    if (!authorizedAsUser) {
+      writeJson(res, 401, { ok: false, error: "unauthorized", message: "缺少有效认证信息" }, NO_STORE_HEADERS);
+      return true;
+    }
     try {
+      const isBundlePreview = method === "POST" && pathname === "/skill-center/skills/bundle/preview";
+      const rawContentType = typeof req.headers["content-type"] === "string" ? req.headers["content-type"] : "";
+      const isBinaryPreview = isBundlePreview && !rawContentType.toLowerCase().includes("application/json");
+      let rawBody: Buffer | undefined;
+      let body: unknown;
+      let bundleFileName: string | undefined;
+
+      if (isBinaryPreview) {
+        const rawHeaderName = req.headers["x-skill-bundle-filename"];
+        const headerStr = Array.isArray(rawHeaderName) ? rawHeaderName[0] : rawHeaderName;
+        if (typeof headerStr === "string" && headerStr.trim()) {
+          try {
+            bundleFileName = decodeURIComponent(headerStr.trim());
+          } catch {
+            bundleFileName = headerStr.trim();
+          }
+        }
+        const chunks: Buffer[] = [];
+        let total = 0;
+        for await (const chunk of req) {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          total += buf.length;
+          if (total > SKILL_BUNDLE_MAX_ARCHIVE_BYTES) {
+            writeJson(
+              res,
+              413,
+              { ok: false, error: "skill_bundle_too_large", message: "上传压缩包超过 10 MB 上限" },
+              NO_STORE_HEADERS,
+            );
+            return true;
+          }
+          chunks.push(buf);
+        }
+        rawBody = Buffer.concat(chunks, total);
+      } else if (method === "POST" || method === "PUT" || method === "PATCH") {
+        const maxJsonBytes = isBundlePreview ? SKILL_BUNDLE_MAX_JSON_BODY_BYTES : 3 * 1024 * 1024;
+        body = await readJsonBody(req, maxJsonBytes);
+      }
+
       const result = await deps.skillCenterRouteService.handle({
         method,
         pathname,
         searchParams: requestUrl.searchParams,
-        body: method === "POST" || method === "PUT" || method === "PATCH"
-          ? await readJsonBody(req, 3 * 1024 * 1024)
-          : undefined,
+        body,
+        rawBody,
+        contentType: rawContentType,
+        bundleFileName,
       });
       if (result) {
         writeJson(res, result.statusCode, result.body, NO_STORE_HEADERS);
         return true;
       }
-    } catch {
-      writeJson(res, 400, { ok: false, error: "invalid_request" });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "";
+      if (msg.includes("too large") || msg.includes("上限") || msg.includes("exceeds")) {
+        writeJson(
+          res,
+          413,
+          { ok: false, error: "skill_bundle_too_large", message: "请求体体积超过上限" },
+          NO_STORE_HEADERS,
+        );
+        return true;
+      }
+      writeJson(res, 400, { ok: false, error: "invalid_request" }, NO_STORE_HEADERS);
+      return true;
+    }
+  }
+
+  if (deps.uiStylePacksStore && isUiStylePacksRoute(pathname)) {
+    const styleResult = await handleUiStylePacksRoutes(
+      {
+        method,
+        pathname,
+        authorized: authorizedAsUser,
+        readBody: (maxBytes) => readJsonBody(req, maxBytes ?? 24 * 1024),
+      },
+      deps.uiStylePacksStore,
+    );
+    if (styleResult) {
+      writeJson(res, styleResult.statusCode, styleResult.body, NO_STORE_HEADERS);
+      return true;
+    }
+  }
+
+  if (deps.officeBootstrapStore && deps.officePackService && isAuthenticatedOfficeRoute(pathname)) {
+    const officeResult = await handleOfficeRoutes(
+      {
+        method,
+        pathname,
+        searchParams: requestUrl.searchParams,
+        headers: {
+          range: typeof req.headers.range === "string" ? req.headers.range : undefined,
+          ifNoneMatch: typeof req.headers["if-none-match"] === "string" ? req.headers["if-none-match"] : undefined,
+        },
+        authorized: authorizedAsUser,
+        readBody: (maxBytes) => readJsonBody(req, maxBytes ?? 128 * 1024),
+      },
+      {
+        bootstrapStore: deps.officeBootstrapStore,
+        packService: deps.officePackService,
+        deliverablesIndex: deps.officeDeliverablesIndex,
+        deliverablesZipService: deps.officeDeliverablesZipService,
+        previewEngine: deps.officePreviewEngine,
+        localFoldersStore: deps.officeLocalFoldersStore,
+        localFoldersService: deps.officeLocalFoldersService,
+        revisionsService: deps.officeRevisionsService,
+        approvalStore: deps.officeApprovalStore,
+        auditLog: deps.officeAuditLog,
+        voiceProvider: deps.officeVoiceProvider,
+        voiceOrchestrator: deps.officeVoiceOrchestrator,
+        onApprovalResolved: async ({ approvalId, sessionId, decision, note }) => {
+          // 审批通过/驳回同步回灌底层会话（驳回附理由时自动触发任务修正）。
+          try {
+            await sessionManager.resolveApproval(sessionId, approvalId, decision, note);
+          } catch {
+            // 非活跃会话已落盘审批态与审计日志，不阻断接口响应。
+          }
+        },
+        unifiedProviderService: deps.unifiedProviderService,
+        usageLedgerStore: deps.usageLedgerStore,
+        modelPricingCatalog: deps.modelPricingCatalog,
+        scheduleStore: deps.scheduleStore,
+        scheduleEngine: deps.scheduleEngine,
+        readScheduleRunOutput: deps.readOfficeScheduleRunOutput,
+        notificationRegistry: deps.notificationRegistry,
+        ilinkBindingService: deps.ilinkBindingService,
+        ilinkWorker: deps.ilinkWorker,
+        isFeishuPluginInstalled: deps.isFeishuPluginInstalled,
+        feishuWorker: deps.feishuWorker,
+        taskBotService: deps.taskBotService,
+        allowedFilesystemRoots: deps.allowedFilesystemRoots,
+        botGroupService: deps.botGroupService,
+        getConnectionInfo: () => {
+          const relayStatus = deps.relayController.getStatus();
+          return {
+            mode: relayStatus.enabled && relayStatus.e2eeEnabled ? "relay_e2ee" : "local",
+            estimatedRttMs: relayStatus.enabled ? 85 : 5,
+          };
+        },
+        hasLegacyDevHistory: () => sessionManager.listSessions().length > 0,
+        getPendingL3Count: deps.getOfficePendingL3Count,
+        isImageEditConfigured: deps.isOfficeImageEditConfigured,
+      },
+    );
+    if (officeResult) {
+      if (officeResult.rawBody) {
+        res.writeHead(officeResult.statusCode, {
+          ...(officeResult.rawBody.headers ?? {}),
+          ...(officeResult.statusCode === 304 ? {} : {
+            "Content-Type": officeResult.rawBody.contentType,
+            "Content-Length": officeResult.rawBody.data.byteLength,
+          }),
+        });
+        res.end(officeResult.statusCode === 304 ? undefined : officeResult.rawBody.data);
+        return true;
+      }
+      writeJson(res, officeResult.statusCode, officeResult.body, NO_STORE_HEADERS);
       return true;
     }
   }

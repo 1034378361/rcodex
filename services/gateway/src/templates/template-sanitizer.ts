@@ -1,4 +1,8 @@
-import type { BotGroupConfig } from "../botgroup/botgroup-types.js";
+import {
+  hasWriteFilesCapability,
+  type BotGroupCapability,
+  type BotGroupConfig,
+} from "../botgroup/botgroup-types.js";
 import type { TaskBotConfig, TaskBotKnowledgeFileMeta } from "../taskbot-types.js";
 import {
   normalizeTemplateHandle,
@@ -329,7 +333,10 @@ export function buildRoleTemplateDraftFromBot(params: {
     category: overrides?.category ?? inferTemplateCategoryFromBot(bot),
     tags: overrides?.tags ?? [],
     avatar,
-    recommendedRole: overrides?.recommendedRole ?? "specialist",
+    ...(overrides?.defaultIsLead !== undefined ? { defaultIsLead: overrides.defaultIsLead } : {}),
+    ...(overrides?.defaultCanWriteFiles !== undefined ? { defaultCanWriteFiles: overrides.defaultCanWriteFiles } : {}),
+    ...(overrides?.defaultCapabilities !== undefined ? { defaultCapabilities: overrides.defaultCapabilities } : {}),
+    ...(overrides?.recommendedRole !== undefined ? { recommendedRole: overrides.recommendedRole } : {}),
     defaultHandle: normalizeTemplateHandle(overrides?.defaultHandle ?? bot.id, "agent"),
     defaultFocus: (overrides?.defaultFocus ?? bot.description ?? bot.name).trim().slice(0, 300),
     executionMode: bot.executionMode,
@@ -351,7 +358,8 @@ export function buildBlueprintDraftFromGroup(params: {
   group: BotGroupConfig;
   members: Array<{
     bot: TaskBotConfig;
-    role: BotGroupConfig["members"][number]["role"];
+    isLead: boolean;
+    capabilities: BotGroupCapability[];
     handle: string;
     focus: string;
     identity: string;
@@ -383,11 +391,16 @@ export function buildBlueprintDraftFromGroup(params: {
       ? overrides.members.find((item) => item.memberKey === entry.handle || item.handle === entry.handle)
       : undefined;
 
+    const canWriteFiles = hasWriteFilesCapability(entry.capabilities);
     return {
       memberKey: entry.handle,
       ...(entry.bot.sourceTemplateId ? { roleTemplateId: entry.bot.sourceTemplateId } : {}),
       name: memberOverride?.name ?? entry.bot.name,
-      role: memberOverride?.role ?? entry.role,
+      isLead: memberOverride?.isLead ?? entry.isLead,
+      canWriteFiles: memberOverride?.canWriteFiles ?? canWriteFiles,
+      ...(memberOverride?.capabilities !== undefined
+        ? { capabilities: memberOverride.capabilities }
+        : { capabilities: [...entry.capabilities] }),
       handle: memberOverride?.handle ?? entry.handle,
       focus: memberOverride?.focus ?? entry.focus,
       description: memberOverride?.description ?? entry.bot.description,

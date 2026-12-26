@@ -12,9 +12,9 @@ import type {
 } from "./schedule.js";
 import { isScheduleDue } from "./schedule.js";
 
-export const MAX_ACTIVE_SCHEDULES = 500;
+export const MAX_ACTIVE_SCHEDULES = 2000;
 /** 单个小助手或协作群允许同时处于 active 状态的定时任务上限，避免无人值守失控堆积。 */
-export const MAX_ACTIVE_SCHEDULES_PER_TARGET = 20;
+export const MAX_ACTIVE_SCHEDULES_PER_TARGET = 100;
 export const MAX_RUN_ENTRIES = 2_000;
 export const MAX_OUTBOX_ENTRIES = 5_000;
 export const MAX_OUTBOX_CONTENT_BYTES = 8 * 1024 * 1024;

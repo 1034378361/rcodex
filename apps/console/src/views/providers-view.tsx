@@ -4,6 +4,7 @@ import * as React from "react"
 import {
   ArrowUpDownIcon,
   ChevronDownIcon,
+  MicIcon,
   PlusIcon,
   RefreshCwIcon,
   SearchIcon,
@@ -11,6 +12,16 @@ import {
   XIcon,
 } from "lucide-react"
 import { CliRuntimeCenter, hasRuntimeUpdate } from "@/components/cli-runtime-center"
+import { ModelBrandIcon } from "@/components/model-brand-icon"
+import {
+  CLAUDE_POLL_INTERVAL_MS,
+  formatRescanToastMessage,
+  formatRuntimeActionError,
+  isRuntimeInstalling,
+  isRuntimeReady,
+  shouldShowClaudeSetupBanner,
+  summarizeRuntimeCounts,
+} from "@/lib/cli-runtime-discovery"
 import { fetchModelCatalog } from "@/components/model-picker-popover"
 import {
   AddProviderDialog,
@@ -79,7 +90,27 @@ import {
 } from "@/lib/provider-order-snapshot"
 import { cn } from "@/lib/utils"
 
-type ProviderFilterGroup = "all" | "cli" | "api" | "enabled"
+import {
+  VoiceProviderCard,
+  VoiceServicePresetsGrid,
+} from "@/components/voice-providers/voice-provider-card"
+import { VoiceProviderConfigModal } from "@/components/voice-providers/voice-provider-config-drawer"
+import {
+  filterVoiceServicePresets,
+  isVoiceServiceProvider,
+  resolveVoicePresetWithServerTemplate,
+  WAVE1_VOICE_SERVICE_PRESETS,
+  type VoicePresetCardMeta,
+} from "@/components/voice-providers/voice-provider-presets"
+import { fetchOfficeVoicePresets } from "@/office/office-api"
+import type { ProviderTestResult, VoiceServiceTemplate } from "@/lib/platform-api"
+
+export type ProviderFilterGroup = "all" | "cli" | "api" | "voice" | "enabled"
+
+function readInitialVoiceHashFilter(): ProviderFilterGroup | null {
+  if (typeof window === "undefined") return null
+  return /[?&]tab=voice(?:&|$)/i.test(window.location.hash) ? "voice" : null
+}
 
 const PRESETS_COLLAPSED_STORAGE_KEY = "rcodex.providers.presetsCollapsed"
 
@@ -108,8 +139,14 @@ function writePresetsCollapsed(collapsed: boolean): void {
  */
 export function ProvidersView({
   onProvidersChanged,
+  officeMode = false,
+  initialFilter,
+  onOpenVoiceSettings,
 }: {
   onProvidersChanged?: () => void
+  officeMode?: boolean
+  initialFilter?: ProviderFilterGroup
+  onOpenVoiceSettings?: () => void
 }) {
   const { isEnglish, t } = useI18n()
 
@@ -128,9 +165,47 @@ export function ProvidersView({
 
   // 筛选与折叠状态
   const [searchQuery, setSearchQuery] = React.useState("")
-  const [filterGroup, setFilterGroup] = React.useState<ProviderFilterGroup>("all")
+  const [filterGroup, setFilterGroup] = React.useState<ProviderFilterGroup>(
+    () => initialFilter ?? readInitialVoiceHashFilter() ?? "all"
+  )
   const filterGroupRef = React.useRef<ProviderFilterGroup>(filterGroup)
   const [presetsCollapsed, setPresetsCollapsed] = React.useState<boolean>(readInitialPresetsCollapsed)
+  const [voiceTemplates, setVoiceTemplates] = React.useState<VoiceServiceTemplate[]>([])
+  const [voiceModalOpen, setVoiceModalOpen] = React.useState(false)
+  const [voiceModalPreset, setVoiceModalPreset] = React.useState<VoicePresetCardMeta | null>(null)
+  const [editingVoiceProvider, setEditingVoiceProvider] = React.useState<ProviderConfigItem | null>(
+    null
+  )
+  const [voiceTestResults, setVoiceTestResults] = React.useState<
+    Record<string, ProviderTestResult>
+  >({})
+
+  React.useEffect(() => {
+    if (initialFilter) {
+      setFilterGroup(initialFilter)
+    }
+  }, [initialFilter])
+
+  React.useEffect(() => {
+    const onHash = () => {
+      const hit = readInitialVoiceHashFilter()
+      if (hit) setFilterGroup(hit)
+    }
+    window.addEventListener("hashchange", onHash)
+    return () => window.removeEventListener("hashchange", onHash)
+  }, [])
+
+  React.useEffect(() => {
+    let active = true
+    void fetchOfficeVoicePresets().then((res) => {
+      if (active && res.voiceServiceTemplates.length > 0) {
+        setVoiceTemplates(res.voiceServiceTemplates)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   // 快照冻序与「已启用」Tab 宽限留驻（操作开关期间卡片原位 0 偏移）
   const [orderSnapshotIds, setOrderSnapshotIds] = React.useState<string[]>([])
@@ -176,8 +251,10 @@ export function ProvidersView({
 
   // CLI 运行时状态（保留在父视图，关闭 Drawer 不中断更新队列）
   const [checkingAllRuntimes, setCheckingAllRuntimes] = React.useState(false)
-  const [runtimeLastCheckedAt, setRuntimeLastCheckedAt] = React.useState("")
+  const [rescanningRuntimes, setRescanningRuntimes] = React.useState(false)
+  const [claudeBannerDismissed, setClaudeBannerDismissed] = React.useState(false)
   const [runtimeBusyIds, setRuntimeBusyIds] = React.useState<Record<string, boolean>>({})
+  const [runtimeProvisioningIds, setRuntimeProvisioningIds] = React.useState<Record<string, boolean>>({})
   const [runtimeErrorsById, setRuntimeErrorsById] = React.useState<Record<string, string>>({})
   const [batchProgress, setBatchProgress] = React.useState<{
     currentIndex: number
@@ -186,6 +263,34 @@ export function ProvidersView({
     cancelling: boolean
   } | null>(null)
   const batchCancelRef = React.useRef(false)
+  const runtimePollTimersRef = React.useRef<Map<string, number>>(new Map())
+  const runtimePollControllersRef = React.useRef<Map<string, AbortController>>(new Map())
+  const rescanInFlightRef = React.useRef(false)
+  const lastRescanAtRef = React.useRef(0)
+
+  const stopRuntimePoll = React.useCallback((runtimeId: string) => {
+    const timer = runtimePollTimersRef.current.get(runtimeId)
+    if (timer !== undefined) {
+      window.clearTimeout(timer)
+      runtimePollTimersRef.current.delete(runtimeId)
+    }
+    const ctrl = runtimePollControllersRef.current.get(runtimeId)
+    if (ctrl) {
+      ctrl.abort()
+      runtimePollControllersRef.current.delete(runtimeId)
+    }
+  }, [])
+
+  React.useEffect(() => () => {
+    for (const timer of runtimePollTimersRef.current.values()) {
+      window.clearTimeout(timer)
+    }
+    runtimePollTimersRef.current.clear()
+    for (const ctrl of runtimePollControllersRef.current.values()) {
+      ctrl.abort()
+    }
+    runtimePollControllersRef.current.clear()
+  }, [])
 
   React.useEffect(() => {
     const feedbackTimers = toggleFeedbackTimersRef.current
@@ -701,14 +806,174 @@ export function ProvidersView({
     try {
       const res = await platformApi.listRuntimes(true)
       setRuntimes(res.runtimes || [])
-      setRuntimeLastCheckedAt(new Date().toLocaleTimeString())
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "检查 CLI 更新失败"
+      const msg = formatRuntimeActionError(err, "检查 CLI 更新失败")
       toast.add({ title: msg, type: "error" })
     } finally {
       setCheckingAllRuntimes(false)
     }
   }, [])
+
+  const startAsyncRuntimePolling = React.useCallback(
+    (runtimeId: string) => {
+      if (runtimePollTimersRef.current.has(runtimeId) || runtimePollControllersRef.current.has(runtimeId)) {
+        return
+      }
+      const pollOnce = async () => {
+        const ctrl = new AbortController()
+        runtimePollControllersRef.current.set(runtimeId, ctrl)
+        try {
+          const res = await platformApi.getRuntime(runtimeId, false, ctrl.signal)
+          if (ctrl.signal.aborted) return
+          const updated = res.runtime
+          if (updated) {
+            setRuntimes((prev) => prev.map((item) => (item.id === runtimeId ? updated : item)))
+            if (isRuntimeInstalling(updated)) {
+              runtimePollControllersRef.current.delete(runtimeId)
+              const nextTimer = window.setTimeout(() => {
+                runtimePollTimersRef.current.delete(runtimeId)
+                void pollOnce()
+              }, CLAUDE_POLL_INTERVAL_MS)
+              runtimePollTimersRef.current.set(runtimeId, nextTimer)
+              return
+            }
+
+            stopRuntimePoll(runtimeId)
+            setRuntimeBusyIds((prev) => ({ ...prev, [runtimeId]: false }))
+
+            if (updated.installJob?.phase === "failed") {
+              const errMsg = formatRuntimeActionError(
+                new Error(updated.installJob.errorMessage || ""),
+                "网络连接失败，暂无法下载运行组件"
+              )
+              setRuntimeErrorsById((prev) => ({ ...prev, [runtimeId]: errMsg }))
+              return
+            }
+
+            if (isRuntimeReady(updated)) {
+              setRuntimeErrorsById((prev) => {
+                const next = { ...prev }
+                delete next[runtimeId]
+                return next
+              })
+              await loadAll({ silent: true })
+              onProvidersChanged?.()
+              const linkedId = updated.linkedProviderId
+              toast.add({
+                title: runtimeId === "claude-code" ? "Claude Code 已就绪" : `${updated.label} 已就绪`,
+                type: "success",
+                ...(linkedId
+                  ? {
+                      actionProps: {
+                        children: "去配置",
+                        onClick: () => {
+                          setRuntimeSheetOpen(false)
+                          triggerHighlightAndScroll(linkedId)
+                        },
+                      },
+                    }
+                  : {}),
+              })
+            }
+          }
+        } catch (err) {
+          if (ctrl.signal.aborted) return
+          stopRuntimePoll(runtimeId)
+          setRuntimeBusyIds((prev) => ({ ...prev, [runtimeId]: false }))
+          setRuntimeErrorsById((prev) => ({
+            ...prev,
+            [runtimeId]: formatRuntimeActionError(err),
+          }))
+        }
+      }
+
+      const timer = window.setTimeout(() => {
+        runtimePollTimersRef.current.delete(runtimeId)
+        void pollOnce()
+      }, CLAUDE_POLL_INTERVAL_MS)
+      runtimePollTimersRef.current.set(runtimeId, timer)
+    },
+    [loadAll, onProvidersChanged, stopRuntimePoll, triggerHighlightAndScroll]
+  )
+
+  // 页面刷新或重进时，若服务端已有正在进行的异步补齐任务，自动续询
+  React.useEffect(() => {
+    for (const rt of runtimes) {
+      if (isRuntimeInstalling(rt)) {
+        startAsyncRuntimePolling(rt.id)
+      }
+    }
+  }, [runtimes, startAsyncRuntimePolling])
+
+  const handleRescanRuntimes = React.useCallback(async () => {
+    const now = Date.now()
+    if (rescanInFlightRef.current || now - lastRescanAtRef.current < 1000) return
+    rescanInFlightRef.current = true
+    lastRescanAtRef.current = now
+    setRescanningRuntimes(true)
+    try {
+      const res = await platformApi.rescanRuntimes()
+      setRuntimes(res.runtimes || [])
+      if (Array.isArray(res.newlyProvisioned) && res.newlyProvisioned.length > 0) {
+        await loadAll({ silent: true })
+        onProvidersChanged?.()
+      }
+      toast.add({
+        title: formatRescanToastMessage(res),
+        type: res.newlyProvisioned?.length ? "success" : "info",
+      })
+    } catch (err) {
+      toast.add({
+        title: formatRuntimeActionError(err, "重新扫描失败，请稍后重试"),
+        type: "error",
+      })
+    } finally {
+      rescanInFlightRef.current = false
+      setRescanningRuntimes(false)
+    }
+  }, [loadAll, onProvidersChanged])
+
+  const handleProvisionRuntimeProvider = React.useCallback(
+    async (rt: RuntimeStatusInfo) => {
+      setRuntimeProvisioningIds((prev) => ({ ...prev, [rt.id]: true }))
+      setRuntimeErrorsById((prev) => {
+        const next = { ...prev }
+        delete next[rt.id]
+        return next
+      })
+      try {
+        const res = await platformApi.provisionRuntimeProvider(rt.id)
+        if (res.runtime) {
+          const updated = res.runtime
+          setRuntimes((prev) => prev.map((item) => (item.id === rt.id ? updated : item)))
+        }
+        await loadAll({ silent: true })
+        onProvidersChanged?.()
+        const targetId = res.provider?.id || res.runtime?.linkedProviderId
+        toast.add({
+          title: `已接入「${res.provider?.displayName || rt.label}」`,
+          type: "success",
+          ...(targetId
+            ? {
+                actionProps: {
+                  children: "去配置",
+                  onClick: () => {
+                    setRuntimeSheetOpen(false)
+                    triggerHighlightAndScroll(targetId)
+                  },
+                },
+              }
+            : {}),
+        })
+      } catch (err) {
+        const msg = formatRuntimeActionError(err, "接入模型源失败，请稍后重试")
+        setRuntimeErrorsById((prev) => ({ ...prev, [rt.id]: msg }))
+      } finally {
+        setRuntimeProvisioningIds((prev) => ({ ...prev, [rt.id]: false }))
+      }
+    },
+    [loadAll, onProvidersChanged, triggerHighlightAndScroll]
+  )
 
   const handleCheckSingleRuntime = React.useCallback(async (runtimeId: string) => {
     setRuntimeBusyIds((prev) => ({ ...prev, [runtimeId]: true }))
@@ -723,9 +988,8 @@ export function ProvidersView({
         const updatedRt = res.runtime
         setRuntimes((prev) => prev.map((r) => (r.id === runtimeId ? updatedRt : r)))
       }
-      setRuntimeLastCheckedAt(new Date().toLocaleTimeString())
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "检查更新失败"
+      const msg = formatRuntimeActionError(err, "检查更新失败")
       setRuntimeErrorsById((prev) => ({ ...prev, [runtimeId]: msg }))
     } finally {
       setRuntimeBusyIds((prev) => ({ ...prev, [runtimeId]: false }))
@@ -741,28 +1005,40 @@ export function ProvidersView({
         return next
       })
       try {
+        const shouldAsyncInstall = !rt.installed && rt.id === "claude-code"
         const res = rt.installed
           ? await platformApi.updateRuntime(rt.id)
-          : await platformApi.installRuntime(rt.id)
+          : await platformApi.installRuntime(
+              rt.id,
+              shouldAsyncInstall ? { async: true } : undefined
+            )
         if (res.runtime) {
           const updatedRt = res.runtime
           setRuntimes((prev) => prev.map((item) => (item.id === rt.id ? updatedRt : item)))
+          if (
+            shouldAsyncInstall &&
+            (("accepted" in res && res.accepted) || isRuntimeInstalling(updatedRt))
+          ) {
+            startAsyncRuntimePolling(rt.id)
+            return true
+          }
         }
+        await loadAll({ silent: true })
+        onProvidersChanged?.()
         toast.add({
-          title: rt.installed ? `${rt.label} 已升级至最新版本` : `${rt.label} 安装完成`,
+          title: rt.installed ? `${rt.label} 已升级至最新版本` : `${rt.label} 已就绪`,
           type: "success",
         })
+        setRuntimeBusyIds((prev) => ({ ...prev, [rt.id]: false }))
         return true
       } catch (err) {
-        const msg = err instanceof Error ? err.message : `${rt.label} 操作失败`
+        const msg = formatRuntimeActionError(err, `${rt.label} 操作失败`)
         setRuntimeErrorsById((prev) => ({ ...prev, [rt.id]: msg }))
-        toast.add({ title: msg, type: "error" })
-        return false
-      } finally {
         setRuntimeBusyIds((prev) => ({ ...prev, [rt.id]: false }))
+        return false
       }
     },
-    []
+    [loadAll, onProvidersChanged, startAsyncRuntimePolling]
   )
 
   const handleUpdateAllRuntimes = React.useCallback(async () => {
@@ -807,10 +1083,70 @@ export function ProvidersView({
 
   const normQuery = searchQuery.trim().toLowerCase()
 
+  const resolvedVoicePresets = React.useMemo(
+    () =>
+      WAVE1_VOICE_SERVICE_PRESETS.map((p) =>
+        resolveVoicePresetWithServerTemplate(p, voiceTemplates)
+      ),
+    [voiceTemplates]
+  )
+
+  const configuredVoiceProtocols = React.useMemo(
+    () =>
+      new Set(
+        providers
+          .filter((p) => isVoiceServiceProvider(p) && p.voiceProtocol)
+          .map((p) => p.voiceProtocol!)
+      ),
+    [providers]
+  )
+
+  const filteredVoicePresets = React.useMemo(
+    () => filterVoiceServicePresets(resolvedVoicePresets, normQuery),
+    [normQuery, resolvedVoicePresets]
+  )
+
+  const handleVoiceCardTest = React.useCallback(async (provider: ProviderConfigItem) => {
+    if (testingIds[provider.id]) return
+    setTestingIds((prev) => ({ ...prev, [provider.id]: true }))
+    try {
+      const res = await platformApi.testProvider(provider.id, {})
+      setVoiceTestResults((prev) => ({ ...prev, [provider.id]: res }))
+    } catch (err) {
+      setVoiceTestResults((prev) => ({
+        ...prev,
+        [provider.id]: {
+          ok: false,
+          message: err instanceof Error ? err.message : "连接检测未通过",
+        },
+      }))
+    } finally {
+      setTestingIds((prev) => {
+        const next = { ...prev }
+        delete next[provider.id]
+        return next
+      })
+    }
+  }, [testingIds])
+
+  const openVoiceCreateModal = React.useCallback((preset: VoicePresetCardMeta) => {
+    setEditingVoiceProvider(null)
+    setVoiceModalPreset(preset)
+    setVoiceModalOpen(true)
+  }, [])
+
+  const openVoiceEditModal = React.useCallback((provider: ProviderConfigItem) => {
+    setVoiceModalPreset(null)
+    setEditingVoiceProvider(provider)
+    setVoiceModalOpen(true)
+  }, [])
+
   const filteredProviders = React.useMemo(() => {
     const list = providers.filter((p) => {
-      if (filterGroup === "cli" && !isCliProviderType(p.type)) return false
-      if (filterGroup === "api" && isCliProviderType(p.type)) return false
+      const isVoice = isVoiceServiceProvider(p)
+      if (filterGroup === "voice" && !isVoice) return false
+      if (filterGroup === "cli" && (isVoice || !isCliProviderType(p.type))) return false
+      if (filterGroup === "api" && (isVoice || isCliProviderType(p.type))) return false
       if (filterGroup === "enabled" && !p.enabled && !graceRetainedIds[p.id]) return false
       if (!normQuery) return true
       const preset = matchPresetForProvider(p)
@@ -818,6 +1154,8 @@ export function ProvidersView({
         p.displayName,
         p.providerName,
         p.type,
+        p.voiceProtocol,
+        isVoice ? "语音服务 voice tts asr" : "",
         p.baseUrl,
         p.defaultModel,
         preset?.name,
@@ -875,10 +1213,6 @@ export function ProvidersView({
     return runtimes.find((r) => r.id === editingProvider.type) ?? null
   }, [editingProvider, runtimes])
 
-  const installedRuntimesCount = React.useMemo(
-    () => runtimes.filter((r) => r.installed).length,
-    [runtimes]
-  )
   const totalRuntimesCount = runtimes.length || 5
   const updatableRuntimesCount = React.useMemo(
     () => runtimes.filter(hasRuntimeUpdate).length,
@@ -981,61 +1315,71 @@ export function ProvidersView({
 
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 py-2 xl:flex-1">
             {/* 搜索 */}
-            <div className="relative w-full min-w-[180px] sm:w-52">
+            <div className="relative w-full min-w-[220px] sm:w-56">
               <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={searchQuery}
                 onChange={(e) => handleSearchQueryChange(e.target.value)}
                 placeholder="搜索名称、地址或中转站..."
-                className="h-8 pl-8 pr-7 text-xs"
+                className="h-8 pl-8 pr-7 text-xs max-sm:min-h-[44px]"
               />
               {searchQuery && (
                 <button
                   type="button"
                   aria-label="清空搜索"
                   onClick={() => handleSearchQueryChange("")}
-                  className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  className="absolute top-1/2 right-2 inline-flex -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground max-sm:size-11"
                 >
                   <XIcon className="size-3.5" />
                 </button>
               )}
             </div>
 
-            {/* 分组胶囊 */}
-            <ToggleGroup
-              variant="outline"
-              size="sm"
-              spacing={0}
-              aria-label="筛选模型源类型"
-              value={[filterGroup]}
-              onValueChange={(nextValues) => {
-                const next = nextValues[0] as ProviderFilterGroup | undefined
-                if (next) handleFilterGroupChange(next)
-              }}
-            >
-              {(
-                [
-                  { id: "all", label: "全部" },
-                  { id: "cli", label: "Agent CLI" },
-                  { id: "api", label: "中转与 API" },
-                  { id: "enabled", label: "已启用" },
-                ] as Array<{ id: ProviderFilterGroup; label: string }>
-              ).map((tab) => (
-                <ToggleGroupItem
-                  key={tab.id}
-                  value={tab.id}
-                  className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground"
-                >
-                  {tab.label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
+            {/* 分组胶囊（375px 单行横滑 ≥44px 热区，零毛玻璃） */}
+            <div className="max-sm:w-full max-sm:overflow-x-auto max-sm:office-no-scrollbar max-sm:office-scroll-fade-x">
+              <ToggleGroup
+                variant="outline"
+                size="sm"
+                spacing={0}
+                aria-label="筛选模型源类型"
+                value={[filterGroup]}
+                onValueChange={(nextValues) => {
+                  const next = nextValues[0] as ProviderFilterGroup | undefined
+                  if (next) handleFilterGroupChange(next)
+                }}
+                className="max-sm:w-max"
+              >
+                {(officeMode
+                  ? ([
+                      { id: "all", label: "全部" },
+                      { id: "voice", label: "语音服务" },
+                      { id: "enabled", label: "已启用" },
+                    ] as Array<{ id: ProviderFilterGroup; label: string }>)
+                  : ([
+                      { id: "all", label: "全部" },
+                      { id: "cli", label: "Agent CLI" },
+                      { id: "api", label: "中转与 API" },
+                      { id: "voice", label: "语音服务" },
+                      { id: "enabled", label: "已启用" },
+                    ] as Array<{ id: ProviderFilterGroup; label: string }>)
+                ).map((tab) => (
+                  <ToggleGroupItem
+                    key={tab.id}
+                    value={tab.id}
+                    className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground max-sm:min-h-[44px]"
+                  >
+                    {tab.label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </div>
 
             {/* 刷新 */}
             <Button
               type="button"
               variant="secondary"
               size="icon-sm"
+              className="max-sm:size-11"
               aria-label="刷新模型源"
               disabled={refreshing}
               onClick={() => void loadAll({ silent: true })}
@@ -1043,40 +1387,55 @@ export function ProvidersView({
               <RefreshCwIcon className={cn("size-3.5", refreshing && "animate-spin")} />
             </Button>
 
-            {/* CLI 运行时抽屉入口（动态显示队列进度或更新提醒点） */}
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setRuntimeSheetOpen(true)}
-              className="gap-1.5 tabular-nums"
-            >
-              {batchProgress ? (
-                <>
-                  <Spinner className="size-3.5 text-primary" />
-                  <span>
-                    更新中 {batchProgress.currentIndex + 1}/{batchProgress.total}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <TerminalIcon className="size-3.5 text-muted-foreground" />
-                  <span>CLI 运行时</span>
-                  <span className="text-muted-foreground">
-                    {installedRuntimesCount}/{totalRuntimesCount}
-                  </span>
-                  {updatableRuntimesCount > 0 && (
-                    <span
-                      title={`${updatableRuntimesCount} 个运行时有更新`}
-                      className="size-2 rounded-full bg-warning"
-                    />
+            {/* CLI 运行时抽屉入口（就绪计数 + 待补齐琥珀点 / 后台补齐中 Spinner；办公视角隐藏，研发态保留） */}
+            {!officeMode && (() => {
+              const rtSummary = summarizeRuntimeCounts(runtimes)
+              const hasAmberAlert = rtSummary.claudeNeedsSdk || updatableRuntimesCount > 0
+              return (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setRuntimeSheetOpen(true)}
+                  className="gap-1.5 tabular-nums max-sm:min-h-[44px]"
+                >
+                  {batchProgress ? (
+                    <>
+                      <Spinner className="size-3.5 text-primary" />
+                      <span>
+                        更新中 {batchProgress.currentIndex + 1}/{batchProgress.total}
+                      </span>
+                    </>
+                  ) : rtSummary.anyInstalling ? (
+                    <>
+                      <Spinner className="size-3.5 text-info-foreground" />
+                      <span>补齐中…</span>
+                    </>
+                  ) : (
+                    <>
+                      <TerminalIcon className="size-3.5 text-muted-foreground" />
+                      <span>CLI 运行时</span>
+                      <span className="font-mono text-muted-foreground">
+                        {rtSummary.readyCount}/{rtSummary.totalCount || totalRuntimesCount}
+                      </span>
+                      {hasAmberAlert && (
+                        <span
+                          title={
+                            rtSummary.claudeNeedsSdk
+                              ? "发现本机 Claude Code，待补齐运行组件"
+                              : `${updatableRuntimesCount} 个运行时有更新`
+                          }
+                          className="size-1.5 rounded-full bg-warning"
+                        />
+                      )}
+                    </>
                   )}
-                </>
-              )}
-            </Button>
+                </Button>
+              )
+            })()}
 
             {/* 添加模型源主按钮 */}
-            <Button type="button" size="sm" onClick={() => setAddOpen(true)}>
+            <Button type="button" size="sm" className="max-sm:min-h-[44px]" onClick={() => setAddOpen(true)}>
               <PlusIcon className="size-3.5" />
               <span>添加模型源</span>
             </Button>
@@ -1087,6 +1446,41 @@ export function ProvidersView({
       {/* 主内容滚动区域 */}
       <main className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
         <div className="mx-auto flex max-w-[1320px] flex-col gap-7">
+          {/* 条件单行轻提示条：仅当发现本机 Claude Code 且待补齐运行组件时显示，纯 API 中转站零打扰 */}
+          {shouldShowClaudeSetupBanner(runtimes, claudeBannerDismissed) && (() => {
+            const claudeRt = runtimes.find((rt) => rt.id === "claude-code")
+            if (!claudeRt) return null
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl bg-warning-soft px-3.5 py-2.5 text-warning-foreground">
+                <div className="flex min-w-0 flex-1 items-center gap-2 text-[12.5px] font-medium">
+                  <ModelBrandIcon provider="claude-code" providerLabel="Claude Code" size={16} />
+                  <span className="min-w-0 leading-snug">
+                    已发现本机 Claude Code，补齐运行组件后即可使用
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="xs"
+                    disabled={Boolean(runtimeBusyIds[claudeRt.id])}
+                    onClick={() => void runRuntimeMutation(claudeRt)}
+                    className="h-7 px-3 text-xs"
+                  >
+                    一键补齐
+                  </Button>
+                  <button
+                    type="button"
+                    aria-label="收起提示"
+                    onClick={() => setClaudeBannerDismissed(true)}
+                    className="grid size-6 cursor-pointer place-items-center rounded-md text-warning-foreground/80 hover:bg-warning/15 hover:text-warning-foreground"
+                  >
+                    <XIcon className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+            )
+          })()}
+
           <VoucherRedeemCard onProviderChanged={(providerId) => void refreshVoucherProvider(providerId)} />
           {loadError && (
             <Alert variant="destructive">
@@ -1169,11 +1563,21 @@ export function ProvidersView({
                   </Button>
                 </div>
               </Empty>
+            ) : filterGroup === "voice" && filteredProviders.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 rounded-2xl bg-card px-5 py-6 text-center shadow-(shadow:--surface-shadow)">
+                <span className="grid size-10 place-items-center rounded-full bg-muted text-muted-foreground">
+                  <MicIcon className="size-4" />
+                </span>
+                <p className="text-sm font-medium text-foreground">还没有专属语音服务</p>
+                <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
+                  从下方选择国内语音厂商填凭据即可开启，也可在语音设置中继续选用已有的兼容服务
+                </p>
+              </div>
             ) : filteredProviders.length === 0 ? (
               <Empty className="tonal-surface gap-1 rounded-xl border-0 px-6 py-8">
                 <p className="text-sm font-medium text-foreground">没有匹配当前筛选的模型源</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {hasSearchHitInPresets
+                  {hasSearchHitInPresets || filteredVoicePresets.length > 0
                     ? "下方推荐列表中有匹配项，可直接填 Key 接入。"
                     : "尝试更换搜索关键词或切换筛选条件。"}
                 </p>
@@ -1190,6 +1594,25 @@ export function ProvidersView({
             ) : (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                 {filteredProviders.map((provider) => {
+                  if (isVoiceServiceProvider(provider)) {
+                    return (
+                      <VoiceProviderCard
+                        key={provider.id}
+                        provider={provider}
+                        toggling={Boolean(togglingIds[provider.id])}
+                        testing={Boolean(testingIds[provider.id])}
+                        testResult={voiceTestResults[provider.id] ?? null}
+                        highlighted={highlightedIds.includes(provider.id)}
+                        cardRef={(el) => {
+                          cardRefs.current[provider.id] = el
+                        }}
+                        onToggleEnabled={(checked) => void handleToggleCardEnabled(provider, checked)}
+                        onTestConnection={() => void handleVoiceCardTest(provider)}
+                        onEdit={() => openVoiceEditModal(provider)}
+                        onDelete={() => handleRequestDelete(provider)}
+                      />
+                    )
+                  }
                   const matchedSources = matchExtensionSourcesForProvider(provider, extSources)
                   return (
                     <ProviderCard
@@ -1222,7 +1645,25 @@ export function ProvidersView({
             )}
           </section>
 
+          {/* 语音服务 Tab 专属：国内语音服务（快速接入预设） */}
+          {filterGroup === "voice" && (
+            <section className="flex flex-col gap-3">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-medium text-foreground">国内语音服务</h2>
+                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {filteredVoicePresets.length}
+                </span>
+              </div>
+              <VoiceServicePresetsGrid
+                presets={filteredVoicePresets}
+                configuredProtocols={configuredVoiceProtocols}
+                onSelectPreset={openVoiceCreateModal}
+              />
+            </section>
+          )}
+
           {/* 区域 B：推荐模型源 · 填 Key 即用 */}
+          {filterGroup !== "voice" && (
           <section className="flex flex-col gap-3">
             <Collapsible
               open={!effectivePresetsCollapsed}
@@ -1231,9 +1672,11 @@ export function ProvidersView({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <h2 className="text-sm font-medium text-foreground">推荐模型源 · 填 Key 即用</h2>
-                  <span className="text-xs text-muted-foreground">
-                    预置接口地址与协议，填入 API Key 即可直接使用
-                  </span>
+                  {!officeMode && (
+                    <span className="text-xs text-muted-foreground">
+                      预置接口地址与协议，填入 API Key 即可直接使用
+                    </span>
+                  )}
                 </div>
                 {providers.length > 0 && !hasSearchHitInPresets && (
                   <CollapsibleTrigger
@@ -1304,11 +1747,28 @@ export function ProvidersView({
                         </div>
                       </div>
                     )}
+                    {/* 分组 3：国内语音服务 */}
+                    {filteredVoicePresets.length > 0 && (
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-medium text-foreground">国内语音服务</span>
+                          <span className="text-[11px] text-muted-foreground tabular-nums">
+                            {filteredVoicePresets.length}
+                          </span>
+                        </div>
+                        <VoiceServicePresetsGrid
+                          presets={filteredVoicePresets}
+                          configuredProtocols={configuredVoiceProtocols}
+                          onSelectPreset={openVoiceCreateModal}
+                        />
+                      </div>
+                    )}
                   </>
                 )}
               </CollapsibleContent>
             </Collapsible>
           </section>
+          )}
         </div>
       </main>
 
@@ -1367,46 +1827,35 @@ export function ProvidersView({
         onRequestDelete={handleRequestDelete}
       />
 
-      {/* CLI 运行时抽屉（关闭不中断正在运行的 batchProgress） */}
+      {/* CLI 运行时抽屉（关闭不中断后台补齐/更新队列） */}
       <Sheet open={runtimeSheetOpen} onOpenChange={setRuntimeSheetOpen}>
         <SheetContent
           side="right"
           showCloseButton={false}
-          className="flex w-[min(680px,94vw)] flex-col gap-0 tonal-form border-0 p-0 sm:max-w-[680px]"
+          className="flex w-full flex-col gap-0 border-0 p-0 sm:max-w-[680px]"
         >
-          <div className="flex shrink-0 items-center justify-between border-b border-border/70 bg-muted/20 px-5 py-3">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <TerminalIcon className="size-3.5" />
-              <span>CLI 运行时管理（关闭面板不会中断后台更新队列）</span>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="关闭运行时管理"
-              onClick={() => setRuntimeSheetOpen(false)}
-            >
-              <XIcon className="size-4" />
-            </Button>
-          </div>
           <CliRuntimeCenter
             runtimes={runtimes}
             providers={providers}
             loading={runtimesLoading}
+            rescanning={rescanningRuntimes}
             checkingAll={checkingAllRuntimes}
-            lastCheckedAt={runtimeLastCheckedAt}
             busyIds={runtimeBusyIds}
+            provisioningIds={runtimeProvisioningIds}
             errorsById={runtimeErrorsById}
             batchProgress={batchProgress}
+            onRescan={() => void handleRescanRuntimes()}
             onCheckAll={() => void handleCheckAllRuntimes()}
             onCheckSingle={(id) => void handleCheckSingleRuntime(id)}
             onInstallOrUpdate={(rt) => void runRuntimeMutation(rt)}
+            onProvisionProvider={(rt) => void handleProvisionRuntimeProvider(rt)}
             onUpdateAll={() => void handleUpdateAllRuntimes()}
             onCancelBatch={() => {
               batchCancelRef.current = true
               setBatchProgress((prev) => (prev ? { ...prev, cancelling: true } : null))
             }}
             onJumpProvider={handleJumpProviderFromRuntime}
+            onClose={() => setRuntimeSheetOpen(false)}
           />
         </SheetContent>
       </Sheet>
@@ -1416,8 +1865,30 @@ export function ProvidersView({
         open={addOpen}
         onOpenChange={setAddOpen}
         onSelectType={(type) => void handleAddProviderType(type)}
+        onSelectVoicePreset={openVoiceCreateModal}
         busyType={addBusyType}
         existingTypes={existingSingletonTypes}
+      />
+
+      {/* 语音服务新建弹窗 / 编辑抽屉 */}
+      <VoiceProviderConfigModal
+        open={voiceModalOpen}
+        onOpenChange={setVoiceModalOpen}
+        preset={voiceModalPreset}
+        existingProvider={editingVoiceProvider}
+        onSaved={async (saved) => {
+          await loadAll({ silent: true, prependIds: [saved.id] })
+          onProvidersChanged?.()
+          triggerHighlightAndScroll(saved.id)
+        }}
+        onOpenVoiceSettings={
+          onOpenVoiceSettings ??
+          (!officeMode
+            ? () => {
+                window.location.hash = "#system/voice"
+              }
+            : undefined)
+        }
       />
 
       {/* Codex 本机配置导入弹窗 */}

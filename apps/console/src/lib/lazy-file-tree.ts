@@ -45,6 +45,15 @@ export type FlatLazyTreeRow<T extends LazyTreeEntry = LazyTreeEntry> =
       depth: number
       parentPath: string
     }
+  | {
+      kind: "load-more"
+      key: string
+      depth: number
+      parentPath: string
+      loaded: number
+      total: number
+      loading: boolean
+    }
 
 /** 计算指定文件相对路径的所有父级目录路径（由浅到深）。 */
 export function buildAncestorPaths(filePath: string): string[] {
@@ -68,6 +77,7 @@ export function flattenLazyFileTree<T extends LazyTreeEntry>(opts: {
   loadingPaths: ReadonlySet<string>
   errorsByPath: Record<string, string>
   truncatedByPath: Record<string, boolean>
+  loadMoreByPath?: Record<string, { loaded: number; total: number; hasMore: boolean; loading: boolean }>
   maxNodes?: number
 }): FlatLazyTreeRow<T>[] {
   const {
@@ -76,6 +86,7 @@ export function flattenLazyFileTree<T extends LazyTreeEntry>(opts: {
     loadingPaths,
     errorsByPath,
     truncatedByPath,
+    loadMoreByPath,
     maxNodes = MAX_FLATTENED_TREE_NODES,
   } = opts
 
@@ -144,7 +155,18 @@ export function flattenLazyFileTree<T extends LazyTreeEntry>(opts: {
       }
     }
 
-    if (parentPath !== "" && truncatedByPath[parentPath] && rows.length < maxNodes) {
+    const more = parentPath !== "" ? loadMoreByPath?.[parentPath] : undefined
+    if (more?.hasMore && rows.length < maxNodes) {
+      rows.push({
+        kind: "load-more",
+        key: `load-more:${parentPath}`,
+        depth,
+        parentPath,
+        loaded: more.loaded,
+        total: more.total,
+        loading: more.loading,
+      })
+    } else if (parentPath !== "" && truncatedByPath[parentPath] && rows.length < maxNodes) {
       rows.push({
         kind: "truncated",
         key: `truncated:${parentPath}`,

@@ -174,6 +174,61 @@ class GatewayVersionSectionState extends State<GatewayVersionSection>
               loading: p.checking,
               onTap: null,
             ),
+            if (p.hasUpdate &&
+                p.update?.releaseHighlights.isNotEmpty == true) ...[
+              Padding(
+                key: const ValueKey('gateway-version-highlights-preview'),
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final item in p.update!.releaseHighlights.take(2))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 4,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: context.appThemeTokens.textMuted,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                item,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      fontSize: 12.5,
+                                      color:
+                                          context.appThemeTokens.textSecondary,
+                                    ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (p.update!.releaseHighlights.length > 2)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(44, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                          ),
+                          onPressed: enabled ? _open : null,
+                          child: Text('${context.tr('查看全部更新内容')} ›'),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
             if (p.actionable)
               Padding(
                 padding: const EdgeInsets.all(8),

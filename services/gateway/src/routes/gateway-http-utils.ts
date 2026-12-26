@@ -32,6 +32,7 @@ export const PROTECTED_PREFIXES = [
   "/codex",
   "/extensions",
   "/provider",
+  "/runtimes",
   "/diagnostics",
   "/p2p",
   "/models",
@@ -58,6 +59,7 @@ export const PROTECTED_PREFIXES = [
   "/skills/market/relay",
   "/templates",
   "/taskbots",
+  "/office",
   "/account",
 ];
 
@@ -480,7 +482,7 @@ export function matchSessionImageRoute(url: string): { sessionId: string } | und
 }
 
 export function matchSessionTurnCreateRoute(url: string): { sessionId: string } | undefined {
-  const matched = url.match(/^\/sessions\/([^/]+)\/turns$/);
+  const matched = url.match(/^\/sessions\/([^/]+)\/(?:turns|continue)$/);
   if (!matched) return undefined;
   return { sessionId: decodeURIComponent(matched[1]) };
 }
@@ -501,6 +503,28 @@ export function matchSessionSteerRoute(url: string): { sessionId: string } | und
   const matched = url.match(/^\/sessions\/([^/]+)\/steer$/);
   if (!matched) return undefined;
   return { sessionId: decodeURIComponent(matched[1]) };
+}
+
+export function matchSessionQueuedInputDeleteRoute(
+  url: string,
+): { sessionId: string; queueId: string } | undefined {
+  const matched = url.match(/^\/sessions\/([^/]+)\/queued-inputs\/([^/]+)$/);
+  if (!matched) return undefined;
+  return {
+    sessionId: decodeURIComponent(matched[1]),
+    queueId: decodeURIComponent(matched[2]),
+  };
+}
+
+export function matchSessionQueuedInputSendNowRoute(
+  url: string,
+): { sessionId: string; queueId: string } | undefined {
+  const matched = url.match(/^\/sessions\/([^/]+)\/queued-inputs\/([^/]+)\/send-now$/);
+  if (!matched) return undefined;
+  return {
+    sessionId: decodeURIComponent(matched[1]),
+    queueId: decodeURIComponent(matched[2]),
+  };
 }
 
 export function matchSessionForkRoute(url: string): { sessionId: string } | undefined {

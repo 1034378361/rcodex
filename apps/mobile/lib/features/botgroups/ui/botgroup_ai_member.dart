@@ -12,8 +12,7 @@ extension on _BotGroupAiCreateViewState {
     final expanded = _expandedMemberKey == item.keyId;
     final isLastSelected = item.selected && selectedCount <= 1;
     final canToggleWrite = _hasWorkspace && !item.isLead;
-    final canWrite =
-        _hasWorkspace && isWritableBotGroupRole(item.role) && !item.isLead;
+    final canWrite = _hasWorkspace && item.canWriteFiles && !item.isLead;
 
     return AnimatedOpacity(
       duration: MediaQuery.disableAnimationsOf(context)

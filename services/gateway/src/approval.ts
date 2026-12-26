@@ -1,6 +1,8 @@
-export type ApprovalStatus = "pending" | "approved" | "rejected";
+export type ApprovalStatus = "pending" | "approved" | "rejected" | "expired";
 export type ApprovalDecision = "approved" | "rejected";
 export type ApprovalResolveMode = ApprovalDecision | "always";
+export type ApprovalRiskLevel = "L1" | "L2" | "L3";
+export const APPROVAL_DEFAULT_L3_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface ApprovalRule {
   id: string;
@@ -25,8 +27,12 @@ export interface ApprovalRequest {
   itemId?: string;
   backendRequestId?: string | number;
   status: ApprovalStatus;
+  riskLevel?: ApprovalRiskLevel;
   summary: string;
   reason: string;
+  businessActionTitle?: string;
+  targetSummary?: string;
+  triggerSnapshot?: string;
   source: "stdout" | "stderr" | "event";
   requestMethod?: string;
   command?: string;
@@ -35,10 +41,20 @@ export interface ApprovalRequest {
   rawEvent?: string;
   permissionMetadata?: ApprovalPermissionMetadata;
   createdAt: string;
+  expiresAt?: string;
   resolvedAt?: string;
   decisionNote?: string;
   autoApproved?: boolean;
   commandFingerprint?: string;
+  /** 一次性防语音绕过确认令牌：仅允许通过用户态 HTTP/WS 独立下发，严禁进入 Agent Prompt 或语音上下文。 */
+  confirmChallenge?: string;
+  confirmChallengeConsumedAt?: string;
+}
+
+/** 将审批对象脱敏给 Agent Prompt 或语音上下文使用，严禁透出一次性 confirmChallenge。 */
+export function sanitizeApprovalForAgent(approval: ApprovalRequest): Omit<ApprovalRequest, "confirmChallenge" | "confirmChallengeConsumedAt"> {
+  const { confirmChallenge: _challenge, confirmChallengeConsumedAt: _consumed, ...safe } = approval;
+  return safe;
 }
 
 export function normalizeCommandFingerprint(command: string | undefined): string | undefined {

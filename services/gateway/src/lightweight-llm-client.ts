@@ -1,5 +1,6 @@
 import type { LlmRequestInput, LlmTelemetryJumpTarget } from "./llm-request-telemetry-store.js";
 import { streamAssistantResponse, type AssistantApiResult } from "./assistant-api-client.js";
+import { createProxyFetch } from "./network-proxy-dispatcher.js";
 import type { StoredProviderConfig } from "./provider-config.js";
 
 const MAX_RESPONSE_BODY_BYTES = 256 * 1024;
@@ -246,7 +247,7 @@ async function postJsonWithReasoningFallback(input: {
     while (!input.signal.aborted) {
       const useReasoning = input.hasReasoning && !downgraded;
       try {
-        const response = await (input.fetchImpl ?? fetch)(url, {
+        const response = await (input.fetchImpl ?? createProxyFetch())(url, {
           method: "POST",
           headers: input.headers,
           body: JSON.stringify(input.buildBody(useReasoning)),

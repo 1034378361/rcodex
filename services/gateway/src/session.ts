@@ -191,6 +191,10 @@ export interface RemoteSession {
   assistantTurnResult?: AssistantTurnResult;
   /** 仅系统恢复写入；用户主动停止不能据此自动重放任务。 */
   interruptionReason?: "gateway_restart";
+  /** 失败态轻量诊断错误码（不含敏感正文）。 */
+  errorCode?: string;
+  /** 失败态脱敏错误摘要（≤160 字符）。 */
+  errorSummary?: string;
   // 旧会话未持久化该字段时按研发会话处理，不能依据 workspacePath 是否为空推断。
   sessionType?: SessionType;
   provider?: SessionProvider;
@@ -217,6 +221,8 @@ export interface RemoteSession {
   /** 日常助手会话创建时快照固化的私有目录绝对路径（对外 workspacePath 仍保持空串）。 */
   assistantWorkspacePath?: string;
   status: SessionStatus;
+  /** 运行中发消息的默认语义：原生热插话（steer）或默认排队追问（queue_default）。 */
+  midTurnInputMode?: "steer" | "queue_default";
   // 当前正在执行的 turn。
   // 中断与运行中插话都依赖它，若为空则说明当前没有活动轮次，
   // 或者网关重启后尚未重新从实时事件里补齐。

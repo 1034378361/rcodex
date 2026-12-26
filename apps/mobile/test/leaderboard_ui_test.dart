@@ -10,6 +10,7 @@ import 'package:rcodex_protocol/contracts/gateway_api_environment.dart';
 import 'package:rcodex_protocol/models/account_profile.dart';
 import 'package:rcodex_protocol/models/auth_config.dart';
 import 'package:rcodex_protocol/models/demo_identity.dart';
+import 'package:rcodex_protocol/models/leaderboard_settings.dart';
 import 'package:rcodex_protocol/models/token_usage_dashboard.dart';
 import 'package:rcodex_protocol/services/gateway_http_etag_cache.dart';
 import 'package:remote_vibecoding_mobile/di/app_scope.dart';
@@ -330,14 +331,14 @@ void main() {
     final client = MockClient((req) async {
       if (req.url.path == '/console-api/usage-report') {
         return _utf8Json(<String, dynamic>{
-          'enabled': false,
+          'enabled': true,
           'lockedByEnv': false,
           'tokenReportIntervalMinutes': 60,
         });
       }
       if (req.url.path == '/console-api/leaderboard') {
         boardCalls += 1;
-        return _utf8Json(_boardJson(telemetryEnabled: false));
+        return _utf8Json(_boardJson(telemetryEnabled: true, publicOptIn: false));
       }
       if (req.url.path == '/console-api/leaderboard/badges') {
         badgesCalls += 1;
@@ -366,8 +367,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(boardCalls, 0);
+    expect(boardCalls, 1);
     expect(badgesCalls, 0);
+    expect(
+      find.byKey(const ValueKey('usage-dashboard-tab-segmented')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('leaderboard-personal-optin-banner')),
       findsOneWidget,
@@ -383,7 +388,7 @@ void main() {
       findsNothing,
     );
 
-    // 切到排行榜 Tab 才触发拉取
+    // 切到排行榜 Tab（复用 30s 缓存，不重复发请求）
     await tester.tap(find.text('排行榜'));
     await tester.pumpAndSettle();
     expect(boardCalls, 1);
@@ -457,42 +462,62 @@ void main() {
       },
     );
 
-    // 3. disabled
+    // 3. disabled -> 全量隐藏 Tab 栏与引导条，自动降级落到纯净个人统计页（顶栏无 tune 按钮）
     await verifyState(
       ns: 's-disabled',
       boardData: _boardJson(telemetryEnabled: false),
       assertions: () {
-        expect(find.text('匿名统计已关闭'), findsOneWidget);
         expect(
-          find.byKey(const ValueKey('leaderboard-disabled-join-btn')),
+          find.byKey(const ValueKey('usage-dashboard-tab-segmented')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('token-usage-summary-card')),
           findsOneWidget,
         );
-        expect(find.byKey(const ValueKey('leaderboard-sync-button')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('leaderboard-personal-optin-banner')),
+          findsNothing,
+        );
+        expect(find.byIcon(Icons.tune_rounded), findsNothing);
       },
     );
 
-    // 4. lockedByEnv
+    // 4. lockedByEnv -> 全量隐藏 Tab 栏与引导条，自动降级落到纯净个人统计页
     await verifyState(
       ns: 's-locked',
       boardData: _boardJson(telemetryEnabled: false, lockedByEnv: true),
       assertions: () {
-        expect(find.text('匿名统计已由环境变量锁定'), findsOneWidget);
         expect(
-          find.byKey(const ValueKey('leaderboard-private-join-btn')),
+          find.byKey(const ValueKey('usage-dashboard-tab-segmented')),
           findsNothing,
         );
         expect(
-          find.byKey(const ValueKey('leaderboard-disabled-join-btn')),
+          find.byKey(const ValueKey('token-usage-summary-card')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('leaderboard-personal-optin-banner')),
           findsNothing,
         );
-        expect(find.byKey(const ValueKey('leaderboard-sync-button')), findsNothing);
+        expect(find.byIcon(Icons.tune_rounded), findsNothing);
       },
     );
   });
 
-  testWidgets('离线过期横幅、空态、错误重试与 404 不支持返回个人统计', (tester) async {
+  testWidgets('离线过期横幅、空态、错误重试与 404 不支持隐藏 Tab 回落个人统计', (tester) async {
     var mode = '404';
     final client = MockClient((req) async {
+      if (req.url.path == '/console-api/usage-report') {
+        if (mode == '404') {
+          return _utf8Json(<String, dynamic>{'error': 'not_found'}, status: 404);
+        }
+        return _utf8Json(<String, dynamic>{
+          'enabled': true,
+          'lockedByEnv': false,
+          'tokenReportIntervalMinutes': 60,
+        });
+      }
       if (req.url.path == '/console-api/leaderboard') {
         if (mode == '404') {
           return _utf8Json(<String, dynamic>{'error': 'not_found'}, status: 404);
@@ -525,10 +550,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 404 降级态 + 返回个人统计
-    expect(find.text('当前服务端暂未启用排行榜功能'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('leaderboard-unsupported-back-btn')));
-    await tester.pumpAndSettle();
+    // 旧版网关 404：全量隐藏 Tab 栏并自动降级回个人统计页
+    expect(
+      find.byKey(const ValueKey('usage-dashboard-tab-segmented')),
+      findsNothing,
+    );
     expect(find.byKey(const ValueKey('token-usage-summary-card')), findsOneWidget);
 
     // 切回 500 错态 -> 重试 -> 空态
@@ -1300,6 +1326,195 @@ void main() {
     expect(tester.takeException(), isNull, reason: 'Badge detail sheet overflow');
     Navigator.of(tester.element(find.text('全网达成率'))).pop();
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('未开放全量隐藏闭环：bannerDismissed=true 不跳过探测、停留排行榜关统计回落个人页、重开即时恢复与冷启动 hint 降级', (
+    tester,
+  ) async {
+    var reportEnabled = true;
+    var reportStatus = 200;
+    var boardCalls = 0;
+    final client = MockClient((req) async {
+      if (req.url.path == '/console-api/usage-report') {
+        if (req.method == 'POST' ||
+            req.method == 'PATCH' ||
+            req.method == 'PUT') {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          if (body.containsKey('enabled')) {
+            reportEnabled = body['enabled'] == true;
+          }
+          return _utf8Json(<String, dynamic>{
+            'enabled': reportEnabled,
+            'lockedByEnv': false,
+            'tokenReportIntervalMinutes': 60,
+          });
+        }
+        if (reportStatus != 200) {
+          return _utf8Json(<String, dynamic>{'error': 'unavailable'}, status: reportStatus);
+        }
+        return _utf8Json(<String, dynamic>{
+          'enabled': reportEnabled,
+          'lockedByEnv': false,
+          'tokenReportIntervalMinutes': 60,
+        });
+      }
+      if (req.url.path == '/console-api/leaderboard') {
+        boardCalls += 1;
+        return _utf8Json(_boardJson(publicOptIn: true, myRank: 2));
+      }
+      return _utf8Json(<String, dynamic>{}, status: 404);
+    });
+
+    final repo = LeaderboardRepository(
+      gatewayApi: GatewayApi(environment: _TestEnv(client)),
+    );
+    addTearDown(repo.dispose);
+    final idKey = LeaderboardRepository.identityKey(
+      namespaceId: 'ns-hide-flow',
+      config: _kTestConfig,
+    );
+
+    // 1. 预置 bannerDismissed=true 但服务端 enabled=false -> 仍必须探测 usage-report 并隐藏 Tab 栏
+    await repo.dismissOptInBanner(namespaceId: 'ns-hide-flow', config: _kTestConfig);
+    reportEnabled = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeFactory.warmPaper(),
+        home: TokenUsageDashboardScreen(
+          namespaceId: 'ns-hide-flow',
+          config: _kTestConfig,
+          service: _fakeUsageService(),
+          leaderboardRepository: repo,
+          leaderboardAvatarService: LeaderboardAvatarService(),
+          badgeCatalog: catalog,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('usage-dashboard-tab-segmented')), findsNothing);
+    expect(repo.peekFeatureOpenHint(namespaceId: 'ns-hide-flow', config: _kTestConfig), isFalse);
+
+    // 2. 冷启动 hint=false + 外部深链 initialTab=leaderboard -> 首帧直接降级 personal，不发 board 请求
+    final callsBeforeDeepLink = boardCalls;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeFactory.warmPaper(),
+        home: TokenUsageDashboardScreen(
+          key: const ValueKey('deep-link-hidden'),
+          namespaceId: 'ns-hide-flow',
+          config: _kTestConfig,
+          service: _fakeUsageService(),
+          leaderboardRepository: repo,
+          leaderboardAvatarService: LeaderboardAvatarService(),
+          badgeCatalog: catalog,
+          initialTab: TokenUsageDashboardTab.leaderboard,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('usage-dashboard-tab-segmented')), findsNothing);
+    expect(find.byKey(const ValueKey('token-usage-summary-card')), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(boardCalls, callsBeforeDeepLink);
+
+    // 3. 系统设置重开匿名统计（updateUsageReport enabled=true）-> 即时恢复 3-Tab 栏
+    await repo.updateUsageReport(
+      idKey: idKey,
+      config: _kTestConfig,
+      patch: const UsageReportPatchInput(enabled: true),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('usage-dashboard-tab-segmented')), findsOneWidget);
+
+    // 切到排行榜 Tab 后，模拟离线 503 探测 -> 保底保持 open 不误隐藏
+    await tester.tap(find.text('排行榜'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('leaderboard-locate-me-btn')), findsOneWidget);
+    reportStatus = 503;
+    expect(repo.peekFeatureOpenHint(namespaceId: 'ns-hide-flow', config: _kTestConfig), isTrue);
+
+    // 4. 停留在排行榜 Tab 时主动关闭匿名统计（telemetryDisabled）-> 立即回落 personal + 收起 Tab 栏
+    reportStatus = 200;
+    await repo.updateUsageReport(
+      idKey: idKey,
+      config: _kTestConfig,
+      patch: const UsageReportPatchInput(enabled: false),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('usage-dashboard-tab-segmented')), findsNothing);
+    expect(find.byKey(const ValueKey('token-usage-summary-card')), findsOneWidget);
+    expect(find.byIcon(Icons.tune_rounded), findsNothing);
+  });
+
+  testWidgets('回归 P1-2：冷启动 unknown 态深链 initialTab=leaderboard 在 enabled=false 时零 /leaderboard 请求，开放时自动激活', (
+    tester,
+  ) async {
+    var boardCalls = 0;
+    var enabled = false;
+    final client = MockClient((req) async {
+      if (req.url.path == '/console-api/usage-report') {
+        return _utf8Json(<String, dynamic>{
+          'enabled': enabled,
+          'lockedByEnv': false,
+          'tokenReportIntervalMinutes': 60,
+        });
+      }
+      if (req.url.path == '/console-api/leaderboard') {
+        boardCalls += 1;
+        return _utf8Json(_boardJson(publicOptIn: true, myRank: 4));
+      }
+      return _utf8Json(<String, dynamic>{}, status: 404);
+    });
+
+    // 1. 全新空间（unknown，无缓存无 hint）+ initialTab=leaderboard + 服务端 enabled=false -> boardCalls 必须为 0
+    final repoDisabled = LeaderboardRepository(
+      gatewayApi: GatewayApi(environment: _TestEnv(client)),
+    );
+    addTearDown(repoDisabled.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeFactory.warmPaper(),
+        home: TokenUsageDashboardScreen(
+          namespaceId: 'ns-unknown-disabled',
+          config: _kTestConfig,
+          service: _fakeUsageService(),
+          leaderboardRepository: repoDisabled,
+          leaderboardAvatarService: LeaderboardAvatarService(),
+          badgeCatalog: catalog,
+          initialTab: TokenUsageDashboardTab.leaderboard,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(boardCalls, 0);
+    expect(find.byKey(const ValueKey('usage-dashboard-tab-segmented')), findsNothing);
+    expect(find.byKey(const ValueKey('token-usage-summary-card')), findsOneWidget);
+
+    // 2. 全新空间（unknown）+ initialTab=leaderboard + 服务端 enabled=true -> 探测确认 open 后自动激活排行榜并加载
+    enabled = true;
+    final repoEnabled = LeaderboardRepository(
+      gatewayApi: GatewayApi(environment: _TestEnv(client)),
+    );
+    addTearDown(repoEnabled.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeFactory.warmPaper(),
+        home: TokenUsageDashboardScreen(
+          key: const ValueKey('unknown-open-deeplink'),
+          namespaceId: 'ns-unknown-open',
+          config: _kTestConfig,
+          service: _fakeUsageService(),
+          leaderboardRepository: repoEnabled,
+          leaderboardAvatarService: LeaderboardAvatarService(),
+          badgeCatalog: catalog,
+          initialTab: TokenUsageDashboardTab.leaderboard,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(boardCalls, greaterThanOrEqualTo(1));
+    expect(find.byKey(const ValueKey('usage-dashboard-tab-segmented')), findsOneWidget);
+    expect(find.byKey(const ValueKey('leaderboard-locate-me-btn')), findsOneWidget);
   });
 }
 

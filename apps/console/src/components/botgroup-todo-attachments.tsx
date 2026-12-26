@@ -70,7 +70,7 @@ export function TodoFilePicker({ editor }: { editor: Editor }) {
   const ref = useRef<HTMLInputElement>(null)
   const count = editor.files.length
   const label = editor.full
-    ? t("已达 5 个附件上限，移除后可继续添加")
+    ? t("已达 20 个附件上限，移除后可继续添加")
     : t("添加附件")
   return (
     <>
@@ -119,7 +119,7 @@ export function TodoDropOverlay({ editor }: { editor: Editor }) {
       {editor.full ? (
         <>
           <AlertTriangleIcon className="size-4" />
-          {t("已达 5 个附件上限")}
+          {t("已达 20 个附件上限")}
         </>
       ) : (
         <>

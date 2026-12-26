@@ -1,4 +1,4 @@
-import type { BotGroupTaskId, BotGroupTaskOrigin } from "./botgroup-types.js";
+import { BOTGROUP_MAX_DELEGATES_PER_TURN, type BotGroupTaskId, type BotGroupTaskOrigin } from "./botgroup-types.js";
 export type ActionSourceKind = "mcp_tool" | "text_block" | "action_repair" | "auto_infer";
 
 export interface CandidateActionInput {
@@ -214,7 +214,7 @@ export class BotGroupActionArbiter {
     }
     const ask = c.action === "ask_user";
     if (ask ? !c.question?.trim() || c.handoffs.length || c.options?.some(o => !o.trim())
-      : c.action !== "delegate" || !c.handoffs.length || c.handoffs.length > 3 || c.question) {
+      : c.action !== "delegate" || !c.handoffs.length || c.handoffs.length > BOTGROUP_MAX_DELEGATES_PER_TURN || c.question) {
       if (c.handoffs.length) dropAll(c.handoffs, "invalid_input");
       return deny("invalid_input");
     }

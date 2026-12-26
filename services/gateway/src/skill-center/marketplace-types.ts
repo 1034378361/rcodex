@@ -117,6 +117,7 @@ export interface SkillMarketplaceStarterPackView extends SkillMarketplaceStarter
 
 export interface SkillMarketplaceListQuery {
   q?: string;
+  domain?: "all" | "office" | "dev";
   category?: SkillMarketplaceCategory;
   role?: SkillMarketplaceRole;
   sourceId?: string;

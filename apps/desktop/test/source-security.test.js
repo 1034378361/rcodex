@@ -55,14 +55,29 @@ test("产品改名后继续使用旧的内部用户数据目录", async () => {
   assert.equal(setPathIndex < singleInstanceIndex, true);
 });
 
-test("原生应用菜单已移除且菜单、右键操作和快捷键保持窗口内作用域", async () => {
+test("原生菜单仅在 macOS 受控挂载且全局热键与托盘由独立控制器受控管理", async () => {
   const mainSource = await readFile(new URL("../src/main.js", import.meta.url), "utf8");
+  const macMenuSource = await readFile(new URL("../src/mac-app-menu.js", import.meta.url), "utf8");
   const contextMenuSource = await readFile(
     new URL("../src/context-menu.js", import.meta.url),
     "utf8",
   );
+  const prefPreloadSource = await readFile(
+    new URL("../src/preferences-modal-preload.cjs", import.meta.url),
+    "utf8",
+  );
+  const alertPreloadSource = await readFile(
+    new URL("../src/alert-modal-preload.cjs", import.meta.url),
+    "utf8",
+  );
 
-  assert.match(mainSource, /Menu\.setApplicationMenu\(null\)/);
+  assert.match(mainSource, /installMacApplicationMenu/);
+  assert.match(macMenuSource, /Menu\.setApplicationMenu\(null\)/);
+  assert.match(mainSource, /GlobalShortcutController/);
+  assert.match(mainSource, /DesktopTrayController/);
+  assert.match(mainSource, /DesktopAlertController/);
+  assert.match(mainSource, /createPreferencesModalView/);
+  assert.match(mainSource, /createAlertModalView/);
   assert.match(mainSource, /TitlebarMenuController/);
   assert.match(mainSource, /createTitlebarMenuWindow/);
   assert.match(mainSource, /installDesktopShortcuts/);
@@ -71,12 +86,16 @@ test("原生应用菜单已移除且菜单、右键操作和快捷键保持窗�
   assert.match(mainSource, /attachConsoleView/);
   assert.match(mainSource, /Menu\.buildFromTemplate\(template\)\.popup\(\)/);
   assert.match(mainSource, /controller\.commandWebContents\(\)/);
-  assert.doesNotMatch(mainSource, /installApplicationMenu|globalShortcut/);
+  assert.doesNotMatch(mainSource, /installApplicationMenu|showMessageBox/);
   assert.doesNotMatch(mainSource, /createSetupWindow|setup-preload/);
   assert.doesNotMatch(
     contextMenuSource,
     /clipboard|ipcMain|ipcRenderer|contextBridge|preload/i,
   );
+  assert.match(prefPreloadSource, /contextBridge\.exposeInMainWorld\(\s*"rcodexPreferences"/);
+  assert.doesNotMatch(prefPreloadSource, /node:fs|child_process|process\.env/);
+  assert.match(alertPreloadSource, /contextBridge\.exposeInMainWorld\(\s*"rcodexAlert"/);
+  assert.doesNotMatch(alertPreloadSource, /node:fs|child_process|process\.env/);
 });
 
 test("Mock Gateway 只提供健康检查和最小 Console", async (t) => {

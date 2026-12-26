@@ -21,18 +21,36 @@ class SettingsSegmentedControl<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
+    final isDark =
+        ThemeData.estimateBrightnessForColor(tokens.pageBackground) ==
+        Brightness.dark;
+    // 暗色下轨道沉底、滑块提亮浮起，避免选中态比底槽更暗的反色凹陷。
+    final trackColor = isDark
+        ? Color.lerp(tokens.pageBackground, tokens.surface, 0.45)!
+        : tokens.surfaceSoft;
+    final thumbColor = isDark
+        ? Color.lerp(tokens.surfaceRaised, tokens.primary, 0.14)!
+        : tokens.surface;
+    final thumbShadow = BoxShadow(
+      color: tokens.shadow.withValues(alpha: isDark ? 0.24 : 0.06),
+      blurRadius: 4,
+      offset: const Offset(0, 1),
+    );
     final outerRadius = compact
-        ? BorderRadius.circular(14)
+        ? BorderRadius.circular(12)
         : AppSettingsStyle.panelRadius;
+    final innerRadius = compact
+        ? BorderRadius.circular(9)
+        : BorderRadius.circular(999);
     final innerShape = compact
-        ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(11))
+        ? RoundedRectangleBorder(borderRadius: innerRadius)
         : const StadiumBorder();
     final minItemSize = compact ? const Size(44, 44) : const Size(48, 48);
     final itemPadding = compact
         ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
         : const EdgeInsets.symmetric(horizontal: 12, vertical: 12);
     return Material(
-      color: tokens.surfaceSoft,
+      color: trackColor,
       borderRadius: outerRadius,
       child: Padding(
         padding: EdgeInsets.all(compact ? 3 : 4),
@@ -48,19 +66,16 @@ class SettingsSegmentedControl<T> extends StatelessWidget {
               runSpacing: 4,
               children: [
                 for (final segment in segments)
-                  SizedBox(
-                    width: width,
-                    child: Semantics(
-                      selected: selected.contains(segment.value),
-                      child: TextButton(
+                  Builder(
+                    builder: (context) {
+                      final isSelected = selected.contains(segment.value);
+                      final button = TextButton(
                         onPressed: segment.enabled && onSelectionChanged != null
                             ? () => onSelectionChanged!({segment.value})
                             : null,
                         style: TextButton.styleFrom(
-                          backgroundColor: selected.contains(segment.value)
-                              ? tokens.surface
-                              : Colors.transparent,
-                          foregroundColor: selected.contains(segment.value)
+                          backgroundColor: Colors.transparent,
+                          foregroundColor: isSelected
                               ? tokens.textPrimary
                               : tokens.textSecondary,
                           shape: innerShape,
@@ -68,11 +83,19 @@ class SettingsSegmentedControl<T> extends StatelessWidget {
                           padding: itemPadding,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           textStyle: compact
-                              ? Theme.of(context).textTheme.labelMedium?.copyWith(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                )
-                              : null,
+                              ? Theme.of(context).textTheme.labelMedium
+                                    ?.copyWith(
+                                      fontSize: 13,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                    )
+                              : Theme.of(context).textTheme.labelLarge
+                                    ?.copyWith(
+                                      fontWeight: isSelected
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                    ),
                         ),
                         child: DefaultTextStyle.merge(
                           textAlign: TextAlign.center,
@@ -81,8 +104,24 @@ class SettingsSegmentedControl<T> extends StatelessWidget {
                               segment.icon ??
                               const SizedBox.shrink(),
                         ),
-                      ),
-                    ),
+                      );
+                      return SizedBox(
+                        width: width,
+                        child: Semantics(
+                          selected: isSelected,
+                          child: isSelected
+                              ? DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: thumbColor,
+                                    borderRadius: innerRadius,
+                                    boxShadow: <BoxShadow>[thumbShadow],
+                                  ),
+                                  child: button,
+                                )
+                              : button,
+                        ),
+                      );
+                    },
                   ),
               ],
             );

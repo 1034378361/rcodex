@@ -3,22 +3,33 @@ import path from "node:path";
 import {
   app,
   BrowserWindow,
-  dialog,
+  globalShortcut,
   ipcMain,
   Menu,
+  nativeImage,
   nativeTheme,
+  powerMonitor,
   screen,
   session,
   shell,
+  Tray,
   WebContentsView,
 } from "electron";
 import updaterPackage from "electron-updater";
 
+import {
+  createAlertModalView,
+  destroyAlertModalView,
+} from "./alert-modal-view.js";
 import { AppController } from "./app-controller.js";
+import { DesktopAlertController } from "./desktop-alert-controller.js";
 import { DesktopFileOpener } from "./desktop-file-opener.js";
+import { DesktopPetController } from "./desktop-pet-controller.js";
+import { IPC_EVENTS } from "./ipc-channels.js";
 import { installConsoleCachePolicy } from "./console-cache-policy.js";
 import { waitForConsoleReady } from "./console-readiness.js";
 import { DesktopConfigStore } from "./config-store.js";
+import { DesktopTrayController } from "./desktop-tray-controller.js";
 import { DesktopUpdateController } from "./desktop-update-controller.js";
 import { ConsoleThemeController } from "./console-theme-controller.js";
 import { installContextMenu } from "./context-menu.js";
@@ -31,7 +42,13 @@ import {
   installWebContentsSecurity,
 } from "./electron-security.js";
 import { probeGateway } from "./gateway-probe.js";
+import { GlobalShortcutController } from "./global-shortcut-controller.js";
+import { installMacApplicationMenu } from "./mac-app-menu.js";
 import { applyMacDockIcon } from "./mac-dock-icon.js";
+import {
+  createPreferencesModalView,
+  destroyPreferencesModalView,
+} from "./preferences-modal-view.js";
 import { TitlebarMenuController } from "./titlebar-menu-controller.js";
 import { createTitlebarMenuWindow } from "./titlebar-menu-window.js";
 import {
@@ -46,9 +63,13 @@ import {
 } from "./window-factory.js";
 
 let controller;
+let alertController;
 let consoleThemeController;
 let titlebarMenuController;
 let updateController;
+let globalShortcutController;
+let trayController;
+let petController;
 let quitting = false;
 
 const { autoUpdater } = updaterPackage;
@@ -104,12 +125,26 @@ function availableDisplays() {
   }));
 }
 
-function notifyDownloadFailure(message) {
-  return dialog.showMessageBox(controller?.consoleWindow || controller?.currentWindow || undefined, {
-    type: "warning",
-    title: "rCodex",
-    message,
-    buttons: ["确定"],
+function notifyDownloadFailure(_message, meta = {}) {
+  if (!alertController) return Promise.resolve({ response: 0 });
+  if (meta?.state === "cancelled") {
+    return alertController.show({
+      tone: "neutral",
+      title: "已取消下载",
+      detail: "",
+      buttons: [{ label: "知道了", variant: "primary", response: 0 }],
+      defaultResponse: 0,
+      cancelResponse: 0,
+    });
+  }
+  return alertController.show({
+    tone: "destructive",
+    role: "alertdialog",
+    title: "下载失败",
+    detail: "文件未能完成下载，请重新尝试。",
+    buttons: [{ label: "知道了", variant: "primary", response: 0 }],
+    defaultResponse: 0,
+    cancelResponse: 0,
   });
 }
 
@@ -134,11 +169,20 @@ function desktopDownloadUrl() {
 async function prepareForQuit() {
   if (quitting) return;
   quitting = true;
+  controller?.markQuitting?.();
+  globalShortcutController?.shutdown?.();
+  petController?.destroy?.();
+  trayController?.destroy?.();
+  alertController?.shutdown?.();
   updateController?.shutdown();
   titlebarMenuController?.shutdown();
   consoleThemeController?.shutdown();
   nativeTheme.removeListener("updated", applyDesktopTheme);
   await controller?.shutdown();
+}
+
+function requestQuit() {
+  void prepareForQuit().finally(() => app.quit());
 }
 
 // 产品显示名改为 rCodex 后继续沿用旧目录，避免升级时丢失 Gateway 配置和登录态。
@@ -151,10 +195,16 @@ if (!hasSingleInstanceLock) {
   app.quit();
 } else {
   installCertificateRejection(app);
-  app.on("second-instance", () => controller?.focusCurrentWindow());
+  app.on("second-instance", () => controller?.showAndFocusWindow());
+  app.on("activate", () => controller?.showAndFocusWindow());
 
   app.whenReady().then(async () => {
-    Menu.setApplicationMenu(null);
+    installMacApplicationMenu({
+      Menu,
+      platform: process.platform,
+      onOpenPreferences: () => controller?.openDesktopPreferences?.(),
+      onQuit: requestQuit,
+    });
     const macDockIconApplied = applyMacDockIcon(app);
     const consoleSessions = new Map();
     const downloadHandlerInstalled = new WeakSet();
@@ -190,12 +240,44 @@ if (!hasSingleInstanceLock) {
       zoomIn: () => controller.zoomIn(),
       zoomOut: () => controller.zoomOut(),
     };
+    globalShortcutController = new GlobalShortcutController({
+      globalShortcut,
+      platform: process.platform,
+      disabled: smokeMode,
+      onTrigger: () => controller?.toggleMainWindow(),
+    });
+    trayController = new DesktopTrayController({
+      Tray,
+      Menu,
+      nativeImage,
+      platform: process.platform,
+      disabled: smokeMode,
+      isWindowVisible: () => controller?.isMainWindowVisible(),
+      onToggleWindow: () => controller?.toggleMainWindow(),
+      onOpenPreferences: () => controller?.openDesktopPreferences(),
+      onOpenSpaceManager: async () => {
+        controller?.showAndFocusWindow();
+        await controller?.openConnectionSettings();
+      },
+      isDesktopPetEnabled: () => Boolean(controller?.desktopPreferences?.desktopPetEnabled),
+      onToggleDesktopPet: () => {
+        void petController?.toggleEnabled?.();
+      },
+      onResetDesktopPetPosition: () => {
+        void petController?.resetPosition?.();
+      },
+      onQuit: requestQuit,
+    });
     controller = new AppController({
       appVersion: app.getVersion(),
       configStore,
       probe: probeGateway,
       displays: availableDisplays,
       ipcMain,
+      globalShortcutController,
+      trayController,
+      focusApplication: () => app.focus?.({ steal: true }),
+      requestQuit,
       desktopFileOpener: new DesktopFileOpener({ shell }),
       getConsoleSession,
       createConsoleWindow: (options) => {
@@ -209,7 +291,19 @@ if (!hasSingleInstanceLock) {
           [window.webContents],
           shortcutActions,
         );
-        window.once("closed", uninstallShortcuts);
+        window.on("close", (event) => controller?.handleWindowClose(event));
+        window.on("minimize", (event) => controller?.handleWindowMinimize(event));
+        window.on("show", () => {
+          trayController?.refreshMenu();
+          alertController?.flushPendingIfVisible();
+        });
+        window.on("restore", () => alertController?.flushPendingIfVisible());
+        window.on("hide", () => trayController?.refreshMenu());
+        window.on("blur", () => controller?.resumeShortcutRecordingIfNeeded());
+        window.once("closed", () => {
+          uninstallShortcuts();
+          alertController?.handleParentClosed();
+        });
         return window;
       },
       attachConsoleView: (window, options) => {
@@ -229,6 +323,11 @@ if (!hasSingleInstanceLock) {
         ...options,
       }),
       destroySpaceModalView,
+      createPreferencesModalView: (options) => createPreferencesModalView({
+        WebContentsView,
+        ...options,
+      }),
+      destroyPreferencesModalView,
       installContextMenu: (webContents) => installContextMenu(webContents, {
         popup: (template) => Menu.buildFromTemplate(template).popup(),
       }),
@@ -238,20 +337,90 @@ if (!hasSingleInstanceLock) {
       waitForConsoleReady,
       openExternal: (url) => shell.openExternal(url),
     });
+    alertController = new DesktopAlertController({
+      ipcMain,
+      getParentWindow: () => controller?.consoleWindow || controller?.currentWindow,
+      createAlertModalView: (options) => createAlertModalView({
+        WebContentsView,
+        ...options,
+      }),
+      destroyAlertModalView,
+      onBeforeShow: () => titlebarMenuController?.closeMenu?.(),
+      onAfterClose: () => controller?.scheduleConsoleFocus?.(),
+    });
+    alertController.start();
+    petController = new DesktopPetController({
+      BrowserWindow,
+      Menu,
+      screen,
+      powerMonitor,
+      ipcMain,
+      platform: process.platform,
+      disabled: smokeMode,
+      getDisplays: availableDisplays,
+      getPreferences: () => controller?.desktopPreferences || {},
+      updatePreferences: (patch) => controller?.updateDesktopPreferences?.(patch),
+      getTheme: () => (nativeTheme.shouldUseDarkColors ? "dark" : "light"),
+      getProxyOrigin: () => controller?.gatewayLocalProxy?.origin || controller?.effectiveConsoleOrigin?.() || "",
+      getConsoleToken: async () => {
+        const wc = controller?.consoleWindow?.consoleView?.webContents;
+        if (!wc || wc.isDestroyed?.()) return "";
+        try {
+          // 与 Console getConsoleTokenStorageKey() 保持 100% 同源，避免 Relay/带路径前缀空间拼错 Key。
+          return (await wc.executeJavaScript(
+            `(window.location && window.location.origin && window.location.origin !== "null" ? localStorage.getItem("rcodexConsoleToken:" + window.location.origin) : "") || ""`,
+            true,
+          )) || "";
+        } catch {
+          return "";
+        }
+      },
+      isMainWindowVisible: () => Boolean(controller?.isMainWindowVisible?.()),
+      getConsoleWebContents: () => controller?.consoleWindow?.consoleView?.webContents || null,
+      getPreferencesWebContents: () => controller?.consoleWindow?.preferencesModalView?.webContents || null,
+      onOpenMainWindow: (target) => {
+        controller?.showAndFocusWindow?.();
+        const wc = controller?.consoleWindow?.consoleView?.webContents;
+        if (target && wc && !wc.isDestroyed?.()) {
+          wc.send(IPC_EVENTS.DESKTOP_OPEN_TARGET, target);
+        }
+      },
+      onToggleMainWindow: () => controller?.toggleMainWindow?.(),
+      onPreferencesChanged: () => {
+        trayController?.refreshMenu?.();
+        controller?.pushPreferencesState?.();
+      },
+    });
+    controller.desktopPetController = petController;
+    petController.start();
+    nativeTheme.on("updated", () => petController?.setTheme?.());
     updateController = new DesktopUpdateController({
       autoUpdater,
-      dialog,
+      platform: process.platform,
+      showDialog: (spec) => alertController.show(spec),
       downloadUrl: desktopDownloadUrl(),
       enabled: app.isPackaged && !smokeMode,
       getParentWindow: () => controller?.consoleWindow || controller?.currentWindow,
       openExternal: (url) => shell.openExternal(url),
       prepareForInstall: prepareForQuit,
+      getDeferredState: async () => (await configStore.load()).updateReminder || null,
+      setDeferredState: async (reminder) => {
+        const current = await configStore.load();
+        const next = { ...current };
+        if (reminder) {
+          next.updateReminder = reminder;
+        } else {
+          delete next.updateReminder;
+        }
+        await configStore.save(next);
+      },
     });
     updateController.start();
     titlebarMenuController = new TitlebarMenuController({
       ipcMain,
       appController: controller,
       app,
+      onQuit: requestQuit,
       updateController,
       createMenuWindow: (options) => createTitlebarMenuWindow({
         BrowserWindow,
@@ -269,6 +438,14 @@ if (!hasSingleInstanceLock) {
     nativeTheme.on("updated", applyDesktopTheme);
 
     await controller.start();
+    // 配置已从磁盘加载完毕，同步一次桌宠开关状态以确保冷启动自动恢复外置桌宠。
+    petController.syncWithPreferences();
+    const prefSnapshot = controller.buildPreferencesSnapshot();
+    trayController.start({
+      shortcutEnabled: prefSnapshot.preferences.globalShortcutEnabled,
+      shortcutDisplay: prefSnapshot.shortcutDisplay,
+      shortcutStatus: prefSnapshot.shortcutStatus,
+    });
     updateController.startAutomaticCheck();
 
     if (smokeMode) {
@@ -361,9 +538,26 @@ if (!hasSingleInstanceLock) {
     }
   });
 
-  app.on("window-all-closed", () => app.quit());
+  app.on("window-all-closed", () => {
+    if (quitting || process.platform !== "darwin") {
+      app.quit();
+    }
+  });
   app.on("before-quit", (event) => {
     if (!controller || quitting) return;
+    if (process.platform === "darwin" && updateController?.isInstalling?.()) {
+      // Squirrel.Mac 验签通过后主动触发重启替换：同步释放辅助资源并放行退出，避免 event.preventDefault 打断安装。
+      quitting = true;
+      controller?.markQuitting?.();
+      globalShortcutController?.shutdown?.();
+      petController?.destroy?.();
+      trayController?.destroy?.();
+      alertController?.shutdown?.();
+      titlebarMenuController?.shutdown();
+      consoleThemeController?.shutdown();
+      nativeTheme.removeListener("updated", applyDesktopTheme);
+      return;
+    }
     event.preventDefault();
     void prepareForQuit().finally(() => app.quit());
   });

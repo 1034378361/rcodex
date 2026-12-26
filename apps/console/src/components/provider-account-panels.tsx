@@ -1,6 +1,7 @@
 import * as React from "react"
 import { AccountTierBadge } from "@/components/account-tier-badge"
 import { resolveAccountTier } from "@/lib/account-tier"
+import { formatVersionLabel } from "@/lib/version-label"
 import { QuotaAccountRefresh } from "@/components/quota-account-refresh"
 import { useQuotaSummary } from "@/lib/use-quota-summary"
 import {
@@ -116,7 +117,7 @@ export function ProviderRuntimeBanner({
   if (!runtimeId || !runtime) return null
 
   const sourceLabel = RUNTIME_SOURCE_LABELS[runtime.source || ""] || runtime.source || ""
-  const versionText = runtime.version ? `v${runtime.version}` : "已安装"
+  const versionText = formatVersionLabel(runtime.version) || "已安装"
   const hasUpdate = Boolean(
     runtime.installed &&
       runtime.canUpdate &&
@@ -144,8 +145,9 @@ export function ProviderRuntimeBanner({
       setFetchedRuntime(next)
       setStatusNote("")
       if (next.installed) {
+        const nextVer = formatVersionLabel(next.version)
         toast.add({
-          title: `${next.label}${next.version ? ` v${next.version}` : ""} 已就绪`,
+          title: `${next.label}${nextVer ? ` ${nextVer}` : ""} 已就绪`,
           type: "success",
         })
         onReady?.(next)
@@ -175,7 +177,7 @@ export function ProviderRuntimeBanner({
           <span className="font-medium text-foreground">{runtime.label}</span>
           <span className="font-mono text-muted-foreground tabular-nums">
             {runtime.installed ? versionText : "未安装"}
-            {hasUpdate ? ` → v${runtime.latestVersion}` : ""}
+            {hasUpdate ? ` → ${formatVersionLabel(runtime.latestVersion)}` : ""}
           </span>
           {runtime.installed && sourceLabel && (
             <span className="text-muted-foreground">· {sourceLabel}</span>
@@ -218,7 +220,7 @@ export function ProviderRuntimeBanner({
                     : "正在安装…"
                   : !runtime.installed
                     ? "一键安装"
-                    : `更新到 v${runtime.latestVersion}`}
+                    : `更新到 ${formatVersionLabel(runtime.latestVersion)}`}
               </Button>
             )}
           </>
@@ -1327,7 +1329,7 @@ export function AntigravityAccountPanel({ provider }: { provider: ProviderConfig
         const parts = [
           "Antigravity 账号已登录",
           next.tierName?.trim(),
-          next.version?.trim() ? `v${next.version.trim()}` : "",
+          formatVersionLabel(next.version),
         ].filter(Boolean)
         setStatusText(parts.join(" · "))
       } else {

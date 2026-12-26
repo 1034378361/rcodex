@@ -15,6 +15,7 @@ import 'package:rcodex_protocol/models/leaderboard_settings.dart';
 import 'package:rcodex_protocol/services/gateway_api.dart';
 import 'package:rcodex_protocol/services/gateway_api_exception.dart';
 import 'package:rcodex_protocol/services/gateway_http_etag_cache.dart';
+import 'package:remote_vibecoding_mobile/di/service_registry.dart';
 import 'package:remote_vibecoding_mobile/features/usage/leaderboard/data/leaderboard_avatar_service.dart';
 import 'package:remote_vibecoding_mobile/features/usage/leaderboard/data/leaderboard_repository.dart';
 import 'package:remote_vibecoding_mobile/features/usage/leaderboard/state/badges_controller.dart';
@@ -22,6 +23,10 @@ import 'package:remote_vibecoding_mobile/features/usage/leaderboard/state/board_
 import 'package:remote_vibecoding_mobile/features/usage/leaderboard/state/public_profile_controller.dart';
 import 'package:remote_vibecoding_mobile/l10n/app_locale_preset.dart';
 import 'package:remote_vibecoding_mobile/l10n/app_text.dart';
+import 'package:remote_vibecoding_mobile/services/gateway_api.dart'
+    as mobile_api;
+import 'package:remote_vibecoding_mobile/services/gateway_connection_resolver.dart';
+import 'package:remote_vibecoding_mobile/services/relay_e2ee_http_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _cfg = AuthConfig(
@@ -799,6 +804,25 @@ void main() {
     boardCtrl.dispose();
     profileCtrl.dispose();
     repo.dispose();
+  });
+
+  test('5G/Relay DI：排行榜仓库、头像服务与 ServiceRegistry 默认注入 Mobile GatewayApi（E2EE + Resolver）', () {
+    void expectMobileApi(GatewayApi api) {
+      expect(api, isA<mobile_api.GatewayApi>());
+      final mobile = api as mobile_api.GatewayApi;
+      expect(mobile.environment, isA<mobile_api.MobileGatewayApiEnvironment>());
+      expect(mobile.environment.httpClient, same(sharedRelayE2eeHttpClient));
+      expect(mobile.resolver, isA<GatewayConnectionResolver>());
+    }
+
+    final defaultRepo = LeaderboardRepository();
+    addTearDown(defaultRepo.dispose);
+    final defaultAvatarService = LeaderboardAvatarService();
+
+    expectMobileApi(defaultRepo.gatewayApiForTest);
+    expectMobileApi(defaultAvatarService.gatewayApiForTest);
+    expectMobileApi(ServiceRegistry.leaderboardRepository.gatewayApiForTest);
+    expectMobileApi(ServiceRegistry.leaderboardAvatarService.gatewayApiForTest);
   });
 }
 

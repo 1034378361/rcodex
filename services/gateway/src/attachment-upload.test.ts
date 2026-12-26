@@ -72,7 +72,7 @@ test("超量和中途断开的 multipart 等写流关闭再清理所有文件", 
     const { req, result, directory } = await fixture(t);
     const rejected = assert.rejects(result, mode === "count" ? /too_many_attachments/ : /attachment_upload_aborted/);
     if (mode === "count") {
-      req.end(Array.from({ length: 6 }, (_, i) => header(`${i}.exe`) + "content\r\n").join("") + "--upload--\r\n");
+      req.end(Array.from({ length: 21 }, (_, i) => header(`${i}.exe`) + "content\r\n").join("") + "--upload--\r\n");
     } else {
       req.write(header("partial.exe") + "content");
       req.emit("aborted");

@@ -1,22 +1,5 @@
 part of 'botgroup_editor_controller.dart';
 
-String _normalizeMemberRole(String? rawRole) {
-  final role = (rawRole ?? '').trim().toLowerCase();
-  if (role == 'developer') return 'dev';
-  if (role == 'lead' || role == 'dev' || role == 'ops') return role;
-  return 'specialist';
-}
-
-bool isWritableMemberRole(String? role) =>
-    role == 'dev' || role == 'developer' || role == 'ops';
-
-String? _preservedWritableRoleFor(String? role, [String? existing]) {
-  final normalized = _normalizeMemberRole(role);
-  if (normalized == 'ops') return 'ops';
-  if (normalized == 'dev') return 'dev';
-  return existing == 'ops' || existing == 'dev' ? existing : null;
-}
-
 extension BotGroupEditorMembers on BotGroupEditorController {
   List<BotGroupManualMemberDraftItem> _buildMemberDrafts(
     List<TaskBotModel> bots,
@@ -41,9 +24,6 @@ extension BotGroupEditorMembers on BotGroupEditorController {
     ];
     return ordered.map((bot) {
       final bound = existingMap[bot.id];
-      final normalizedRole = bound != null
-          ? _normalizeMemberRole(bound.role)
-          : 'specialist';
       final rawFocus = bound != null
           ? (bound.focus.trim().isNotEmpty
                 ? bound.focus.trim()
@@ -53,10 +33,10 @@ extension BotGroupEditorMembers on BotGroupEditorController {
       return BotGroupManualMemberDraftItem(
         bot: bot,
         selected: bound != null,
-        role: normalizedRole,
+        isLead: bound?.isLead ?? false,
+        canWriteFiles: bound != null && !bound.isLead && bound.canWriteFiles,
         handle: bound?.handle ?? bot.id,
         focus: clippedFocus,
-        preservedWritableRole: _preservedWritableRoleFor(bound?.role),
       );
     }).toList();
   }
@@ -77,7 +57,7 @@ extension BotGroupEditorMembers on BotGroupEditorController {
       return;
     }
     final previous = {
-      for (final m in old) m: (m.role, m.preservedWritableRole),
+      for (final m in old) m: (m.isLead, m.canWriteFiles),
     };
     final lookup = {for (final m in members) m.bot.id: m};
     if (!ids.every(lookup.containsKey)) return;
@@ -87,7 +67,7 @@ extension BotGroupEditorMembers on BotGroupEditorController {
       for (final m in old) {
         if (!ids.contains(m.bot.id)) {
           m.selected = false;
-          if (m.isLead) m.role = 'specialist';
+          if (m.isLead) m.isLead = false;
         }
       }
       // 保留原有负责人，否则按原顺序顺延，全部替换时按勾选顺序选首位。
@@ -100,30 +80,25 @@ extension BotGroupEditorMembers on BotGroupEditorController {
         final m = lookup[id]!;
         if (!m.selected) {
           m.selected = true;
-          m.role = hasWorkspace && m != lead
-              ? m.preservedWritableRole ?? 'dev'
-              : 'specialist';
+          m.canWriteFiles = hasWorkspace && m != lead;
         }
         if (m == lead) {
-          m.preservedWritableRole = _preservedWritableRoleFor(
-            m.role,
-            m.preservedWritableRole,
-          );
-          m.role = 'lead';
+          m.isLead = true;
+          m.canWriteFiles = false;
         } else if (m.isLead) {
-          m.role = 'specialist';
+          m.isLead = false;
         }
       }
       if (removed == null) return;
       notice = '${AppText.current('已移出')} ${removed.bot.name}';
-      if (previous[removed]?.$1 == 'lead') {
+      if (previous[removed]?.$1 == true) {
         notice = '$notice · ${AppText.current('新负责人')} ${lead.bot.name}';
       }
       undo = () => _change(() {
         for (final entry in previous.entries) {
           entry.key.selected = true;
-          entry.key.role = entry.value.$1;
-          entry.key.preservedWritableRole = entry.value.$2;
+          entry.key.isLead = entry.value.$1;
+          entry.key.canWriteFiles = entry.value.$2;
         }
         validationError = null;
         _clearUndo();
@@ -135,7 +110,7 @@ extension BotGroupEditorMembers on BotGroupEditorController {
   }
 
   void promoteMemberToLead(BotGroupManualMemberDraftItem target) {
-    if (!_active || submitting || !target.selected || target.role == 'lead') {
+    if (!_active || submitting || !target.selected || target.isLead) {
       return;
     }
     _change(() {
@@ -143,13 +118,10 @@ extension BotGroupEditorMembers on BotGroupEditorController {
       validationError = null;
       for (final m in members) {
         if (m == target) {
-          m.preservedWritableRole = _preservedWritableRoleFor(
-            m.role,
-            m.preservedWritableRole,
-          );
-          m.role = 'lead';
-        } else if (m.role == 'lead') {
-          m.role = 'specialist';
+          m.isLead = true;
+          m.canWriteFiles = false;
+        } else if (m.isLead) {
+          m.isLead = false;
         }
       }
     });
@@ -159,26 +131,13 @@ extension BotGroupEditorMembers on BotGroupEditorController {
     BotGroupManualMemberDraftItem target,
     bool allowWrite,
   ) {
-    if (!_active || submitting || !target.selected || target.role == 'lead') {
+    if (!_active || submitting || !target.selected || target.isLead) {
       return;
     }
     _change(() {
       validationError = null;
       _clearUndo();
-      if (allowWrite) {
-        final restored =
-            (target.role == 'ops' || target.preservedWritableRole == 'ops')
-            ? 'ops'
-            : 'dev';
-        target.role = restored;
-        target.preservedWritableRole = restored;
-      } else {
-        target.preservedWritableRole = _preservedWritableRoleFor(
-          target.role,
-          target.preservedWritableRole,
-        );
-        target.role = 'specialist';
-      }
+      target.canWriteFiles = allowWrite;
     });
   }
 }

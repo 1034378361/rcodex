@@ -1,7 +1,16 @@
+import { sanitizeSessionError } from "../../session-store.js";
 import { actionMcpServers } from "../../botgroup/botgroup-action-tool-policy.js";
+import {
+  applyOfficePlanModePrompt,
+  beginOfficePlanTurn,
+  endOfficePlanTurn,
+  isOfficePlanTurnActive,
+  OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+} from "../../office/office-plan-mode.js";
 import { randomUUID } from "node:crypto";
 import { evaluateDelegatedApproval } from "../../approval-delegation-policy.js";
 import { appendAttachmentPrompt } from "../../attachment.js";
+import { prependQuoteContextToPrompt, type MessageQuoteRef } from "../../message-quote.js";
 import {
   ClaudeSteerUnavailableError,
   type ClaudeRuntimeEvent,
@@ -164,11 +173,17 @@ export class ClaudeRuntimeBridge {
         ...(runtimeConfig.model ? { model: runtimeConfig.model } : {}),
       },
     );
+    if (input.officePlanMode === true) {
+      beginOfficePlanTurn(sessionId);
+    }
     const turn = await this.ctx.claudeCodeClient
       .startTurn({
         sessionId,
         workspacePath: executionWorkspace,
-        prompt: hiddenPrefix ? `${hiddenPrefix}\n\n${claudePrompt}` : claudePrompt,
+        prompt: applyOfficePlanModePrompt(
+          hiddenPrefix ? `${hiddenPrefix}\n\n${claudePrompt}` : claudePrompt,
+          input.officePlanMode,
+        ),
         model: runtimeConfig.model,
         reasoningEffort: runtimeConfig.reasoningEffort,
         ...(mcpServers ? { mcpServers } : {}),
@@ -178,11 +193,13 @@ export class ClaudeRuntimeBridge {
             : undefined,
       })
       .catch((error: unknown) => {
+        endOfficePlanTurn(sessionId);
         const failedSession = this.ctx.sessionStore.updateSession(
           sessionId,
           (existingSession) => ({
             ...existingSession,
             status: "failed",
+            ...sanitizeSessionError(error, "claude_start_failed"),
             activeTurnId: undefined,
             canResume: true,
             resumeStatus: "resumable",
@@ -202,7 +219,14 @@ export class ClaudeRuntimeBridge {
       turn.activeTurnId,
       generatedImageSnapshot,
     );
-    this.ctx.events.emitSessionUserInput(sessionId, input.prompt, input.attachments, input.workspaceFileRefs);
+    this.ctx.events.emitSessionUserInput(
+      sessionId,
+      input.prompt,
+      input.attachments,
+      input.workspaceFileRefs,
+      undefined,
+      input.officePlanMode === true,
+    );
 
     const runningSession = this.ctx.sessionStore.updateSession(
       sessionId,
@@ -238,6 +262,7 @@ export class ClaudeRuntimeBridge {
     workspaceFileRefs: WorkspaceFileReference[],
     inputRuntimeConfig?: SessionRuntimeConfigInput,
     providerConfig?: Extract<StoredProviderConfig, { type: "claude-code" }>,
+    quote?: MessageQuoteRef,
   ): Promise<RemoteSession | undefined> {
     if (!this.ctx.claudeCodeClient) {
       throw new Error("Claude Code provider 未启用");
@@ -283,17 +308,24 @@ export class ClaudeRuntimeBridge {
         ...(runtimeConfig.model ?? session.modelOverride ? { model: runtimeConfig.model ?? session.modelOverride } : {}),
       },
     );
+    const isPlanMode = isOfficePlanTurnActive(session.id);
     const turn = await this.ctx.claudeCodeClient.startTurn({
       sessionId: session.id,
       providerSessionId: session.providerSessionId,
       workspacePath,
-      prompt: appendGatewayMemory(
-        await appendWorkspaceFileReferencePrompt(
-          await this.ctx.handoffs.firstPrompt(session, appendAttachmentPrompt(prompt, attachments)),
-          workspacePath,
-          workspaceFileRefs,
+      prompt: applyOfficePlanModePrompt(
+        appendGatewayMemory(
+          await appendWorkspaceFileReferencePrompt(
+            await this.ctx.handoffs.firstPrompt(
+              session,
+              appendAttachmentPrompt(prependQuoteContextToPrompt(prompt, quote), attachments),
+            ),
+            workspacePath,
+            workspaceFileRefs,
+          ),
+          preparedMemory,
         ),
-        preparedMemory,
+        isPlanMode,
       ),
       model: runtimeConfig.model,
       reasoningEffort: runtimeConfig.reasoningEffort,
@@ -317,6 +349,9 @@ export class ClaudeRuntimeBridge {
       prompt,
       attachments,
       workspaceFileRefs,
+      undefined,
+      isPlanMode,
+      quote,
     );
 
     const latestPrompt = normalizeLatestPrompt(prompt);
@@ -365,6 +400,7 @@ export class ClaudeRuntimeBridge {
     providerPrompt: string,
     attachments: SessionAttachment[],
     workspaceFileRefs: WorkspaceFileReference[],
+    quote?: MessageQuoteRef,
   ): Promise<RemoteSession | undefined> {
     if (!this.ctx.claudeCodeClient) {
       throw new Error("Claude Code provider 未启用");
@@ -386,7 +422,15 @@ export class ClaudeRuntimeBridge {
       }
       throw error;
     }
-    this.ctx.events.emitSessionUserInput(session.id, prompt, attachments, workspaceFileRefs);
+    this.ctx.events.emitSessionUserInput(
+      session.id,
+      prompt,
+      attachments,
+      workspaceFileRefs,
+      undefined,
+      undefined,
+      quote,
+    );
     await this.ctx.recordMemoryDelivery(memoryContext, preparedMemory, session.activeTurnId);
 
     const latestPrompt = normalizeLatestPrompt(prompt);
@@ -603,6 +647,22 @@ export class ClaudeRuntimeBridge {
       return;
     }
     if (event.type === "approval-requested") {
+      if (isOfficePlanTurnActive(session.id)) {
+        this.ctx.claudeCodeClient?.resolvePermission(event.backendRequestId, "rejected", false);
+        this.ctx.events.emitSessionOutput({
+          sessionId: session.id,
+          stream: "event",
+          eventType: "office/plan-mode-blocked",
+          chunk: OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+          jsonPayload: {
+            officePlanMode: true,
+            blocked: true,
+            reason: OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+          },
+        });
+        this.resumeAfterApproval(session.id);
+        return;
+      }
       // 到达 canUseTool 的动作默认呈现人工授权卡；仅当 Bot 托管/只读巡检策略命中时按分级策略自动代答。
       const requestMethod = `claude/tool/${event.toolName}`;
       const delegation = evaluateDelegatedApproval(session, {
@@ -675,6 +735,12 @@ export class ClaudeRuntimeBridge {
           ...existingSession,
           providerSessionId: event.providerSessionId,
           status: event.status,
+          ...(event.status === "failed"
+            ? sanitizeSessionError(
+                `Claude Code 会话执行失败 (exitCode=${event.exitCode ?? "unknown"})`,
+                "claude_turn_failed",
+              )
+            : { errorCode: undefined, errorSummary: undefined }),
           lastCompletedTurnId: event.status === "completed"
             ? event.turnId ?? existingSession.activeTurnId
             : existingSession.lastCompletedTurnId,

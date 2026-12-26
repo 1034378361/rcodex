@@ -39,6 +39,8 @@ import '../widgets/session_detail/session_branch_dialog.dart';
 import '../widgets/session_detail/session_detail_scaffold.dart';
 import '../widgets/session_detail/session_inline_message_search.dart';
 import '../widgets/session_detail/session_turn_undo_dialog.dart';
+import '../widgets/session_followup_queue_bar.dart';
+import '../widgets/message_quote_widgets.dart';
 import '../widgets/session_runtime_config_sheet.dart';
 import '../widgets/workspace_file_reference_sheet.dart';
 

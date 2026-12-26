@@ -3,7 +3,8 @@ import { createPortal } from "react-dom"
 import type { BotGroupMember } from "@/lib/gateway-api"
 import { buildBotGroupMentionMatcher, findMentionMatchesInText, isAllMentionToken,
   mentionDeletion, normalizeMentionDraft, shouldQueryMention, plainMentionPaste, serializeMentionParts } from "@/lib/botgroup-mention-matcher"
-import { BotGroupMemberMentionPill, resolveGroupMemberByToken } from "./botgroup-mention-ui"
+import { BotGroupMemberMentionPill } from "./botgroup-member-mention-pill"
+import { resolveGroupMemberByToken } from "@/lib/botgroup-delegation"
 
 export interface MentionEditor {
   value: string
@@ -20,6 +21,7 @@ type Props = {
   querying: boolean
   placeholder: string
   className: string
+  allLabel?: string
   onChange: (text: string, caret: number, query: boolean) => void
   onDismiss: () => void
   onPaste: React.ClipboardEventHandler<HTMLDivElement>
@@ -127,7 +129,7 @@ export const BotGroupMentionComposerInput = React.forwardRef<MentionEditor, Prop
           node.contentEditable = "false"
           node.dataset.mentionRaw = normalizedValue.slice(start, end)
           node.dataset.mentionHandle = member?.handle?.trim() || member?.botId || "all"
-          node.dataset.mentionLabel = member?.name ?? "全体成员"
+          node.dataset.mentionLabel = member?.name ?? (props.allLabel || "全体成员")
           node.dataset.mentionAll = String(all)
           fragment.append(node)
           at = end
@@ -245,7 +247,7 @@ export const BotGroupMentionComposerInput = React.forwardRef<MentionEditor, Prop
         }}
       />
       {atoms.map(({ node, member }, i) => createPortal(
-        <BotGroupMemberMentionPill member={member} isAll={!member}
+        <BotGroupMemberMentionPill member={member} isAll={!member} allLabel={props.allLabel}
           className="max-w-full [&>span:last-child]:truncate" />, node, String(i)
       ))}
     </>

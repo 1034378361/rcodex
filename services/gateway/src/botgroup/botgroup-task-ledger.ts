@@ -3,20 +3,59 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { assertValidGroupId, BotGroupValidationError, type BotGroupTaskId, type BotGroupTaskIdentity } from "./botgroup-types.js";
 import type { BranchEvidence, SynthesisEvidence } from "./botgroup-action-arbiter.js";
+import type { BotGroupWaveAutoForwardSpec } from "./botgroup-scheduling-coalesce.js";
+export interface BotGroupTaskLedgerOptions {
+  onCommitted?: (file: BotGroupTaskLedgerFile) => void;
+  /** 热台账触发滚动归档的软水位（默认 4 MiB）。 */
+  softThresholdBytes?: number;
+  /** 单个冷归档卷滚动分卷上限（默认 16 MiB）。 */
+  archiveRollBytes?: number;
+  /** 不可迁出的全活跃热台账告警水位（默认 8 MiB，仅告警不拒单）。 */
+  warnBytes?: number;
+  /** 过期无人续跑的 interrupted_by_restart 与外部终态任务安全淘汰窗口（默认 7 天）。 */
+  staleTaskArchiveAgeMs?: number;
+  /** 可选时钟注入（供测试验证 7 天边界）。 */
+  nowMs?: () => number;
+}
+
+export interface BotGroupTaskLedgerArchiveTaskEntry {
+  archivedAt: string;
+  groupId: string;
+  kind: "task";
+  taskId: BotGroupTaskId;
+  task: PersistedTaskRecord;
+}
+
+export interface BotGroupTaskLedgerArchiveWavesEntry {
+  archivedAt: string;
+  groupId: string;
+  kind: "waves";
+  taskId: BotGroupTaskId;
+  waves: Record<string, PersistedWaveRecord>;
+  intents: PersistedDispatchIntent[];
+  prunedResultSeqs: number[];
+}
+
+export type BotGroupTaskLedgerArchiveEntry =
+  | BotGroupTaskLedgerArchiveTaskEntry
+  | BotGroupTaskLedgerArchiveWavesEntry;
+
 export interface BotGroupTaskLedgerFile {
   schemaVersion: 1;
   groupId: string;
   updatedAt: string;
   revision: number;
-  /** 最多 64 项。仅按 4.2 清理可安全移除的旧记录 */
+  /** 热活跃任务台账；超软水位（默认 4 MiB）时自动滚动归档至 NDJSON 冷卷，零硬拒单 */
   tasks: Record<BotGroupTaskId, PersistedTaskRecord>;
-  /** 独立持久化去重凭据，不依赖看板 300 条/30 天裁剪（最多 200 条，可安全清理时才轮换） */
+  /** 独立持久化去重凭据，不依赖看板 300 条/30 天裁剪（保留最近 2000 条，超限静默滑动轮换） */
   deliveredCallbacks: Array<{
     key: string; // `${dispatchId}:${finalMessageSeq}`
     taskId: BotGroupTaskId;
     deliveredAt: string;
     callbackMessageId?: string;
   }>;
+  /** 已归档外部来源任务的最小幂等键（滑动保留最近 2000 条），防归档后外部重放 */
+  archivedExternalIds?: string[];
 }
 
 export type PersistedTaskStatus =
@@ -61,6 +100,8 @@ export interface PersistedWaveRecord {
   suggestions: Array<{ id: string; kind: "ask_user" | "delegate"; sourceSeq: number; handledAtSeq?: number }>;
   evidence?: SynthesisEvidence;
   synthesisResultSeq?: number;
+  /** 可选波次收尾自动直推声明（向后兼容旧台账文件，仅用于持久化审计与重放检查）。 */
+  onAllSettled?: BotGroupWaveAutoForwardSpec;
 }
 
 export interface PersistedCallbackRecord {
@@ -100,7 +141,7 @@ export interface PersistedTaskRecord {
   /** 本任务尚未解决的拍板消息 seq 列表 */
   pendingAskSeqs: number[];
   waves: Record<string, PersistedWaveRecord>;
-  /** 上限 96 条；写入前自动按波次压缩已结算且无引用的较早历史波次 */
+  /** 派单意图记录；不再设硬条数上限，仅在文件超软水位时自动滚动归档已终结、无引用的旧波次 */
   intents: PersistedDispatchIntent[];
   callback?: PersistedCallbackRecord; // 自动回传
   manualClaims?: Record<string, PersistedCallbackRecord>; // 手动使用独立键，不覆盖自动回传的最终序号
@@ -126,27 +167,361 @@ export function canContinue(t: PersistedTaskRecord) {
   return ["running", "waiting_user", "interrupted_by_restart"].includes(t.status);
 }
 
-export const BOTGROUP_LEDGER_MAX_TASK_INTENTS = 96;
-export const BOTGROUP_LEDGER_MAX_RESULT_SEQS = 128;
-export const BOTGROUP_LEDGER_MAX_BYTES = 256 * 1024;
-const BOTGROUP_LEDGER_ENSURE_CAPACITY_BYTES = 220 * 1024;
-const BOTGROUP_LEDGER_COMPACT_INTENT_THRESHOLD = 64;
-const BOTGROUP_LEDGER_KEEP_RECENT_WAVES = 4;
-
+const DEFAULT_SOFT_THRESHOLD_BYTES = 4 * 1024 * 1024;
+const DEFAULT_ARCHIVE_ROLL_BYTES = 16 * 1024 * 1024;
+const DEFAULT_WARN_BYTES = 8 * 1024 * 1024;
+const DEFAULT_STALE_TASK_ARCHIVE_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
+const MAX_DELIVERED_CALLBACKS = 2000;
+const MAX_ARCHIVED_EXTERNAL_IDS = 2000;
 const queues = new Map<string, Promise<unknown>>();
 const now = () => new Date().toISOString();
+const normalizePositiveBytes = (value: number | undefined, fallback: number) =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
 export const inFlight = (i: PersistedDispatchIntent) => ["prepared","dispatched","steered","uncertain"].includes(i.status);
-function check(ok: unknown, full = false): asserts ok {
+const isTerminalTaskStatus = (status: PersistedTaskStatus) => ["completed", "failed", "cancelled"].includes(status);
+const hasPendingCallback = (t: PersistedTaskRecord) =>
+  t.callback?.status === "pending_delivery"
+  || Object.values(t.manualClaims ?? {}).some((c) => c.status === "pending_delivery");
+function extractExternalIds(identity: BotGroupTaskIdentity): string[] {
+  const keys: string[] = [];
+  if (identity.dispatchId) keys.push(`dispatch:${identity.dispatchId}`);
+  if (identity.deployHandoffId) keys.push(`deploy:${identity.deployHandoffId}`);
+  if (identity.scheduleRunId) keys.push(`schedule:${identity.scheduleRunId}`);
+  return keys;
+}
+function appendArchivedExternalIds(file: BotGroupTaskLedgerFile, keys: string[]): boolean {
+  if (keys.length === 0) return false;
+  const existing = file.archivedExternalIds ?? [];
+  const merged = [...existing];
+  const seen = new Set(existing);
+  let changed = false;
+  for (const key of keys) {
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(key);
+    changed = true;
+  }
+  if (!changed) return false;
+  if (merged.length > MAX_ARCHIVED_EXTERNAL_IDS) {
+    merged.splice(0, merged.length - MAX_ARCHIVED_EXTERNAL_IDS);
+  }
+  file.archivedExternalIds = merged;
+  return true;
+}
+function collectProtectedResultSeqs(t: PersistedTaskRecord): Set<number> {
+  const protectedSeqs = new Set<number>(t.pendingAskSeqs);
+  if (t.finalResultSeq) protectedSeqs.add(t.finalResultSeq);
+  if (t.callback?.finalMessageSeq) protectedSeqs.add(t.callback.finalMessageSeq);
+  for (const c of Object.values(t.manualClaims ?? {})) {
+    if (c.finalMessageSeq) protectedSeqs.add(c.finalMessageSeq);
+  }
+  return protectedSeqs;
+}
+function waveOrdinal(waveKey: string): number {
+  const idx = waveKey.lastIndexOf(":w:");
+  if (idx < 0) return Number.MAX_SAFE_INTEGER;
+  const num = Number(waveKey.slice(idx + 3));
+  return Number.isSafeInteger(num) ? num : Number.MAX_SAFE_INTEGER;
+}
+interface WavePruneSelection {
+  waveKeys: string[];
+  intents: PersistedDispatchIntent[];
+  prunedResultSeqs: number[];
+}
+/** 计算可安全迁出/淘汰的旧波次与不再被引用的冗余结果序号，不直接修改原对象。 */
+function selectPrunableWaves(
+  t: PersistedTaskRecord,
+  maxIntents: number,
+  options?: {
+    protectedWaveKeys?: Set<string>;
+    protectedSourceTurnIds?: Set<string>;
+  },
+): WavePruneSelection | undefined {
+  if (t.intents.length <= maxIntents) return undefined;
+  const protectedSeqs = collectProtectedResultSeqs(t);
+  const protectedWaveKeys = options?.protectedWaveKeys;
+  const protectedSourceTurnIds = options?.protectedSourceTurnIds;
+  const latestWaveKey = t.identity.taskId + ":w:" + (t.nextWaveOrdinal - 1);
+  const intentsByWave = new Map<string, PersistedDispatchIntent[]>();
+  for (const intent of t.intents) {
+    const bucket = intentsByWave.get(intent.waveKey);
+    if (bucket) bucket.push(intent);
+    else intentsByWave.set(intent.waveKey, [intent]);
+  }
+  const waveKeys = Object.keys(t.waves).sort((a, b) => waveOrdinal(a) - waveOrdinal(b));
+  const eligible = waveKeys.filter((waveKey) => {
+    if (waveKey === latestWaveKey || protectedWaveKeys?.has(waveKey)) return false;
+    const wave = t.waves[waveKey];
+    if (!wave || wave.synthesisState !== "settled") return false;
+    const waveIntents = intentsByWave.get(waveKey) ?? [];
+    if (waveIntents.some(inFlight)) return false;
+    if (waveIntents.some((i) => i.resultMessageSeq !== undefined && protectedSeqs.has(i.resultMessageSeq))) return false;
+    if (protectedSourceTurnIds && waveIntents.some((i) => protectedSourceTurnIds.has(i.sourceTurnId))) return false;
+    return true;
+  });
+
+  // 优先迁出非 initial 且不含 failed 的旧波次，再放开 initial，最后在安全前提下才迁出含 failed 的旧波次。
+  const isInitialWave = (waveKey: string) => (intentsByWave.get(waveKey) ?? []).some((i) => i.delivery === "initial");
+  const hasFailedIntent = (waveKey: string) => (intentsByWave.get(waveKey) ?? []).some((i) => i.status === "failed");
+  const totalFailed = t.intents.filter((i) => i.status === "failed").length;
+  const ordered = [
+    ...eligible.filter((k) => !isInitialWave(k) && !hasFailedIntent(k)),
+    ...eligible.filter((k) => isInitialWave(k) && !hasFailedIntent(k)),
+    ...eligible.filter((k) => !isInitialWave(k) && hasFailedIntent(k)),
+    ...eligible.filter((k) => isInitialWave(k) && hasFailedIntent(k)),
+  ];
+  const preserveOneFailed = t.status === "running" || t.status === "waiting_user";
+  let remainingFailed = totalFailed;
+  let removed = 0;
+  const removedWaveKeys: string[] = [];
+  const removedWaveSet = new Set<string>();
+  const removedIntents: PersistedDispatchIntent[] = [];
+  for (const waveKey of ordered) {
+    if (t.intents.length - removed <= maxIntents) break;
+    const waveIntents = intentsByWave.get(waveKey) ?? [];
+    const failedInWave = waveIntents.filter((i) => i.status === "failed").length;
+    if (preserveOneFailed && failedInWave > 0 && remainingFailed - failedInWave <= 0) continue;
+    removedWaveKeys.push(waveKey);
+    removedWaveSet.add(waveKey);
+    removedIntents.push(...waveIntents);
+    removed += waveIntents.length;
+    remainingFailed -= failedInWave;
+  }
+  if (removedWaveKeys.length === 0) return undefined;
+
+  const keptReferencedSeqs = new Set<number>(protectedSeqs);
+  for (const intent of t.intents) {
+    if (removedWaveSet.has(intent.waveKey)) continue;
+    if (intent.resultMessageSeq !== undefined) keptReferencedSeqs.add(intent.resultMessageSeq);
+  }
+  const prunedResultSeqs = t.resultMessageSeqs.filter((seq) => !keptReferencedSeqs.has(seq));
+  return { waveKeys: removedWaveKeys, intents: removedIntents, prunedResultSeqs };
+}
+/** 仅淘汰已终结、无在途、无拍板/回调引用的旧波次及其全部意图，保持 branchResults 与 intents 引用一致。 */
+export function pruneTaskIntents(
+  t: PersistedTaskRecord,
+  maxIntents: number,
+  options?: {
+    protectedWaveKeys?: Set<string>;
+    protectedSourceTurnIds?: Set<string>;
+  },
+): number {
+  const selection = selectPrunableWaves(t, maxIntents, options);
+  if (!selection) return 0;
+  const removedSet = new Set(selection.waveKeys);
+  for (const waveKey of selection.waveKeys) delete t.waves[waveKey];
+  t.intents = t.intents.filter((i) => !removedSet.has(i.waveKey));
+  return selection.intents.length;
+}
+/** 仅清理不被待拍板、最终结果、回调或留存意图引用的最旧结果序号。 */
+export function pruneTaskResults(t: PersistedTaskRecord, maxResults: number): number {
+  if (t.resultMessageSeqs.length <= maxResults) return 0;
+  const protectedSeqs = collectProtectedResultSeqs(t);
+  for (const intent of t.intents) {
+    if (intent.resultMessageSeq !== undefined) protectedSeqs.add(intent.resultMessageSeq);
+  }
+  let toRemove = t.resultMessageSeqs.length - maxResults;
+  const kept: number[] = [];
+  let removed = 0;
+  for (const seq of t.resultMessageSeqs) {
+    if (toRemove > 0 && !protectedSeqs.has(seq)) {
+      toRemove--;
+      removed++;
+      continue;
+    }
+    kept.push(seq);
+  }
+  t.resultMessageSeqs = kept;
+  return removed;
+}
+interface ArchivePlan {
+  lines: string[];
+  apply: () => boolean;
+}
+/**
+ * 规划分级滚动归档（纯规划不改动内存，待归档卷 append+fsync 成功后才调用 apply 提交）。
+ * 1) 先迁出最旧已终结完整任务（外部来源同步记录 archivedExternalIds）；
+ * 2) 仍超软水位时，迁出终态/非终态任务中已 settled 且无引用的历史波次与冗余结果序号。
+ */
+function planLedgerArchive(
+  f: BotGroupTaskLedgerFile,
+  softThresholdBytes: number,
+  archivedAt: string,
+  staleTaskArchiveAgeMs = DEFAULT_STALE_TASK_ARCHIVE_AGE_MS,
+): ArchivePlan {
+  let estimatedBytes = Buffer.byteLength(JSON.stringify(f));
+  const shouldTrimCallbacks = f.deliveredCallbacks.length > MAX_DELIVERED_CALLBACKS;
+  if (estimatedBytes <= softThresholdBytes && !shouldTrimCallbacks) {
+    return { lines: [], apply: () => false };
+  }
+
+  const lines: string[] = [];
+  const taskIdsToRemove: BotGroupTaskId[] = [];
+  const removedTaskSet = new Set<BotGroupTaskId>();
+  const externalKeysToArchive: string[] = [];
+  const wavePlans: Array<{
+    task: PersistedTaskRecord;
+    waveKeys: string[];
+    prunedResultSeqs: number[];
+  }> = [];
+
+  if (estimatedBytes > softThresholdBytes) {
+    const nowEpochMs = Date.parse(archivedAt);
+    const isOlderThanStaleAge = (t: PersistedTaskRecord) => {
+      const updatedMs = Date.parse(t.updatedAt || t.createdAt || "");
+      return Number.isFinite(nowEpochMs) && Number.isFinite(updatedMs) && (nowEpochMs - updatedMs) >= staleTaskArchiveAgeMs;
+    };
+    const hasNoActiveHold = (t: PersistedTaskRecord) =>
+      !t.pendingAskSeqs.length
+      && !hasPendingCallback(t)
+      && !t.intents.some(inFlight);
+    const canArchiveWholeTask = (t: PersistedTaskRecord) =>
+      isTerminalTaskStatus(t.status) && hasNoActiveHold(t);
+    // 安全淘汰分级（均按 updatedAt 从老到新）：
+    // 1) 无外部回调的 human 终态；
+    // 2) 超 7 天无人续跑且无 inFlight/待拍板/待回调的 interrupted_by_restart；
+    // 3) callback.status === "delivered"（已落 deliveredCallbacks 去重表）的旧 dispatch 终态；
+    // 4) 超 7 天终态的 schedule / deploy_verify；
+    // 5) 其余满足终态且无活跃持有的任务。
+    const canArchiveStaleInterrupted = (t: PersistedTaskRecord) =>
+      t.status === "interrupted_by_restart" && hasNoActiveHold(t) && isOlderThanStaleAge(t);
+    const isDeliveredDispatchTerminal = (t: PersistedTaskRecord) =>
+      t.identity.origin === "dispatch" && t.callback?.status === "delivered" && canArchiveWholeTask(t);
+    const isStaleScheduledOrDeployTerminal = (t: PersistedTaskRecord) =>
+      (t.identity.origin === "schedule" || t.identity.origin === "deploy_verify")
+      && canArchiveWholeTask(t)
+      && isOlderThanStaleAge(t);
+    const taskBytes = (t: PersistedTaskRecord) =>
+      Buffer.byteLength(JSON.stringify(t)) + Buffer.byteLength(t.identity.taskId) + 4;
+    const sorted = Object.values(f.tasks).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+    const orderedCandidates: PersistedTaskRecord[] = [];
+    const seenCandidate = new Set<BotGroupTaskId>();
+    const pushBucket = (predicate: (t: PersistedTaskRecord) => boolean) => {
+      for (const t of sorted) {
+        if (seenCandidate.has(t.identity.taskId)) continue;
+        if (!predicate(t)) continue;
+        seenCandidate.add(t.identity.taskId);
+        orderedCandidates.push(t);
+      }
+    };
+    pushBucket((t) => t.identity.origin === "human" && !t.callback && canArchiveWholeTask(t));
+    pushBucket(canArchiveStaleInterrupted);
+    pushBucket(isDeliveredDispatchTerminal);
+    pushBucket(isStaleScheduledOrDeployTerminal);
+    pushBucket(canArchiveWholeTask);
+
+    // 一级：整任务迁出归档卷（外部来源任务同步写入 archivedExternalIds 防重放）。
+    for (const t of orderedCandidates) {
+      if (estimatedBytes <= softThresholdBytes) break;
+      const entry: BotGroupTaskLedgerArchiveTaskEntry = {
+        archivedAt,
+        groupId: f.groupId,
+        kind: "task",
+        taskId: t.identity.taskId,
+        task: t,
+      };
+      lines.push(JSON.stringify(entry));
+      taskIdsToRemove.push(t.identity.taskId);
+      removedTaskSet.add(t.identity.taskId);
+      externalKeysToArchive.push(...extractExternalIds(t.identity));
+      estimatedBytes -= taskBytes(t);
+    }
+
+    // 二级：仍超软水位时，迁出剩余任务中已 settled 且无引用的历史波次与冗余结果序号。
+    if (estimatedBytes > softThresholdBytes) {
+      const remaining = Object.values(f.tasks)
+        .filter((t) => !removedTaskSet.has(t.identity.taskId))
+        .sort((a, b) => b.intents.length - a.intents.length);
+      const buildWavePass = (activeTarget: number) => {
+        let passBytes = estimatedBytes;
+        const passLines: string[] = [];
+        const passPlans: Array<{
+          task: PersistedTaskRecord;
+          waveKeys: string[];
+          prunedResultSeqs: number[];
+        }> = [];
+        for (const t of remaining) {
+          if (passBytes <= softThresholdBytes) break;
+          const targetIntents = isTerminalTaskStatus(t.status) ? 1 : activeTarget;
+          const selection = selectPrunableWaves(t, targetIntents);
+          if (!selection) continue;
+          const wavesToArchive: Record<string, PersistedWaveRecord> = {};
+          for (const waveKey of selection.waveKeys) {
+            wavesToArchive[waveKey] = t.waves[waveKey]!;
+          }
+          const entry: BotGroupTaskLedgerArchiveWavesEntry = {
+            archivedAt,
+            groupId: f.groupId,
+            kind: "waves",
+            taskId: t.identity.taskId,
+            waves: wavesToArchive,
+            intents: selection.intents,
+            prunedResultSeqs: selection.prunedResultSeqs,
+          };
+          passLines.push(JSON.stringify(entry));
+          passPlans.push({
+            task: t,
+            waveKeys: selection.waveKeys,
+            prunedResultSeqs: selection.prunedResultSeqs,
+          });
+          // 粗略扣减已迁出波次与意图体积，避免循环内反复全量 stringify 导致 O(N^2)。
+          const savedBytes =
+            Buffer.byteLength(JSON.stringify(wavesToArchive))
+            + Buffer.byteLength(JSON.stringify(selection.intents))
+            + selection.prunedResultSeqs.length * 4;
+          passBytes -= savedBytes;
+        }
+        return { passBytes, passLines, passPlans };
+      };
+      const firstPass = buildWavePass(8);
+      const chosen = firstPass.passBytes > softThresholdBytes ? buildWavePass(1) : firstPass;
+      lines.push(...chosen.passLines);
+      wavePlans.push(...chosen.passPlans);
+      estimatedBytes = chosen.passBytes;
+    }
+  }
+
+  return {
+    lines,
+    apply: () => {
+      let changed = false;
+      if (shouldTrimCallbacks) {
+        f.deliveredCallbacks.splice(0, f.deliveredCallbacks.length - MAX_DELIVERED_CALLBACKS);
+        changed = true;
+      }
+      if (taskIdsToRemove.length > 0) {
+        for (const taskId of taskIdsToRemove) delete f.tasks[taskId];
+        appendArchivedExternalIds(f, externalKeysToArchive);
+        changed = true;
+      }
+      for (const plan of wavePlans) {
+        const removedWaveSet = new Set(plan.waveKeys);
+        for (const waveKey of plan.waveKeys) delete plan.task.waves[waveKey];
+        plan.task.intents = plan.task.intents.filter((i) => !removedWaveSet.has(i.waveKey));
+        if (plan.prunedResultSeqs.length > 0) {
+          const prunedSet = new Set(plan.prunedResultSeqs);
+          plan.task.resultMessageSeqs = plan.task.resultMessageSeqs.filter((seq) => !prunedSet.has(seq));
+        }
+        plan.task.revision++;
+        changed = true;
+      }
+      return changed;
+    },
+  };
+}
+function check(ok: unknown): asserts ok {
   if (!ok) throw new BotGroupValidationError(
-    full ? `任务台账容量已满（单任务派单意图最多 ${BOTGROUP_LEDGER_MAX_TASK_INTENTS} 条），请新起一条消息继续` : "任务台账不可用，请核对",
-    full ? "botgroup_ledger_full" : "botgroup_ledger_unavailable",
-    full ? 409 : 503,
+    "任务台账不可用，请核对",
+    "botgroup_ledger_unavailable",
+    503,
   );
 }
 function validate(file: BotGroupTaskLedgerFile, group: string) {
   check(file.schemaVersion === 1 && file.groupId === group && Number.isSafeInteger(file.revision) &&
     file.tasks && !Array.isArray(file.tasks) && Array.isArray(file.deliveredCallbacks));
-  check(Object.keys(file.tasks).length <= 64 && file.deliveredCallbacks.length <= 200, true);
+  if (file.archivedExternalIds !== undefined) {
+    check(Array.isArray(file.archivedExternalIds) && file.archivedExternalIds.every((k) => typeof k === "string" && k.length > 0));
+  }
   for (const t of Object.values(file.tasks)) {
     const id = t.identity;
     check(id.groupId === group && id.taskId === group + ":" + id.rootSeq && file.tasks[id.taskId] === t &&
@@ -155,7 +530,6 @@ function validate(file: BotGroupTaskLedgerFile, group: string) {
       id.origin === "schedule" && id.scheduleRunId || id.origin === "deploy_verify" && id.deployHandoffId);
     check(["running","waiting_user","completed","failed","cancelled","needs_attention","interrupted_by_restart"].includes(t.status));
     check(Array.isArray(t.intents) && Array.isArray(t.pendingAskSeqs) && Array.isArray(t.resultMessageSeqs));
-    check(t.intents.length <= BOTGROUP_LEDGER_MAX_TASK_INTENTS && t.resultMessageSeqs.length <= BOTGROUP_LEDGER_MAX_RESULT_SEQS, true);
     check(new Set(t.intents.map(i => i.intentId)).size === t.intents.length);
     check(t.resultMessageSeqs.every(n=>Number.isSafeInteger(n)&&n>0) &&
       t.pendingAskSeqs.every(n=>t.resultMessageSeqs.includes(n)));
@@ -173,7 +547,7 @@ function validate(file: BotGroupTaskLedgerFile, group: string) {
       }
     }
     for (const w of Object.values(t.waves)) {
-      check(w.waveKey.startsWith(id.taskId + ":w:") && w.participantBotIds.length <= 12 &&
+      check(w.waveKey.startsWith(id.taskId + ":w:") && w.participantBotIds.length <= 32 &&
         t.waves[w.waveKey]===w && Number.isSafeInteger(w.revision) &&
         ["waiting","reserved","running","settled","attention"].includes(w.synthesisState));
       for (const b of Object.values(w.branchResults)) check(t.intents.some(i => i.intentId === b.intentId && i.waveKey === w.waveKey));
@@ -189,96 +563,15 @@ function validate(file: BotGroupTaskLedgerFile, group: string) {
   }
 }
 
-function waveOrdinal(waveKey: string): number {
-  const idx = waveKey.lastIndexOf(":w:");
-  if (idx < 0) return Number.MAX_SAFE_INTEGER;
-  const parsed = Number(waveKey.slice(idx + 3));
-  return Number.isSafeInteger(parsed) ? parsed : Number.MAX_SAFE_INTEGER;
-}
-
-/**
- * 清理已完全结算且无引用锚点的较早历史波次及其关联意图，防止长链路任务触发单任务容量上限。
- * 整波原子移除，保证 waves[*].branchResults 与 intents 的双向引用不变量恒成立。
- */
-export function compactSettledHistory(
+export function addWave(
   t: PersistedTaskRecord,
-  incomingIntents = 0,
-  preserveWaveKey?: string,
-): number {
-  const needCompactIntents = t.intents.length + incomingIntents > BOTGROUP_LEDGER_COMPACT_INTENT_THRESHOLD
-    || t.intents.length + incomingIntents > BOTGROUP_LEDGER_MAX_TASK_INTENTS;
-  const needCompactResults = t.resultMessageSeqs.length >= BOTGROUP_LEDGER_MAX_RESULT_SEQS - 4;
-  if (!needCompactIntents && !needCompactResults) return 0;
-
-  const waveKeys = Object.keys(t.waves).sort((a, b) => waveOrdinal(a) - waveOrdinal(b));
-  if (waveKeys.length <= BOTGROUP_LEDGER_KEEP_RECENT_WAVES) return 0;
-
-  const protectedWaveKeys = new Set(waveKeys.slice(-BOTGROUP_LEDGER_KEEP_RECENT_WAVES));
-  if (preserveWaveKey) protectedWaveKeys.add(preserveWaveKey);
-
-  const protectedSeqs = new Set<number>(t.pendingAskSeqs);
-  if (t.finalResultSeq) protectedSeqs.add(t.finalResultSeq);
-  if (t.callback?.finalMessageSeq) protectedSeqs.add(t.callback.finalMessageSeq);
-  for (const claim of Object.values(t.manualClaims ?? {})) {
-    if (claim.finalMessageSeq) protectedSeqs.add(claim.finalMessageSeq);
-  }
-
-  const intentsByWave = new Map<string, PersistedDispatchIntent[]>();
-  for (const intent of t.intents) {
-    const bucket = intentsByWave.get(intent.waveKey) ?? [];
-    bucket.push(intent);
-    intentsByWave.set(intent.waveKey, bucket);
-  }
-
-  const removableWaves = new Set<string>();
-  const removableSeqs = new Set<number>();
-  let remainingIntents = t.intents.length;
-  let remainingResults = t.resultMessageSeqs.length;
-
-  for (const waveKey of waveKeys) {
-    const intentsOk = remainingIntents + incomingIntents <= BOTGROUP_LEDGER_COMPACT_INTENT_THRESHOLD;
-    const resultsOk = remainingResults < BOTGROUP_LEDGER_MAX_RESULT_SEQS - 8;
-    if (intentsOk && resultsOk) break;
-    if (protectedWaveKeys.has(waveKey)) continue;
-
-    const wave = t.waves[waveKey];
-    if (!wave || wave.synthesisState !== "settled") continue;
-    const waveIntents = intentsByWave.get(waveKey) ?? [];
-    if (waveIntents.some(inFlight)) continue;
-    if (
-      (wave.synthesisResultSeq !== undefined && protectedSeqs.has(wave.synthesisResultSeq))
-      || waveIntents.some((i) => i.resultMessageSeq !== undefined && protectedSeqs.has(i.resultMessageSeq))
-    ) {
-      continue;
-    }
-
-    removableWaves.add(waveKey);
-    remainingIntents -= waveIntents.length;
-    for (const i of waveIntents) {
-      if (i.resultMessageSeq !== undefined && !protectedSeqs.has(i.resultMessageSeq)) {
-        removableSeqs.add(i.resultMessageSeq);
-      }
-    }
-    if (wave.synthesisResultSeq !== undefined && !protectedSeqs.has(wave.synthesisResultSeq)) {
-      removableSeqs.add(wave.synthesisResultSeq);
-    }
-    remainingResults = t.resultMessageSeqs.filter((seq) => !removableSeqs.has(seq)).length;
-  }
-
-  if (removableWaves.size === 0) return 0;
-  for (const waveKey of removableWaves) {
-    delete t.waves[waveKey];
-  }
-  t.intents = t.intents.filter((i) => !removableWaves.has(i.waveKey));
-  if (removableSeqs.size > 0) {
-    t.resultMessageSeqs = t.resultMessageSeqs.filter((seq) => !removableSeqs.has(seq));
-  }
-  return removableWaves.size;
-}
-
-export function addWave(t: PersistedTaskRecord, targets: string[], source: string,
-  delivery: PersistedDispatchIntent["delivery"], hop: number, synthesizerBotId?: string, seq?: number, preserveWaveKey?: string) {
-  compactSettledHistory(t, targets.length, preserveWaveKey);
+  targets: string[],
+  source: string,
+  delivery: PersistedDispatchIntent["delivery"],
+  hop: number,
+  synthesizerBotId?: string,
+  seq?: number,
+) {
   const waveKey = t.identity.taskId + ":w:" + t.nextWaveOrdinal++;
   const stamp = now();
   check(new Set(targets).size === targets.length);
@@ -306,10 +599,22 @@ export function settle(t: PersistedTaskRecord) {
 
 export class BotGroupTaskLedger {
   private readonly file: string;
-  readonly metrics = {writes:0, maxBytes:0, queueMs:0, replaceMs:0, readMs:0};
-  constructor(readonly dir: string, readonly groupId: string) {
+  private readonly softThresholdBytes: number;
+  private readonly archiveRollBytes: number;
+  private readonly onCommitted?: BotGroupTaskLedgerOptions["onCommitted"];
+  private readonly warnBytes: number;
+  private readonly staleTaskArchiveAgeMs: number;
+  private readonly nowMs: () => number;
+  readonly metrics = {writes:0, maxBytes:0, queueMs:0, replaceMs:0, readMs:0, archives:0, archiveBytes:0};
+  constructor(readonly dir: string, readonly groupId: string, options?: BotGroupTaskLedgerOptions) {
     check(path.basename(dir) === assertValidGroupId(groupId));
     this.file = path.join(dir, "task-ledger.json");
+    this.onCommitted = options?.onCommitted;
+    this.softThresholdBytes = normalizePositiveBytes(options?.softThresholdBytes, DEFAULT_SOFT_THRESHOLD_BYTES);
+    this.archiveRollBytes = normalizePositiveBytes(options?.archiveRollBytes, DEFAULT_ARCHIVE_ROLL_BYTES);
+    this.warnBytes = normalizePositiveBytes(options?.warnBytes, DEFAULT_WARN_BYTES);
+    this.staleTaskArchiveAgeMs = normalizePositiveBytes(options?.staleTaskArchiveAgeMs, DEFAULT_STALE_TASK_ARCHIVE_AGE_MS);
+    this.nowMs = options?.nowMs ?? Date.now;
   }
 
   async exists() {
@@ -335,7 +640,7 @@ export class BotGroupTaskLedger {
         check(!marker);
         return { schemaVersion: 1, revision: 0, groupId: this.groupId, tasks: {}, deliveredCallbacks: [], updatedAt: now() };
       }
-      check(stat.isFile() && stat.size <= BOTGROUP_LEDGER_MAX_BYTES);
+      check(stat.isFile());
       const f = JSON.parse(await fs.readFile(this.file,"utf8"));
       validate(f, this.groupId);
       return f;
@@ -345,8 +650,131 @@ export class BotGroupTaskLedger {
     }
   }
 
+  private archiveFileName(yearMonth: string, volumeIndex: number): string {
+    return volumeIndex === 0
+      ? `task-ledger-archive-${yearMonth}.ndjson`
+      : `task-ledger-archive-${yearMonth}-${String(volumeIndex).padStart(3, "0")}.ndjson`;
+  }
+
+  /** 先 append + fsync 写入归档卷（新建卷同步目录 fsync），失败时返回 false 由调用方保留热数据降级放行。 */
+  private async appendArchiveLines(lines: string[]): Promise<boolean> {
+    if (lines.length === 0) return true;
+    const yearMonth = now().slice(0, 7).replace("-", "");
+    const volumePattern = new RegExp(`^task-ledger-archive-${yearMonth}(?:-(\\d{3,}))?\\.ndjson$`);
+    try {
+      const entries = await fs.readdir(this.dir);
+      let volumeIndex = 0;
+      let hasCurrent = false;
+      for (const name of entries) {
+        const match = volumePattern.exec(name);
+        if (!match) continue;
+        const idx = match[1] ? Number(match[1]) : 0;
+        if (!Number.isSafeInteger(idx)) continue;
+        if (!hasCurrent || idx > volumeIndex) {
+          volumeIndex = idx;
+          hasCurrent = true;
+        }
+      }
+      let currentPath = path.join(this.dir, this.archiveFileName(yearMonth, volumeIndex));
+      let currentSize = 0;
+      let currentExists = false;
+      if (hasCurrent) {
+        const stat = await fs.lstat(currentPath).catch((e: NodeJS.ErrnoException) => {
+          if (e.code === "ENOENT") return undefined;
+          throw e;
+        });
+        if (stat) {
+          if (!stat.isFile()) throw new Error("归档卷路径不是普通文件");
+          currentSize = stat.size;
+          currentExists = true;
+        }
+      }
+
+      const batches: Array<{ filePath: string; isNew: boolean; payload: string; bytes: number }> = [];
+      let pendingPayload = "";
+      let pendingBytes = 0;
+      const flushBatch = () => {
+        if (!pendingPayload) return;
+        batches.push({ filePath: currentPath, isNew: !currentExists, payload: pendingPayload, bytes: pendingBytes });
+        currentSize += pendingBytes;
+        currentExists = true;
+        pendingPayload = "";
+        pendingBytes = 0;
+      };
+
+      for (const line of lines) {
+        const chunk = `${line}\n`;
+        const chunkBytes = Buffer.byteLength(chunk);
+        if (currentSize + pendingBytes >= this.archiveRollBytes && (currentExists || pendingBytes > 0)) {
+          flushBatch();
+          volumeIndex++;
+          currentPath = path.join(this.dir, this.archiveFileName(yearMonth, volumeIndex));
+          currentSize = 0;
+          currentExists = false;
+        }
+        pendingPayload += chunk;
+        pendingBytes += chunkBytes;
+      }
+      flushBatch();
+
+      let createdAnyVolume = false;
+      let writtenBytes = 0;
+      for (const batch of batches) {
+        const handle = await fs.open(batch.filePath, "a", 0o600);
+        try {
+          await handle.writeFile(batch.payload);
+          await handle.sync();
+        } finally {
+          await handle.close();
+        }
+        if (batch.isNew) createdAnyVolume = true;
+        writtenBytes += batch.bytes;
+      }
+      if (createdAnyVolume && process.platform !== "win32") {
+        const dirHandle = await fs.open(this.dir, "r");
+        try {
+          await dirHandle.sync();
+        } finally {
+          await dirHandle.close();
+        }
+      }
+      this.metrics.archives++;
+      this.metrics.archiveBytes += writtenBytes;
+      return true;
+    } catch (error) {
+      console.warn(
+        `[botgroup-task-ledger] 冷归档写入失败，保留热数据并继续放行 groupId=${this.groupId}:`,
+        error instanceof Error ? error.message : String(error),
+      );
+      return false;
+    }
+  }
+
+  /** 按软水位尝试滚动归档：先 fsync 归档卷，确认成功后才应用内存变更。 */
+  private async rollArchiveIfNeeded(file: BotGroupTaskLedgerFile): Promise<boolean> {
+    const plan = planLedgerArchive(
+      file,
+      this.softThresholdBytes,
+      new Date(this.nowMs()).toISOString(),
+      this.staleTaskArchiveAgeMs,
+    );
+    if (plan.lines.length > 0) {
+      const archived = await this.appendArchiveLines(plan.lines);
+      if (!archived) return false;
+    }
+    return plan.apply();
+  }
+
   // 群目录单写者。始终重读磁盘版本，替换后的不确定错误不会回滚或重放。
-  write<T>(fn: (f: BotGroupTaskLedgerFile) => T, initialize = false, reserve = false): Promise<T> {
+  write<T>(fn: (f: BotGroupTaskLedgerFile) => T, initialize = false, _reserve = false): Promise<T> {
+    return this.writeInternal(fn, initialize, false);
+  }
+
+  private writeInternal<T>(
+    fn: (f: BotGroupTaskLedgerFile) => T,
+    initialize: boolean,
+    skipWriteIfUnchanged: boolean,
+  ): Promise<T> {
     const queuedAt=performance.now();
     const job = async () => {
       const started=performance.now();
@@ -354,13 +782,25 @@ export class BotGroupTaskLedger {
       const file = await this.read(initialize);
       this.metrics.readMs+=performance.now()-started;
       const result = fn(file);
+      let data = JSON.stringify(file);
+      let byteLength = Buffer.byteLength(data);
+      let archiveChanged = false;
+      if (byteLength > this.softThresholdBytes || file.deliveredCallbacks.length > MAX_DELIVERED_CALLBACKS) {
+        archiveChanged = await this.rollArchiveIfNeeded(file);
+      }
+      if (skipWriteIfUnchanged && !archiveChanged) {
+        return result;
+      }
       file.revision++;
       file.updatedAt = now();
       validate(file, this.groupId);
-      const data = JSON.stringify(file);
-      const spare = reserve ? Object.values(file.tasks).reduce((n,t) => n + t.intents.filter(inFlight).length * 384 +
-        (t.callback?.status === "tracking" ? 768 : 0), 0) : 0;
-      check(Buffer.byteLength(data) + spare <= BOTGROUP_LEDGER_MAX_BYTES, true);
+      data = JSON.stringify(file);
+      byteLength = Buffer.byteLength(data);
+      if (byteLength > this.warnBytes) {
+        console.warn(
+          `[botgroup-task-ledger] 热台账体积超过告警水位 groupId=${this.groupId} bytes=${byteLength} warnBytes=${this.warnBytes} tasks=${Object.keys(file.tasks).length}`,
+        );
+      }
       const tmp = this.file + "." + randomUUID();
       const writing=performance.now();
       try {
@@ -378,8 +818,10 @@ export class BotGroupTaskLedger {
         await fs.rm(tmp, { force: true });
         check(false);
       }
+      // 提交后的只读投影异常不能令已经持久化的任务回执失败。
+      try { this.onCommitted?.(file); } catch (error) { console.warn("群任务状态同步失败", error); }
       this.metrics.writes++;
-      this.metrics.maxBytes=Math.max(this.metrics.maxBytes,Buffer.byteLength(data));
+      this.metrics.maxBytes=Math.max(this.metrics.maxBytes,byteLength);
       this.metrics.replaceMs+=performance.now()-writing;
       return result;
     };
@@ -388,18 +830,16 @@ export class BotGroupTaskLedger {
     return next.finally(() => { if (queues.get(this.file) === next) queues.delete(this.file); });
   }
 
-  // 只淘汰无外部来源的已核对终态，保留投放/验收/定时去重依据。
+  // 快路径仅一次 lstat；<= 软水位零解析开销，超软水位自动滚动归档，零硬拒单。
   async ensureCapacity() {
-    const full=(f:BotGroupTaskLedgerFile)=>Object.keys(f.tasks).length>=64 || Buffer.byteLength(JSON.stringify(f))>BOTGROUP_LEDGER_ENSURE_CAPACITY_BYTES;
-    if (!full(await this.read())) return;
-    await this.write(f=>{
-      for(const t of Object.values(f.tasks).sort((a,b)=>a.updatedAt.localeCompare(b.updatedAt))) {
-        if (!full(f)) break;
-        if (t.identity.origin==="human" && ["completed","cancelled","failed"].includes(t.status) &&
-          !t.callback && !t.pendingAskSeqs.length && !t.intents.some(inFlight)) delete f.tasks[t.identity.taskId];
-      }
-      check(!full(f),true);
+    const stat = await fs.lstat(this.file).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === "ENOENT") return undefined;
+      throw e;
     });
+    if (!stat) return;
+    check(stat.isFile());
+    if (stat.size <= this.softThresholdBytes) return;
+    await this.writeInternal(() => undefined, false, true);
   }
 
   async getTask(id: BotGroupTaskId) { return (await this.read()).tasks[id]; }
@@ -413,6 +853,9 @@ export class BotGroupTaskLedger {
           JSON.stringify(old.intents.filter(i => i.delivery === "initial").map(i => i.targetBotId)) === JSON.stringify(targets));
         return old;
       }
+      const archivedKeys = new Set(f.archivedExternalIds ?? []);
+      const incomingKeys = extractExternalIds(identity);
+      check(!incomingKeys.some((key) => archivedKeys.has(key)));
       check(!Object.values(f.tasks).some(t=>
         (identity.dispatchId && identity.dispatchId===t.identity.dispatchId) ||
         (identity.deployHandoffId && identity.deployHandoffId===t.identity.deployHandoffId) ||
@@ -485,6 +928,7 @@ export class BotGroupTaskLedger {
     hop: number,
     lead: string,
     expectedWave: { waveKey: string; revision: number },
+    onAllSettled?: BotGroupWaveAutoForwardSpec,
   ) {
     return this.update(id, undefined, (t) => {
       if (t.status !== "running") {
@@ -494,7 +938,11 @@ export class BotGroupTaskLedger {
         throw new BotGroupValidationError("派单回合已失效，波次状态已变更", "botgroup_dispatch_stale_wave", 409);
       }
       check(!t.intents.some((i) => i.sourceTurnId === source && targets.includes(i.targetBotId)));
-      const intents = addWave(t, targets, source, "queue", hop, lead, undefined, expectedWave.waveKey);
+      const intents = addWave(t, targets, source, "queue", hop, lead);
+      const newWaveKey = intents[0]?.waveKey;
+      if (onAllSettled && targets.length >= 2 && newWaveKey && t.waves[newWaveKey]) {
+        t.waves[newWaveKey]!.onAllSettled = onAllSettled;
+      }
       return { intents, scope: deliveryScope(t, intents) };
     }, true);
   }
@@ -517,10 +965,7 @@ export class BotGroupTaskLedger {
         w.revision++;
       }
       if (b.resultSeq) {
-        if (!t.resultMessageSeqs.includes(b.resultSeq)) {
-          compactSettledHistory(t, 0, i.waveKey);
-          t.resultMessageSeqs.push(b.resultSeq);
-        }
+        if (!t.resultMessageSeqs.includes(b.resultSeq)) t.resultMessageSeqs.push(b.resultSeq);
         if (ask) t.pendingAskSeqs.push(b.resultSeq);
       }
       settle(t);
@@ -623,7 +1068,9 @@ export class BotGroupTaskLedger {
       c.deliveredAt = now();
       c.callbackMessageId = messageId;
       f.deliveredCallbacks.push({ key, taskId:id, deliveredAt:c.deliveredAt, callbackMessageId:messageId });
-      if (f.deliveredCallbacks.length > 200) f.deliveredCallbacks.shift();
+      if (f.deliveredCallbacks.length > MAX_DELIVERED_CALLBACKS) {
+        f.deliveredCallbacks.splice(0, f.deliveredCallbacks.length - MAX_DELIVERED_CALLBACKS);
+      }
     });
   }
 }
@@ -650,7 +1097,6 @@ export async function beginDelivery(l: BotGroupTaskLedger, id: BotGroupTaskId, k
     if (synthesis) {
       check(w.synthesisState==="waiting" && w.synthesizerBotId===bot &&
         w.participantBotIds.every(b=>Object.hasOwn(w.branchResults,b)));
-      compactSettledHistory(t, 1, key);
       w.synthesisIntentId=randomUUID();
       w.synthesisState="running";
       t.intents.push({intentId:w.synthesisIntentId,delivery:"synthesis",sourceTurnId:key+":"+w.revision,

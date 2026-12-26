@@ -4,7 +4,7 @@ import path from "node:path";
 import { TaskBotValidationError } from "./taskbot-types.js";
 
 /** 单个小助手最多绑定的技能卡片数量上限，避免系统提示词膨胀。 */
-export const TASKBOT_MAX_SKILLS = 24;
+export const TASKBOT_MAX_SKILLS = 100;
 /** 本机可用技能目录单次扫描上限，避免异常目录导致磁盘 IO 失控。 */
 export const TASKBOT_MAX_CATALOG_SKILLS = 128;
 const MAX_SKILL_FRONTMATTER_BYTES = 4096;

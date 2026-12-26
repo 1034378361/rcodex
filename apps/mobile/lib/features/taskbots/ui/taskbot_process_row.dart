@@ -2,10 +2,18 @@ part of 'taskbot_process_timeline.dart';
 
 /// 与聊天共用一个滚动面。远离视口的段落以实测等高占位，避免嵌套滚动和估算高度跳动。
 class _ProcessBlock extends StatefulWidget {
-  const _ProcessBlock({super.key, required this.items, this.activeTextOffset});
+  const _ProcessBlock({
+    super.key,
+    required this.items,
+    this.activeTextOffset,
+    required this.expandedRowIds,
+    required this.onToggleRow,
+  });
 
   final List<TaskBotProcessItem> items;
   final int? activeTextOffset;
+  final Set<String> expandedRowIds;
+  final ValueChanged<String> onToggleRow;
 
   @override
   State<_ProcessBlock> createState() => _ProcessBlockState();
@@ -80,6 +88,8 @@ class _ProcessBlockState extends State<_ProcessBlock> {
             TaskBotProcessRow(
               item: widget.items[i],
               highlightActiveText: widget.activeTextOffset == i,
+              expanded: widget.expandedRowIds.contains(widget.items[i].id),
+              onToggleExpand: () => widget.onToggleRow(widget.items[i].id),
             ),
         ],
       );
@@ -87,41 +97,29 @@ class _ProcessBlockState extends State<_ProcessBlock> {
   );
 }
 
-/// 智能体双层叙事单行组件：阶段播报自然语言行 + 对齐 SystemEventCard 的紧凑步骤行。
-class TaskBotProcessRow extends StatefulWidget {
+/// 智能体双层叙事单行组件：阶段播报自然语言行 + 对齐 SystemEventCard 的紧凑单行步骤与原地展开详情。
+class TaskBotProcessRow extends StatelessWidget {
   const TaskBotProcessRow({
     super.key,
     required this.item,
     this.highlightActiveText = false,
+    this.expanded = false,
+    this.onToggleExpand,
   });
 
   final TaskBotProcessItem item;
   final bool highlightActiveText;
-
-  @override
-  State<TaskBotProcessRow> createState() => _TaskBotProcessRowState();
-}
-
-class _TaskBotProcessRowState extends State<TaskBotProcessRow> {
-  bool _expandedText = false;
-
-  @override
-  void didUpdateWidget(covariant TaskBotProcessRow oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.item.id != widget.item.id) {
-      _expandedText = false;
-    }
-  }
+  final bool expanded;
+  final VoidCallback? onToggleExpand;
 
   @override
   Widget build(BuildContext context) {
-    final item = widget.item;
     final tokens = context.appThemeTokens;
     final typography = Theme.of(context).textTheme;
 
     if (item.kind == 'text') {
       final isFinal = item.status == 'final_answer';
-      final isActive = widget.highlightActiveText || isFinal;
+      final isActive = highlightActiveText || isFinal;
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
         child: Row(
@@ -132,7 +130,7 @@ class _TaskBotProcessRowState extends State<TaskBotProcessRow> {
               height: 4,
               margin: const EdgeInsets.only(top: 8, right: 8),
               decoration: BoxDecoration(
-                color: widget.highlightActiveText
+                color: highlightActiveText
                     ? tokens.motion.opticalAccent
                     : tokens.textMuted.withValues(alpha: 0.6),
                 shape: BoxShape.circle,
@@ -147,7 +145,7 @@ class _TaskBotProcessRowState extends State<TaskBotProcessRow> {
                   color: isActive ? tokens.textPrimary : tokens.textSecondary,
                   fontWeight: isFinal
                       ? FontWeight.w600
-                      : (widget.highlightActiveText
+                      : (highlightActiveText
                             ? FontWeight.w500
                             : FontWeight.w400),
                 ),
@@ -159,179 +157,359 @@ class _TaskBotProcessRowState extends State<TaskBotProcessRow> {
     }
 
     final running = item.status == 'running';
-    final done = item.status == 'completed';
     final failed = item.status == 'failed' || item.status == 'error';
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
+    // 全走 AppThemeTokens，彻底清零硬编码 Color(...)
     final Color accentColor;
-    final Color badgeBg;
     final IconData kindIcon;
     if (failed) {
       accentColor = tokens.danger;
-      badgeBg = tokens.danger.withValues(alpha: 0.14);
       kindIcon = Icons.error_outline_rounded;
     } else if (item.kind == 'command') {
-      accentColor = isDark ? const Color(0xFFECECE8) : const Color(0xFF45433F);
-      badgeBg = accentColor.withValues(alpha: isDark ? 0.10 : 0.09);
+      accentColor = tokens.commandShell;
       kindIcon = Icons.terminal_rounded;
     } else if (item.kind == 'file') {
       accentColor = tokens.commandDiff;
-      badgeBg = accentColor.withValues(alpha: isDark ? 0.13 : 0.10);
       kindIcon = Icons.description_outlined;
     } else {
       accentColor = tokens.info;
-      badgeBg = accentColor.withValues(alpha: isDark ? 0.13 : 0.09);
       kindIcon = Icons.build_outlined;
     }
 
-    final badgeLabel = BotMemoryText.taskBotProcessStepBadge(
-      item.kind,
-      failed: failed,
+    final badgeBg = accentColor.withValues(
+      alpha: failed ? (isDark ? 0.14 : 0.10) : (isDark ? 0.13 : 0.08),
     );
+    // 失败行保留原始动作类型微标（命令/文件/工具），不替换为「失败」
+    final badgeLabel = BotMemoryText.taskBotProcessStepBadge(item.kind);
+    final displayTitle = TaskBotProcessItem.compactDisplayTitle(
+      item.kind,
+      item.text,
+    );
+    final timeLabel = (!running && item.at != null)
+        ? formatInteractionTime(item.at!)
+        : '';
+    final hasDetail = item.detail != null && item.detail!.trim().isNotEmpty;
+
     final textScaler = MediaQuery.textScalerOf(context);
-    final largeTextScale = textScaler.scale(1.0) >= 1.25;
+    final largeTextScale = textScaler.scale(1.0) >= 1.35;
+    final summaryMaxLines = largeTextScale ? 2 : 1;
     final summaryStyle = typography.bodySmall?.copyWith(
-      fontSize: item.kind == 'command' ? 12 : 12.5,
-      height: 1.32,
-      fontFamily: item.kind == 'command' ? 'JetBrainsMono' : null,
-      fontWeight: (running || failed) ? FontWeight.w600 : FontWeight.w500,
-      color: failed
-          ? tokens.danger
-          : (running ? tokens.textPrimary : tokens.textSecondary),
+      fontSize: 12.5,
+      height: 1.22,
+      fontWeight: FontWeight.w600,
+      color: tokens.textPrimary,
     );
 
     return LayoutBuilder(
       builder: (context, rowConstraints) {
-        final effectiveMaxLines = (_expandedText || largeTextScale) ? null : 2;
-        var isTruncated = false;
-        if (effectiveMaxLines != null && item.text.isNotEmpty) {
-          // 粗略扣除左侧固定元素+尾标占用，精确测定仅在文本可能跨两行时触发，零额外布局。
-          final reserved = failed ? 120.0 : 128.0;
+        var isTitleTruncated = item.text.contains('\n');
+        if (!isTitleTruncated && displayTitle.isNotEmpty) {
+          final reserved = 88.0 + (running ? 20.0 : (timeLabel.isNotEmpty ? 48.0 : 0.0));
           final availableWidth = (rowConstraints.maxWidth - reserved).clamp(
-            60.0,
+            48.0,
             double.infinity,
           );
           final painter = TextPainter(
-            text: TextSpan(text: item.text, style: summaryStyle),
-            maxLines: 2,
+            text: TextSpan(text: displayTitle, style: summaryStyle),
+            maxLines: summaryMaxLines,
             textDirection: Directionality.of(context),
             textScaler: textScaler,
           )..layout(maxWidth: availableWidth);
-          isTruncated = painter.didExceedMaxLines;
+          isTitleTruncated = painter.didExceedMaxLines;
           painter.dispose();
         }
-        final canToggle = _expandedText || isTruncated;
+        final canExpand =
+            onToggleExpand != null && (hasDetail || isTitleTruncated);
 
-        return Padding(
-          padding: EdgeInsets.symmetric(vertical: failed ? 2 : 0.5),
-          child: Material(
-            color: failed ? tokens.dangerSoft : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: canToggle
-                  ? () => setState(() => _expandedText = !_expandedText)
-                  : null,
-              child: Padding(
-                padding: failed
-                    ? const EdgeInsets.symmetric(horizontal: 8, vertical: 5.5)
-                    : const EdgeInsets.symmetric(horizontal: 2, vertical: 3.5),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 锚定第一行视觉中心，多行展开时左侧标记稳居首行不飘移。
-                    SizedBox(
-                      height: 18,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 3,
-                            height: 14,
-                            decoration: BoxDecoration(
-                              color: failed
-                                  ? tokens.danger.withValues(alpha: 0.85)
-                                  : accentColor.withValues(alpha: 0.78),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Icon(kindIcon, size: 14, color: accentColor),
-                          const SizedBox(width: 5),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: badgeBg,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              badgeLabel,
-                              maxLines: 1,
-                              softWrap: false,
-                              style: typography.labelSmall?.copyWith(
-                                fontSize: 10.5,
-                                height: 1.15,
-                                fontWeight: FontWeight.w700,
-                                color: failed
-                                    ? tokens.danger
-                                    : tokens.textSecondary,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 7),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 1),
-                        child: Text(
-                          item.text,
-                          maxLines: effectiveMaxLines,
-                          overflow: effectiveMaxLines == null
-                              ? null
-                              : TextOverflow.ellipsis,
-                          style: summaryStyle,
-                        ),
-                      ),
-                    ),
-                    if (!failed && (running || done))
-                      SizedBox(
-                        width: 22,
-                        height: 18,
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: running
-                              ? SizedBox.square(
-                                  dimension: 11,
-                                  child: CircularProgressIndicator(
-                                    value:
-                                        AppMotion.shouldRunAmbientLoop(context)
-                                        ? null
-                                        : 0.72,
-                                    strokeWidth: 1.6,
-                                    color: tokens.motion.opticalAccent,
-                                  ),
-                                )
-                              : Icon(
-                                  Icons.check_rounded,
-                                  size: 13,
-                                  color: tokens.textMuted.withValues(
-                                    alpha: 0.65,
-                                  ),
-                                ),
-                        ),
-                      ),
-                  ],
+        final leadingGroup = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 3,
+              height: 16,
+              decoration: BoxDecoration(
+                color: accentColor.withValues(alpha: failed ? 0.85 : 0.72),
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Icon(kindIcon, size: 14, color: accentColor),
+            const SizedBox(width: 4),
+            Container(
+              constraints: BoxConstraints(
+                minWidth: 34,
+                maxWidth: (rowConstraints.maxWidth * 0.3).clamp(
+                  34.0,
+                  double.infinity,
+                ),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+              decoration: BoxDecoration(
+                color: badgeBg,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                badgeLabel,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                softWrap: false,
+                style: typography.labelSmall?.copyWith(
+                  fontSize: 10.5,
+                  height: 1.15,
+                  fontWeight: FontWeight.w800,
+                  color: tokens.textSecondary,
                 ),
               ),
             ),
+            const SizedBox(width: 8),
+          ],
+        );
+
+        final semanticsParts = <String>[
+          badgeLabel,
+          displayTitle,
+          if (failed) context.tr('执行失败'),
+          if (running) context.tr('执行中'),
+          if (timeLabel.isNotEmpty) timeLabel,
+        ];
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 1),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                button: canExpand,
+                expanded: canExpand ? expanded : null,
+                label: semanticsParts.join(' · '),
+                child: Material(
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: canExpand ? onToggleExpand : null,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(2, 2.5, 0, 2.5),
+                      child: Row(
+                        crossAxisAlignment: largeTextScale
+                            ? CrossAxisAlignment.start
+                            : CrossAxisAlignment.center,
+                        children: [
+                          if (largeTextScale)
+                            SizedBox(height: 18, child: leadingGroup)
+                          else
+                            leadingGroup,
+                          Expanded(
+                            child: Text(
+                              displayTitle,
+                              maxLines: summaryMaxLines,
+                              overflow: TextOverflow.ellipsis,
+                              style: summaryStyle,
+                            ),
+                          ),
+                          if (running)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: SizedBox.square(
+                                dimension: 11,
+                                child: CircularProgressIndicator(
+                                  value: AppMotion.shouldRunAmbientLoop(context)
+                                      ? null
+                                      : 0.72,
+                                  strokeWidth: 1.6,
+                                  color: tokens.motion.opticalAccent,
+                                ),
+                              ),
+                            )
+                          else if (timeLabel.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: rowConstraints.maxWidth * 0.35,
+                                ),
+                                child: Text(
+                                  timeLabel,
+                                  textAlign: TextAlign.right,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.fade,
+                                  softWrap: false,
+                                  style: typography.labelSmall?.copyWith(
+                                    fontSize: 10.5,
+                                    height: 1.15,
+                                    fontWeight: FontWeight.w700,
+                                    color: tokens.textMuted,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (failed)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(13, 1.5, 0, 2.5),
+                  child: Text(
+                    context.tr('执行失败'),
+                    style: typography.labelSmall?.copyWith(
+                      fontSize: 11,
+                      height: 1.2,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.danger,
+                    ),
+                  ),
+                ),
+              if (canExpand)
+                SpringAccordion(
+                  expanded: expanded,
+                  child: _TaskBotProcessDetailPanel(
+                    rawTitle: item.text,
+                    detail: hasDetail ? item.detail : null,
+                    titleTruncated: isTitleTruncated,
+                    accentColor: accentColor,
+                  ),
+                ),
+            ],
           ),
         );
       },
+    );
+  }
+}
+
+/// 原地展开等宽可复制详情块（超 20 行限高 280dp + 底部 22dp 渐隐遮罩）。
+class _TaskBotProcessDetailPanel extends StatelessWidget {
+  const _TaskBotProcessDetailPanel({
+    required this.rawTitle,
+    required this.detail,
+    required this.titleTruncated,
+    required this.accentColor,
+  });
+
+  final String rawTitle;
+  final String? detail;
+  final bool titleTruncated;
+  final Color accentColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.appThemeTokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final typography = Theme.of(context).textTheme;
+    final trimmedTitle = rawTitle.trim();
+    final trimmedDetail = detail?.trim();
+    final showDualSections =
+        trimmedDetail != null &&
+        trimmedDetail.isNotEmpty &&
+        titleTruncated &&
+        trimmedTitle.isNotEmpty &&
+        !trimmedDetail.contains(trimmedTitle);
+
+    final sectionLabelStyle = typography.labelSmall?.copyWith(
+      fontSize: 11,
+      height: 1.15,
+      fontWeight: FontWeight.w700,
+      color: tokens.textSecondary,
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(13, 2, 0, 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (showDualSections) ...[
+            Text(context.tr('调用'), style: sectionLabelStyle),
+            const SizedBox(height: 3),
+            _buildCodeBox(context, tokens, isDark, trimmedTitle),
+            const SizedBox(height: 6),
+            Text(context.tr('详情'), style: sectionLabelStyle),
+            const SizedBox(height: 3),
+            _buildCodeBox(context, tokens, isDark, trimmedDetail),
+          ] else
+            _buildCodeBox(
+              context,
+              tokens,
+              isDark,
+              (trimmedDetail != null && trimmedDetail.isNotEmpty)
+                  ? trimmedDetail
+                  : trimmedTitle,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCodeBox(
+    BuildContext context,
+    AppThemeTokens tokens,
+    bool isDark,
+    String body,
+  ) {
+    final codeStyle = Theme.of(context).textTheme.bodySmall?.copyWith(
+      fontFamily: 'JetBrainsMono',
+      fontFamilyFallback: const ['monospace'],
+      fontSize: 10.5,
+      height: 1.35,
+      color: tokens.textPrimary,
+    );
+    final isLong = body.split('\n').length > 20;
+    final fadeColor = tokens.pageBackground.withValues(alpha: 0.88);
+
+    final Widget content = isLong
+        ? ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 280),
+            child: Stack(
+              children: [
+                SingleChildScrollView(
+                  padding: const EdgeInsets.only(bottom: 22),
+                  child: SelectableText(body, style: codeStyle),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 22,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            fadeColor.withValues(alpha: 0.0),
+                            fadeColor,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        : SelectableText(body, style: codeStyle);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+      decoration: BoxDecoration(
+        color: accentColor.withValues(alpha: isDark ? 0.06 : 0.035),
+        border: Border(
+          left: BorderSide(
+            color: accentColor.withValues(alpha: isDark ? 0.34 : 0.24),
+            width: 2,
+          ),
+        ),
+      ),
+      child: content,
     );
   }
 }

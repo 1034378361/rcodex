@@ -6,6 +6,7 @@ import { useRemoteNodes } from "@/components/remote-nodes-state"
 import { ConfirmAlertDialog } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { GatewayApiError } from "@/lib/gateway-api"
+import { formatVersionLabel } from "@/lib/version-label"
 import { getActiveRemoteNode, LOCAL_NODE_ID, selectRemoteNode } from "@/lib/remote-node-selection"
 import {
   remoteNodesApi, useActiveRemoteNode, type RemoteNodeLogEntry,
@@ -136,7 +137,7 @@ export function RemoteNodesPanel() {
               {selected && <MetaText>当前主机</MetaText>}
               {(node.remoteVersion || node.latencyMs !== undefined) && (
                 <MetaText className="font-mono">
-                  {[node.remoteVersion && `v${node.remoteVersion}`, node.latencyMs !== undefined && `${node.latencyMs} ms`].filter(Boolean).join(" · ")}
+                  {[formatVersionLabel(node.remoteVersion), node.latencyMs !== undefined && `${node.latencyMs} ms`].filter(Boolean).join(" · ")}
                 </MetaText>
               )}
             </div>

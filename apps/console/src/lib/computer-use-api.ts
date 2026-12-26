@@ -225,6 +225,123 @@ export function parseComputerUseTakeoverResponse(
     return invalidResponse()
   return { ...value, lease }
 }
+export interface ComputerUseActiveLeaseInfo {
+  taskBotId?: string
+  taskBotName?: string
+  sessionId?: string
+  acquiredAt?: string
+  lastActivityAt?: string
+}
+
+export interface ComputerUseSharedLeaseBusy {
+  busyReason: "shared_lease_occupied"
+  activeLease?: ComputerUseActiveLeaseInfo
+}
+
+/** 识别 409 COMPUTER_USE_BUSY 且 busyReason === "shared_lease_occupied" 的共享浏览器占用冲突。 */
+export function extractSharedLeaseBusy(
+  error: unknown
+): ComputerUseSharedLeaseBusy | null {
+  if (!error || typeof error !== "object") return null
+  const rec = error as {
+    status?: unknown
+    code?: unknown
+    details?: Record<string, unknown>
+  }
+  const isBusy =
+    rec.status === 409 ||
+    rec.code === "COMPUTER_USE_BUSY" ||
+    (error instanceof GatewayApiError &&
+      (error.status === 409 || error.code === "COMPUTER_USE_BUSY"))
+  if (!isBusy) return null
+  const details = rec.details
+  if (!details || details.busyReason !== "shared_lease_occupied") return null
+  const rawLease = details.activeLease
+  let activeLease: ComputerUseActiveLeaseInfo | undefined
+  if (rawLease && typeof rawLease === "object") {
+    const leaseRec = rawLease as Record<string, unknown>
+    activeLease = {
+      ...(typeof leaseRec.taskBotId === "string" && leaseRec.taskBotId.trim()
+        ? { taskBotId: leaseRec.taskBotId.trim() }
+        : {}),
+      ...(typeof leaseRec.taskBotName === "string" &&
+      leaseRec.taskBotName.trim()
+        ? { taskBotName: leaseRec.taskBotName.trim() }
+        : {}),
+      ...(typeof leaseRec.sessionId === "string" && leaseRec.sessionId.trim()
+        ? { sessionId: leaseRec.sessionId.trim() }
+        : {}),
+      ...(typeof leaseRec.acquiredAt === "string" && leaseRec.acquiredAt.trim()
+        ? { acquiredAt: leaseRec.acquiredAt.trim() }
+        : {}),
+      ...(typeof leaseRec.lastActivityAt === "string" &&
+      leaseRec.lastActivityAt.trim()
+        ? { lastActivityAt: leaseRec.lastActivityAt.trim() }
+        : {}),
+    }
+  }
+  return {
+    busyReason: "shared_lease_occupied",
+    ...(activeLease ? { activeLease } : {}),
+  }
+}
+
+function formatLeaseElapsed(
+  isoTime?: string,
+  nowMs: number = Date.now()
+): string | null {
+  if (!isoTime) return null
+  const parsed = Date.parse(isoTime)
+  if (!Number.isFinite(parsed)) return null
+  const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000))
+  if (diffSec < 60) return "不足 1 分钟"
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin} 分钟`
+  const hours = Math.floor(diffMin / 60)
+  const mins = diffMin % 60
+  return mins > 0 ? `${hours} 小时 ${mins} 分钟` : `${hours} 小时`
+}
+
+/** 严格按 UX 3 级脱敏输出共享占用摘要，严禁裸露原始 sessionId 或 UUID。 */
+export function formatSharedLeaseBusySummary(
+  busy: ComputerUseSharedLeaseBusy,
+  options?: {
+    resolveTaskBotName?: (taskBotId: string) => string | undefined
+    nowMs?: number
+  }
+): string {
+  const lease = busy.activeLease
+  if (!lease) return "共享浏览器正被其他任务使用中"
+  const elapsed = formatLeaseElapsed(
+    lease.acquiredAt ?? lease.lastActivityAt,
+    options?.nowMs
+  )
+  const elapsedSuffix = elapsed ? `（已运行 ${elapsed}）` : ""
+  const resolvedName =
+    lease.taskBotName?.trim() ||
+    (lease.taskBotId
+      ? options?.resolveTaskBotName?.(lease.taskBotId)?.trim()
+      : undefined)
+  if (resolvedName) {
+    return `共享浏览器正被「${resolvedName}」使用中${elapsedSuffix}`
+  }
+  if (lease.sessionId || lease.taskBotId || elapsed) {
+    return `共享浏览器正被另一会话使用中${elapsedSuffix}`
+  }
+  return "共享浏览器正被其他任务使用中"
+}
+
+export function isComputerUseNotFoundError(error: unknown): boolean {
+  if (error instanceof GatewayApiError) {
+    return error.status === 404 || error.code === "COMPUTER_USE_NOT_FOUND"
+  }
+  if (error && typeof error === "object") {
+    const rec = error as { status?: unknown; code?: unknown }
+    return rec.status === 404 || rec.code === "COMPUTER_USE_NOT_FOUND"
+  }
+  return false
+}
+
 export function computerUseErrorMessage(
   error: unknown,
   fallback = "浏览器操作失败，请重新连接后重试"

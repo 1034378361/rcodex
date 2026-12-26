@@ -11,6 +11,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { GatewayApiError } from "@/lib/gateway-api"
 import { platformApi } from "@/lib/platform-api"
+import { cn } from "@/lib/utils"
 import {
   MAX_ACCOUNT_DISPLAY_NAME_LENGTH,
   markAccountProfileUnsupported,
@@ -25,7 +26,15 @@ import {
  * - 支持行内修改昵称并实时同步侧栏名片与所有协作群视角；
  * - 提供退出登录快捷操作。
  */
-export function AccountProfileCard({ onLogout }: { onLogout?: () => void }) {
+export function AccountProfileCard({
+  onLogout,
+  cardClassName,
+  hideSectionTitle = false,
+}: {
+  onLogout?: () => void
+  cardClassName?: string
+  hideSectionTitle?: boolean
+}) {
   const { profile, displayName, supported } = useAccountProfile()
   const [editing, setEditing] = React.useState(false)
   const [draftName, setDraftName] = React.useState(displayName)
@@ -83,8 +92,15 @@ export function AccountProfileCard({ onLogout }: { onLogout?: () => void }) {
   return (
     <>
       <section>
-        <h2 className="mb-2 px-1 text-xs font-medium text-muted-foreground">个人资料</h2>
-        <Card className="tonal-form gap-4 px-4 sm:flex-row sm:items-center sm:justify-between">
+        {!hideSectionTitle && (
+          <h2 className="mb-2 px-1 text-xs font-medium text-muted-foreground">个人资料</h2>
+        )}
+        <Card
+          className={cn(
+            "tonal-form gap-4 px-4 sm:flex-row sm:items-center sm:justify-between",
+            cardClassName
+          )}
+        >
         <div className="flex min-w-0 items-center gap-3.5">
           <button
             type="button"

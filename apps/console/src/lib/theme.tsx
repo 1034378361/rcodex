@@ -4,6 +4,10 @@ import {
   deriveCustomAccentTokens,
   normalizeCustomAccentHex,
 } from "@/lib/theme-color-utils"
+import {
+  applyCurrentStylePackToDom,
+  useUiStylePacks,
+} from "@/lib/ui-style-pack-runtime"
 
 export type ThemeMode = "light" | "dark" | "system"
 export type ThemeAccent = "graphite" | "blue" | "emerald" | "violet" | "amber" | "custom"
@@ -154,10 +158,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const resolved: "light" | "dark" = mode === "system" ? systemTheme : mode
+  const { activePack } = useUiStylePacks()
 
   React.useLayoutEffect(() => {
     applyThemeToDom(mode, resolved, accent, customAccent)
-  }, [mode, resolved, accent, customAccent])
+    applyCurrentStylePackToDom(resolved)
+  }, [mode, resolved, accent, customAccent, activePack])
 
   const setMode = React.useCallback((next: ThemeMode) => {
     setModeState(next)

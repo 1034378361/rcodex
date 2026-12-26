@@ -19,6 +19,9 @@ typedef enum {
 esp_err_t board_power_init(void);
 void board_power_activity(void);
 bool board_power_consume_wake(void);
+void board_power_enter_standby(void);
+void board_power_wake(void);
+bool board_power_is_standby(void);
 void board_power_toggle_screen(void);
 void board_power_set_brightness(uint8_t pct);
 void board_power_set_screen_off_sec(uint32_t sec);

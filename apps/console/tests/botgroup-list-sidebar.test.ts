@@ -358,7 +358,7 @@ test("切群缓存区分运行、纯排队和忙时待办，清空队列时写�
 test("协作群列表支持 activeFeedLoaded 切换衔接、切群静默刷新与可见态后台同步", () => {
   const sidebarSource = fs.readFileSync(SIDEBAR_PATH, "utf8")
   const viewSource = fs.readFileSync(VIEW_PATH, "utf8")
-  const appSource = fs.readFileSync(path.join(CONSOLE_ROOT, "src/App.tsx"), "utf8")
+  const appSource = fs.readFileSync(path.join(CONSOLE_ROOT, "src/shells/dev-shell.tsx"), "utf8")
 
   assert.match(sidebarSource, /activeFeedLoaded\s*=\s*true/)
   assert.match(sidebarSource, /const useLiveFeed = active && activeFeedLoaded/)
@@ -371,7 +371,7 @@ test("协作群列表支持 activeFeedLoaded 切换衔接、切群静默刷新�
 
 test("只在收到群摘要时计算列表顺序，实时事件仅更新消息序号", () => {
   const viewSource = fs.readFileSync(VIEW_PATH, "utf8")
-  const appSource = fs.readFileSync(path.join(CONSOLE_ROOT, "src/App.tsx"), "utf8")
+  const appSource = fs.readFileSync(path.join(CONSOLE_ROOT, "src/shells/dev-shell.tsx"), "utf8")
   const start = appSource.indexOf('if (msg.type === "botgroup-update")')
   const end = appSource.indexOf("groupsNeedsRefreshRef.current = true", start)
   assert.ok(start >= 0 && end > start)

@@ -6,11 +6,10 @@ import { ArrowUpRightIcon, BookOpenTextIcon, FolderGit2Icon } from "lucide-react
 import { BotAvatar } from "@/components/bot-avatar"
 import { Button } from "@/components/ui/button"
 import {
-  getRoleKindLabel,
+  getMemberPrivilegeLabel,
   getTemplateCategoryLabel,
   getWorkspaceRequirementLabel,
   type OrgBlueprintSummary,
-  type RoleKind,
   type RoleTemplateSummary,
   type TemplateSource,
 } from "@/lib/template-library-helpers"
@@ -23,20 +22,25 @@ export function TemplateSourceBadge({
   source: TemplateSource
   className?: string
 }) {
-  return <MetaText className={className}>{source === "builtin" ? <><ShieldCheckIcon aria-hidden className="text-success-foreground" />官方</> : "自定义"}</MetaText>
+  return <MetaText className={cn("shrink-0 whitespace-nowrap", className)}>{source === "builtin" ? <><ShieldCheckIcon aria-hidden className="text-success-foreground" />官方</> : "自定义"}</MetaText>
 }
 
-export function BotGroupRoleBadge({
-  roleKind,
+/** 成员权限标签（仅展示「负责人」或「可改文件」，普通协作成员不展示冗余角色词）。 */
+export function BotGroupMemberPrivilegeBadge({
+  isLead,
+  canWriteFiles,
   label,
   className,
 }: {
-  roleKind: RoleKind
+  isLead?: boolean
+  canWriteFiles?: boolean
   label?: string
   className?: string
 }) {
+  const text = label?.trim() || getMemberPrivilegeLabel({ isLead, canWriteFiles })
+  if (!text) return null
   return (
-    <MetaText className={className}><UserRoundIcon aria-hidden />{label?.trim() || getRoleKindLabel(roleKind)}</MetaText>
+    <MetaText className={cn("shrink-0 whitespace-nowrap", className)}><UserRoundIcon aria-hidden />{text}</MetaText>
   )
 }
 
@@ -90,12 +94,12 @@ export function OrgBlueprintCard({
       <div className="flex flex-col gap-2">
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
-            <h3 className="line-clamp-1 text-sm font-medium text-foreground">
+            <h3 className="min-w-0 truncate text-sm font-medium text-foreground">
               {blueprint.name}
             </h3>
             <TemplateSourceBadge source={blueprint.source} />{marketStatus}
           </div>
-          <MetaText>{blueprint.memberCount} 名成员</MetaText>
+          <MetaText className="shrink-0 whitespace-nowrap tabular-nums">{blueprint.memberCount} 名成员</MetaText>
         </div>
 
         <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
@@ -106,10 +110,12 @@ export function OrgBlueprintCard({
       <div className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center">
-            {previewMembers.map((member, index) => (
+            {previewMembers.map((member, index) => {
+              const privilege = getMemberPrivilegeLabel(member)
+              return (
               <div
                 key={`${member.memberKey || member.name}-${index}`}
-                title={`${member.name} · ${getRoleKindLabel(member.role)}`}
+                title={privilege ? `${member.name} · ${privilege}` : member.name}
                 className="relative -ml-1.5 first:ml-0"
               >
                 <BotAvatar
@@ -120,7 +126,8 @@ export function OrgBlueprintCard({
                   className="size-6 rounded-md ring-2 ring-card"
                 />
               </div>
-            ))}
+              )
+            })}
             {extraMemberCount > 0 && (
               <span className="-ml-1.5 inline-flex size-6 items-center justify-center rounded-md bg-muted text-[10px] font-medium text-muted-foreground ring-2 ring-card tabular-nums">
                 +{extraMemberCount}
@@ -128,9 +135,9 @@ export function OrgBlueprintCard({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <MetaText>{getTemplateCategoryLabel(blueprint.category)}</MetaText>
-            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+          <div className="flex shrink-0 items-center gap-1.5">
+            <MetaText className="shrink-0 whitespace-nowrap">{getTemplateCategoryLabel(blueprint.category)}</MetaText>
+            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] whitespace-nowrap text-muted-foreground">
               <FolderGit2Icon className="size-3 shrink-0" />
               {getWorkspaceRequirementLabel(blueprint.requiresWorkspace)}
             </span>
@@ -140,7 +147,7 @@ export function OrgBlueprintCard({
         {(onApply || onSelect) && (
           <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2">
             <span className="line-clamp-1 text-[11px] text-muted-foreground">
-              {previewMembers.map((item) => item.name || getRoleKindLabel(item.role)).join(" · ")}
+              {previewMembers.map((item) => item.name || item.handle).filter(Boolean).join(" · ")}
             </span>
             {onApply ? (
               <Button
@@ -204,7 +211,10 @@ export function RoleTemplateCard({
             <span className="truncate text-xs font-medium text-foreground">
               {role.name}
             </span>
-            <BotGroupRoleBadge roleKind={role.recommendedRole} />
+            <BotGroupMemberPrivilegeBadge
+              isLead={role.defaultIsLead}
+              canWriteFiles={role.defaultCanWriteFiles}
+            />
             {role.source === "custom" && <TemplateSourceBadge source="custom" />}
           </div>
           <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">
@@ -252,7 +262,10 @@ export function RoleTemplateCard({
             ) : null}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-1">
-            <BotGroupRoleBadge roleKind={role.recommendedRole} />
+            <BotGroupMemberPrivilegeBadge
+              isLead={role.defaultIsLead}
+              canWriteFiles={role.defaultCanWriteFiles}
+            />
             <TemplateSourceBadge source={role.source} />{marketStatus}
             <MetaText>{getTemplateCategoryLabel(role.category)}</MetaText>
           </div>

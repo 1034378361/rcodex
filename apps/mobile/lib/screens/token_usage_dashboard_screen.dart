@@ -28,6 +28,7 @@ import '../services/bot_avatar_cache_service.dart';
 import '../theme/app_floating_style.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_theme_tokens.dart';
+import '../utils/app_haptics.dart';
 import '../widgets/app_floating_app_bar.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/provider_quota_summary_sheet.dart';
@@ -193,15 +194,49 @@ class _TokenUsageDashboardScreenState extends State<TokenUsageDashboardScreen>
         );
       },
       onJoinedPublicLeaderboard: _backfillCustomAvatarOnJoin,
-    );
+    )..addListener(_handleProfileChanged);
 
-    // 个人页首屏渲染完成后独立异步探测引导条状态，绝不阻塞本地统计首屏。
+    // 同步已知未开放时，外部深链携带 leaderboard/badges 首帧即降级落到个人页。
+    if (_profileCtrl.isFeatureHidden &&
+        _activeTab != TokenUsageDashboardTab.personal) {
+      _activeTab = TokenUsageDashboardTab.personal;
+    }
+
+    // 个人页首屏渲染完成后独立异步探测开放态与引导条状态，绝不阻塞本地统计首屏。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_profileCtrl.probeForPersonalBanner());
+      final allowSocial = _profileCtrl.isFeatureOpen;
+      _boardCtrl.setActive(
+        allowSocial && _activeTab == TokenUsageDashboardTab.leaderboard,
+      );
+      _badgesCtrl.setActive(
+        allowSocial && _activeTab == TokenUsageDashboardTab.badges,
+      );
+    });
+  }
+
+  void _handleProfileChanged() {
+    if (!mounted) return;
+    // 匿名统计被关闭、锁定或 404 时，若当前停留在排行榜/成就馆则立即退回个人页并停用后台控制器。
+    if (_profileCtrl.isFeatureHidden &&
+        _activeTab != TokenUsageDashboardTab.personal) {
+      _highlightTimer?.cancel();
+      setState(() {
+        _activeTab = TokenUsageDashboardTab.personal;
+        _showFloatingLocateCapsule = false;
+        _highlightedMyRow = false;
+      });
+      _boardCtrl.setActive(false);
+      _badgesCtrl.setActive(false);
+      _sync();
+    } else if (_profileCtrl.isFeatureOpen &&
+        _activeTab != TokenUsageDashboardTab.personal) {
+      // 深链冷启动 unknown 态先判开放，确认 open 后再按需激活对应控制器。
       _boardCtrl.setActive(_activeTab == TokenUsageDashboardTab.leaderboard);
       _badgesCtrl.setActive(_activeTab == TokenUsageDashboardTab.badges);
-    });
+      _sync();
+    }
   }
 
   /// 已有自定义账号头像的用户重新加入公开榜时，静默从本地缓存补传 96×96 缩略图。
@@ -336,7 +371,10 @@ class _TokenUsageDashboardScreenState extends State<TokenUsageDashboardScreen>
       return;
     }
 
-    final topEdge = MediaQuery.paddingOf(context).top + kToolbarHeight;
+    final topEdge =
+        MediaQuery.paddingOf(context).top +
+        AppFloatingStyle.toolbarHeight +
+        _UsagePrimaryTabBar.barHeight;
     final viewportHeight = MediaQuery.sizeOf(context).height;
 
     var anchorAboveTop = false;
@@ -725,6 +763,10 @@ class _TokenUsageDashboardScreenState extends State<TokenUsageDashboardScreen>
   Widget _body(BuildContext context) {
     final tokens = context.appThemeTokens;
     final myRank = _boardCtrl.board?.me?.rank;
+    final showSocialTabs = _profileCtrl.isFeatureOpen;
+    final effectiveTab = showSocialTabs
+        ? _activeTab
+        : TokenUsageDashboardTab.personal;
 
     return SettingsScaffold(
       scrollBodyBehindAppBar: true,
@@ -732,41 +774,25 @@ class _TokenUsageDashboardScreenState extends State<TokenUsageDashboardScreen>
       appBar: AppFloatingAppBar(
         title: Text(context.tr('Token 用量')),
         actions: _buildAppBarActions(context),
+        bottom: showSocialTabs
+            ? _UsagePrimaryTabBar(
+                key: const ValueKey('usage-dashboard-tab-segmented'),
+                activeTab: effectiveTab,
+                onSelect: _selectTab,
+              )
+            : null,
       ),
       body: Stack(
         children: <Widget>[
           SettingsPageBody(
             controller: _scrollController,
             onRefresh: _onPullToRefresh,
-            topPadding: 6,
+            topPadding: 10,
             bottomPadding: 36,
             children: <Widget>[
-              SettingsSegmentedControl<TokenUsageDashboardTab>(
-                key: const ValueKey('usage-dashboard-tab-segmented'),
-                compact: true,
-                segments: <ButtonSegment<TokenUsageDashboardTab>>[
-                  ButtonSegment<TokenUsageDashboardTab>(
-                    value: TokenUsageDashboardTab.personal,
-                    label: Text(context.tr('个人')),
-                  ),
-                  ButtonSegment<TokenUsageDashboardTab>(
-                    value: TokenUsageDashboardTab.leaderboard,
-                    label: Text(context.tr('排行榜')),
-                  ),
-                  ButtonSegment<TokenUsageDashboardTab>(
-                    value: TokenUsageDashboardTab.badges,
-                    label: Text(context.tr('成就馆')),
-                  ),
-                ],
-                selected: <TokenUsageDashboardTab>{_activeTab},
-                onSelectionChanged: (selected) {
-                  if (selected.isNotEmpty) _selectTab(selected.first);
-                },
-              ),
-              const SizedBox(height: 10),
-              if (_activeTab == TokenUsageDashboardTab.personal)
+              if (effectiveTab == TokenUsageDashboardTab.personal)
                 ..._buildPersonalTabChildren(context)
-              else if (_activeTab == TokenUsageDashboardTab.leaderboard)
+              else if (effectiveTab == TokenUsageDashboardTab.leaderboard)
                 LeaderboardBoardView(
                   controller: _boardCtrl,
                   config: widget.config,
@@ -823,7 +849,8 @@ class _TokenUsageDashboardScreenState extends State<TokenUsageDashboardScreen>
                 ),
             ],
           ),
-          if (_activeTab == TokenUsageDashboardTab.leaderboard &&
+          if (showSocialTabs &&
+              effectiveTab == TokenUsageDashboardTab.leaderboard &&
               _boardCtrl.canLocateMe &&
               _showFloatingLocateCapsule &&
               myRank != null)
@@ -837,6 +864,128 @@ class _TokenUsageDashboardScreenState extends State<TokenUsageDashboardScreen>
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _UsagePrimaryTabBar extends StatelessWidget
+    implements PreferredSizeWidget {
+  const _UsagePrimaryTabBar({
+    super.key,
+    required this.activeTab,
+    required this.onSelect,
+  });
+
+  static const double barHeight = 44;
+
+  final TokenUsageDashboardTab activeTab;
+  final ValueChanged<TokenUsageDashboardTab> onSelect;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(barHeight);
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.appThemeTokens;
+    final isDark =
+        ThemeData.estimateBrightnessForColor(tokens.pageBackground) ==
+        Brightness.dark;
+    final tabs = <(TokenUsageDashboardTab, String)>[
+      (TokenUsageDashboardTab.personal, context.tr('个人')),
+      (TokenUsageDashboardTab.leaderboard, context.tr('排行榜')),
+      (TokenUsageDashboardTab.badges, context.tr('成就馆')),
+    ];
+    final activeIndex = tabs.indexWhere((item) => item.$1 == activeTab);
+    final indicatorX = activeIndex <= 0
+        ? -1.0
+        : activeIndex == 1
+        ? 0.0
+        : 1.0;
+    final duration = AppMotion.resolve(context, AppMotion.snappyDuration);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: tokens.border.withValues(alpha: isDark ? 0.55 : 0.75),
+            width: 0.5,
+          ),
+        ),
+      ),
+      child: SizedBox(
+        height: barHeight,
+        child: Stack(
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                for (final (tab, label) in tabs)
+                  Expanded(
+                    child: Semantics(
+                      selected: tab == activeTab,
+                      button: true,
+                      child: InkWell(
+                        onTap: () {
+                          if (tab == activeTab) return;
+                          AppHaptics.tick();
+                          onSelect(tab);
+                        },
+                        splashColor: Colors.transparent,
+                        highlightColor: Colors.transparent,
+                        child: SizedBox(
+                          height: barHeight,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 0, 4, 2),
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: AnimatedDefaultTextStyle(
+                                  duration: duration,
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: tab == activeTab
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: tab == activeTab
+                                        ? tokens.textPrimary
+                                        : tokens.textMuted,
+                                  ),
+                                  child: Text(label, maxLines: 1),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            // 底部 24×2.5dp 胶囊指示条，按三等分列中心平滑滑动。
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedAlign(
+                  alignment: Alignment(indicatorX, 1),
+                  duration: duration,
+                  curve: const Cubic(0.22, 1, 0.36, 1),
+                  child: FractionallySizedBox(
+                    widthFactor: 1 / tabs.length,
+                    child: Center(
+                      heightFactor: 1,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.primary,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const SizedBox(width: 24, height: 2.5),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

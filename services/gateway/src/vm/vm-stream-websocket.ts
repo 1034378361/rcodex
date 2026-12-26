@@ -109,16 +109,22 @@ export function attachVmStreamWebSocket(
       socket.destroy();
       return;
     }
+    const wantsFrames = requestUrl.searchParams.get("frames") !== "0";
     wss.handleUpgrade(req, socket, head, (ws) => {
       sockets.add(ws);
       const taskId = match[1];
       let connection: ReturnType<VmStreamService["open"]>;
       try {
-        connection = streams.open(ownerId, taskId, {
-          send: (raw) => ws.send(raw),
-          close: (code, reason) => ws.close(code, reason),
-          bufferedBytes: () => ws.bufferedAmount,
-        });
+        connection = streams.open(
+          ownerId,
+          taskId,
+          {
+            send: (raw) => ws.send(raw),
+            close: (code, reason) => ws.close(code, reason),
+            bufferedBytes: () => ws.bufferedAmount,
+          },
+          { wantsFrames },
+        );
       } catch {
         ws.close(1008, "session_unavailable");
         return;
@@ -132,8 +138,11 @@ export function attachVmStreamWebSocket(
       });
       ws.once("close", (code) => {
         sockets.delete(ws);
+        const wasControlled = connection.isControlled();
         void connection.close(code).catch(() => ws.terminate());
-        if (req.headers["x-rcodex-vm-relay"] === "1") {
+        // 仅当真正持有控制租约的 Relay 连接断开时才触发 fail-closed 的 relayDisconnected()；
+        // 只读观看端或 frames=0 伴随控制信道关闭/切换绝不误停运行中 Agent 或误杀 VM。
+        if (req.headers["x-rcodex-vm-relay"] === "1" && wasControlled) {
           try {
             void service.get(ownerId, taskId).session.relayDisconnected().catch(() => ws.terminate());
           } catch {

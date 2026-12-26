@@ -1047,8 +1047,9 @@ test("routeGroupMessage 显式 @ 按忙碌状态分支：全空闲零调用、�
       );
     },
   });
-  assert.equal(llmCalls, 1);
-  assert.equal(usageRecords.length, 1);
+  // 显式 @ 两位成员且含忙碌可 steer 目标时，并行发起 steer 意图研判 + WP3 多 @ 轻量分拆（2 次轻量调用）
+  assert.equal(llmCalls, 2);
+  assert.equal(usageRecords.length, 2);
   assert.equal(usageRecords[0]!.channel, "botgroup-router");
   assert.equal(usageRecords[0]!.totalTokens, 95);
   assert.equal(llmQueueRes.continueTaskRootSeq, 18);

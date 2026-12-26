@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../l10n/app_text.dart';
 import '../../../models/taskbot_creation.dart';
 import '../../../theme/app_theme_tokens.dart';
+import '../../../widgets/taskbots/ai_draft_wait_notice.dart';
 
 import '../state/taskbot_create_controller.dart' show TaskBotAiDraftPhase;
 export '../state/taskbot_create_controller.dart' show TaskBotAiDraftPhase;
@@ -324,7 +325,7 @@ class TaskBotAiCreateView extends StatelessWidget {
           onClear: workspacePath.trim().isNotEmpty ? onClearWorkspace : null,
         ),
         const SizedBox(height: 16),
-        if (phase == TaskBotAiDraftPhase.generating)
+        if (phase == TaskBotAiDraftPhase.generating) ...[
           Row(
             children: [
               Expanded(
@@ -368,7 +369,9 @@ class TaskBotAiCreateView extends StatelessWidget {
                 child: Text(context.tr('取消')),
               ),
             ],
-          )
+          ),
+          const AiDraftWaitNotice(active: true),
+        ]
         else if (phase == TaskBotAiDraftPhase.creating)
           FilledButton.icon(
             onPressed: null,

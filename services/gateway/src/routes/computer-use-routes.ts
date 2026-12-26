@@ -12,6 +12,7 @@ export function createComputerUseRoutes(
   streams: VmStreamService,
   owner: (ctx: GatewayHttpRequestContext) => string | undefined,
   vncProxy?: VncProxyService,
+  sandboxRoutes?: (ctx: GatewayHttpRequestContext) => Promise<boolean>,
 ) {
   return async (ctx: GatewayHttpRequestContext): Promise<boolean> => {
     const approvalRoute = /^\/sessions\/([A-Za-z0-9_-]{3,128})\/approvals\/([A-Za-z0-9_-]{3,128})\/resolve$/.exec(ctx.pathname);
@@ -38,6 +39,9 @@ export function createComputerUseRoutes(
           } catch (error) { await session.revokeInput(); throw error; }
           writeJson(res, 200, { ...session.snapshot(), lease });
         }
+        return true;
+      }
+      if (sandboxRoutes && await sandboxRoutes(ctx)) {
         return true;
       }
       if (pathname === "/computer-use/capabilities" && method === "GET") {

@@ -75,7 +75,8 @@ void main() {
           members: [
             BotGroupAiCommitMemberPayload.reuse(
               botId: 'bot-pm',
-              role: 'lead',
+              isLead: true,
+              canWriteFiles: false,
             ),
           ],
         ),
@@ -523,7 +524,9 @@ void main() {
     expect(server.manualCreatePayloads, hasLength(1));
     final members = server.manualCreatePayloads.single['members'] as List;
     final fe = members.cast<Map>().firstWhere((m) => m['botId'] == 'bot-fe');
-    expect(fe['role'], 'lead');
+    expect(fe['isLead'], isTrue);
+    expect(fe['canWriteFiles'], isFalse);
+    expect(fe.containsKey('role'), isFalse);
     expect(result?.group.id, 'grp-manual-1');
   });
 }

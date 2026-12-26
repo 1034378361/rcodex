@@ -20,6 +20,7 @@ import '../services/chat_background_settings_service.dart';
 import '../services/demo/demo_gateway_engine.dart';
 import '../services/external_favicon_cache_service.dart';
 import '../services/foreground_approval_alert_service.dart';
+import '../services/gateway_api.dart';
 import '../services/gateway_connection_path_tracker.dart';
 import '../services/gateway_connection_quality.dart';
 import '../services/gateway_http_etag_cache.dart';
@@ -59,8 +60,12 @@ abstract final class ServiceRegistry {
     fileCache: attachmentFileCache,
   );
   static final generatedImageCache = GeneratedImageCacheService();
-  static final leaderboardRepository = LeaderboardRepository();
-  static final leaderboardAvatarService = LeaderboardAvatarService();
+  static final leaderboardRepository = LeaderboardRepository(
+    gatewayApi: const GatewayApi(),
+  );
+  static final leaderboardAvatarService = LeaderboardAvatarService(
+    gatewayApi: const GatewayApi(),
+  );
   static final p2pTunnel = P2pTunnelService();
   static final relayE2eeKeyStore = RelayE2eeKeyStore();
   static final sessionDetailCache = SessionDetailCacheService();

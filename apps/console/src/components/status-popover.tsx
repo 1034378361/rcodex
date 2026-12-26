@@ -8,10 +8,27 @@ import { Progress } from "@/components/ui/progress"
 import { SidebarMenuButton } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
+import { cn } from "@/lib/utils"
 import { platformApi, type ServerHealthSnapshot } from "@/lib/platform-api"
 
+export interface StatusPopoverProps {
+  gatewayVersion?: string
+  trigger?: React.ReactElement
+  side?: "top" | "right" | "bottom" | "left"
+  align?: "start" | "center" | "end"
+  sideOffset?: number
+  contentClassName?: string
+}
+
 /** 左侧栏系统状态快捷浮层：无需切页即可查看 CPU / 内存 / 磁盘与 Gateway 版本。 */
-export function StatusPopover({ gatewayVersion }: { gatewayVersion?: string }) {
+export function StatusPopover({
+  gatewayVersion,
+  trigger,
+  side = "right",
+  align = "end",
+  sideOffset = 10,
+  contentClassName,
+}: StatusPopoverProps) {
   const [open, setOpen] = React.useState(false)
   const [loading, setLoading] = React.useState(false)
   const [health, setHealth] = React.useState<ServerHealthSnapshot | null>(null)
@@ -38,13 +55,20 @@ export function StatusPopover({ gatewayVersion }: { gatewayVersion?: string }) {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <SidebarMenuButton tooltip="系统状态" isActive={open}>
-            <ActivityIcon />
-            <span>系统状态</span>
-          </SidebarMenuButton>
+          trigger ?? (
+            <SidebarMenuButton tooltip="系统状态" isActive={open}>
+              <ActivityIcon />
+              <span>系统状态</span>
+            </SidebarMenuButton>
+          )
         }
       />
-      <PopoverContent side="right" align="end" sideOffset={10} className="w-72 p-0">
+      <PopoverContent
+        side={side}
+        align={align}
+        sideOffset={sideOffset}
+        className={cn("w-72 p-0", contentClassName)}
+      >
         <div className="flex items-center justify-between border-b border-border/60 px-3.5 py-2.5">
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold">系统状态</span>

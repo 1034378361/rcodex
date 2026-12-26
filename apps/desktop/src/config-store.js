@@ -5,6 +5,10 @@ import {
   DEFAULT_WINDOW_HEIGHT,
   DEFAULT_WINDOW_WIDTH,
 } from "./window-state.js";
+import {
+  DEFAULT_DESKTOP_PREFERENCES,
+  normalizeDesktopPreferences,
+} from "./desktop-preferences.js";
 import { normalizeGatewayState } from "./gateway-profiles.js";
 
 const DEFAULT_WINDOW_STATE = Object.freeze({
@@ -22,6 +26,7 @@ export const DEFAULT_DESKTOP_CONFIG = Object.freeze({
   gateways: Object.freeze([]),
   activeGatewayId: null,
   window: DEFAULT_WINDOW_STATE,
+  preferences: DEFAULT_DESKTOP_PREFERENCES,
 });
 
 function cloneDefaultConfig() {
@@ -33,6 +38,7 @@ function cloneDefaultConfig() {
       bounds: { ...DEFAULT_WINDOW_STATE.bounds },
       maximized: false,
     },
+    preferences: { ...DEFAULT_DESKTOP_PREFERENCES },
   };
 }
 
@@ -40,9 +46,23 @@ function finiteNumber(value, fallback) {
   return Number.isFinite(value) ? Math.round(value) : fallback;
 }
 
+function normalizeUpdateReminder(raw) {
+  if (!raw || typeof raw !== "object") return undefined;
+  const deferredVersion = String(raw.deferredVersion || "").trim().slice(0, 64);
+  const deferredUntil = Number(raw.deferredUntil);
+  if (!deferredVersion || !Number.isFinite(deferredUntil) || deferredUntil <= 0) {
+    return undefined;
+  }
+  return {
+    deferredVersion,
+    deferredUntil: Math.round(deferredUntil),
+  };
+}
+
 function normalizeConfig(raw) {
   const defaults = cloneDefaultConfig();
   const gatewayState = normalizeGatewayState(raw);
+  const updateReminder = normalizeUpdateReminder(raw?.updateReminder);
   return {
     version: 2,
     gateways: gatewayState.gateways,
@@ -58,6 +78,8 @@ function normalizeConfig(raw) {
         ? raw.window.maximized
         : false,
     },
+    preferences: normalizeDesktopPreferences(raw?.preferences),
+    ...(updateReminder ? { updateReminder } : {}),
   };
 }
 

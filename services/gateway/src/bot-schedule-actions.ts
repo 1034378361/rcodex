@@ -194,7 +194,7 @@ function humanizeError(code: string): string {
     case "schedule_once_must_be_future":
       return "一次性任务的执行时间必须在未来";
     case "schedule_target_active_limit_exceeded":
-      return "当前活跃定时任务数已达上限（20 条）";
+      return "当前活跃定时任务数已达上限（100 条）";
     case "schedule_active_limit_exceeded":
       return "全局活跃定时任务数已达上限";
     case "schedule_cron_expression_invalid":

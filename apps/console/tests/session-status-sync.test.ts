@@ -7,6 +7,9 @@ import {
   extractConsoleSnapshotSessions,
   extractSessionStateFromReconciledEvents,
   isActiveConsoleSessionStatus,
+  isFailedSessionStatus,
+  isInterruptedSessionStatus,
+  normalizeConsoleTaskFourState,
 } from "../src/lib/session-status-sync.ts"
 import type { RawSessionEventEntry } from "../src/lib/sessions-api.ts"
 
@@ -139,4 +142,46 @@ test("sessions-view 已接入 console-snapshot、增量对账状态收敛与活�
   assert.match(src, /extractSessionStateFromReconciledEvents\(id, incoming\)/)
   assert.match(src, /isActiveConsoleSessionStatus\(currentStatus\)/)
   assert.match(src, /tabSnapshotCacheRef\.current\.get\(tabId\)/)
+})
+
+test("PATROL-56：严格区分 running/interrupted/failed/completed 四态，不将中断或失败误判为已完成", () => {
+  assert.equal(normalizeConsoleTaskFourState("running"), "running")
+  assert.equal(normalizeConsoleTaskFourState("starting"), "running")
+  assert.equal(normalizeConsoleTaskFourState("waiting-approval"), "running")
+  assert.equal(normalizeConsoleTaskFourState("interrupted"), "interrupted")
+  assert.equal(normalizeConsoleTaskFourState("cancelled"), "interrupted")
+  assert.equal(normalizeConsoleTaskFourState("stopped"), "interrupted")
+  assert.equal(normalizeConsoleTaskFourState("failed"), "failed")
+  assert.equal(normalizeConsoleTaskFourState("error"), "failed")
+  assert.equal(normalizeConsoleTaskFourState("completed"), "completed")
+
+  assert.equal(isInterruptedSessionStatus("interrupted"), true)
+  assert.equal(isFailedSessionStatus("error"), true)
+
+  // session-finished 无显式 status 但带中断原因时必须落入 interrupted 而非 completed
+  const interruptedRes = extractSessionStateFromReconciledEvents("s-int", [
+    {
+      message: {
+        type: "session-finished",
+        sessionId: "s-int",
+        timestamp: "2026-12-26T04:00:00.000Z",
+        payload: { sessionId: "s-int", reason: "interrupted" },
+      },
+    },
+  ])
+  assert.equal(interruptedRes.sessionPatch?.status, "interrupted")
+  assert.equal(interruptedRes.needsMetaRefresh, true)
+
+  // session-finished 带 error 载荷时必须落入 failed
+  const failedRes = extractSessionStateFromReconciledEvents("s-fail", [
+    {
+      message: {
+        type: "session-finished",
+        sessionId: "s-fail",
+        timestamp: "2026-12-26T04:00:01.000Z",
+        payload: { sessionId: "s-fail", error: "network_lost" },
+      },
+    },
+  ])
+  assert.equal(failedRes.sessionPatch?.status, "failed")
 })

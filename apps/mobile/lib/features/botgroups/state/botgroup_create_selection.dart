@@ -61,15 +61,15 @@ extension BotGroupCreateSelection on BotGroupCreateController {
     if (isBusy) return;
     _change(() {
       workspacePath = '';
-      // 无工作区时非负责人可写角色收口为只读协作。
+      // 无工作区时非负责人可写权限收口为只读协作。
       for (final item in aiMembers) {
-        if (!item.isLead && isWritableBotGroupRole(item.role)) {
-          item.role = 'specialist';
+        if (!item.isLead && item.canWriteFiles) {
+          item.canWriteFiles = false;
         }
       }
       for (final item in manualMembers) {
-        if (!item.isLead && isWritableBotGroupRole(item.role)) {
-          item.role = 'specialist';
+        if (!item.isLead && item.canWriteFiles) {
+          item.canWriteFiles = false;
         }
       }
       errorMessage = null;

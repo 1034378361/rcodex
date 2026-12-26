@@ -1,7 +1,18 @@
 import { ConsoleErrorBoundary } from "@/components/console-error-boundary"
+import { ModelSwitchBanner } from "@/components/model-switch-banner"
+import { deriveBotGroupModelSwitchNotice } from "@/lib/model-switch-notice"
+import { appendQuotedPath, recordRecentChatTarget, usePendingChatQuote } from "@/lib/pending-chat-quote"
 import { EditMessageContext, useMessageReedit } from "@/components/message-reedit"
 import { QuickMentionContext } from "@/components/quick-mention-avatar"
 import { BotGroupMentionComposerInput, type MentionEditor } from "@/components/botgroup-mention-composer-input"
+import {
+  BotGroupCuratedFilesHost,
+  BuiltinToolSlot,
+  DevOfficePreviewHost,
+  useBuiltinCapabilityEnabled,
+  type BotGroupCuratedInitialTarget,
+  type DevOfficePreviewRequest,
+} from "@/components/plugins/builtin-tool-slots"
 import { useGroupCallbackTasks } from "@/components/use-group-callback-tasks"
 import { useHtmlBrowserAction } from "@/components/html-browser-action"
 import * as React from "react"
@@ -57,11 +68,13 @@ import {
 import {
   BotGroupSettingsDrawer,
   buildBotGroupDraftFromGroup,
+  clampBotGroupOrchestrationLimits,
   createEmptyBotGroupDraft,
   isBotGroupDraftEqual,
   type BotGroupDiscardAction,
   type BotGroupDraft,
 } from "@/components/botgroup-settings-drawer"
+import { MAX_ATTACHMENTS_PER_TURN } from "@/lib/session-attachment-input"
 import {
   getBotGroupDraftSyncKey,
   shouldSyncEditDrawerDraft,
@@ -82,14 +95,23 @@ import {
   BotGroupInteractionFlowTrigger,
 } from "@/components/botgroup-interaction-flow"
 import { BotGroupMessageRow, SynthesisRecoveryProvider } from "@/components/botgroup-message-row"
+import { MessageQuoteDraftBar } from "@/components/message-quote-widgets"
+import {
+  clearQuoteDraftForTarget,
+  getQuoteDraftForTarget,
+  setQuoteDraftForTarget,
+  type MessageQuoteDraftMap,
+  type MessageQuoteRef,
+} from "@/lib/message-quote"
 import { BotGroupSteerPreviewBar } from "@/components/botgroup-steer-ui"
 import { ModelBrandIcon } from "@/components/model-brand-icon"
 import { SessionInputRequestCard } from "@/components/session-extras"
 import { BotGroupPendingAskBar } from "@/components/botgroup-pending-ask-bar"
 import {
-  BotGroupFilesSheet,
-  type BotGroupSelectedFileTarget,
-} from "@/components/botgroup-files-sheet"
+  BotGroupPauseStatusBar,
+  resolveVisibleBotGroupPauseState,
+} from "@/components/botgroup-pause-status-bar"
+import type { BotGroupSelectedFileTarget } from "@/components/botgroup-files-sheet"
 import { BotGroupSessionsSheet } from "@/components/botgroup-sessions-sheet"
 import { BotGroupTodoDrawer, TodoBadge, type TodoEditor } from "@/components/botgroup-todo-drawer"
 import type { Change } from "@/lib/botgroup-todo"
@@ -132,6 +154,10 @@ import {
 } from "@/components/html-preview-canvas"
 import { type FileViewerSource } from "@/lib/file-content-source"
 import { useBotGroupFileAccess, type OpenResolvedGroupFile } from "@/components/botgroup-file-access"
+import {
+  classifyResolvedDirectoryTarget,
+  requestNavigateToLocalFiles,
+} from "@/lib/file-access-errors"
 import { resolveGroupFileAction, resolveGroupFileFallbackAction, tryLocalFileOpen } from "@/lib/botgroup-file-action"
 import { DESKTOP_SYSTEM_APP, getDefaultViewerPreference } from "@/lib/file-viewer-matcher"
 import { canOpenGroupFileLocally, createBotGroupFileLink } from "@/lib/botgroup-file-source"
@@ -229,6 +255,7 @@ import {
   type BotGroupLiveActivity,
   type BotGroupMember,
   type BotGroupMessage,
+  type BotGroupPauseState,
   type TaskBoardBadgeResponse,
   type TaskBot,
 } from "@/lib/gateway-api"
@@ -259,15 +286,7 @@ function sortMembersByLiveStatus(
     .map((item) => item.member)
 }
 
-function isWritableGroupRole(role?: string): boolean {
-  return role === "dev" || role === "developer" || role === "ops"
-}
-
-function getGroupMemberBadgeLabel(role?: string): string {
-  return role === "lead" ? "负责人" : ""
-}
-
-const MAX_BOTGROUP_ATTACHMENTS = 5
+const MAX_BOTGROUP_ATTACHMENTS = MAX_ATTACHMENTS_PER_TURN
 const MAX_BOTGROUP_ATTACHMENT_BYTES = 20 * 1024 * 1024
 const BOTGROUP_FEED_PAGE_LIMIT = 30
 
@@ -348,6 +367,23 @@ export function BotGroupsView({
   }, [draft])
   const getDraftText = React.useCallback(() => draftRef.current, [])
   const [pendingFiles, setPendingFiles] = React.useState<File[]>([])
+  const devOfficePreviewEnabled = useBuiltinCapabilityEnabled("builtin.office-preview", "dev")
+  const [devPreviewReq, setDevPreviewReq] = React.useState<DevOfficePreviewRequest | null>(null)
+  const handleOpenDevOfficeAttachment = React.useCallback((att: BotGroupAttachment) => {
+    const groupId = activeGroupRef.current?.id
+    if (!groupId) return
+    setDevPreviewReq({
+      fileName: att.originalName,
+      sizeBytes: att.size,
+      sourceKind: "botgroup",
+      sourceId: groupId,
+      downloadBlob: () => gatewayApi.downloadBotGroupAttachment(groupId, att.id),
+      onApplyPrecisionEdit: ({ prompt }) => {
+        setDraft((prev) => (prev.trim() ? `${prev.trim()}\n${prompt}` : prompt))
+        toast.add({ title: "已将标记修改意见填入输入框", type: "success" })
+      },
+    })
+  }, [])
   type PendingAskReplyTarget = {
     seq: number
     id?: string
@@ -390,6 +426,14 @@ export function BotGroupsView({
   const [dismissingAskSeqs, setDismissingAskSeqs] = React.useState<Set<number>>(() => new Set())
   const dismissingAskSeqsRef = React.useRef<Set<number>>(new Set())
   const [focusedPendingAskSeq, setFocusedPendingAskSeq] = React.useState<number | null>(null)
+  const [pauseState, setPauseState] = React.useState<BotGroupPauseState | null>(null)
+  const [dismissedPauseIdByGroup, setDismissedPauseIdByGroup] = React.useState<
+    Record<string, string>
+  >({})
+  const [resumingPause, setResumingPause] = React.useState(false)
+  const resumingPauseGroupIdsRef = React.useRef<Set<string>>(new Set())
+  const [resumedPauseSuccess, setResumedPauseSuccess] = React.useState(false)
+  const [resumePauseError, setResumePauseError] = React.useState("")
   const [pendingOutbound, setPendingOutbound] = React.useState<
     Array<
       BotGroupPendingOutboundItem & {
@@ -400,9 +444,11 @@ export function BotGroupsView({
         forceInterrupt: boolean
         forceQueueMode: boolean
         replyTarget?: PendingAskReplyTarget
+        quote?: MessageQuoteRef
       }
     >
   >([])
+  const [quoteDrafts, setQuoteDrafts] = React.useState<MessageQuoteDraftMap>({})
   const [dispatchHandoff, setDispatchHandoff] = React.useState<{
     groupId: string
     sourceSeq: number
@@ -489,7 +535,12 @@ export function BotGroupsView({
   >({})
   const commitRequestIdRef = React.useRef<string>(createAiCommitRequestId())
   const [resettingContext, setResettingContext] = React.useState(false)
+  const [dismissedModelNoticeByGroup, setDismissedModelNoticeByGroup] = React.useState<
+    Record<string, string>
+  >({})
   const [filesSheetOpen, setFilesSheetOpen] = React.useState(false)
+  const [curatedInitialTarget, setCuratedInitialTarget] =
+    React.useState<BotGroupCuratedInitialTarget | null>(null)
   const [rosterOpen, setRosterOpen] = React.useState(false)
   const [schedulesSheetOpen, setSchedulesSheetOpen] = React.useState(false)
   const [sessionsSheetOpen, setSessionsSheetOpen] = React.useState(false)
@@ -539,6 +590,14 @@ export function BotGroupsView({
   React.useEffect(() => {
     setPreviewImage((prev) => (prev?.pendingFile ? null : prev))
     setFilesSheetOpen(false)
+    const nextGroupPause =
+      groups.find((g) => g.id === selectedGroupId)?.stats?.pauseState ?? null
+    setPauseState(nextGroupPause)
+    setResumingPause(
+      Boolean(selectedGroupId && resumingPauseGroupIdsRef.current.has(selectedGroupId))
+    )
+    setResumedPauseSuccess(false)
+    setResumePauseError("")
     setSchedulesSheetOpen(false)
     setTodoOpen(false)
     setTaskBoardDrawerOpen(false)
@@ -627,6 +686,31 @@ export function BotGroupsView({
     }
     onConsumePendingSelectGroup?.()
   }, [active, pendingSelectGroup, onConsumePendingSelectGroup])
+
+  React.useEffect(() => {
+    if (!active || !selectedGroupId) return
+    const matched = groups.find((g) => g.id === selectedGroupId)
+    recordRecentChatTarget({ kind: "botgroup", id: selectedGroupId, title: matched?.name || selectedGroupId })
+  }, [active, selectedGroupId, groups])
+
+  usePendingChatQuote(["botgroup"], active, (quote) => {
+    const targetId = quote.targetId
+    if (!targetId) return
+    setMobileShowDetail(true)
+    if (targetId === selectedGroupId) {
+      setDraft((prev) => appendQuotedPath(prev, quote.text))
+    } else {
+      // 跨群引用直接写入目标群草稿缓存，避免切换 useLayoutEffect 把引用串写回原群并清空目标群
+      const prevTarget = groupDrafts.current.get(targetId)
+      groupDrafts.current.set(targetId, {
+        text: appendQuotedPath(prevTarget?.text ?? "", quote.text),
+        files: prevTarget?.files ?? [],
+        ...(prevTarget?.replyTarget ? { replyTarget: prevTarget.replyTarget } : {}),
+      })
+      setSelectedGroupId(targetId)
+    }
+    window.setTimeout(() => textareaRef.current?.focus(), 60)
+  })
 
   const hasEnabledProvider = React.useMemo(
     () => modelCatalog.some((p) => p.enabled),
@@ -1043,6 +1127,7 @@ export function BotGroupsView({
       previewKind: file.previewKind,
       size: file.size,
       modifiedAt: file.modifiedAt,
+      entryType: file.entryType,
     }
     setPluginViewerModal(null)
     if (isDrawerDirtyRef.current) {
@@ -1071,10 +1156,39 @@ export function BotGroupsView({
 
   const openResolvedGroupFile = React.useCallback<OpenResolvedGroupFile>(
     async (link, { file, source }, action) => {
-      const fileName = source.fileName
-      const matched = matchFileViewers(fileName, userPluginsRef.current)
       const current = () => activeGroupIdRef.current === link.groupId
       if (!current()) return
+      const dirRoute = classifyResolvedDirectoryTarget(file)
+      if (dirRoute) {
+        if (dirRoute.route === "local-files") {
+          requestNavigateToLocalFiles({
+            rootPath: dirRoute.rootPath,
+            relativePath: dirRoute.relativePath,
+            displayName: dirRoute.displayName,
+            returnHash: window.location.hash || "#botgroups",
+            returnLabel: "返回协作群",
+          })
+          return
+        }
+        const scope =
+          dirRoute.scope === "deliverables" || dirRoute.scope === "attachments"
+            ? dirRoute.scope
+            : "workspace"
+        locateGroupFile(link.groupId, {
+          scope,
+          relativePath: dirRoute.relativePath,
+          displayName: dirRoute.displayName,
+          size: 0,
+          modifiedAt: file.modifiedAt,
+          previewKind: "binary",
+          mimeType: "inode/directory",
+          readonly: false,
+          entryType: "directory",
+        })
+        return
+      }
+      const fileName = source.fileName
+      const matched = matchFileViewers(fileName, userPluginsRef.current)
       const desktop = Boolean(source.resolveDesktopTarget && canOpenFileWithSystemApp(fileName))
       const local = !action && !desktop && canOpenGroupFileLocally(source)
       const localPreferred = local && getDefaultViewerPreference(matched.matchedExtension) === DESKTOP_SYSTEM_APP
@@ -1192,6 +1306,19 @@ export function BotGroupsView({
         }
         const nextLive = Array.isArray(resp.liveActivities) ? resp.liveActivities : []
         setLiveActivities((prev) => (isLiveActivitiesEqual(prev, nextLive) ? prev : nextLive))
+        if (nextLive.length > 0) {
+          setResumedPauseSuccess(false)
+        }
+        if (resp.group?.stats) {
+          const nextPause = resp.group.stats.pauseState ?? null
+          setPauseState(nextPause)
+          if (!nextPause) {
+            setResumePauseError("")
+            setResumedPauseSuccess(false)
+          }
+        } else if (nextLive.length > 0) {
+          setPauseState(null)
+        }
         setLoadedGroupId((prev) => (prev === groupId ? prev : groupId))
         if (!silent) {
           latestSeqRef.current = nextLatest
@@ -1685,6 +1812,33 @@ export function BotGroupsView({
             const list = parsed?.payload?.liveActivities
             if (Array.isArray(list)) {
               setLiveActivities((prev) => (isLiveActivitiesEqual(prev, list) ? prev : list))
+              if (list.length > 0) {
+                setPauseState(null)
+                setResumedPauseSuccess(false)
+                setResumePauseError("")
+              }
+            }
+          } catch {
+            // 忽略解析异常
+          }
+        })
+        es.addEventListener("pause_updated", (ev) => {
+          if (!alive || selectedGroupIdRef.current !== currentGroupId) return
+          try {
+            const parsed = JSON.parse((ev as MessageEvent).data)
+            const eventGroupId = parsed?.groupId ?? parsed?.payload?.groupId
+            if (
+              typeof eventGroupId === "string" &&
+              eventGroupId &&
+              eventGroupId !== currentGroupId
+            ) {
+              return
+            }
+            const nextPause = (parsed?.payload?.pauseState ?? null) as BotGroupPauseState | null
+            setPauseState(nextPause)
+            setResumePauseError("")
+            if (!nextPause) {
+              setResumedPauseSuccess(false)
             }
           } catch {
             // 忽略解析异常
@@ -1913,7 +2067,7 @@ export function BotGroupsView({
         handle: m.handle || m.name,
         insertLabel: m.name,
         name: m.name,
-        role: getGroupMemberBadgeLabel(m.role),
+        role: m.isLead ? "负责人" : "",
         focus: m.focus || "",
         provider: m.provider,
         model: m.model,
@@ -2148,6 +2302,7 @@ export function BotGroupsView({
       forceInterrupt: boolean
       forceQueueMode: boolean
       replyTarget?: PendingAskReplyTarget
+      quote?: MessageQuoteRef
     }) => {
       const targetGroup =
         groups.find((g) => g.id === item.groupId) ?? activeGroupRef.current
@@ -2181,6 +2336,14 @@ export function BotGroupsView({
                   : {}),
               }
             : {}),
+          ...(item.quote
+            ? {
+                ...(typeof item.quote.seq === "number" && item.quote.seq > 0
+                  ? { replyToSeq: item.quote.seq }
+                  : {}),
+                quote: item.quote,
+              }
+            : {}),
         }
         const resp = await gatewayApi.sendBotGroupMessage(
           item.groupId,
@@ -2191,6 +2354,11 @@ export function BotGroupsView({
         )
         setPendingOutbound((prev) => prev.filter((entry) => entry.localId !== item.localId))
         const stillCurrentGroup = activeGroupRef.current?.id === item.groupId
+        if (stillCurrentGroup) {
+          setPauseState(null)
+          setResumePauseError("")
+          setResumedPauseSuccess(false)
+        }
         applyAskReceipt(item.groupId, resp, item.replyTarget?.seq)
         clearDispatchTimers()
         const routedIds = Array.isArray(resp.routedBotIds) ? resp.routedBotIds : []
@@ -2283,6 +2451,7 @@ export function BotGroupsView({
     const forceInterrupt = options?.interrupt === true
     const forceQueueMode = !forceInterrupt && hasSteerableBusyMention && preferQueueInsteadOfSteer
     const replyTarget = pendingAskReply ?? undefined
+    const activeQuote = getQuoteDraftForTarget(quoteDrafts, "botgroup", activeGroup.id) ?? undefined
     const localId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
     const outboundItem = {
       localId,
@@ -2297,6 +2466,7 @@ export function BotGroupsView({
       forceInterrupt,
       forceQueueMode,
       ...(replyTarget ? { replyTarget } : {}),
+      ...(activeQuote ? { quote: activeQuote } : {}),
     }
     clearDispatchTimers()
     setDispatchHandoff(null)
@@ -2305,6 +2475,9 @@ export function BotGroupsView({
     setDraft("")
     setPendingFiles([])
     setPendingAskReply(null)
+    if (activeQuote) {
+      setQuoteDrafts((prev) => clearQuoteDraftForTarget(prev, "botgroup", activeGroup.id))
+    }
     pendingAskHadTextRef.current = false
     setPreferQueueInsteadOfSteer(false)
     setPreviewImage((prev) => (prev?.pendingFile ? null : prev))
@@ -2894,12 +3067,10 @@ export function BotGroupsView({
 
     setSavingGroup(true)
     setGroupCommitError("")
-    const parsedHops = Number.parseInt(drawerDraft.maxAutonomousHops, 10)
-    const maxAutonomousHops =
-      Number.isFinite(parsedHops) && parsedHops >= 1 ? Math.min(30, parsedHops) : 12
-    const parsedPingPong = Number.parseInt(drawerDraft.maxPingPongRounds, 10)
-    const maxPingPongRounds =
-      Number.isFinite(parsedPingPong) && parsedPingPong >= 1 ? Math.min(20, parsedPingPong) : 5
+    const { maxAutonomousHops, maxPingPongRounds } = clampBotGroupOrchestrationLimits(
+      drawerDraft.maxAutonomousHops,
+      drawerDraft.maxPingPongRounds
+    )
     const orchestrationPayload = {
       autonomousEnabled: drawerDraft.autonomousEnabled,
       maxAutonomousHops,
@@ -2913,9 +3084,11 @@ export function BotGroupsView({
         ? drawerDraft.autoRoute.reasoningEffort || ""
         : "",
     }
+    const hasWorkspace = Boolean(drawerDraft.workspacePath.trim())
     const membersPayload = drawerDraft.members.map((m) => ({
       botId: m.botId,
-      role: m.role,
+      isLead: m.isLead,
+      canWriteFiles: m.isLead ? false : Boolean(hasWorkspace && m.canWriteFiles),
       ...(m.handle ? { handle: m.handle } : {}),
       focus: m.focus.trim(),
     }))
@@ -2978,12 +3151,10 @@ export function BotGroupsView({
     if (!drawerDraft.name.trim() || totalCount === 0 || savingGroup) return
     setSavingGroup(true)
     setGroupCommitError("")
-    const parsedHops = Number.parseInt(drawerDraft.maxAutonomousHops, 10)
-    const maxAutonomousHops =
-      Number.isFinite(parsedHops) && parsedHops >= 1 ? Math.min(30, parsedHops) : 12
-    const parsedPingPong = Number.parseInt(drawerDraft.maxPingPongRounds, 10)
-    const maxPingPongRounds =
-      Number.isFinite(parsedPingPong) && parsedPingPong >= 1 ? Math.min(20, parsedPingPong) : 5
+    const { maxAutonomousHops, maxPingPongRounds } = clampBotGroupOrchestrationLimits(
+      drawerDraft.maxAutonomousHops,
+      drawerDraft.maxPingPongRounds
+    )
     const orchestrationPayload = {
       autonomousEnabled: drawerDraft.autonomousEnabled,
       maxAutonomousHops,
@@ -2997,9 +3168,11 @@ export function BotGroupsView({
         ? drawerDraft.autoRoute.reasoningEffort || ""
         : "",
     }
+    const hasWorkspace = Boolean(drawerDraft.workspacePath.trim())
     const membersPayload = drawerDraft.members.map((m) => ({
       botId: m.botId,
-      role: m.role,
+      isLead: m.isLead,
+      canWriteFiles: m.isLead ? false : Boolean(hasWorkspace && m.canWriteFiles),
       ...(m.handle ? { handle: m.handle } : {}),
       focus: m.focus.trim(),
     }))
@@ -3241,6 +3414,136 @@ export function BotGroupsView({
     }
   }, [pendingAskItems])
 
+  const visiblePauseState = React.useMemo(
+    () =>
+      resolveVisibleBotGroupPauseState({
+        pauseState,
+        liveActivityCount: liveActivities.length,
+        pendingAskCount: pendingAskItems.length,
+        dismissedPauseId: selectedGroupId ? dismissedPauseIdByGroup[selectedGroupId] : null,
+      }),
+    [
+      pauseState,
+      liveActivities.length,
+      pendingAskItems.length,
+      selectedGroupId,
+      dismissedPauseIdByGroup,
+    ]
+  )
+
+  const handleResumePausedGroup = React.useCallback(async () => {
+    const groupId = selectedGroupIdRef.current
+    const targetPause = visiblePauseState
+    if (!groupId || !targetPause || resumingPauseGroupIdsRef.current.has(groupId)) return
+    resumingPauseGroupIdsRef.current.add(groupId)
+    setResumingPause(true)
+    setResumePauseError("")
+    try {
+      const resp = await gatewayApi.resumeBotGroup(groupId, {
+        pauseId: targetPause.id,
+        ...(typeof targetPause.taskRootSeq === "number"
+          ? { taskRootSeq: targetPause.taskRootSeq }
+          : {}),
+      })
+      if (selectedGroupIdRef.current !== groupId) return
+      if (resp.alreadyResumed) {
+        setPauseState(resp.pauseState ?? null)
+        setResumedPauseSuccess(false)
+        toast.add({ title: "协作已在推进中", type: "info" })
+      } else {
+        setResumedPauseSuccess(true)
+        toast.add({ title: "已恢复推进", type: "success" })
+      }
+      void loadGroupFeed(groupId, true)
+    } catch (err) {
+      if (selectedGroupIdRef.current !== groupId) return
+      const apiErr = err as { status?: number; code?: string; message?: string }
+      if (apiErr?.status === 409 || apiErr?.code === "botgroup_already_running") {
+        setPauseState(null)
+        setResumedPauseSuccess(false)
+        setResumePauseError("")
+        toast.add({ title: "协作已在推进中", type: "info" })
+        void loadGroupFeed(groupId, true)
+        return
+      }
+      const msg =
+        apiErr?.status === 400 || apiErr?.code === "botgroup_resume_not_allowed"
+          ? apiErr.message || "当前暂停需补充指令或 @指定成员 后继续"
+          : "恢复失败，请检查网络后重试"
+      setResumePauseError(msg)
+    } finally {
+      resumingPauseGroupIdsRef.current.delete(groupId)
+      if (selectedGroupIdRef.current === groupId) {
+        setResumingPause(false)
+      }
+    }
+  }, [visiblePauseState, loadGroupFeed])
+
+  const handleFocusMentionFromPause = React.useCallback(() => {
+    setDraft((prev) => {
+      if (/(?:^|\s)@$/.test(prev)) return prev
+      const sep = prev.length === 0 || /\s$/.test(prev) ? "" : " "
+      return `${prev}${sep}@`
+    })
+    setMentionOpen(true)
+    setMentionQuery("")
+    setMentionActiveIdx(0)
+    window.setTimeout(() => {
+      const el = textareaRef.current
+      if (!el) return
+      el.focus({ preventScroll: true })
+      const len = el.value.length
+      el.setSelectionRange(len, len)
+    }, 0)
+  }, [])
+
+  const modelSwitchNotice = React.useMemo(
+    () => deriveBotGroupModelSwitchNotice(activeGroup),
+    [activeGroup]
+  )
+  const isModelNoticeDismissed = Boolean(
+    activeGroup &&
+      modelSwitchNotice &&
+      dismissedModelNoticeByGroup[activeGroup.id] === modelSwitchNotice.fingerprint
+  )
+  const isModelResetBusy = Boolean(
+    isBusy || sending || resettingContext || pendingAskItems.length > 0
+  )
+
+  async function handleApplyGroupModelNewChat() {
+    if (!activeGroup) return
+    const targetGroupId = activeGroup.id
+    const singleBotId =
+      modelSwitchNotice?.members.length === 1 ? modelSwitchNotice.members[0]?.botId : undefined
+    try {
+      await gatewayApi.interruptBotGroup(
+        targetGroupId,
+        singleBotId ? { botId: singleBotId, resetSession: true } : { resetSession: true }
+      )
+      setDismissedModelNoticeByGroup((prev) => {
+        if (!prev[targetGroupId]) return prev
+        const nextMap = { ...prev }
+        delete nextMap[targetGroupId]
+        return nextMap
+      })
+      feedCacheRef.current?.delete(targetGroupId)
+      await Promise.all([
+        onRefreshGroups(),
+        selectedGroupIdRef.current === targetGroupId
+          ? loadGroupFeed(targetGroupId, true)
+          : Promise.resolve(),
+      ])
+      toast.add({ title: "已开启新对话，新模型已生效", type: "success" })
+    } catch (err) {
+      toast.add({
+        title: "操作失败",
+        description: err instanceof Error ? err.message : "请稍后重试",
+        type: "error",
+      })
+      throw err
+    }
+  }
+
   React.useEffect(() => {
     setFocusedPendingAskSeq((prev) =>
       resolveNextFocusedPendingAskSeq({
@@ -3371,9 +3674,9 @@ export function BotGroupsView({
                             liveAct?.status === "waiting_input" ||
                             liveAct?.pendingInput?.status === "pending"
                           const isQueued = liveAct?.status === "queued"
-                          const roleTag = getGroupMemberBadgeLabel(m.role)
+                          const roleTag = m.isLead ? "负责人" : ""
                           const permTag =
-                            activeGroup.workspacePath?.trim() && isWritableGroupRole(m.role)
+                            !m.isLead && activeGroup.workspacePath?.trim() && m.canWriteFiles
                               ? t("可改文件")
                               : ""
                           const roleLabel = [roleTag ? t(roleTag) : "", permTag]
@@ -3523,7 +3826,7 @@ export function BotGroupsView({
                                         <span className="truncate text-xs font-medium text-foreground">
                                           {m.name}
                                         </span>
-                                        {m.role === "lead" ? (
+                                        {m.isLead ? (
                                           <Badge
                                             variant="secondary"
                                             className="h-4 shrink-0 px-1.5 text-[10px] font-medium"
@@ -3531,7 +3834,7 @@ export function BotGroupsView({
                                             负责人
                                           </Badge>
                                         ) : activeGroup.workspacePath?.trim() &&
-                                          isWritableGroupRole(m.role) ? (
+                                          m.canWriteFiles ? (
                                           <span className="shrink-0 text-[11px] text-muted-foreground">
                                             可改文件
                                           </span>
@@ -3713,7 +4016,9 @@ export function BotGroupsView({
                       }
                     />
                     <TooltipContent side="bottom" sideOffset={6}>
-                      查看和下载本群工作区、交付物与附件文件
+                      {devOfficePreviewEnabled
+                        ? "查看自动整理的群文件与标记修改"
+                        : "查看和下载本群工作区、交付物与附件文件"}
                     </TooltipContent>
                   </Tooltip>
 
@@ -3932,6 +4237,20 @@ export function BotGroupsView({
               onOpenManage={openSchedulesSheetWithGuard}
             />
 
+            <ModelSwitchBanner
+              notice={modelSwitchNotice}
+              dismissed={isModelNoticeDismissed}
+              isBusy={isModelResetBusy}
+              onDismiss={() => {
+                if (!activeGroup || !modelSwitchNotice) return
+                setDismissedModelNoticeByGroup((prev) => ({
+                  ...prev,
+                  [activeGroup.id]: modelSwitchNotice.fingerprint,
+                }))
+              }}
+              onConfirmReset={handleApplyGroupModelNewChat}
+            />
+
             {/* 对话流滚动完全由 useTailMessageScroller 统一管理，关闭原语锚点吸顶避免新消息把页面弹回开头 */}
             <div className="relative min-h-0 flex-1">
               <BotGroupInteractionFlowPanel
@@ -4101,6 +4420,11 @@ export function BotGroupsView({
                                     onDismissAskUser={handleDismissAskUserForRow}
                                     onPreviewImage={handlePreviewImageForRow}
                                     onOpenAttachmentViewer={openAttachmentViewer}
+                                    onOpenOfficeAttachment={
+                                      devOfficePreviewEnabled
+                                        ? handleOpenDevOfficeAttachment
+                                        : undefined
+                                    }
                                     onLocateAttachment={handleLocateAttachmentForRow}
                                     createGroupHrefSource={createGroupHrefSource}
                                     onOpenGroupFile={openGroupFile}
@@ -4110,6 +4434,14 @@ export function BotGroupsView({
                                     onJumpToMessage={handleJumpToMessage}
                                     onOpenGitSheet={openGitSheetForRow}
                                     onRememberConclusion={handleRememberConclusionForRow}
+                                    onQuoteMessage={(q) => {
+                                      setQuoteDrafts((prev) =>
+                                        setQuoteDraftForTarget(prev, "botgroup", activeGroup.id, q)
+                                      )
+                                      window.requestAnimationFrame(() => {
+                                        textareaRef.current?.focus()
+                                      })
+                                    }}
                                   />
                                   </ConsoleErrorBoundary>
                                 </div>
@@ -4327,6 +4659,21 @@ export function BotGroupsView({
                   void handleJumpToMessage(seq)
                 }}
               />
+              <BotGroupPauseStatusBar
+                pauseState={visiblePauseState}
+                submitting={resumingPause}
+                resumedSuccess={resumedPauseSuccess}
+                errorMessage={resumePauseError}
+                onResume={() => void handleResumePausedGroup()}
+                onMentionMember={handleFocusMentionFromPause}
+                onDismiss={(pauseId) => {
+                  if (!selectedGroupId) return
+                  setDismissedPauseIdByGroup((prev) => ({
+                    ...prev,
+                    [selectedGroupId]: pauseId,
+                  }))
+                }}
+              />
               <BotGroupSteerPreviewBar
                 busyMentionedMembers={busyMentionedMembers}
                 preferQueue={preferQueueInsteadOfSteer}
@@ -4450,6 +4797,25 @@ export function BotGroupsView({
                 />
 
                 {reedit.bar}
+                {(() => {
+                  const activeGroupQuote = getQuoteDraftForTarget(
+                    quoteDrafts,
+                    "botgroup",
+                    activeGroup.id
+                  )
+                  if (!activeGroupQuote) return null
+                  return (
+                    <MessageQuoteDraftBar
+                      quote={activeGroupQuote}
+                      onCancel={() =>
+                        setQuoteDrafts((prev) =>
+                          clearQuoteDraftForTarget(prev, "botgroup", activeGroup.id)
+                        )
+                      }
+                      className="mb-1.5"
+                    />
+                  )
+                })()}
                 {pendingAskReply && (
                   <div
                     data-testid="botgroup-ask-reply-binding-bar"
@@ -4593,9 +4959,19 @@ export function BotGroupsView({
                         >
                           <PaperclipIcon />
                         </TooltipTrigger>
-                        <TooltipContent side="top">添加附件（最多 5 个）</TooltipContent>
+                        <TooltipContent side="top">添加附件（最多 20 个）</TooltipContent>
                       </Tooltip>
                       <ComposerToolbarPluginTriggers disabled={sending} />
+                      <BuiltinToolSlot
+                        slot="dev.composer.templates"
+                        activeShell="dev"
+                        hasDraft={Boolean(draft.trim())}
+                        onInsertPrompt={(text, mode) =>
+                          setDraft((prev) =>
+                            mode === "append" && prev.trim() ? `${prev.trim()}\n${text}` : text
+                          )
+                        }
+                      />
                     </div>
 
                     {isBusy && !draft.trim() && pendingFiles.length === 0 ? (
@@ -4610,6 +4986,13 @@ export function BotGroupsView({
                       </Button>
                     ) : (
                       <div className="flex items-center gap-1.5">
+                        <BuiltinToolSlot
+                          slot="dev.composer.voice"
+                          activeShell="dev"
+                          onTranscript={(text) =>
+                            setDraft((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text))
+                          }
+                        />
                         {isBusy && (
                           <Tooltip>
                             <TooltipTrigger
@@ -4677,16 +5060,23 @@ export function BotGroupsView({
         />
       )}
 
-      {/* 群文件查看与下载抽屉（完全不依赖会话，覆盖工作区/独立交付目录与群附件） */}
+      {/* 群文件查看与下载抽屉（插件关闭时原生 BotGroupFilesSheet，开启时渐进增强自动整理与精修宽抽屉） */}
       {activeGroup && (
-        <BotGroupFilesSheet
+        <BotGroupCuratedFilesHost
           open={filesSheetOpen}
-          onOpenChange={setFilesSheetOpen}
+          onOpenChange={(nextOpen) => {
+            setFilesSheetOpen(nextOpen)
+            if (!nextOpen) setCuratedInitialTarget(null)
+          }}
           groupId={activeGroup.id}
           groupName={activeGroup.name}
           workspacePath={activeGroup.workspacePath}
           initialFile={filesInitialTarget}
+          curatedInitialTarget={curatedInitialTarget}
           onOpenFileLink={handleOpenGroupFileLink}
+          onFillGroupPrompt={(prompt) => {
+            setDraft((prev) => (prev.trim() ? `${prev.trim()}\n${prompt}` : prompt))
+          }}
         />
       )}
 
@@ -4852,6 +5242,22 @@ export function BotGroupsView({
             source: "custom",
             selectedId: saved.id,
           })
+        }}
+      />
+
+      <DevOfficePreviewHost
+        request={devPreviewReq}
+        onClose={() => setDevPreviewReq(null)}
+        sourceKind="botgroup"
+        sourceId={activeGroup?.id}
+        onOpenAllGroupFiles={(fileName) => {
+          setFilesInitialTarget(null)
+          setCuratedInitialTarget({ fileName })
+          setFilesSheetOpen(true)
+        }}
+        onApplyPrecisionEdit={({ prompt }) => {
+          setDraft((prev) => (prev.trim() ? `${prev.trim()}\n${prompt}` : prompt))
+          toast.add({ title: "已将标记修改意见填入输入框", type: "success" })
         }}
       />
     </div>

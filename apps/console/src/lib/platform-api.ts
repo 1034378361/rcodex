@@ -1,6 +1,55 @@
 import { requestFormData, requestJson, type AccountProfile } from "./gateway-api.ts"
+import type { FilesystemRootItem, FilesystemRootsSnapshotLike } from "./local-files.ts"
 import { invalidateProviderCatalog } from "./provider-catalog-store.ts"
 import { DEFAULT_USAGE_PERIOD } from "./usage-periods.ts"
+
+export type { FilesystemRootItem }
+
+/**
+ * 仅提取工作区授权根目录（configured / added），过滤 builtin_* 内置只读目录；
+ * 兼容旧版 Gateway 未返回 items 时回退字符串数组并默认不可删，避免误调 403。
+ */
+export function resolveAuthorizedWorkspaceRoots(
+  snapshot: FilesystemRootsSnapshotLike | null | undefined
+): FilesystemRootItem[] {
+  if (!snapshot) return []
+  const seen = new Set<string>()
+  const result: FilesystemRootItem[] = []
+  if (Array.isArray(snapshot.items)) {
+    for (const item of snapshot.items) {
+      if (!item || typeof item.path !== "string") continue
+      if (item.kind !== "configured" && item.kind !== "added") continue
+      const normalizedPath = item.path.trim()
+      if (!normalizedPath || seen.has(normalizedPath)) continue
+      seen.add(normalizedPath)
+      result.push({
+        path: normalizedPath,
+        label: item.label?.trim() || normalizedPath,
+        kind: item.kind,
+        removable: Boolean(item.removable),
+        writable: Boolean(item.writable),
+      })
+    }
+    return result
+  }
+
+  const fallback = snapshot.roots || snapshot.allowedRoots || snapshot.configuredRoots || []
+  if (!Array.isArray(fallback)) return []
+  for (const raw of fallback) {
+    if (typeof raw !== "string") continue
+    const normalizedPath = raw.trim()
+    if (!normalizedPath || seen.has(normalizedPath)) continue
+    seen.add(normalizedPath)
+    result.push({
+      path: normalizedPath,
+      label: normalizedPath,
+      kind: "configured",
+      removable: false,
+      writable: true,
+    })
+  }
+  return result
+}
 
 /** 在 Provider / 上游配置写操作成功后触发目录与列表全局失效同步。 */
 function invalidateCatalogAfterMutation<T>(promise: Promise<T>): Promise<T> {
@@ -50,10 +99,61 @@ export interface PiModelDefinition {
   compat?: Record<string, unknown>
 }
 
+export type ProviderServiceCategory = "llm" | "voice"
+export type VoiceServiceProtocol = "volcengine" | "bailian" | "openai-compatible"
+
+export interface VoiceServiceExtraConfig {
+  appId?: string
+  ttsResourceId?: string
+  asrResourceId?: string
+  cluster?: string
+  defaultAsrModel?: string
+  defaultTtsModel?: string
+  defaultVoiceId?: string
+}
+
+export interface VoiceServiceTemplateField {
+  key:
+    | "apiKey"
+    | "baseUrl"
+    | "appId"
+    | "ttsResourceId"
+    | "asrResourceId"
+    | "defaultAsrModel"
+    | "defaultTtsModel"
+    | "defaultVoiceId"
+  label: string
+  required: boolean
+  secret?: boolean
+  placeholder?: string
+  hint?: string
+}
+
+export interface VoiceServiceTemplate {
+  id: string
+  label: string
+  voiceProtocol: VoiceServiceProtocol
+  defaultBaseUrl: string
+  fields: readonly VoiceServiceTemplateField[]
+  defaults: VoiceServiceExtraConfig
+  docHint: string
+}
+
+export interface VoiceProbeItemResult {
+  ok: boolean
+  latencyMs?: number
+  message?: string
+  userMessage?: string
+}
+
 export interface ProviderConfigItem {
   voucherMeta?: { mode: "trial_encrypted" | "personal_key" }
   id: string
   type: string
+  serviceCategory?: ProviderServiceCategory
+  voiceProtocol?: VoiceServiceProtocol
+  voiceConfig?: VoiceServiceExtraConfig
+  hasVoiceSecret?: boolean
   sessionProvider?: string
   providerName?: string
   displayName: string
@@ -98,6 +198,20 @@ export interface RuntimeStatusInfo {
   canUpdate?: boolean
   canRemove?: boolean
   note?: string
+  readiness?: "ready_managed" | "ready_local" | "needs_sdk" | "not_found"
+  detectedCliPath?: string
+  detectedCliSource?: "env" | "managed" | "bundled" | "system" | "none"
+  sdkInstalled?: boolean
+  installJob?: {
+    phase: "idle" | "installing" | "succeeded" | "failed"
+    startedAt?: string
+    finishedAt?: string
+    errorCode?: string
+    errorMessage?: string
+  }
+  linkedProviderId?: string
+  autoProvisionStatus?: "provisioned" | "dismissed" | "pending" | "not_applicable"
+  canProvisionProvider?: boolean
 }
 
 export interface CodexImportCandidate {
@@ -116,6 +230,10 @@ export interface ProviderTestResult {
   ok: boolean
   message?: string
   models?: string[]
+  details?: {
+    asr?: VoiceProbeItemResult
+    tts?: VoiceProbeItemResult
+  }
 }
 
 export type DshUpstreamApiProtocol =
@@ -1052,6 +1170,11 @@ export const platformApi = {
       method: "POST",
       body: JSON.stringify(draft),
     }),
+  testProviderDraft: (draft: Record<string, unknown>) =>
+    requestJson<ProviderTestResult>("/providers/test", {
+      method: "POST",
+      body: JSON.stringify(draft),
+    }),
   refreshProviderModels: (id: string) =>
     invalidateCatalogAfterMutation(
       requestJson<{ config?: ProviderConfigItem }>(
@@ -1143,25 +1266,54 @@ export const platformApi = {
     } else if (refresh) query.set("refresh", "1")
     return requestJson<QuotaSummaryResponse>(`/providers/usage-summary?${query}`, { signal })
   },
-  // 运行时安装与更新
-  listRuntimes: (checkUpdate = false) =>
+  // 运行时安装、自动发现重扫与显式接入
+  listRuntimes: (checkUpdate = false, signal?: AbortSignal) =>
     requestJson<{ runtimes: RuntimeStatusInfo[] }>(
-      `/runtimes${checkUpdate ? "?checkUpdate=1" : ""}`
+      `/runtimes${checkUpdate ? "?checkUpdate=1" : ""}`,
+      { signal }
     ),
-  getRuntime: (runtimeId: string, checkUpdate = false) =>
+  getRuntime: (runtimeId: string, checkUpdate = false, signal?: AbortSignal) =>
     requestJson<{ runtime?: RuntimeStatusInfo }>(
-      `/runtimes/${encodeURIComponent(runtimeId)}${checkUpdate ? "?checkUpdate=1" : ""}`
+      `/runtimes/${encodeURIComponent(runtimeId)}${checkUpdate ? "?checkUpdate=1" : ""}`,
+      { signal }
     ),
-  installRuntime: (runtimeId: string) =>
-    requestJson<{ runtime?: RuntimeStatusInfo }>(
+  installRuntime: (
+    runtimeId: string,
+    options?: { async?: boolean; version?: string },
+    signal?: AbortSignal
+  ) =>
+    requestJson<{ ok?: boolean; accepted?: boolean; runtime?: RuntimeStatusInfo }>(
       `/runtimes/${encodeURIComponent(runtimeId)}/install`,
-      { method: "POST", body: "{}" }
+      {
+        method: "POST",
+        body: JSON.stringify(options ? options : {}),
+        signal,
+      }
     ),
-  updateRuntime: (runtimeId: string) =>
+  updateRuntime: (runtimeId: string, signal?: AbortSignal) =>
     requestJson<{ runtime?: RuntimeStatusInfo }>(
       `/runtimes/${encodeURIComponent(runtimeId)}/update`,
-      { method: "POST", body: "{}" }
+      { method: "POST", body: "{}", signal }
     ),
+  rescanRuntimes: (signal?: AbortSignal) =>
+    requestJson<{
+      ok: boolean
+      scannedAt: string
+      durationMs: number
+      runtimes: RuntimeStatusInfo[]
+      newlyProvisioned: Array<{ runtimeId: string; providerId: string; displayName: string }>
+    }>("/runtimes/rescan", { method: "POST", body: "{}", signal }),
+  provisionRuntimeProvider: (runtimeId: string, signal?: AbortSignal) =>
+    requestJson<{
+      ok: boolean
+      created: boolean
+      provider?: { id: string; displayName: string }
+      runtime?: RuntimeStatusInfo
+    }>(`/runtimes/${encodeURIComponent(runtimeId)}/provision`, {
+      method: "POST",
+      body: "{}",
+      signal,
+    }),
   // 官方 Codex 账号（含多账号槽位切换与备注）
   getCodexAccount: (id: string) =>
     requestJson<OfficialCodexAccountState>(`/providers/${encodeURIComponent(id)}/codex-account`),
@@ -1645,13 +1797,30 @@ export const platformApi = {
   getFilesystemRoots: () =>
     requestJson<{
       roots?: string[]
+      defaultRoot?: string
       allowedRoots?: string[]
       configuredRoots?: string[]
+      items?: FilesystemRootItem[]
       maxRoots?: number
     }>("/filesystem/roots"),
   addFilesystemRoot: (rootPath: string) =>
-    requestJson<{ path: string; roots?: string[] }>("/filesystem/roots", {
+    requestJson<{
+      path: string
+      roots?: string[]
+      defaultRoot?: string
+      items?: FilesystemRootItem[]
+    }>("/filesystem/roots", {
       method: "POST",
+      body: JSON.stringify({ path: rootPath }),
+    }),
+  removeFilesystemRoot: (rootPath: string) =>
+    requestJson<{
+      path: string
+      roots?: string[]
+      defaultRoot?: string
+      items?: FilesystemRootItem[]
+    }>("/filesystem/roots", {
+      method: "DELETE",
       body: JSON.stringify({ path: rootPath }),
     }),
   getGlobalApprovals: () =>

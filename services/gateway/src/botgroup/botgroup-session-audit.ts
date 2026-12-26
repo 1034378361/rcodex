@@ -12,6 +12,7 @@ import {
   type BotGroupHandoverCapsule,
   type BotGroupSessionAuditSummary,
   type BotGroupTurnCachePoint,
+  type BotGroupTurnMetrics,
 } from "./botgroup-types.js";
 
 const execFileAsync = promisify(execFile);
@@ -350,6 +351,37 @@ export function computeCacheHitRate(
   const safeCached = Number.isFinite(cachedInputTokens) ? Math.max(0, cachedInputTokens) : 0;
   const clamped = Math.min(inputTokens, safeCached);
   return Math.round((clamped / inputTokens) * 1000) / 10;
+}
+
+/** 合并首请求缓存指标：按输入量加权累计，未知缓存量不计为零命中。 */
+export function mergeTurnMetrics(
+  previous?: BotGroupTurnMetrics,
+  delta?: BotGroupTurnMetrics,
+): BotGroupTurnMetrics {
+  const result: BotGroupTurnMetrics = {};
+  for (const metrics of [previous, delta]) {
+    if (!metrics) continue;
+    const input = metrics.firstRequestInputTokens;
+    const cached = metrics.firstRequestCachedTokens;
+    if (
+      !input
+      || !Number.isSafeInteger(input)
+      || input <= 0
+      || cached === undefined
+      || !Number.isSafeInteger(cached)
+      || cached < 0
+    ) {
+      continue;
+    }
+    result.firstRequestInputTokens = (result.firstRequestInputTokens ?? 0) + input;
+    result.firstRequestCachedTokens =
+      (result.firstRequestCachedTokens ?? 0) + Math.min(input, cached);
+    result.firstRequestCacheHitRate = computeCacheHitRate(
+      result.firstRequestCachedTokens,
+      result.firstRequestInputTokens,
+    );
+  }
+  return result;
 }
 
 type TurnUsageAccumRecord =

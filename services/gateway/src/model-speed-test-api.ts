@@ -1,4 +1,5 @@
 import { ProbeError, SYSTEM, USER, type Probe, type SpeedMeter } from "./model-speed-test-types.js";
+import { createProxyFetch } from "./network-proxy-dispatcher.js";
 
 type Protocol = "messages" | "responses" | "chat/completions";
 
@@ -78,7 +79,7 @@ export async function apiProbe({ provider, model, modelApi, signal, meter }: Pro
       : claude ? {} : { stream_options: { include_usage: true } };
     for (const body of [{ ...core, temperature: 0.2, ...options }, core]) {
       signal.throwIfAborted();
-      const response = await fetch(base + "/" + protocol, {
+      const response = await createProxyFetch()(base + "/" + protocol, {
         method: "POST", signal, redirect: "error", headers, body: JSON.stringify(body),
       });
       if (response.ok) return readResponse(response, meter);

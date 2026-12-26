@@ -7,29 +7,33 @@ import type { BotTurnUsage } from "../session/bot-turn-usage.js";
 export type { BotTurnUsage };
 
 /** 研发群的容量、并发与性能边界常量，防止大消息流或过度并发拖垮 Gateway。 */
-export const BOTGROUP_MAX_GROUPS = 50;
-export const BOTGROUP_MAX_MEMBERS = 12;
-export const BOTGROUP_MAX_MESSAGE_BYTES = 12 * 1024;
+export const BOTGROUP_MAX_GROUPS = 200;
+export const BOTGROUP_MAX_MEMBERS = 32;
+export const BOTGROUP_MAX_MESSAGE_BYTES = 128 * 1024;
 export const BOTGROUP_MAX_SEGMENT_LINES = 2_000;
 export const BOTGROUP_MAX_SEGMENT_BYTES = 8 * 1024 * 1024;
 export const BOTGROUP_MAX_INPUT_BYTES = 256 * 1024;
 export const BOTGROUP_MAX_SUMMARY_BYTES = 8 * 1024;
 export const BOTGROUP_MAX_MENTIONS_PER_TURN = 6;
-export const BOTGROUP_DEFAULT_AUTONOMOUS_HOPS = 20;
-export const BOTGROUP_MAX_AUTONOMOUS_HOPS = 30;
-export const BOTGROUP_MAX_DELEGATES_PER_TURN = 6;
+export const BOTGROUP_DEFAULT_AUTONOMOUS_HOPS = 50;
+export const BOTGROUP_MAX_AUTONOMOUS_HOPS = 200;
+export const BOTGROUP_MAX_DELEGATES_PER_TURN = 5;
+export const BOTGROUP_COALESCE_MAX_ITEMS = 4;
+export const BOTGROUP_COALESCE_MAX_TASK_CHARS = 6_000;
+export const BOTGROUP_COALESCE_WINDOW_MS = 1_000;
+export const BOTGROUP_COALESCE_MAX_WINDOW_MS = 3_000;
 export const BOTGROUP_MAX_GUIDELINES_CHARS = 6_000;
 export const BOTGROUP_MAX_DELIVERY_BATCH = 8;
-export const BOTGROUP_PINGPONG_LIMIT = 5;
+export const BOTGROUP_PINGPONG_LIMIT = 10;
 export const BOTGROUP_DEFAULT_PINGPONG_LIMIT = BOTGROUP_PINGPONG_LIMIT;
-export const BOTGROUP_MAX_PINGPONG_LIMIT = 20;
+export const BOTGROUP_MAX_PINGPONG_LIMIT = 50;
 export const BOTGROUP_DEFAULT_PER_BOT_CONCURRENCY = 3;
 export const BOTGROUP_DEFAULT_GLOBAL_CONCURRENCY = 8;
 export const BOTGROUP_MIN_PER_BOT_CONCURRENCY = 1;
-export const BOTGROUP_MAX_PER_BOT_CONCURRENCY = 16;
+export const BOTGROUP_MAX_PER_BOT_CONCURRENCY = 32;
 export const BOTGROUP_MIN_GLOBAL_CONCURRENCY = 1;
-export const BOTGROUP_MAX_GLOBAL_CONCURRENCY = 32;
-export const BOTGROUP_MEMBER_SESSION_MAX_TURNS = 40;
+export const BOTGROUP_MAX_GLOBAL_CONCURRENCY = 64;
+export const BOTGROUP_MEMBER_SESSION_MAX_TURNS = 200;
 export const BOTGROUP_MEMBER_SESSION_HISTORY_MAX = 200;
 export const BOTGROUP_SESSION_LIST_DEFAULT_LIMIT = 50;
 export const BOTGROUP_SESSION_LIST_MAX_LIMIT = 200;
@@ -45,7 +49,7 @@ export const BOTGROUP_HANDOVER_CAPSULE_MAX_CHARS = 600;
 export const BOTGROUP_REBUILD_DETAIL_MAX_CHARS = 120;
 export const BOTGROUP_DEFAULT_PAGE_LIMIT = 50;
 export const BOTGROUP_MAX_PAGE_LIMIT = 200;
-export const BOTGROUP_MAX_PENDING_ASKS = 20;
+export const BOTGROUP_MAX_PENDING_ASKS = 100;
 
 export type BotGroupAskUserStatus = "pending" | "resolved" | "dismissed";
 
@@ -83,10 +87,11 @@ export interface BotGroupAskUpdatedPayload {
   pendingAsks: BotGroupPendingAskItem[];
 }
 
-export const BOTGROUP_ROLES = ["lead", "dev", "ops", "reviewer", "specialist"] as const;
-export type BotGroupRole = (typeof BOTGROUP_ROLES)[number];
+/** 仅用于输入/老配置只读迁移适配的旧版 5 枚举角色定义（新数据模型已彻底退役）。 */
+export const LEGACY_BOTGROUP_ROLES = ["lead", "dev", "ops", "reviewer", "specialist"] as const;
+export type LegacyBotGroupRole = (typeof LEGACY_BOTGROUP_ROLES)[number];
 
-/** 协作群成员细粒度权限能力键（与 role / specialties 解耦，显式 [] 代表零授权）。 */
+/** 协作群成员细粒度权限能力键（唯一权限真源，显式 [] 代表零授权）。 */
 export const BOTGROUP_CAPABILITIES = [
   "code.write",
   "code.review",
@@ -102,16 +107,122 @@ export const BOTGROUP_CAPABILITIES = [
 ] as const;
 export type BotGroupCapability = (typeof BOTGROUP_CAPABILITIES)[number];
 
+/** 标准能力预设（均不含高危远端/生产权限）。 */
+export const DEFAULT_LEAD_CAPABILITIES: readonly BotGroupCapability[] = [
+  "code.review",
+  "artifact.write",
+  "deploy.verify",
+  "orchestrate.delegate",
+  "approval.request",
+];
+
+export const DEFAULT_COLLABORATOR_CAPABILITIES: readonly BotGroupCapability[] = [
+  "artifact.write",
+  "orchestrate.delegate",
+  "approval.request",
+];
+
+export const DEFAULT_WRITABLE_CAPABILITIES: readonly BotGroupCapability[] = [
+  "code.write",
+  "code.review",
+  "test.execute",
+  "artifact.write",
+  "git.commit_local",
+  "orchestrate.delegate",
+  "approval.request",
+];
+
+/** canWriteFiles 从 false 切到 true 时增量补齐的能力（严禁自动授予 push/pr/deploy.production）。 */
+export const WRITABLE_TOGGLE_ADD_CAPS: readonly BotGroupCapability[] = [
+  "code.write",
+  "git.commit_local",
+  "test.execute",
+];
+
+/** canWriteFiles 从 true 切到 false 时精确回收的能力。 */
+export const WRITABLE_TOGGLE_REMOVE_CAPS: readonly BotGroupCapability[] = [
+  "code.write",
+  "git.commit_local",
+];
+
 export const BOTGROUP_CAPABILITY_POLICY_MODES = ["shadow", "enforced"] as const;
 export type BotGroupCapabilityPolicyMode = (typeof BOTGROUP_CAPABILITY_POLICY_MODES)[number];
 
 const VALID_CAPABILITY_SET = new Set<string>(BOTGROUP_CAPABILITIES);
+const LEGACY_ROLE_SET = new Set<string>(LEGACY_BOTGROUP_ROLES);
 const MAX_MEMBER_SPECIALTIES = 16;
 const MAX_MEMBER_RESOURCE_SCOPES = 32;
 
+export function hasWriteFilesCapability(
+  capabilities: readonly BotGroupCapability[] | undefined,
+): boolean {
+  return Boolean(capabilities?.includes("code.write"));
+}
+
+export function defaultCapabilitiesForMember(
+  isLead: boolean,
+  canWriteFiles: boolean,
+): BotGroupCapability[] {
+  if (canWriteFiles) return [...DEFAULT_WRITABLE_CAPABILITIES];
+  return isLead ? [...DEFAULT_LEAD_CAPABILITIES] : [...DEFAULT_COLLABORATOR_CAPABILITIES];
+}
+
+export function applyCanWriteFilesToggle(
+  baseCapabilities: readonly BotGroupCapability[],
+  canWriteFiles: boolean,
+): BotGroupCapability[] {
+  if (canWriteFiles) {
+    const merged = new Set<BotGroupCapability>(baseCapabilities);
+    for (const cap of WRITABLE_TOGGLE_ADD_CAPS) {
+      merged.add(cap);
+    }
+    return Array.from(merged);
+  }
+  const removeSet = new Set<BotGroupCapability>(WRITABLE_TOGGLE_REMOVE_CAPS);
+  return baseCapabilities.filter((cap) => !removeSet.has(cap));
+}
+
+/** 仅用于输入/老文件只读迁移适配：解析旧版 5 枚举角色。 */
+export function parseLegacyBotGroupRole(
+  value: unknown,
+  strict = false,
+): LegacyBotGroupRole | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (LEGACY_ROLE_SET.has(normalized)) {
+      return normalized as LegacyBotGroupRole;
+    }
+  }
+  if (strict) {
+    throw new BotGroupValidationError(
+      `不支持的群成员角色: ${String(value)}`,
+      "botgroup_invalid_role",
+      400,
+    );
+  }
+  return undefined;
+}
+
+/** 旧版 5 枚举角色一次性无损迁移表（仅当 capabilities === undefined 时生效）。 */
+export function migrateLegacyRoleToCapabilities(role: LegacyBotGroupRole): BotGroupCapability[] {
+  switch (role) {
+    case "lead":
+      return [...DEFAULT_LEAD_CAPABILITIES];
+    case "dev":
+      return [...DEFAULT_WRITABLE_CAPABILITIES];
+    case "ops":
+      return [...DEFAULT_WRITABLE_CAPABILITIES, "deploy.verify"];
+    case "reviewer":
+      return ["code.review", "artifact.write", "orchestrate.delegate", "approval.request"];
+    case "specialist":
+      return [...DEFAULT_COLLABORATOR_CAPABILITIES];
+  }
+}
+
 export function parseBotGroupCapabilityPolicyMode(
   value: unknown,
-  fallback: BotGroupCapabilityPolicyMode = "shadow",
+  fallback: BotGroupCapabilityPolicyMode = "enforced",
 ): BotGroupCapabilityPolicyMode {
   if (value === undefined) return fallback;
   if (typeof value !== "string") {
@@ -318,6 +429,26 @@ export function normalizeBotGroupResourceScopes(
 export const BOTGROUP_WORKTREE_MODES = ["isolated", "direct"] as const;
 export type BotGroupWorktreeMode = (typeof BOTGROUP_WORKTREE_MODES)[number];
 
+/** 协作群工作区模式：git_repo（默认，按代码仓运行）或 office_doc_only（无 Git 仓、免 worktree 办公产物模式）。 */
+export const BOTGROUP_WORKSPACE_MODES = ["git_repo", "office_doc_only"] as const;
+export type BotGroupWorkspaceMode = (typeof BOTGROUP_WORKSPACE_MODES)[number];
+
+export function parseBotGroupWorkspaceMode(
+  value: unknown,
+  fallback: BotGroupWorkspaceMode = "git_repo",
+): BotGroupWorkspaceMode {
+  if (value === undefined || value === null || value === "") return fallback;
+  const normalized = String(value).trim().toLowerCase();
+  if (normalized === "git_repo" || normalized === "office_doc_only") {
+    return normalized;
+  }
+  throw new BotGroupValidationError(
+    "workspaceMode 仅支持 git_repo 或 office_doc_only",
+    "botgroup_invalid_workspace_mode",
+    400,
+  );
+}
+
 export function parseBotGroupWorktreeMode(
   value: unknown,
   fallback: BotGroupWorktreeMode = "isolated",
@@ -365,16 +496,17 @@ export class BotGroupValidationError extends Error {
 
 export interface BotGroupMemberBinding {
   botId: string;
-  role: BotGroupRole;
+  /** 是否为唯一群负责人（全群有且仅有 1 名成员为 true）。 */
+  isLead: boolean;
   handle: string;
   focus: string;
   /** 职能专长标签（展示/路由参考，不可用于扩权）。 */
   specialties?: string[];
   /**
-   * 显式权限能力集：undefined 表示兼容老配置按 role 推导；[] 表示显式零授权。
-   * 注意：全量更新成员时传 undefined 会保留既有显式授权（兼容旧客户端防扩权），显式清空授权须传 []。
+   * 显式权限能力集（唯一权限真源，[] 表示显式零授权）。
+   * 注意：全量更新成员时未传 capabilities 与 canWriteFiles 会保留既有授权（兼容旧客户端防扩权）。
    */
-  capabilities?: BotGroupCapability[];
+  capabilities: BotGroupCapability[];
   /** 受限资源作用域（如分支前缀或目录范围）。 */
   resourceScopes?: string[];
   /** 策略版本号（大于等于 1 的整数）。 */
@@ -382,6 +514,8 @@ export interface BotGroupMemberBinding {
 }
 
 export interface BotGroupMemberPublicView extends BotGroupMemberBinding {
+  /** 只读派生字段：等价于 capabilities.includes("code.write")。 */
+  canWriteFiles: boolean;
   name: string;
   description: string;
   avatar?: TaskBotAvatarConfig;
@@ -389,6 +523,16 @@ export interface BotGroupMemberPublicView extends BotGroupMemberBinding {
   provider?: SessionProvider;
   providerConfigId?: string;
   model?: string;
+  /** 当前绑定会话正在使用的实际模型（仅当成员存在有效绑定会话时返回）。 */
+  activeSessionModel?: string;
+  /** 当前绑定会话正在使用的实际 Provider。 */
+  activeSessionProvider?: SessionProvider;
+  /** 智能体当前已配置的模型。 */
+  configuredModel?: string;
+  /** 智能体当前已配置的 Provider。 */
+  configuredProvider?: SessionProvider;
+  /** 当前绑定会话的实际模型/Provider 与智能体当前配置是否不一致。 */
+  modelMismatch?: boolean;
   /** 当前成员实时生效的推理强度档位（已按显式配置或模型默认档位解析，无档位概念时不返回）。 */
   reasoningEffort?: string;
   canSteer?: boolean;
@@ -529,12 +673,18 @@ export interface BotGroupMemberSessionBinding {
  * 持久化在群目录 member-session-history.json 的成员会话历史索引条目，
  * 按 sessionId 去重并限制上限，供群内「会话集合」审计接口 O(1) 读取。
  */
-export interface BotGroupSessionHistoryRecord {
+export interface BotGroupTurnMetrics {
+  firstRequestInputTokens?: number;
+  firstRequestCachedTokens?: number;
+  firstRequestCacheHitRate?: number;
+}
+
+export interface BotGroupSessionHistoryRecord extends BotGroupTurnMetrics {
   sessionId: string;
   botId: string;
   botName?: string;
   botHandle?: string;
-  botRole?: BotGroupRole;
+  botIsLead?: boolean;
   provider: SessionProvider;
   providerConfigId?: string;
   model?: string;
@@ -571,14 +721,19 @@ export interface BotGroupTurnCachePoint {
   at?: string;
 }
 
-export interface BotGroupSessionSummary {
+export interface BotGroupSessionSummary extends BotGroupTurnMetrics {
   sessionId: string;
   botId: string;
   botName: string;
   botHandle: string;
-  botRole?: BotGroupRole;
+  botIsLead?: boolean;
   provider?: SessionProvider;
   model?: string;
+  activeSessionModel?: string;
+  activeSessionProvider?: SessionProvider;
+  configuredModel?: string;
+  configuredProvider?: SessionProvider;
+  modelMismatch?: boolean;
   status: BotGroupSessionStatus;
   isCurrentBinding: boolean;
   isPendingSession?: boolean;
@@ -596,7 +751,7 @@ export interface BotGroupSessionSummary {
   updatedAt: string;
 }
 
-export interface BotGroupSessionAuditSummary {
+export interface BotGroupSessionAuditSummary extends BotGroupTurnMetrics {
   turnCount: number;
   totalPromptChars: number;
   estimatedPromptTokens: number;
@@ -613,6 +768,8 @@ export interface BotGroupConfig {
   name: string;
   description: string;
   workspacePath?: string;
+  /** 协作群工作区模式：git_repo（默认）或 office_doc_only（跳过 Git 与 worktree 校验，仅使用办公产物目录）。 */
+  workspaceMode?: BotGroupWorkspaceMode;
   /** 代码仓工作区隔离策略：isolated（默认，按群共享独立 Git worktree）或 direct（直接操作绑定目录）。 */
   worktreeMode?: BotGroupWorktreeMode;
   enabled: boolean;
@@ -620,7 +777,7 @@ export interface BotGroupConfig {
   sourceBlueprintId?: string;
   /** 创建该群时快照固化的独立托管数据根目录（为空时回退 Gateway 默认 dataDir）。 */
   managedDataRoot?: string;
-  /** 群成员权限策略灰度模式：默认 shadow（仅记录新旧差异），切换 enforced 后按显式 capabilities 执行。 */
+  /** 群成员权限策略模式：运行时统一以显式 capabilities 生效（兼容读历史 shadow，新落盘仅存 enforced 或省略）。 */
   capabilityPolicyMode?: BotGroupCapabilityPolicyMode;
   members: BotGroupMemberBinding[];
   orchestration: BotGroupOrchestrationConfig;
@@ -642,6 +799,36 @@ export interface BotGroupScheduleSummary {
   nextRunAt?: string;
 }
 
+export const BOTGROUP_MAX_PAUSE_EXTENSIONS = 3;
+export const BOTGROUP_PAUSE_EXTENSION_MAX_HOPS = 20;
+export const BOTGROUP_PAUSE_EXTENSION_MAX_PINGPONG = 5;
+
+export type BotGroupPauseReason =
+  | "hop_limit"
+  | "pingpong_limit"
+  | "awaiting_confirmation"
+  | "interrupted_recovery"
+  | "all_passed";
+
+export interface BotGroupPauseState {
+  /** 唯一暂停实例 ID（如 `pause_<seq>_<reason>`），用于一键继续幂等核销与前端本地收起绑定。 */
+  id: string;
+  reason: BotGroupPauseReason;
+  /** 面向用户的人话摘要（≤80 字，严禁研发调度词）。 */
+  summary: string;
+  taskRootSeq?: number;
+  taskId?: string;
+  waveKey?: string;
+  /** 触发停摆的关联群消息 seq。 */
+  sourceSeq?: number;
+  /** 本连续任务已触发的一键顺延次数（仅 hop_limit / pingpong_limit 递增）。 */
+  extensionCount?: number;
+  /** 是否允许一键继续推进（all_passed 或超过最大顺延次数时为 false）。 */
+  canContinue: boolean;
+  /** ISO 时间戳。 */
+  pausedAt: string;
+}
+
 export interface BotGroupPublicView extends Omit<BotGroupConfig, "members"> {
   members: BotGroupMemberPublicView[];
   stats: {
@@ -654,6 +841,7 @@ export interface BotGroupPublicView extends Omit<BotGroupConfig, "members"> {
     /** 当前活跃成员数（兼容旧客户端），含执行、审批与排队。 */
     activeWorkerCount?: number;
     activeWorkerSummary?: string;
+    taskStatus?: "running" | "waiting" | "completed" | "failed" | "idle";
     runningWorkerCount?: number;
     queuedWorkerCount?: number;
     /** 当前群内处于等待人工审批的高危操作数量。 */
@@ -668,6 +856,8 @@ export interface BotGroupPublicView extends Omit<BotGroupConfig, "members"> {
     pendingAskCount: number;
     /** 当前群内按 seq 升序排列的未决待拍板条目列表（有界上限 BOTGROUP_MAX_PENDING_ASKS）。 */
     pendingAsks: BotGroupPendingAskItem[];
+    /** 当前群停摆/等待人工确认状态（与运行中/待拍板卡互斥；无停摆时为 undefined）。 */
+    pauseState?: BotGroupPauseState | null;
   };
   /** 关联到本群的定时任务运行与调度摘要。 */
   scheduleSummary?: BotGroupScheduleSummary;
@@ -689,7 +879,7 @@ export interface BotGroupDispatchedFromMeta {
   dispatchId: string;
 }
 
-export interface BotGroupMessageMeta extends Record<string, unknown> {
+export interface BotGroupMessageMeta extends Record<string, unknown>, BotGroupTurnMetrics {
   synthesisRecovery?: { taskId: BotGroupTaskId; waveKey: string; branchSeqs: number[] };
   /** 汇总或调度失败时保留的结构化原因明细（与 failureReason 错误码分离，便于看板与消息可读展示）。 */
   failureDetail?: string;
@@ -712,7 +902,7 @@ export interface BotGroupMessage {
   senderType: "user" | "bot" | "system";
   senderBotId?: string;
   senderName: string;
-  senderRole?: BotGroupRole;
+  senderIsLead?: boolean;
   senderModel?: string;
   /** 发言届时实际生效的推理强度档位快照（历史消息缺字段时保持 undefined）。 */
   senderReasoningEffort?: string;
@@ -742,7 +932,7 @@ export interface BotGroupLiveMemberActivity {
   botId: string;
   botName: string;
   botAvatar?: TaskBotAvatarConfig;
-  role?: BotGroupRole;
+  isLead?: boolean;
   model?: string;
   stage?: "chat";
   status: "queued" | "running" | "waiting_approval" | "waiting_input";
@@ -781,6 +971,8 @@ export interface BotGroupMessageIndex {
   pendingAsk?: boolean;
   pendingAskQuestion?: string;
   pendingAsks?: BotGroupPendingAskItem[];
+  /** 当前群停摆/等待人工确认状态（O(1) 增量维护，重启不丢）。 */
+  pauseState?: BotGroupPauseState | null;
   updatedAt: string;
 }
 
@@ -793,26 +985,32 @@ export interface BotGroupTimelineResponse {
   liveActivities: BotGroupLiveMemberActivity[];
 }
 
+export interface BotGroupMemberInput {
+  botId: string;
+  isLead?: boolean;
+  canWriteFiles?: boolean;
+  /** 仅输入兼容旧客户端，归一化后不再落盘。 */
+  role?: LegacyBotGroupRole | string;
+  handle?: string;
+  focus?: string;
+  specialties?: string[];
+  capabilities?: BotGroupCapability[];
+  resourceScopes?: string[];
+  policyVersion?: number;
+}
+
 export interface CreateBotGroupInput {
   id?: string;
   name: string;
   description?: string;
   workspacePath?: string;
+  workspaceMode?: BotGroupWorkspaceMode;
   worktreeMode?: BotGroupWorktreeMode;
   enabled?: boolean;
   /** 若从组织蓝图创建协作群，记录来源蓝图 ID。 */
   sourceBlueprintId?: string;
   capabilityPolicyMode?: BotGroupCapabilityPolicyMode;
-  members: Array<{
-    botId: string;
-    role: BotGroupRole;
-    handle?: string;
-    focus?: string;
-    specialties?: string[];
-    capabilities?: BotGroupCapability[];
-    resourceScopes?: string[];
-    policyVersion?: number;
-  }>;
+  members: BotGroupMemberInput[];
   orchestration?: Partial<BotGroupOrchestrationConfig>;
 }
 
@@ -820,24 +1018,16 @@ export interface UpdateBotGroupInput {
   name?: string;
   description?: string;
   workspacePath?: string | null;
+  workspaceMode?: BotGroupWorkspaceMode;
   worktreeMode?: BotGroupWorktreeMode;
   enabled?: boolean;
   capabilityPolicyMode?: BotGroupCapabilityPolicyMode;
-  members?: Array<{
-    botId: string;
-    role: BotGroupRole;
-    handle?: string;
-    focus?: string;
-    specialties?: string[];
-    capabilities?: BotGroupCapability[];
-    resourceScopes?: string[];
-    policyVersion?: number;
-  }>;
+  members?: BotGroupMemberInput[];
   orchestration?: Partial<BotGroupOrchestrationConfig>;
 }
 
 export interface BotGroupStreamEvent {
-  type: "message" | "live" | "group" | "memory" | "task_board_changed" | "todos_changed" | "ask_updated" | "ping";
+  type: "message" | "live" | "group" | "memory" | "task_board_changed" | "todos_changed" | "ask_updated" | "pause_updated" | "ping";
   groupId: string;
   seq?: number;
   payload: unknown;
@@ -845,7 +1035,6 @@ export interface BotGroupStreamEvent {
 }
 
 const VALID_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const VALID_ROLE_SET = new Set<string>(BOTGROUP_ROLES);
 
 export function parseGlobalSettings(
   input: UpdateBotGroupGlobalSettingsInput | BotGroupGlobalSettings | undefined,
@@ -945,17 +1134,6 @@ export function normalizeMemberHandle(raw: string | undefined, fallback: string)
     .replace(/\s+/g, "-")
     .slice(0, 32);
   return candidate || "bot";
-}
-
-export function parseBotGroupRole(value: unknown): BotGroupRole {
-  if (typeof value !== "string" || !VALID_ROLE_SET.has(value)) {
-    throw new BotGroupValidationError(
-      `不支持的群成员角色: ${String(value)}`,
-      "botgroup_invalid_role",
-      400,
-    );
-  }
-  return value as BotGroupRole;
 }
 
 export function clampInteger(value: unknown, fallback: number, min: number, max: number): number {
@@ -1094,7 +1272,7 @@ export type BotGroupTodoPriority = "P0" | "P1" | "P2";
 export type BotGroupTodoStatus = "note" | "ready" | "in_progress" | "interrupted" | "done";
 export type BotGroupTodoAutoMode = "plan_only" | "standard_flow";
 
-export const MAX_TODO_ATTACHMENTS = 5;
+export const MAX_TODO_ATTACHMENTS = 20;
 
 export interface BotGroupTodoItem {
   attachments?: SessionAttachment[];

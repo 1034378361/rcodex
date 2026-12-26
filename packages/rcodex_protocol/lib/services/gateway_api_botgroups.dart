@@ -211,6 +211,8 @@ extension BotGroupsGatewayApi on GatewayApi {
     bool forceInterrupt = false,
     int? replyToAskSeq,
     String? replyToAskId,
+    int? replyToSeq,
+    MessageQuoteRef? quote,
   }) async {
     final encoded = Uri.encodeComponent(groupId);
     final trimmedReplyToId = replyToAskId?.trim();
@@ -231,6 +233,8 @@ extension BotGroupsGatewayApi on GatewayApi {
           'replyToAskSeq': replyToAskSeq,
         if (trimmedReplyToId != null && trimmedReplyToId.isNotEmpty)
           'replyToAskId': trimmedReplyToId,
+        if (replyToSeq != null && replyToSeq > 0) 'replyToSeq': replyToSeq,
+        if (quote != null) 'quote': quote.toJson(),
       },
     );
     return BotGroupSendResult.fromJson(data);
@@ -414,8 +418,8 @@ extension BotGroupsGatewayApi on GatewayApi {
     final normalizedEffort = reasoningEffort?.trim().toLowerCase() ?? '';
     final timeout = const {'high', 'xhigh', 'ultra', 'max'}
             .contains(normalizedEffort)
-        ? const Duration(seconds: 105)
-        : const Duration(seconds: 60);
+        ? const Duration(seconds: 195)
+        : const Duration(seconds: 135);
 
     cancellation?.addListener(onCancelled);
     try {

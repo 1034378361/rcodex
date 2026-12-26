@@ -260,11 +260,23 @@ test("Binary WS /vnc + POST /vnc/bind-lease + VNC 活跃停用 JPEG 抓图 + 数
       rejectedWs.once("close", () => resolve());
     });
 
-    // 2. 连入 /stream 后再连入 /vnc：pump() 应停止截图
-    const streamWs = new WebSocket(`ws://127.0.0.1:${port}/computer-use/sessions/${created.sessionId}/stream`, {
-      headers: { Authorization: "Bearer secret-token" },
+    // 2. 连入伴随控制信道 /stream?frames=0 后再连入 /vnc：无 wantsFrames 观看端时 pump() 跳过 JPEG 抓图；
+    //    再连入默认 /stream（手机端 wantsFrames=true）时即使 VNC 活跃也正常出图且仅推送给 wantsFrames=true 连接
+    const streamWs = new WebSocket(`ws://127.0.0.1:${port}/computer-use/sessions/${created.sessionId}/stream?frames=0`, {
+      headers: { Authorization: "Bearer secret-token", "x-rcodex-vm-relay": "1" },
     });
+    const controlOnlyMessages: string[] = [];
+    streamWs.on("message", (raw) => controlOnlyMessages.push(raw.toString()));
     await new Promise<void>((r) => streamWs.once("open", () => r()));
+
+    // P1 回归：经 Relay 的只读 /stream?frames=0 关闭（模拟 VNC->JPEG 降级切换或多端关闭预览），绝不误停运行中 Agent 或误杀 VM
+    const readonlyRelayWs = new WebSocket(`ws://127.0.0.1:${port}/computer-use/sessions/${created.sessionId}/stream?frames=0`, {
+      headers: { Authorization: "Bearer secret-token", "x-rcodex-vm-relay": "1" },
+    });
+    await new Promise<void>((r) => readonlyRelayWs.once("open", () => r()));
+    readonlyRelayWs.close();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(service.getSnapshot("owner-1", created.sessionId).status, "agent_running", "只读 Relay /stream 关闭不得误停运行中 Agent");
 
     const vncWs = new WebSocket(`ws://127.0.0.1:${port}/computer-use/sessions/${created.sessionId}/vnc`, "binary", {
       headers: { Authorization: "Bearer secret-token" },
@@ -273,7 +285,21 @@ test("Binary WS /vnc + POST /vnc/bind-lease + VNC 活跃停用 JPEG 抓图 + 数
     await new Promise((r) => setTimeout(r, 20));
     const shotsBeforePump = screenshotCalls;
     await streams.pump();
-    assert.equal(screenshotCalls, shotsBeforePump, "活跃 VNC 存在时 pump 必须跳过 JPEG 抓图");
+    assert.equal(screenshotCalls, shotsBeforePump, "仅 frames=0 伴随信道 + 活跃 VNC 时 pump 必须跳过 JPEG 抓图");
+
+    const mobileStreamWs = new WebSocket(`ws://127.0.0.1:${port}/computer-use/sessions/${created.sessionId}/stream`, {
+      headers: { Authorization: "Bearer secret-token" },
+    });
+    const mobileMessages: string[] = [];
+    mobileStreamWs.on("message", (raw) => mobileMessages.push(raw.toString()));
+    await new Promise<void>((r) => mobileStreamWs.once("open", () => r()));
+    await streams.pump();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(screenshotCalls, shotsBeforePump + 1, "存在 wantsFrames=true 连接（如手机端）时即使 VNC 活跃也应正常抓帧");
+    assert.ok(mobileMessages.some((m) => m.includes('"type":"screen-frame"')), "手机端应收到 screen-frame");
+    assert.equal(controlOnlyMessages.some((m) => m.includes('"type":"screen-frame"')), false, "frames=0 伴随控制信道不应收到 screen-frame");
+    mobileStreamWs.close();
+    await new Promise((r) => setTimeout(r, 20));
 
     // 单会话上限 2：第 2 条成功，第 3 条被拒
     const vncWs2 = new WebSocket(`ws://127.0.0.1:${port}/computer-use/sessions/${created.sessionId}/vnc`, "binary", {
@@ -324,14 +350,31 @@ test("Binary WS /vnc + POST /vnc/bind-lease + VNC 活跃停用 JPEG 抓图 + 数
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(Buffer.concat(writtenToSsh).length, afterRelLen, "release 后应秒切只读拦下后续输入");
 
-    // 关闭 VNC 后：SSH 子进程被回收，且 pump() 自动恢复 JPEG 抓图
+    // 关闭 VNC 后：SSH 子进程被回收，默认 wantsFrames=true 的 /stream 连接可正常恢复 JPEG 抓图
     vncWs.close();
     vncWs2.close();
     await new Promise((r) => setTimeout(r, 40));
     assert.ok(capturedSshChild && capturedSshChild.killedSignals.length >= 1);
+    const resumeStreamWs = new WebSocket(`ws://127.0.0.1:${port}/computer-use/sessions/${created.sessionId}/stream`, {
+      headers: { Authorization: "Bearer secret-token" },
+    });
+    await new Promise<void>((r) => resumeStreamWs.once("open", () => r()));
     const shotsAfterClose = screenshotCalls;
     await streams.pump();
     assert.equal(screenshotCalls, shotsAfterClose + 1);
+    resumeStreamWs.close();
+
+    // P1 反向回归：持租约的 Relay /stream 断开仍严格触发 fail-closed（退回 waiting_user 并撤销控制权）
+    const controlledRelayWs = new WebSocket(`ws://127.0.0.1:${port}/computer-use/sessions/${created.sessionId}/stream`, {
+      headers: { Authorization: "Bearer secret-token", "x-rcodex-vm-relay": "1" },
+    });
+    await new Promise<void>((r) => controlledRelayWs.once("open", () => r()));
+    const takeRelay = await callApi(`/computer-use/sessions/${created.sessionId}/takeover`);
+    assert.equal(takeRelay.status, 200);
+    assert.equal(service.getSnapshot("owner-1", created.sessionId).status, "user_control");
+    controlledRelayWs.close();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(service.getSnapshot("owner-1", created.sessionId).status, "waiting_user", "持租约 Relay /stream 断开必须 fail-closed 退回 waiting_user");
 
     // 4. 客户端携带 ?vncConnectionId=<id> 建连并精准绑定租约，冲突或非法 ID 安全回退 randomUUID()
     const customVncId = "vnc_client_12345";

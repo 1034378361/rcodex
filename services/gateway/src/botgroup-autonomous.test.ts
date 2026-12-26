@@ -96,7 +96,7 @@ test("parseAutonomousBotOutput 彻底分离公屏正文与显式唤醒动作，�
   assert.equal(polite.handoffs.length, 0);
   assert.match(polite.cleanContent, /圆满解决/);
 
-  // 2. 显式 delegate：剥离控制块、拦截 self-send、去重、最多派发 6 人、支持 handle/名称匹配
+  // 2. 显式 delegate：剥离控制块、拦截 self-send、去重、最多派发 5 人、支持 handle/名称匹配
   const delegated = parseAutonomousBotOutput({
     rawText: [
       "我已完成接口契约梳理，接下来按职能并行推进。",
@@ -124,7 +124,7 @@ test("parseAutonomousBotOutput 彻底分离公屏正文与显式唤醒动作，�
   assert.doesNotMatch(delegated.cleanContent, /botgroup-action/);
   assert.deepEqual(
     delegated.handoffs.map((h) => h.botId),
-    ["fe-bot", "be-bot", "qa-bot", "ops-bot", "extra1", "extra2"],
+    ["fe-bot", "be-bot", "qa-bot", "ops-bot", "extra1"],
   );
 
   // 3. ask_user 动作不唤醒任何 Bot，并支持结构化 options（兼容字符串/对象、去重与上限截断）
@@ -233,12 +233,12 @@ test("BotGroupDeliveryCoordinator 支持同成员忙碌合并批处理、跳数�
     senderName: "管理员",
     content: "讨论一下",
     targetBotIds: ["fe-bot"],
-    maxHops: 20,
+    maxHops: 40,
   });
   await pingPongCoordinator.waitIdle("grp-pp");
   assert.equal(pingPongBlocked, "ping_pong");
-  assert.match(pingPongBlockedDetail, /超过 5 轮/);
-  assert.equal(defaultHandoffTurns, 11); // 首轮 + 10 次交接（5 轮双向）后在第 11 次交接被拦
+  assert.match(pingPongBlockedDetail, /超过 10 轮/);
+  assert.equal(defaultHandoffTurns, 21); // 首轮 + 20 次交接（10 轮双向）后在第 21 次交接被拦
 
   // 3. 自定义 maxPingPongRounds: 8 时，应放行 6 轮（12 次交接）不触发 ping_pong
   let customBlocked = "";
@@ -3962,8 +3962,7 @@ test("enforced 汇总轮 invalid_handoffs 允许单次参数补偿（禁用 auto
   assert.equal(capTask.attentionReason, "max_hops");
   assert.equal(capTask.waves[`${capTask.identity.taskId}:w:2`]?.synthesisState, "attention");
 
-  // 2. botgroup_ledger_full 给出明确中文提示与 409 状态码（在途意图均不可压缩，超过单任务上限后拒绝）
-  const { BOTGROUP_LEDGER_MAX_TASK_INTENTS } = await import("./botgroup/botgroup-task-ledger.js");
+  // 2. 零硬拒单：超过 32 条连续意图与超过 8MB 均仅告警放行，不再抛 409 botgroup_ledger_full
   const fullGroup = await botGroupStore.createGroup({
     name: "容量测试群",
     members: [{ botId: "horse", role: "lead", handle: "horse", focus: "研发" }],
@@ -3972,20 +3971,23 @@ test("enforced 汇总轮 invalid_handoffs 允许单次参数补偿（禁用 auto
   await fullLedger.recoverGroup();
   const taskId = `${fullGroup.id}:1` as const;
   await fullLedger.createTask({ groupId: fullGroup.id, rootSeq: 1, taskId, origin: "human" }, ["horse"], "root");
-  await assert.rejects(
-    async () => {
-      for (let i = 0; i < BOTGROUP_LEDGER_MAX_TASK_INTENTS + 1; i++) {
-        const cur = (await fullLedger.getTask(taskId))!;
-        await fullLedger.recordDispatchIntents(taskId, cur.revision, ["horse"], `src-${i}`, i + 2, "horse");
-      }
-    },
-    (error: unknown) =>
-      error instanceof Error
-      && "code" in error
-      && (error as { code: string; statusCode: number }).code === "botgroup_ledger_full"
-      && (error as { code: string; statusCode: number }).statusCode === 409
-      && new RegExp(String(BOTGROUP_LEDGER_MAX_TASK_INTENTS)).test(error.message),
-  );
+  for (let i = 0; i < 35; i++) {
+    const cur = (await fullLedger.getTask(taskId))!;
+    await fullLedger.recordDispatchIntents(taskId, cur.revision, ["horse"], `src-${i}`, i + 2, "horse");
+  }
+  assert.equal((await fullLedger.getTask(taskId))!.intents.length, 36);
+  const warnings: string[] = [];
+  const origWarn = console.warn;
+  console.warn = (...args: unknown[]) => { warnings.push(args.join(" ")); };
+  try {
+    await fullLedger.update(taskId, undefined, (task) => {
+      task.attentionReason = "a".repeat(8 * 1024 * 1024 + 4096);
+    });
+  } finally {
+    console.warn = origWarn;
+  }
+  assert.equal((await fullLedger.getTask(taskId))!.status, "running");
+  assert.ok(warnings.some((w) => w.includes("超过告警水位")));
 });
 
 test("enforced 汇总轮：invalid_handoffs 单次补偿、recoveryOnly 禁再派单与全量丢单置 needs_attention", async (t) => {

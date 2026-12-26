@@ -5,7 +5,10 @@ import { normalizeComputerInitialUrl, type ComputerUseService } from "./computer
 import type { ComputerUseSnapshot, HumanInputRisk } from "./computer-use-session.js";
 import type { ScreenFrame } from "../vm/vm-stream-protocol.js";
 import type { BrowserMcpOperation, BrowserMcpPayloadResult } from "./browser-mcp-server.js";
+import type { BrowserSecretStore } from "./browser-secret-store.js";
 import type { BrowserToolTokenRegistry, ResolvedBrowserToolScopeContext } from "./browser-tool-policy.js";
+import type { SandboxAttachmentSink, SandboxFileBridge } from "./sandbox-file-bridge.js";
+import type { BrowserSemanticCommand } from "../vm/guest-cdp-semantic.js";
 
 const INTERNAL_BROWSER_MCP_ROUTE_RE = /^\/internal\/computer-use\/mcp\/([a-z0-9_]+)$/;
 const TERMINAL_STATES = new Set(["completed", "failed", "expired", "stopped"]);
@@ -94,6 +97,11 @@ function delayWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
 export interface BrowserMcpRouteServiceOptions {
   computerUseService: ComputerUseService;
   tokenRegistry: BrowserToolTokenRegistry;
+  fileBridge?: SandboxFileBridge;
+  getFileBridge?: () => SandboxFileBridge | undefined;
+  secretStore?: BrowserSecretStore;
+  resolveTaskBotAttachmentTarget?: (taskBotId: string) => { botId: string; attachmentsDir: string } | undefined;
+  exportAttachmentSink?: (scope: ResolvedBrowserToolScopeContext) => SandboxAttachmentSink | undefined;
   progressHeartbeatMs?: number;
   now?: () => number;
 }
@@ -163,9 +171,17 @@ export class BrowserMcpRouteService {
       "browser_navigate",
       "browser_screenshot",
       "browser_act",
+      "browser_snapshot",
+      "browser_click_ref",
+      "browser_fill_ref",
+      "browser_select_ref",
+      "browser_read_text",
+      "browser_fill_secret",
       "browser_request_human",
       "browser_status",
       "browser_close",
+      "browser_list_downloads",
+      "browser_export_download",
     ].includes(action)) {
       return { statusCode: 404, body: { ok: false, error: "browser_tool_operation_unsupported" } };
     }
@@ -187,6 +203,18 @@ export class BrowserMcpRouteService {
       if (action === "browser_act") {
         return { statusCode: 200, body: { ok: true, result: await this.handleAct(scope, args) } };
       }
+      if (
+        action === "browser_snapshot"
+        || action === "browser_click_ref"
+        || action === "browser_fill_ref"
+        || action === "browser_select_ref"
+        || action === "browser_read_text"
+      ) {
+        return { statusCode: 200, body: { ok: true, result: await this.handleSemantic(action, scope, args) } };
+      }
+      if (action === "browser_fill_secret") {
+        return { statusCode: 200, body: { ok: true, result: await this.handleFillSecret(scope, args) } };
+      }
       if (action === "browser_request_human") {
         return {
           statusCode: 200,
@@ -194,7 +222,10 @@ export class BrowserMcpRouteService {
         };
       }
       if (action === "browser_status") {
-        return { statusCode: 200, body: { ok: true, result: this.handleStatus(scope, args) } };
+        return { statusCode: 200, body: { ok: true, result: await this.handleStatus(scope, args) } };
+      }
+      if (action === "browser_list_downloads" || action === "browser_export_download") {
+        return { statusCode: 200, body: { ok: true, result: await this.handleDownloads(action, scope, args) } };
       }
       return { statusCode: 200, body: { ok: true, result: await this.handleClose(scope, args) } };
     } catch (error) {
@@ -207,7 +238,7 @@ export class BrowserMcpRouteService {
           statusCode: mapped.status,
           body: {
             ok: false,
-            error: mapped.body.error,
+            ...mapped.body,
             ...(active ? { computerSessionId: active.sessionId, status: active.status } : {}),
           },
         };
@@ -629,10 +660,122 @@ export class BrowserMcpRouteService {
     });
   }
 
-  private handleStatus(
+  private async handleSemantic(
+    action: "browser_snapshot" | "browser_click_ref" | "browser_fill_ref" | "browser_select_ref" | "browser_read_text",
     scope: ResolvedBrowserToolScopeContext,
     args: Record<string, unknown>,
-  ): BrowserMcpPayloadResult {
+  ): Promise<BrowserMcpPayloadResult> {
+    const includeScreenshot = args.includeScreenshot === true;
+    if (args.includeScreenshot !== undefined && typeof args.includeScreenshot !== "boolean") {
+      throw new ComputerUseError("COMPUTER_USE_CONTROL_REQUIRED");
+    }
+    let command: BrowserSemanticCommand;
+    switch (action) {
+      case "browser_snapshot":
+        command = { type: "snapshot", ...(args.scope === "full" || args.scope === "viewport" ? { scope: args.scope } : {}) };
+        break;
+      case "browser_click_ref": {
+        if (typeof args.ref !== "string") throw new ComputerUseError("COMPUTER_USE_CONTROL_REQUIRED");
+        if (args.waitMs !== undefined && (typeof args.waitMs !== "number" || !Number.isInteger(args.waitMs) || args.waitMs < 0 || args.waitMs > 5000)) {
+          throw new ComputerUseError("COMPUTER_USE_CONTROL_REQUIRED");
+        }
+        command = { type: "click_ref", ref: args.ref, ...(args.waitMs !== undefined ? { waitMs: args.waitMs } : {}) };
+        break;
+      }
+      case "browser_fill_ref": {
+        if (typeof args.ref !== "string" || typeof args.text !== "string") throw new ComputerUseError("COMPUTER_USE_CONTROL_REQUIRED");
+        if (args.waitMs !== undefined && (typeof args.waitMs !== "number" || !Number.isInteger(args.waitMs) || args.waitMs < 0 || args.waitMs > 5000)) {
+          throw new ComputerUseError("COMPUTER_USE_CONTROL_REQUIRED");
+        }
+        command = {
+          type: "fill_ref",
+          ref: args.ref,
+          text: args.text,
+          ...(typeof args.clearFirst === "boolean" ? { clearFirst: args.clearFirst } : {}),
+          ...(typeof args.submit === "boolean" ? { submit: args.submit } : {}),
+          ...(args.waitMs !== undefined ? { waitMs: args.waitMs } : {}),
+        };
+        break;
+      }
+      case "browser_select_ref":
+        if (typeof args.ref !== "string" || typeof args.value !== "string") throw new ComputerUseError("COMPUTER_USE_CONTROL_REQUIRED");
+        command = { type: "select_ref", ref: args.ref, value: args.value };
+        break;
+      case "browser_read_text":
+        command = {
+          type: "read_text",
+          ...(typeof args.ref === "string" ? { ref: args.ref } : {}),
+          ...(typeof args.maxChars === "number" ? { maxChars: args.maxChars } : {}),
+        };
+        break;
+    }
+
+    const session = this.requireControllableSession(scope);
+    const semanticResult = await session.agentSemantic(command);
+    const snap = session.snapshot();
+    const frame = includeScreenshot && action !== "browser_snapshot" && action !== "browser_read_text"
+      ? await session.agentObserve({ fresh: true }).catch(() => undefined)
+      : undefined;
+    return {
+      meta: {
+        computerSessionId: snap.sessionId,
+        status: snap.status,
+        ...semanticResult,
+      },
+      ...(frame ? { image: formatFrameImage(frame) } : {}),
+    };
+  }
+
+  private async handleFillSecret(
+    scope: ResolvedBrowserToolScopeContext,
+    args: Record<string, unknown>,
+  ): Promise<BrowserMcpPayloadResult> {
+    if (!this.options.secretStore) {
+      throw new ComputerUseError("COMPUTER_USE_UNAVAILABLE");
+    }
+    const ref = typeof args.ref === "string" ? args.ref.trim() : "";
+    const secretId = typeof args.secretId === "string" ? args.secretId.trim() : "";
+    const field = args.field === "username" || args.field === "password" ? args.field : undefined;
+    if (!ref || !secretId || !field) {
+      throw new ComputerUseError("COMPUTER_USE_CONTROL_REQUIRED");
+    }
+    if (args.submit !== undefined && typeof args.submit !== "boolean") {
+      throw new ComputerUseError("COMPUTER_USE_CONTROL_REQUIRED");
+    }
+    const secret = await this.options.secretStore.resolveForBot(secretId, scope.taskBotId);
+    if (!secret) {
+      return { meta: { ok: false, secretId, field, errorCode: "SECRET_FORBIDDEN" } };
+    }
+    const secretValue = field === "username" ? secret.username : secret.password;
+    if (!secretValue) {
+      return { meta: { ok: false, secretId, field, errorCode: "SECRET_FORBIDDEN", reason: "username_not_configured" } };
+    }
+    const session = this.requireControllableSession(scope);
+    // 一次性内存透传，严禁回传截图或任何明文凭据
+    const result = await session.agentSemantic({
+      type: "fill_secret",
+      ref,
+      field,
+      secretValue,
+      allowedOrigins: secret.allowedOrigins,
+      ...(args.submit === true ? { submit: true } : {}),
+    });
+    return {
+      meta: {
+        ok: result.ok,
+        secretId,
+        field,
+        ...(result.origin ? { origin: result.origin } : {}),
+        ...(result.errorCode ? { errorCode: result.errorCode } : {}),
+        ...(result.reason ? { reason: result.reason } : {}),
+      },
+    };
+  }
+
+  private async handleStatus(
+    scope: ResolvedBrowserToolScopeContext,
+    args: Record<string, unknown>,
+  ): Promise<BrowserMcpPayloadResult> {
     const requestedId = args.computerSessionId;
     let snapshot: ComputerUseSnapshot | null = null;
     if (requestedId !== undefined) {
@@ -651,8 +794,18 @@ export class BrowserMcpRouteService {
       );
     }
 
+    const availableSecrets = this.options.secretStore
+      ? await this.options.secretStore.listAvailableForBot(scope.taskBotId)
+      : undefined;
+
     if (!snapshot) {
-      return { meta: { active: false, viewport: VIEWPORT } };
+      return {
+        meta: {
+          active: false,
+          viewport: VIEWPORT,
+          ...(availableSecrets ? { availableSecrets } : {}),
+        },
+      };
     }
     return {
       meta: {
@@ -662,6 +815,7 @@ export class BrowserMcpRouteService {
         control: snapshot.control,
         ...(snapshot.reason ? { reason: snapshot.reason } : {}),
         viewport: VIEWPORT,
+        ...(availableSecrets ? { availableSecrets } : {}),
       },
     };
   }
@@ -690,5 +844,32 @@ export class BrowserMcpRouteService {
     }
     await this.options.computerUseService.remove(scope.ownerId, targetId);
     return { meta: { stopped: true, computerSessionId: targetId } };
+  }
+
+  private async handleDownloads(
+    action: "browser_list_downloads" | "browser_export_download",
+    scope: ResolvedBrowserToolScopeContext,
+    args: Record<string, unknown>,
+  ): Promise<BrowserMcpPayloadResult> {
+    const fileBridge = this.options.getFileBridge?.() ?? this.options.fileBridge;
+    if (!fileBridge) throw new ComputerUseError("COMPUTER_USE_UNAVAILABLE");
+    const active = this.options.computerUseService.getActive(scope.ownerId, scope.gatewaySessionId)
+      ?? this.options.computerUseService.findLatestForGatewaySession(scope.ownerId, scope.gatewaySessionId);
+    if (!active) throw new ComputerUseError("COMPUTER_USE_NOT_FOUND");
+    const transferSpaceId = this.options.computerUseService.resolveTransferSpaceId(scope.ownerId, active.sessionId);
+    if (action === "browser_list_downloads") {
+      const files = await fileBridge.listDownloads(transferSpaceId);
+      return { meta: { computerSessionId: active.sessionId, files } };
+    }
+    const fileName = typeof args.fileName === "string" ? args.fileName : "";
+    const handle = this.options.computerUseService.get(scope.ownerId, active.sessionId);
+    const taskBotTarget = handle.taskBotId ? this.options.resolveTaskBotAttachmentTarget?.(handle.taskBotId) : undefined;
+    const exported = await fileBridge.importDownloadToAttachment({
+      sessionId: transferSpaceId,
+      fileName,
+      taskBotTarget,
+      sink: this.options.exportAttachmentSink?.(scope),
+    });
+    return { meta: { computerSessionId: active.sessionId, attachment: exported } };
   }
 }

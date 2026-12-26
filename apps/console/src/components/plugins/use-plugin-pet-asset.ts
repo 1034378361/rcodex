@@ -39,14 +39,18 @@ export async function createStaticFrameUrl(blob: Blob): Promise<string | null> {
 }
 
 export function usePluginPetAsset(input: {
+  character: string
   pluginId: string
+  version?: string
   states: Record<string, PluginWidgetPetStateView>
   state: string
   enabled: boolean
   reducedMotion: boolean
   freezeStatic?: boolean
 }): { src: string | null; failed: boolean } {
-  const { pluginId, states, state, enabled, reducedMotion, freezeStatic = false } = input
+  const { character, pluginId, version, states, state, enabled, reducedMotion, freezeStatic = false } = input
+  // 插件升级可能原位覆盖同名素材，同时隔离浏览器缓存和对象 URL。
+  const scope = JSON.stringify([character, version])
   const staticMode = reducedMotion || freezeStatic
   const statesRef = React.useRef(states)
   React.useLayoutEffect(() => {
@@ -60,7 +64,7 @@ export function usePluginPetAsset(input: {
   const abortRef = React.useRef<AbortController | null>(null)
   const mountedRef = React.useRef(true)
 
-  const [src, setSrc] = React.useState<string | null>(null)
+  const [image, setImage] = React.useState<{ scope: string; src: string | null } | null>(null)
   const [failed, setFailed] = React.useState(false)
 
   const loadAsset = React.useCallback(
@@ -68,7 +72,7 @@ export function usePluginPetAsset(input: {
       const stateDef = statesRef.current[stateName]
       if (!stateDef?.asset) return null
       const mode = staticMode ? "static" : "animated"
-      const cacheKey = `${stateName}:${mode}`
+      const cacheKey = `${scope}:${stateDef.asset}:${mode}`
       const cached = cacheRef.current.get(cacheKey)
       if (cached) return cached
 
@@ -77,7 +81,8 @@ export function usePluginPetAsset(input: {
 
       const task = (async () => {
         abortRef.current ??= new AbortController()
-        const blob = await pluginsApi.getAssetBlob(pluginId, stateDef.asset, abortRef.current.signal)
+        const signal = abortRef.current.signal
+        const blob = await pluginsApi.getAssetBlob(pluginId, stateDef.asset, signal, version)
         if (blob.size <= 0 || blob.size > MAX_PET_ASSET_BYTES) {
           throw new Error("pet_asset_size_invalid")
         }
@@ -94,7 +99,16 @@ export function usePluginPetAsset(input: {
           URL.revokeObjectURL(url)
           return null
         }
-        await decodeImageUrl(url)
+        try {
+          await decodeImageUrl(url)
+        } catch (error) {
+          URL.revokeObjectURL(url)
+          throw error
+        }
+        if (signal.aborted) {
+          URL.revokeObjectURL(url)
+          return null
+        }
         objectUrlsRef.current.add(url)
         cacheRef.current.set(cacheKey, url)
         return url
@@ -104,10 +118,10 @@ export function usePluginPetAsset(input: {
       try {
         return await task
       } finally {
-        pendingRef.current.delete(cacheKey)
+        if (pendingRef.current.get(cacheKey) === task) pendingRef.current.delete(cacheKey)
       }
     },
-    [pluginId, staticMode]
+    [scope, pluginId, staticMode, version]
   )
 
   React.useEffect(() => {
@@ -124,11 +138,11 @@ export function usePluginPetAsset(input: {
       cache.clear()
       pending.clear()
     }
-  }, [])
+  }, [scope])
 
   React.useEffect(() => {
     if (!enabled) {
-      setSrc(null)
+      setImage(null)
       setFailed(false)
       return
     }
@@ -146,6 +160,7 @@ export function usePluginPetAsset(input: {
         }
       }
 
+      if (!active) return
       if (!nextUrl && state !== "idle") {
         try {
           nextUrl = await loadAsset("idle")
@@ -154,14 +169,14 @@ export function usePluginPetAsset(input: {
         }
       }
       if (!active) return
-      setSrc(nextUrl)
+      setImage({ scope, src: nextUrl })
       setFailed(!nextUrl)
     })()
 
     return () => {
       active = false
     }
-  }, [enabled, loadAsset, staticMode, state])
+  }, [scope, enabled, loadAsset, staticMode, state])
 
-  return { src, failed }
+  return image?.scope === scope ? { src: image.src, failed } : { src: null, failed: false }
 }

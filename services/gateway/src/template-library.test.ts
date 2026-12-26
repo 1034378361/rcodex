@@ -163,10 +163,10 @@ async function createTestHarness(options?: {
   };
 }
 
-test("官方 11 个内置角色与 3 套组织蓝图通过零泄漏脱敏校验并强制只读（403）", async () => {
+test("官方 19 个内置角色与 5 套组织蓝图通过零泄漏脱敏校验并强制只读（403）", async () => {
   const catalog = loadBuiltinTemplateCatalog();
-  assert.equal(catalog.roles.length, 11);
-  assert.equal(catalog.blueprints.length, 3);
+  assert.equal(catalog.roles.length, 19);
+  assert.equal(catalog.blueprints.length, 5);
 
   for (const role of catalog.roles) {
     assert.ok(role.id.startsWith("builtin-role-"));
@@ -179,7 +179,7 @@ test("官方 11 个内置角色与 3 套组织蓝图通过零泄漏脱敏校验�
     assert.ok(bp.id.startsWith("builtin-bp-"));
     assert.equal(bp.source, "builtin");
     assert.equal(bp.readonly, true);
-    assert.equal(bp.members.filter((m) => m.role === "lead").length, 1);
+    assert.equal(bp.members.filter((m) => m.isLead).length, 1);
     assert.deepEqual(scanTemplateSensitivity(bp), []);
   }
 
@@ -196,8 +196,8 @@ test("官方 11 个内置角色与 3 套组织蓝图通过零泄漏脱敏校验�
       roles: Array<{ id: string; identity?: string; soul?: string }>;
       counts: { all: number; builtin: number; custom: number };
     };
-    assert.equal(rolesBody.roles.length, 11);
-    assert.equal(rolesBody.counts.builtin, 11);
+    assert.equal(rolesBody.roles.length, 19);
+    assert.equal(rolesBody.counts.builtin, 19);
     assert.equal(rolesBody.roles[0]?.identity, undefined);
     assert.equal(rolesBody.roles[0]?.soul, undefined);
 
@@ -631,5 +631,88 @@ test("一键蓝图建群：成员复用、Skill 软降级、幂等缓存、无�
     assert.equal((await rollbackHarness.taskBotStore.listBots()).length, 0);
   } finally {
     await rollbackHarness.cleanup();
+  }
+});
+
+test("蓝图应用防扩权/防丢权：显式 capabilities: [] 与 ops_delivery 只读成员传 canWriteFiles: false 时完整保留原能力集", async () => {
+  const h = await createTestHarness();
+  try {
+    const opsDeliveryCaps = [
+      "code.review",
+      "artifact.write",
+      "git.push_feature",
+      "pr.create",
+      "deploy.verify",
+      "orchestrate.delegate",
+      "approval.request",
+    ];
+    const createBp = await h.callTemplateApi("POST", "/templates/blueprints", {
+      id: "bp-readonly-preserve",
+      name: "只读细粒度权限蓝图",
+      description: "验证应用蓝图传 canWriteFiles: false 时不扩权也不丢权",
+      category: "engineering",
+      members: [
+        {
+          memberKey: "lead",
+          name: "技术负责人",
+          isLead: true,
+          canWriteFiles: false,
+          handle: "lead",
+          focus: "统筹",
+        },
+        {
+          memberKey: "zero",
+          name: "零授权观察员",
+          isLead: false,
+          capabilities: [],
+          handle: "zero",
+          focus: "只读观察",
+        },
+        {
+          memberKey: "ops",
+          name: "交付运维",
+          isLead: false,
+          capabilities: opsDeliveryCaps,
+          handle: "ops",
+          focus: "发布核验",
+        },
+      ],
+    });
+    assert.equal(createBp.status, 201);
+
+    const applyRes = await h.callTemplateApi("POST", "/templates/blueprints/bp-readonly-preserve/apply", {
+      groupName: "防扩权验证群",
+      selectedMembers: [
+        { memberKey: "lead", enabled: true, canWriteFiles: false },
+        { memberKey: "zero", enabled: true, canWriteFiles: false },
+        { memberKey: "ops", enabled: true, canWriteFiles: false },
+      ],
+    });
+    assert.equal(applyRes.status, 201);
+    const applyBody = applyRes.body as {
+      ok: true;
+      group: {
+        id: string;
+        members: Array<{ handle: string; isLead: boolean; canWriteFiles: boolean; capabilities: string[] }>;
+      };
+    };
+
+    const zeroMember = applyBody.group.members.find((m) => m.handle === "zero");
+    assert.ok(zeroMember);
+    assert.equal(zeroMember.isLead, false);
+    assert.equal(zeroMember.canWriteFiles, false);
+    assert.deepEqual(zeroMember.capabilities, [], "显式零授权 [] 传 canWriteFiles: false 严禁扩权");
+
+    const opsMember = applyBody.group.members.find((m) => m.handle === "ops");
+    assert.ok(opsMember);
+    assert.equal(opsMember.isLead, false);
+    assert.equal(opsMember.canWriteFiles, false);
+    assert.deepEqual(
+      opsMember.capabilities,
+      opsDeliveryCaps,
+      "ops_delivery 细粒度只读能力集传 canWriteFiles: false 严禁丢权",
+    );
+  } finally {
+    await h.cleanup();
   }
 });

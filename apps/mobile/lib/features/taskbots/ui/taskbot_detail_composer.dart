@@ -94,6 +94,8 @@ Widget taskBotDetailComposer({
         canInterrupt: canInterrupt,
         interrupting: actions.interrupting,
         onDockHeightChanged: heightChanged,
+        activeQuote: outbound.activeQuote,
+        onClearActiveQuote: outbound.clearActiveQuote,
         liveCapsule: usePlanFloatingBar
             ? LiveTaskBotPlanBar(
                 plan: activePlan,
@@ -112,7 +114,7 @@ Widget taskBotDetailComposer({
         onPickAttachmentsWithContext: (anchor) async {
           final action = await showAttachmentMenu(
             anchor,
-            remaining: 5 - outbound.pendingAttachments.length,
+            remaining: kMaxSessionAttachments - outbound.pendingAttachments.length,
           );
           if (anchor.mounted && action != null) {
             await outbound.pickAttachments(action);

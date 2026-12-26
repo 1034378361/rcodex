@@ -389,7 +389,7 @@ export class UserPluginRouteService {
         const checkResult = await this.manager.checkPluginUpdate(id);
         return { statusCode: 200, body: { ok: true, ...checkResult } };
       }
-      const { plugin, changed } = await this.manager.updateGitPluginWithResult(id);
+      const { plugin, changed } = await this.manager.updatePluginWithResult(id);
       return { statusCode: 200, body: { ok: true, plugin, changed } };
     }
 

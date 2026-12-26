@@ -125,9 +125,9 @@ test("OPT-02: 高频对话台按 LRU<=2 保活，其余管理页切走即卸载�
   assert.equal(shouldKeepViewMounted("sessions", "taskbots", lru), false)
   assert.equal(shouldKeepViewMounted("botgroups", "taskbots", lru), true)
 
-  const appSrc = readSrc("App.tsx")
-  assert.equal(/loadBotGroupsViewModule|botGroupsPrefetchedRef/.test(appSrc), false)
-  assert.match(appSrc, /shouldKeepViewMounted\(/)
+  const devShellSrc = readSrc("shells/dev-shell.tsx")
+  assert.equal(/loadBotGroupsViewModule|botGroupsPrefetchedRef/.test(devShellSrc), false)
+  assert.match(devShellSrc, /shouldKeepViewMounted\(/)
 
   const skillQueueSrc = readSrc("lib/skill-install-queue.ts")
   assert.match(skillQueueSrc, /trackPackInstallJob/)

@@ -572,3 +572,62 @@ test("默认官方槽位遇到 codex_provider_port_in_use 自动回退空闲回�
   await router.stop({ forceKillOnTimeout: true });
   assert.deepEqual(stopOptions, [{ forceKillOnTimeout: true }]);
 });
+
+test("非固定端口槽位并发遇到 codex_provider_port_in_use 自动避开预留端口并重试成功", async () => {
+  const allocated = [19901, 19901, 19902, 19903];
+  let cursor = 0;
+  const triedPorts: Array<{ id: string; port: number }> = [];
+  const gatewayConfig = {
+    codexAppServerPort: 8899,
+    codexCommand: "codex",
+    codexCommandArgs: [],
+    codexRuntimeAvailable: true,
+  } as unknown as GatewayConfig;
+  const compatibleA = {
+    ...compatible,
+    id: "compat-a",
+  };
+
+  const router = new CodexProviderRuntimeClient(gatewayConfig, {
+    getProviders: () => [official, compatibleA],
+    getProvider: (id) => (id === official.id ? official : compatibleA),
+    getSessions: () => [],
+    runtimeConfig: {
+      homePath: (id: string) => `/private/${id}`,
+      prepare: async (provider: CodexRuntimeProvider) => ({
+        homePath: `/private/${provider.id}`,
+        configPath: `/private/${provider.id}/config.toml`,
+        commandOverrides: [],
+        environment: { CODEX_HOME: `/private/${provider.id}` },
+      }),
+    },
+    allocatePort: async () => allocated[cursor++] ?? 19910 + cursor,
+    createClient: (cfg, _env, provider) => {
+      triedPorts.push({ id: provider.id, port: cfg.codexAppServerPort });
+      const failConflict = provider.id === "compat-a" && cfg.codexAppServerPort === 19901;
+      return {
+        async start() {
+          if (failConflict) throw new Error("codex_provider_port_in_use");
+        },
+        async stop() {},
+        async request() {
+          return { ok: true, port: cfg.codexAppServerPort };
+        },
+        onConnectionReady() { return () => {}; },
+        onNotification() { return () => {}; },
+        onServerRequest() { return () => {}; },
+        getRequestDiagnostics() { return { connected: true, pendingCount: 0, requests: [] }; },
+      } as unknown as CodexAppServerClient;
+    },
+  });
+
+  const compatRes = await router.request<{ ok: boolean; port: number }>("model/list", {
+    providerConfigId: compatibleA.id,
+  });
+  assert.equal(compatRes.port, 19902);
+  assert.deepEqual(triedPorts, [
+    { id: "compat-a", port: 19901 },
+    { id: "compat-a", port: 19902 },
+  ]);
+  await router.stop();
+});

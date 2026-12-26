@@ -30,6 +30,8 @@ import '../models/extension_center.dart';
 import '../models/gateway_event.dart';
 import '../models/gateway_update_status.dart';
 import '../models/gateway_protocol_capabilities.dart';
+import '../models/session_followup_queue.dart';
+import '../models/message_quote_ref.dart';
 import '../models/memory_center.dart';
 import '../models/input_request.dart';
 import '../models/importable_thread.dart';

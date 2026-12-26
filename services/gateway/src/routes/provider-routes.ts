@@ -252,6 +252,27 @@ export async function handleProviderRoutes(
     return true;
   }
 
+  if (method === "POST" && pathname === "/providers/test") {
+    try {
+      const body = await readJsonBody(req);
+      if (!isRecord(body)) {
+        writeJson(res, 400, {
+          error: "invalid_request",
+          message: "请求体不是合法配置。",
+        });
+        return true;
+      }
+      writeJson(res, 200, await unifiedProviderService.testDraft(body));
+    } catch (error) {
+      writeJson(res, 400, {
+        error: "invalid_provider_config",
+        message:
+          error instanceof Error ? error.message : "Provider 配置无效",
+      });
+    }
+    return true;
+  }
+
   const providerActionMatch = pathname.match(
     /^\/providers\/([^/]+)\/(test|refresh-models)$/,
   );
@@ -532,21 +553,30 @@ export async function handleProviderRoutes(
     }
   }
 
-  if (await handleRuntimeManagerRoute(req, res, method, pathname, requestUrl.searchParams, {
-    codexInstaller: deps.codexRuntimeInstaller,
-    claudeInstaller: deps.claudeRuntimeInstaller,
-    piInstaller: deps.piAgentSdkInstaller,
-    piRuntimeDir: deps.config.piAgentRuntimeDir,
-    antigravityInstaller: deps.antigravityRuntimeInstaller,
-    devecoCodeInstaller: deps.devecoCodeRuntimeInstaller,
-    resolveCodexCommand: () => resolveCurrentCodexRuntime(deps.codexRuntimeInstaller.runtimeDir),
-    refreshCodexConfig: deps.refreshCodexRuntimeConfig,
-    onClaudeRuntimeReady: deps.rediscoverClaudeModels,
-    stopCodexRuntimes: action => action === "update" ? retireIdleCodexRuntimes(appServerClient) : appServerClient.stop(),
-    readJsonBody,
-    writeJson,
-  })) {
-    return true;
+  if (pathname === "/runtimes" || pathname.startsWith("/runtimes/")) {
+    if (!authorizedAsUser) {
+      writeJson(res, 401, { error: "unauthorized", message: "缺少有效认证信息" });
+      return true;
+    }
+    if (await handleRuntimeManagerRoute(req, res, method, pathname, requestUrl.searchParams, {
+      codexInstaller: deps.codexRuntimeInstaller,
+      claudeInstaller: deps.claudeRuntimeInstaller,
+      piInstaller: deps.piAgentSdkInstaller,
+      piRuntimeDir: deps.config.piAgentRuntimeDir,
+      antigravityInstaller: deps.antigravityRuntimeInstaller,
+      devecoCodeInstaller: deps.devecoCodeRuntimeInstaller,
+      resolveCodexCommand: () => resolveCurrentCodexRuntime(deps.codexRuntimeInstaller.runtimeDir),
+      refreshCodexConfig: deps.refreshCodexRuntimeConfig,
+      onClaudeRuntimeReady: deps.rediscoverClaudeModels,
+      cliAutoProvisionService: deps.cliAutoProvisionService,
+      unifiedProviderService: deps.unifiedProviderService,
+      onProvidersChanged: () => deps.consoleDashboard.clearConsoleUsageCaches(),
+      stopCodexRuntimes: action => action === "update" ? retireIdleCodexRuntimes(appServerClient) : appServerClient.stop(),
+      readJsonBody,
+      writeJson,
+    })) {
+      return true;
+    }
   }
 
   const importPreview = pathname === "/providers/codex-import/preview";

@@ -1,13 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type { ClaudeCodePermissionMode } from "./claude-code-config.js";
+import { createProxyFetch } from "./network-proxy-dispatcher.js";
 import type { GatewayPersistence } from "./persistence.js";
 import { normalizePiModelSettings } from "./pi-agent-model-config.js";
+import { assertSafeVoiceEndpoint } from "./office/voice-provider.js";
 import {
   buildProviderConfigSummary,
   assertProviderConfigInput,
   buildProviderModelsUrl,
   cloneStoredProviderConfig,
+  defaultVoiceServiceBaseUrl,
   isValidProviderType,
+  isValidVoiceServiceProtocol,
   isProviderRuntimeEnabled,
   MAX_PROVIDER_CONFIGS,
   VOUCHER_CLAUDE_PROVIDER_ID,
@@ -19,6 +23,8 @@ import {
   normalizeModels,
   normalizeOptionalBaseUrl,
   normalizeProviderName,
+  normalizeVoiceServiceConfig,
+  normalizeVoiceServiceSecrets,
   parseOpenAiCompatibleModelsPayload,
   type AntigravityProviderConfig,
   type ClaudeCodeProviderConfig,
@@ -32,6 +38,7 @@ import {
   type ProviderConfigTestResult,
   type ProviderType,
   type StoredProviderConfig,
+  type VoiceServiceProviderConfig,
   type VoucherProviderMetadata,
 } from "./provider-config.js";
 import type { SessionProvider } from "./session.js";
@@ -85,6 +92,11 @@ export type ProviderModelRefresher<T extends ProviderType = ProviderType> = (
   config: Extract<StoredProviderConfig, { type: T }>,
 ) => Promise<string[]>;
 
+export interface ProviderLifecycleListener {
+  onDeleted?: (provider: StoredProviderConfig) => void;
+  onDisabled?: (provider: StoredProviderConfig) => void;
+}
+
 export class UnifiedProviderConfigService {
   private providers: StoredProviderConfig[];
   private readonly providerById = new Map<string, StoredProviderConfig>();
@@ -94,6 +106,7 @@ export class UnifiedProviderConfigService {
   >();
   private readonly runtimeTesters = new Map<ProviderType, ProviderRuntimeTester>();
   private readonly modelRefreshers = new Map<ProviderType, ProviderModelRefresher>();
+  private readonly lifecycleListeners = new Set<ProviderLifecycleListener>();
   private readonly providerRevisions = new Map<string, number>();
   private nextRevision = 1;
 
@@ -131,6 +144,13 @@ export class UnifiedProviderConfigService {
       if (this.modelRefreshers.get(type) === registeredRefresher) {
         this.modelRefreshers.delete(type);
       }
+    };
+  }
+
+  registerLifecycleListener(listener: ProviderLifecycleListener): () => void {
+    this.lifecycleListeners.add(listener);
+    return () => {
+      this.lifecycleListeners.delete(listener);
     };
   }
 
@@ -205,6 +225,9 @@ export class UnifiedProviderConfigService {
       case "deveco-code":
         stored = this.buildDevecoCodeProvider(id, input, maxOrder + 1);
         break;
+      case "voice-service":
+        stored = this.buildVoiceServiceProvider(id, input, maxOrder + 1);
+        break;
     }
 
     if (imported && stored.type === "openai-compatible") {
@@ -254,6 +277,11 @@ export class UnifiedProviderConfigService {
     this.replaceProvider(id, updated);
     this.persist();
     this.markProviderChanged(id);
+    if (existing.enabled && !updated.enabled) {
+      for (const listener of this.lifecycleListeners) {
+        listener.onDisabled?.(cloneStoredProviderConfig(updated));
+      }
+    }
     return buildProviderConfigSummary(updated);
   }
 
@@ -347,10 +375,14 @@ export class UnifiedProviderConfigService {
     if (index < 0) {
       throw new Error("provider_not_found");
     }
+    const removed = this.providers[index]!;
     if (id === VOUCHER_PROVIDER_ID) {
       const claude = this.disableVoucherClaudeProvider();
       if (claude) {
         this.commitVoucherProviders([claude], id);
+        for (const listener of this.lifecycleListeners) {
+          listener.onDeleted?.(cloneStoredProviderConfig(removed));
+        }
         return;
       }
     }
@@ -358,6 +390,9 @@ export class UnifiedProviderConfigService {
     this.providerById.delete(id);
     this.persist();
     this.providerRevisions.delete(id);
+    for (const listener of this.lifecycleListeners) {
+      listener.onDeleted?.(cloneStoredProviderConfig(removed));
+    }
   }
 
   // -----------------------------------------------------------------------
@@ -400,7 +435,7 @@ export class UnifiedProviderConfigService {
       return { ok: false, message: "no_base_url" };
     }
 
-    const fetchModels = this.options.fetch ?? fetch;
+    const fetchModels = this.options.fetch ?? createProxyFetch();
     const headers: Record<string, string> = { Accept: "application/json" };
     if (apiKey) {
       headers.Authorization = `Bearer ${apiKey}`;
@@ -670,7 +705,122 @@ export class UnifiedProviderConfigService {
         );
       case "deveco-code":
         return this.buildDevecoCodeProvider(existing.id, input, existing.order, existing);
+      case "voice-service":
+        return this.updateVoiceServiceProvider(existing, input);
     }
+  }
+
+  /** 未保存草稿连通性测试（当前供 voice-service 新增向导在保存前直接探针验证）。 */
+  async testDraft(input: ProviderConfigInput): Promise<ProviderConfigTestResult> {
+    assertProviderConfigInput(input);
+    const type = this.resolveType(input.type);
+    const runtimeTester = this.runtimeTesters.get(type);
+    if (!runtimeTester) {
+      return { ok: false, message: "provider_draft_test_unsupported" };
+    }
+    if (type === "voice-service") {
+      try {
+        const draft = this.buildVoiceServiceProvider("draft", input, 0);
+        return await runtimeTester(draft);
+      } catch (error) {
+        return {
+          ok: false,
+          message: error instanceof Error ? error.message : "provider_runtime_test_failed",
+        };
+      }
+    }
+    return { ok: false, message: "provider_draft_test_unsupported" };
+  }
+
+  private buildVoiceServiceProvider(
+    id: string,
+    input: ProviderConfigInput,
+    order: number,
+  ): VoiceServiceProviderConfig {
+    if (!isValidVoiceServiceProtocol(input.voiceProtocol)) {
+      throw new Error("invalid_voice_protocol");
+    }
+    const voiceProtocol = input.voiceProtocol;
+    const rawBaseUrl = typeof input.baseUrl === "string" && input.baseUrl.trim().length > 0
+      ? normalizeBaseUrl(input.baseUrl)
+      : defaultVoiceServiceBaseUrl(voiceProtocol);
+    assertSafeVoiceEndpoint(rawBaseUrl);
+    const apiKey = normalizeApiKey(input.apiKey);
+    const voiceSecrets = normalizeVoiceServiceSecrets(input.voiceSecrets);
+    const voiceConfig = normalizeVoiceServiceConfig(input.voiceConfig);
+    return {
+      id,
+      type: "voice-service",
+      voiceProtocol,
+      displayName: normalizeDisplayName(input.displayName, "语音服务"),
+      enabled: typeof input.enabled === "boolean" ? input.enabled : true,
+      baseUrl: rawBaseUrl,
+      ...(apiKey ? { apiKey } : {}),
+      ...(voiceSecrets ? { voiceSecrets } : {}),
+      voiceConfig,
+      models: [],
+      defaultModel: "",
+      modelsSource: "manual",
+      updatedAt: new Date().toISOString(),
+      order,
+    };
+  }
+
+  private updateVoiceServiceProvider(
+    existing: VoiceServiceProviderConfig,
+    input: ProviderConfigInput,
+  ): VoiceServiceProviderConfig {
+    const voiceProtocol = input.voiceProtocol !== undefined
+      ? (isValidVoiceServiceProtocol(input.voiceProtocol)
+          ? input.voiceProtocol
+          : (() => { throw new Error("invalid_voice_protocol"); })())
+      : existing.voiceProtocol;
+    let baseUrl: string;
+    if (input.baseUrl === undefined) {
+      baseUrl = existing.baseUrl;
+    } else if (typeof input.baseUrl === "string" && input.baseUrl.trim().length === 0) {
+      baseUrl = defaultVoiceServiceBaseUrl(voiceProtocol);
+    } else {
+      baseUrl = normalizeBaseUrl(input.baseUrl);
+    }
+    assertSafeVoiceEndpoint(baseUrl);
+
+    let apiKey = existing.apiKey;
+    if (input.clearApiKey === true) {
+      apiKey = undefined;
+    } else if (typeof input.apiKey === "string" && input.apiKey.trim().length > 0) {
+      apiKey = normalizeApiKey(input.apiKey);
+    }
+
+    let voiceSecrets = existing.voiceSecrets ? { ...existing.voiceSecrets } : undefined;
+    if (input.clearVoiceSecrets === true) {
+      voiceSecrets = undefined;
+    } else if (input.voiceSecrets !== undefined) {
+      const merged = normalizeVoiceServiceSecrets(input.voiceSecrets);
+      voiceSecrets = merged ? { ...(voiceSecrets ?? {}), ...merged } : voiceSecrets;
+    }
+
+    const voiceConfig = input.voiceConfig !== undefined
+      ? normalizeVoiceServiceConfig(input.voiceConfig)
+      : { ...existing.voiceConfig };
+
+    return {
+      ...existing,
+      type: "voice-service",
+      voiceProtocol,
+      displayName: input.displayName !== undefined
+        ? normalizeDisplayName(input.displayName, existing.displayName)
+        : existing.displayName,
+      enabled: typeof input.enabled === "boolean" ? input.enabled : existing.enabled,
+      baseUrl,
+      apiKey,
+      voiceSecrets,
+      voiceConfig,
+      models: [],
+      defaultModel: "",
+      modelsSource: "manual",
+      updatedAt: new Date().toISOString(),
+    };
   }
 
   private buildAntigravityProvider(
@@ -1154,7 +1304,7 @@ export class UnifiedProviderConfigService {
       return buildProviderConfigSummary(stored);
     }
     const apiKey = stored.apiKey?.trim();
-    const fetchModels = this.options.fetch ?? fetch;
+    const fetchModels = this.options.fetch ?? createProxyFetch();
     const headers: Record<string, string> = { Accept: "application/json" };
     if (apiKey) {
       headers.Authorization = `Bearer ${apiKey}`;

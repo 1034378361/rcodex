@@ -4,9 +4,9 @@
  */
 
 export const AI_DRAFT_PROMPT_MAX_CHARS = 2000
-export const AI_DRAFT_REQUEST_TIMEOUT_MS = 60_000
-export const AI_DRAFT_HIGH_REASONING_REQUEST_TIMEOUT_MS = 105_000
-export const BOTGROUP_MAX_MEMBERS = 12
+export const AI_DRAFT_REQUEST_TIMEOUT_MS = 135_000
+export const AI_DRAFT_HIGH_REASONING_REQUEST_TIMEOUT_MS = 195_000
+export const BOTGROUP_MAX_MEMBERS = 32
 export const BOTGROUP_MAX_NEW_BOTS = 6
 
 const HIGH_REASONING_EFFORTS = new Set(["high", "xhigh", "ultra", "max"])
@@ -111,7 +111,9 @@ export interface GenerateBotGroupAiDraftInput extends AiDraftModelPayload {
 export interface BotGroupAiDraftMember {
   mode: "reuse" | "create"
   existingBotId?: string
-  role: string
+  isLead?: boolean
+  canWriteFiles?: boolean
+  capabilities?: string[]
   handle: string
   focus: string
   newBotDraft?: TaskBotAiDraft
@@ -135,20 +137,20 @@ export interface BotGroupAiDraftResponse {
 export interface BotGroupPendingNewBotDraft {
   tempId: string
   included: boolean
-  role: string
+  isLead: boolean
+  canWriteFiles: boolean
   handle: string
   focus: string
-  preservedWritableRole?: "dev" | "ops"
   modelOverride?: AiDraftModelSelection
   bot: TaskBotAiDraft
 }
 
 export interface BotGroupReusedMemberDraft {
   botId: string
-  role: string
+  isLead: boolean
+  canWriteFiles: boolean
   handle?: string
   focus: string
-  preservedWritableRole?: "dev" | "ops"
 }
 
 export interface CreateTaskBotPayloadInput {
@@ -174,13 +176,15 @@ export type CommitBotGroupAiMember =
   | {
       mode: "reuse"
       botId: string
-      role: string
+      isLead: boolean
+      canWriteFiles: boolean
       handle?: string
       focus?: string
     }
   | {
       mode: "create"
-      role: string
+      isLead: boolean
+      canWriteFiles: boolean
       handle?: string
       focus?: string
       bot: CreateTaskBotPayloadInput
@@ -275,7 +279,7 @@ export function formatAiDraftErrorMessage(err: unknown): string {
     rec.status === 408 ||
     rec.status === 504
   ) {
-    return "生成超时，请重试、降低推理强度、精简描述或改用其他模型"
+    return "生成超时，请重试、降低推理强度或改用其他模型"
   }
   return rec.message || "生成失败，请重试或手动填写"
 }
@@ -349,30 +353,35 @@ function normalizeDraftHandle(raw: string, usedHandles: Set<string>, fallbackPre
   return candidate
 }
 
-function normalizeAiMemberRole(rawRole: string, hasWorkspace: boolean, hasLeadAlready: boolean): {
-  role: string
+function normalizeAiMemberAccess(
+  item: BotGroupAiDraftMember,
+  hasWorkspace: boolean,
+  hasLeadAlready: boolean
+): {
+  isLead: boolean
+  canWriteFiles: boolean
   hasLead: boolean
-  preservedWritableRole?: "dev" | "ops"
 } {
-  const lower = rawRole.trim().toLowerCase()
-  if (lower === "lead" && !hasLeadAlready) {
-    return { role: "lead", hasLead: true }
+  // 兼容旧版或 LLM 偶发返回的 legacy role 字段，统一归一到正交字段
+  const legacyRole =
+    typeof (item as unknown as { role?: unknown }).role === "string"
+      ? (item as unknown as { role: string }).role.trim().toLowerCase()
+      : ""
+  const wantsLead = item.isLead === true || (item.isLead === undefined && legacyRole === "lead")
+  if (wantsLead && !hasLeadAlready) {
+    return { isLead: true, canWriteFiles: false, hasLead: true }
   }
-  if (lower === "ops") {
-    return {
-      role: hasWorkspace ? "ops" : "specialist",
-      hasLead: hasLeadAlready,
-      preservedWritableRole: "ops",
-    }
+  const wantsWrite =
+    typeof item.canWriteFiles === "boolean"
+      ? item.canWriteFiles
+      : Array.isArray(item.capabilities)
+        ? item.capabilities.includes("code.write")
+        : legacyRole === "dev" || legacyRole === "developer" || legacyRole === "ops"
+  return {
+    isLead: false,
+    canWriteFiles: hasWorkspace && wantsWrite,
+    hasLead: hasLeadAlready,
   }
-  if (lower === "dev" || lower === "developer") {
-    return {
-      role: hasWorkspace ? "dev" : "specialist",
-      hasLead: hasLeadAlready,
-      preservedWritableRole: "dev",
-    }
-  }
-  return { role: "specialist", hasLead: hasLeadAlready }
 }
 
 /**
@@ -422,23 +431,21 @@ export function hydrateBotGroupAiDraft(
       }
       if (usedReusedBotIds.has(botId)) continue
       usedReusedBotIds.add(botId)
-      const normalized = normalizeAiMemberRole(item.role || "specialist", hasWorkspace, hasLead)
+      const normalized = normalizeAiMemberAccess(item, hasWorkspace, hasLead)
       hasLead = normalized.hasLead
       const handle = normalizeDraftHandle(item.handle || botId, usedHandles, `member-${idx + 1}`)
       reusedMembers.push({
         botId,
-        role: normalized.role,
+        isLead: normalized.isLead,
+        canWriteFiles: normalized.canWriteFiles,
         handle,
         focus: (item.focus || matched.description || "").trim().slice(0, 300),
-        ...(normalized.preservedWritableRole
-          ? { preservedWritableRole: normalized.preservedWritableRole }
-          : {}),
       })
       continue
     }
 
     if (item.mode === "create" && item.newBotDraft?.name?.trim()) {
-      const normalized = normalizeAiMemberRole(item.role || "specialist", hasWorkspace, hasLead)
+      const normalized = normalizeAiMemberAccess(item, hasWorkspace, hasLead)
       hasLead = normalized.hasLead
       const handle = normalizeDraftHandle(
         item.handle || `agent-${idx + 1}`,
@@ -448,12 +455,10 @@ export function hydrateBotGroupAiDraft(
       pendingNewBots.push({
         tempId: `new-bot-${Date.now().toString(36)}-${idx}`,
         included: true,
-        role: normalized.role,
+        isLead: normalized.isLead,
+        canWriteFiles: normalized.canWriteFiles,
         handle,
         focus: (item.focus || item.newBotDraft.description || "").trim().slice(0, 300),
-        ...(normalized.preservedWritableRole
-          ? { preservedWritableRole: normalized.preservedWritableRole }
-          : {}),
         bot: {
           name: item.newBotDraft.name.trim().slice(0, 80),
           description: item.newBotDraft.description?.trim() || "",
@@ -467,12 +472,12 @@ export function hydrateBotGroupAiDraft(
     }
   }
 
-  // 若整个团队没有负责人，默认提升首位复用或新建成员为 lead
+  // 若整个团队没有负责人，默认提升首位复用或新建成员为负责人（默认只读）
   if (!hasLead) {
     if (reusedMembers.length > 0) {
-      reusedMembers[0] = { ...reusedMembers[0], role: "lead" }
+      reusedMembers[0] = { ...reusedMembers[0], isLead: true, canWriteFiles: false }
     } else if (pendingNewBots.length > 0) {
-      pendingNewBots[0] = { ...pendingNewBots[0], role: "lead" }
+      pendingNewBots[0] = { ...pendingNewBots[0], isLead: true, canWriteFiles: false }
     }
   }
 
@@ -501,7 +506,8 @@ export function buildCommitBotGroupAiMembersPayload(params: {
     members.push({
       mode: "reuse",
       botId: m.botId,
-      role: m.role,
+      isLead: m.isLead,
+      canWriteFiles: m.isLead ? false : Boolean(ws && m.canWriteFiles),
       ...(m.handle ? { handle: m.handle } : {}),
       focus: m.focus.trim(),
     })
@@ -516,7 +522,8 @@ export function buildCommitBotGroupAiMembersPayload(params: {
     const modelFields = buildAiDraftModelPayload(effectiveModel)
     members.push({
       mode: "create",
-      role: item.role,
+      isLead: item.isLead,
+      canWriteFiles: item.isLead ? false : Boolean(ws && item.canWriteFiles),
       ...(item.handle ? { handle: item.handle } : {}),
       focus: item.focus.trim(),
       bot: {

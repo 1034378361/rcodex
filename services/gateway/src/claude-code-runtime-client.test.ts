@@ -500,12 +500,58 @@ test("Claude Code runtime 将整轮消耗与当前上下文分开，并按模型
   assert.equal(outputEvents.length, 1);
   assert.equal(outputEvents[0]?.threadId, "claude-provider-session");
   assert.equal(usage?.mode, "delta");
-  assert.equal(usage?.total?.inputTokens, 37184);
+  assert.equal(usage?.total?.inputTokens, 49184);
   assert.equal(usage?.total?.cachedInputTokens, 12000);
   assert.equal(usage?.total?.outputTokens, 92);
-  assert.equal(usage?.total?.totalTokens, 37276);
+  assert.equal(usage?.total?.totalTokens, 49276);
   assert.equal(usage?.last?.totalTokens, 37184);
   assert.equal(usage?.modelContextWindow, 1000000);
+});
+
+test("Claude Code runtime 计入 cache_creation_input_tokens 与 cache_read_input_tokens 防止 inputTokens 小于 cachedInputTokens", async () => {
+  async function* messages() {
+    yield {
+      type: "system",
+      session_id: "claude-cache-session",
+      model: "claude-opus-4-8",
+    };
+    yield {
+      type: "result",
+      usage: {
+        input_tokens: 14,
+        cache_creation_input_tokens: 1000,
+        cache_read_input_tokens: 168568,
+        output_tokens: 2117,
+      },
+    };
+  }
+  const fakeQuery = Object.assign(messages(), {
+    interrupt: async () => {},
+  });
+  const outputEvents: Array<Record<string, unknown>> = [];
+  const client = new ClaudeCodeRuntimeClient(
+    loadGatewayConfig({ GATEWAY_ENABLE_CLAUDE_CODE: "true" }),
+    (() => fakeQuery as never) as never,
+  );
+  client.onEvent((event) => {
+    if (event.type === "output" && event.eventType === "thread/tokenUsage/updated") {
+      outputEvents.push(event.jsonPayload);
+    }
+  });
+  await client.startTurn({
+    sessionId: "gateway-cache-session",
+    workspacePath: "/tmp",
+    prompt: "回归验证",
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const usage = outputEvents[0]?.tokenUsage as {
+    total?: { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; totalTokens?: number };
+  };
+  assert.equal(usage.total?.inputTokens, 169582);
+  assert.equal(usage.total?.cachedInputTokens, 168568);
+  assert.equal(usage.total?.outputTokens, 2117);
+  assert.equal(usage.total?.totalTokens, 171699);
 });
 
 test("Claude Code runtime 同时发射 Provider 中立的 thinking 和工具时间线", async () => {

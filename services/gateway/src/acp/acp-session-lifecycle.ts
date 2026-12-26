@@ -1,10 +1,16 @@
 import { actionMcpServers } from "../botgroup/botgroup-action-tool-policy.js";
+import {
+  applyOfficePlanModePrompt,
+  isOfficePlanTurnActive,
+  OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+} from "../office/office-plan-mode.js";
 import type { AgentContentStore } from "../agent-content-store.js";
 import { parseAntigravityQuotaWait } from "../account-quota-wait-parser.js";
 import type { ApprovalDecision, ApprovalRequest, ApprovalResolveMode } from "../approval.js";
 import { evaluateDelegatedApproval } from "../approval-delegation-policy.js";
 import type { ApprovalStore } from "../approval-store.js";
 import { appendAttachmentPrompt } from "../attachment.js";
+import { prependQuoteContextToPrompt } from "../message-quote.js";
 import type { InputRequestQuestion } from "../input-request.js";
 import { supportsMemoryMcpForProvider, type MemoryToolPolicy } from "../memory-bridge/memory-tool-policy.js";
 import {
@@ -20,6 +26,7 @@ import {
   type SessionAttachment,
   type SessionPermissionMode,
 } from "../session.js";
+import { sanitizeSessionError } from "../session-store.js";
 import type { SessionStore } from "../session-store.js";
 import type {
   AgentRuntimeAdapter,
@@ -197,7 +204,7 @@ export class AcpSessionLifecycle implements AgentRuntimeAdapter {
         attachments,
         model: session.modelOverride,
         reasoningEffort: session.reasoningEffort,
-        permissionMode: session.permissionMode,
+        permissionMode: isOfficePlanTurnActive(session.id) ? "ask" : session.permissionMode,
         ...(mcpServers ? { mcpServers } : {}),
         onBind: async (turn) => {
           checkBinding();
@@ -247,13 +254,18 @@ export class AcpSessionLifecycle implements AgentRuntimeAdapter {
     const isAssistant = sessionTypeOf(session) === "assistant";
     const cwd = await this.resolveSessionCwd(session);
     if (!isAssistant && cwd !== session.workspacePath) throw createAcpError(this.profile, "resume");
-    const prompt = isAssistant
-      ? appendAttachmentPrompt(input.prompt, input.attachments ?? [])
-      : await appendWorkspaceFileReferencePrompt(
-          appendAttachmentPrompt(input.prompt, input.attachments ?? []),
-          cwd,
-          input.workspaceFileRefs ?? [],
-        );
+    const isPlanMode = input.officePlanMode === true || isOfficePlanTurnActive(session.id);
+    const quotedPrompt = prependQuoteContextToPrompt(input.prompt, input.quote);
+    const prompt = applyOfficePlanModePrompt(
+      isAssistant
+        ? appendAttachmentPrompt(quotedPrompt, input.attachments ?? [])
+        : await appendWorkspaceFileReferencePrompt(
+            appendAttachmentPrompt(quotedPrompt, input.attachments ?? []),
+            cwd,
+            input.workspaceFileRefs ?? [],
+          ),
+      isPlanMode,
+    );
     checkBinding();
     this.assertStarting(session.id);
     const memoryToolsEnabled = session.memoryToolsEnabled === true && input.memoryToolsEnabled !== false;
@@ -272,7 +284,9 @@ export class AcpSessionLifecycle implements AgentRuntimeAdapter {
           input.runtimeConfig?.reasoningEffort === null
             ? undefined
             : input.runtimeConfig?.reasoningEffort?.trim() || session.reasoningEffort,
-        permissionMode: input.runtimeConfig?.permissionMode ?? session.permissionMode,
+        permissionMode: isPlanMode
+          ? "ask"
+          : (input.runtimeConfig?.permissionMode ?? session.permissionMode),
         ...(mcpServers ? { mcpServers } : {}),
         onReady: (turn) => {
           checkBinding();
@@ -349,6 +363,7 @@ export class AcpSessionLifecycle implements AgentRuntimeAdapter {
             attachments: input.attachments,
             workspaceFileRefs: input.workspaceFileRefs,
             clientUserMessageId: input.clientUserMessageId,
+            ...(input.quote ? { quote: input.quote } : {}),
           });
           this.turnEvent(running.id, turn.turnId, "turn/started", "inProgress");
           this.events.status(running);
@@ -508,7 +523,9 @@ export class AcpSessionLifecycle implements AgentRuntimeAdapter {
       ...(input.runtimeConfig?.reasoningEffort !== undefined
         ? { reasoningEffort: input.runtimeConfig.reasoningEffort || undefined }
         : {}),
-      ...(input.runtimeConfig?.permissionMode ? { permissionMode: input.runtimeConfig.permissionMode } : {}),
+      ...(input.runtimeConfig?.permissionMode && !isOfficePlanTurnActive(input.sessionId)
+        ? { permissionMode: input.runtimeConfig.permissionMode }
+        : {}),
       ...this.turnFields(turn),
     });
     if (isNew) this.events.started(running);
@@ -540,6 +557,28 @@ export class AcpSessionLifecycle implements AgentRuntimeAdapter {
         this.emitOutput(session.id, event.turnId, event.output);
         break;
       case "approval": {
+        if (isOfficePlanTurnActive(session.id)) {
+          this.runtime.resolvePermission(
+            session.id,
+            event.turnId,
+            event.requestId,
+            "rejected",
+            false,
+          );
+          this.events.output({
+            sessionId: session.id,
+            stream: "event",
+            eventType: "office/plan-mode-blocked",
+            chunk: OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+            jsonPayload: {
+              officePlanMode: true,
+              blocked: true,
+              reason: OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+            },
+          });
+          this.resumeAfterApproval(session.id);
+          break;
+        }
         const requestMethod = buildAcpApprovalRequestMethod(
           this.profile.approvalMethodPrefix,
           event.toolKind,
@@ -850,6 +889,12 @@ export class AcpSessionLifecycle implements AgentRuntimeAdapter {
       ...session,
       status,
       interruptionReason,
+      ...(status === "failed"
+        ? sanitizeSessionError(
+            error ?? interruptionReason ?? `${this.profile.provider} 会话执行失败`,
+            interruptionReason || `${this.profile.provider}_turn_failed`,
+          )
+        : { errorCode: undefined, errorSummary: undefined }),
       activeTurnId: undefined,
       canResume,
       resumeStatus: canResume ? "resumable" : "history-only",

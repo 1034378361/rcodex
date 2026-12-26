@@ -1,12 +1,19 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:rcodex_protocol/models/botgroup_todo.dart';
 import '../../../l10n/app_text.dart';
+import '../../../theme/app_modal_style.dart';
+import '../../../theme/app_motion.dart';
 import '../../../theme/app_theme_tokens.dart';
+import '../../../utils/app_haptics.dart';
+import '../../../widgets/app_brand_mark.dart';
 import '../../../widgets/app_dialog.dart';
 import '../../../widgets/app_modal_bottom_sheet.dart';
+import '../../../widgets/motion/neon_shimmer_text.dart';
 import '../state/botgroup_todos.dart';
 
 part 'botgroup_todo_widgets.dart';
+part 'botgroup_todo_list.dart';
 
 Future<void> showGroupTodos(
   BuildContext context,
@@ -20,6 +27,8 @@ Future<void> showGroupTodos(
     final seq = await showAppModalBottomSheet<int>(
       context: context,
       isScrollControlled: true,
+      maxHeightRatio: AppModalStyle.formManagerSheetMaxHeightRatio,
+      showDragHandle: true,
       builder: (ctx) => TodoSheet(store),
     );
     if (!context.mounted || store.closed || seq == null) return;
@@ -47,31 +56,66 @@ class _TodoSheetState extends State<TodoSheet> {
   final focus = FocusNode();
   String filter = '', category = '', full = '';
   bool config = false;
+  bool editorFocused = false;
+  bool _confirmingClose = false;
   int version = 0;
+
   String t(String key) => context.tr(labels[key] ?? key);
+
+  void _updateState(VoidCallback fn) {
+    if (mounted) setState(fn);
+  }
+
+  void _handleFocusChanged() {
+    if (editorFocused != focus.hasFocus) {
+      _updateState(() => editorFocused = focus.hasFocus);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    s.load();
+    focus.addListener(_handleFocusChanged);
+    unawaited(s.load());
   }
 
   @override
   void dispose() {
+    focus.removeListener(_handleFocusChanged);
     scroll.dispose();
     focus.dispose();
     super.dispose();
   }
 
+  bool get _hasUnsavedDraft => d.editing != null || d.hasUnsavedInput;
+
+  Future<void> _requestClose() async {
+    if (!_hasUnsavedDraft) {
+      if (mounted) Navigator.pop(context);
+      return;
+    }
+    if (_confirmingClose) return;
+    _confirmingClose = true;
+    try {
+      final ok = await confirm('放弃未保存草稿？');
+      if (ok && mounted) Navigator.pop(context);
+    } finally {
+      _confirmingClose = false;
+    }
+  }
+
   Future<bool> confirm(String title) => mounted
       ? showAppConfirmDialog(context, title: t(title))
       : Future.value(false);
+
   void reset() {
     s.draft = TodoDraft();
-    if (mounted) setState(() => version++);
+    _updateState(() => version++);
   }
 
   Future<void> save() async {
-    if (s.busy || s.data == null || d.title.trim().isEmpty) return;
+    if (s.savingDraft || s.data == null || d.title.trim().isEmpty) return;
+    AppHaptics.confirm();
     await s.run(() async {
       final body = {
         'title': d.title.trim(),
@@ -88,301 +132,55 @@ class _TodoSheetState extends State<TodoSheet> {
         await s.api.editTodo(s.config, s.group, d.editing!, body);
       }
       reset();
+    }, draft: true);
+  }
+
+  Future<void> _startEditing(GroupTodo x) async {
+    if (d.editing == null && d.hasUnsavedInput) {
+      final ok = await confirm('覆盖当前未保存草稿？');
+      if (!ok || !mounted) return;
+    }
+    _updateState(() {
+      d.editing = x.id;
+      d.title = x.title;
+      d.description = x.description;
+      d.details = x.description.isNotEmpty;
+      d.priority = x.priority;
+      d.category = x.category;
+      version++;
+    });
+    focus.requestFocus();
+  }
+
+  void _cycleCategory() {
+    AppHaptics.tick();
+    _updateState(() {
+      category = switch (category) {
+        '' => 'idea',
+        'idea' => 'bug',
+        _ => '',
+      };
     });
   }
 
-  Widget editor() => panel(
-    Column(
-      key: ValueKey(version),
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: TextFormField(
-                focusNode: focus,
-                readOnly: s.busy,
-                initialValue: d.title,
-                maxLength: 120,
-                decoration: InputDecoration(
-                  hintText: t('记录灵感或 Bug'),
-                  counterText: '',
-                ),
-                onChanged: (v) => setState(() => d.title = v),
-                onFieldSubmitted: (_) => save(),
-              ),
-            ),
-            IconButton(
-              tooltip: t('保存'),
-              onPressed: d.title.trim().isEmpty || s.data == null ? null : save,
-              icon: Icon(
-                d.editing == null ? Icons.add_circle : Icons.check_circle,
-              ),
-            ),
-          ],
-        ),
-        Wrap(
-          spacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            pick(
-              d.category,
-              ['idea', 'bug'],
-              (v) => setState(() => d.category = v),
-              '分类',
-            ),
-            pick(
-              d.priority,
-              ['P0', 'P1', 'P2'],
-              (v) => setState(() => d.priority = v),
-              '优先级',
-            ),
-            if (d.editing == null)
-              TextButton(
-                onPressed: () => setState(() => d.ready = !d.ready),
-                child: Text(t(d.ready ? 'ready' : 'note')),
-              )
-            else
-              TextButton(onPressed: reset, child: Text(t('取消'))),
-            IconButton(
-              tooltip: t('说明'),
-              onPressed: () => setState(() => d.details = !d.details),
-              icon: Icon(d.details ? Icons.expand_less : Icons.notes),
-            ),
-          ],
-        ),
-        if (d.details)
-          TextFormField(
-            initialValue: d.description,
-            readOnly: s.busy,
-            maxLines: 4,
-            minLines: 2,
-            maxLength: 1000,
-            decoration: InputDecoration(hintText: t('补充说明')),
-            onChanged: (v) => d.description = v,
-          ),
-      ],
-    ),
-  );
-  Widget schedule(TodoSnapshot data) {
-    final c = data.config, state = s.change!.schedule;
-    final enabled = c['enabled'] == true;
-    void patch(String field, Object value) =>
-        s.run(() => s.api.configureTodos(s.config, s.group, {field: value}));
-    return panel(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextButton.icon(
-            onPressed: () => setState(() => config = !config),
-            icon: Icon(config ? Icons.expand_less : Icons.settings_outlined),
-            label: Text(
-              "${t('自动推进')} · ${enabled ? "${data.used}/${c['dailyLimit']} · ${t(state['state'])}" : t('disabled')}${enabled && state['state'] == 'counting_down' ? " ${state['remainingMinutes']} min" : ''}",
-              style: const TextStyle(
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-          if (!data.lead)
-            TextButton(
-              onPressed: () => Navigator.pop(context, 0),
-              child: Text(t('去群设置指定 Lead')),
-            ),
-          if (config) ...[
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(t('Lead 空闲自动推进')),
-              value: enabled,
-              onChanged: data.lead || enabled
-                  ? (v) => patch('enabled', v)
-                  : null,
-            ),
-            for (final field in ['idleThresholdMinutes', 'dailyLimit'])
-              Wrap(
-                spacing: 12,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(t(field == 'dailyLimit' ? '每日上限' : '空闲分钟')),
-                  pick(
-                    c[field].toString(),
-                    field == 'dailyLimit'
-                        ? List.generate(10, (i) => (i + 1).toString())
-                        : ['5', '10', '30'],
-                    (v) => patch(field, int.parse(v)),
-                    field == 'dailyLimit' ? '每日上限' : '空闲分钟',
-                  ),
-                ],
-              ),
-            pick(
-              c['mode'],
-              ['plan_only', 'standard_flow'],
-              (v) => patch('mode', v),
-              '推进方式',
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget row(GroupTodo x, bool next) {
-    final tokens = context.appThemeTokens;
-    final done = x.status == 'done',
-        running = x.status == 'in_progress',
-        paused = x.status == 'interrupted',
-        ready = x.status == 'ready';
-    void move(String status) => s.run(
-      () => s.api.editTodo(s.config, s.group, x.id, {'status': status}),
-    );
-    void send() => s.dispatch(x.id, () => confirm('群忙，确认排队交办给 Lead？'));
-    void jump() => Navigator.pop(context, x.seq);
-    void edit() {
-      setState(() {
-        d.editing = x.id;
-        d.title = x.title;
-        d.description = x.description;
-        d.details = true;
-        d.priority = x.priority;
-        d.category = x.category;
-        version++;
-      });
-      scroll.jumpTo(0);
-      focus.requestFocus();
-    }
-
-    final actions = <String, VoidCallback>{
-      if (!done && !running && s.data!.lead) '交给 Lead': send,
-      if (ready) '仅记录': () => move('note'),
-      if (!done &&
-          !running &&
-          d.title.isEmpty &&
-          d.description.isEmpty &&
-          d.editing == null)
-        '编辑': edit,
-      if (!running && d.editing != x.id)
-        '删除': () async {
-          if (await confirm('删除此待办？')) {
-            await s.run(() => s.api.deleteTodo(s.config, s.group, x.id));
-          }
-        },
-      if (paused && x.seq != null) '查看群聊': jump,
-    };
-    return panel(
-      stripe: paused
-          ? tokens.warning
-          : running || ready
-          ? tokens.primary
-          : null,
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(
-                x.category == 'bug'
-                    ? Icons.bug_report_outlined
-                    : Icons.lightbulb_outline,
-                size: 16,
-                color: x.category == 'bug' ? tokens.danger : tokens.textMuted,
-                semanticLabel: t(x.category),
-              ),
-              Expanded(
-                child: Text(
-                  " ${x.priority} · ${t(x.queued ? '排队中' : x.status)}${next ? " · ${t('下个自动推进')}" : ''}",
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
-              ),
-              if (actions.isNotEmpty)
-                IconButton(
-                  icon: const Icon(Icons.more_vert),
-                  tooltip: t('更多操作'),
-                  onPressed: () async {
-                    final action = await showAppModalBottomSheet<String>(
-                      context: context,
-                      builder: (ctx) => SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (final key in actions.keys)
-                              ListTile(
-                                title: Text(t(key)),
-                                onTap: () => Navigator.pop(ctx, key),
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                    if (mounted && !s.busy && action != null) {
-                      actions[action]?.call();
-                    }
-                  },
-                ),
-            ],
-          ),
-          Row(
-            children: [
-              Checkbox(
-                value: done,
-                semanticLabel: t(done ? '取消完成' : '标记完成'),
-                onChanged: (_) => move(done ? 'note' : 'done'),
-              ),
-              Expanded(
-                child: Text(
-                  x.title,
-                  style: TextStyle(
-                    decoration: done ? TextDecoration.lineThrough : null,
-                    color: done ? tokens.textMuted : null,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (x.description.isNotEmpty)
-            InkWell(
-              onTap: () => setState(() => full = full == x.id ? '' : x.id),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
-                child: Text(
-                  x.description,
-                  maxLines: full == x.id ? null : 2,
-                  overflow: full == x.id ? null : TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-          if (x.summary.isNotEmpty) Text(x.summary),
-          Align(
-            alignment: Alignment.centerRight,
-            child: running || done
-                ? x.seq == null
-                      ? const SizedBox.shrink()
-                      : TextButton(onPressed: jump, child: Text(t('查看群聊')))
-                : FilledButton.tonal(
-                    onPressed: ready
-                        ? s.data!.lead
-                              ? send
-                              : null
-                        : () => move('ready'),
-                    child: Text(
-                      t(
-                        ready
-                            ? '交给 Lead'
-                            : paused
-                            ? '重置待推进'
-                            : '设为待推进',
-                      ),
-                    ),
-                  ),
-          ),
-        ],
-      ),
-    );
+  void _cycleDraftPriority() {
+    AppHaptics.tick();
+    _updateState(() {
+      d.priority = switch (d.priority) {
+        'P0' => 'P1',
+        'P1' => 'P2',
+        _ => 'P0',
+      };
+    });
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: s,
     builder: (ctx, _) {
+      final tokens = ctx.appThemeTokens;
       final data = s.data;
-      final all = data?.items ?? <GroupTodo>[];
+      final all = data?.items ?? const <GroupTodo>[];
       final next = all.where((x) => x.status == 'ready').firstOrNull;
       final rows = all
           .where(
@@ -390,103 +188,125 @@ class _TodoSheetState extends State<TodoSheet> {
                 (filter.isEmpty || x.status == filter) &&
                 (category.isEmpty || x.category == category),
           )
-          .toList();
-      return SizedBox(
-        height: MediaQuery.sizeOf(ctx).height * .82,
-        child: Column(
-          children: [
-            Row(
-              children: [
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Text(
-                    t('待办池'),
-                    style: Theme.of(ctx).textTheme.titleMedium,
+          .toList(growable: false);
+      final autoEnabled = data?.config['enabled'] == true;
+
+      return PopScope<Object?>(
+        canPop: !_hasUnsavedDraft,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          unawaited(_requestClose());
+        },
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+            // 1. 精炼单行顶栏（朱砂橘跃迁点自动推进胶囊 + 34×34 柔底关闭钮）
+            _buildHeader(ctx, data, all.length),
+
+            // 自动推进就地展开配置区
+            if (data != null)
+              SpringAccordion(
+                expanded: config,
+                child: _buildSchedulePanel(ctx, data),
+              ),
+
+            // 原位错误条（不锁全页、不丢录入草稿）
+            if (s.error != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.dangerSoft,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 16,
+                        color: tokens.danger,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          t(s.error!),
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.danger,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 40),
+                          foregroundColor: tokens.danger,
+                        ),
+                        onPressed: () => unawaited(s.load()),
+                        child: Text(t('重试')),
+                      ),
+                    ],
                   ),
                 ),
-                IconButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  tooltip: t('关闭'),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-            if (s.busy || data == null && s.error == null)
-              const LinearProgressIndicator(),
-            if (s.error != null)
-              TextButton(
-                onPressed: () => s.load(),
-                child: Text("${t(s.error!)} · ${t('刷新')}"),
               ),
-            Expanded(
-              child: AbsorbPointer(
-                absorbing: s.busy,
-                child: ListView.builder(
-                  controller: scroll,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  itemCount: 1 + rows.length,
-                  itemBuilder: (ctx, i) {
-                    if (i != 0) {
-                      return row(
-                        rows[i - 1],
-                        data!.config['enabled'] == true && rows[i - 1] == next,
-                      );
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        editor(),
-                        if (data != null) schedule(data),
-                        Wrap(
-                          spacing: 12,
-                          crossAxisAlignment: WrapCrossAlignment.center,
+
+            // 2. 暖纸浮雕录入舱
+            _buildEditor(ctx),
+
+            // 3. 极简呼吸感筛选条（底部通栏细线分隔）
+            if (data != null) _buildFilterBar(ctx, all),
+
+            // 4. 编辑感无砖待办列表（自适应收紧 + 超限平滑内滚）
+            Flexible(
+              fit: FlexFit.loose,
+              child: data == null && s.error == null
+                  ? _buildSkeletonList(ctx)
+                  : rows.isEmpty
+                  ? _buildEmptyState(ctx, hasAny: all.isNotEmpty)
+                  : ListView.builder(
+                      controller: scroll,
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.only(top: 4, bottom: 16),
+                      itemCount: rows.length,
+                      itemBuilder: (itemCtx, i) {
+                        final item = rows[i];
+                        final showDivider =
+                            i < rows.length - 1 &&
+                            !_isHighlightedRow(item) &&
+                            !_isHighlightedRow(rows[i + 1]);
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            pick(
-                              filter,
-                              ['', ...todoStates],
-                              (v) => setState(() => filter = v),
-                              '状态',
+                            _buildTodoRow(
+                              itemCtx,
+                              item,
+                              autoEnabled && item == next,
                             ),
-                            pick(
-                              category,
-                              ['', 'idea', 'bug'],
-                              (v) => setState(() => category = v),
-                              '分类',
-                            ),
-                            if (all.any((x) => x.status == 'done'))
-                              TextButton(
-                                onPressed: () async {
-                                  if (await confirm('清理全部已完成？')) {
-                                    await s.run(
-                                      () => s.api.clearDone(s.config, s.group),
-                                    );
-                                  }
-                                },
-                                child: Text(t('清理已完成')),
+                            if (showDivider)
+                              Container(
+                                height: 0.5,
+                                margin: const EdgeInsets.only(
+                                  left: 48,
+                                  right: 18,
+                                ),
+                                color: AppModalStyle.innerDividerColor(tokens),
                               ),
                           ],
-                        ),
-                        if (data != null && rows.isEmpty)
-                          TextButton(
-                            onPressed: () {
-                              setState(() {
-                                filter = '';
-                                category = '';
-                              });
-                              focus.requestFocus();
-                            },
-                            child: Text(
-                              t(all.isEmpty ? '记下第一条灵感' : '暂无匹配 · 查看全部'),
-                            ),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-              ),
+                        );
+                      },
+                    ),
             ),
           ],
         ),
+      ),
       );
     },
   );

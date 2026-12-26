@@ -25,7 +25,7 @@ import { useModelCatalog } from "@/components/model-picker-popover"
 import { TaskBotCreateDrawer } from "@/components/taskbot-create-drawer"
 import { BlueprintApplyDialog } from "@/components/templates/blueprint-apply-dialog"
 import {
-  BotGroupRoleBadge,
+  BotGroupMemberPrivilegeBadge,
   OrgBlueprintCard,
   RoleTemplateCard,
   TemplateSourceBadge,
@@ -94,6 +94,12 @@ import {
   type TemplateLibraryTab,
   type TemplatesViewFocusRequest,
 } from "@/lib/templates-api"
+import {
+  extractWorkplaceDeliverableBadges,
+  matchesWorkplaceFocusFilter,
+  WORKPLACE_FOCUS_FILTERS,
+  type WorkplaceFocusFilterId,
+} from "@/office/office-deliverable-format-helpers"
 import { cn } from "@/lib/utils"
 
 class TemplatesViewErrorBoundary extends React.Component<
@@ -167,6 +173,7 @@ function SkillStatusPill({
 
 export function TemplatesView(props: {
   active?: boolean
+  defaultScope?: "office"
   bots: TaskBot[]
   groups: BotGroup[]
   focusRequest?: TemplatesViewFocusRequest | null
@@ -189,6 +196,7 @@ export function TemplatesView(props: {
 
 function TemplatesViewInner({
   active = true,
+  defaultScope,
   bots,
   groups,
   focusRequest,
@@ -199,6 +207,7 @@ function TemplatesViewInner({
   onCreatedBotSelect,
 }: {
   active?: boolean
+  defaultScope?: "office"
   bots: TaskBot[]
   groups: BotGroup[]
   focusRequest?: TemplatesViewFocusRequest | null
@@ -212,6 +221,11 @@ function TemplatesViewInner({
   onCreatedBotSelect: (botId: string, meta?: { missingSkills?: string[] }) => void
 }) {
   const catalog = useModelCatalog()
+  const isOfficeMarket = defaultScope === "office"
+  const [officeScope, setOfficeScope] = React.useState<"office" | "all">(
+    isOfficeMarket ? "office" : "all"
+  )
+  const [workplaceFocus, setWorkplaceFocus] = React.useState<WorkplaceFocusFilterId>("all")
   const [activeTab, setActiveTab] = React.useState<TemplateLibraryTab>("blueprints")
   const [sourceFilter, setSourceFilter] = React.useState<Source>("builtin")
   const [categoryFilter, setCategoryFilter] = React.useState<TemplateCategoryFilter>("all")
@@ -334,6 +348,8 @@ function TemplatesViewInner({
     const query = {
       source: sourceFilter,
       category: categoryFilter,
+      ...(isOfficeMarket && officeScope === "office" ? { domain: "office" as const } : {}),
+      ...(isOfficeMarket && officeScope === "all" ? { includeAll: true } : {}),
       q: debouncedQuery || undefined,
     }
 
@@ -372,7 +388,7 @@ function TemplatesViewInner({
       })
 
     return () => controller.abort()
-  }, [active, activeTab, sourceFilter, categoryFilter, debouncedQuery, listNonce])
+  }, [active, activeTab, sourceFilter, categoryFilter, debouncedQuery, listNonce, isOfficeMarket, officeScope])
 
   React.useEffect(() => {
     if (!active || market.remote || !selectedId) {
@@ -430,7 +446,21 @@ function TemplatesViewInner({
     return list
   }, [groups, bots])
 
-  const activeItems = activeTab === "blueprints" ? blueprints : roles
+  const visibleBlueprints = React.useMemo(
+    () =>
+      isOfficeMarket && officeScope === "office"
+        ? blueprints.filter((item) => matchesWorkplaceFocusFilter(item, workplaceFocus))
+        : blueprints,
+    [blueprints, isOfficeMarket, officeScope, workplaceFocus]
+  )
+  const visibleRoles = React.useMemo(
+    () =>
+      isOfficeMarket && officeScope === "office"
+        ? roles.filter((item) => matchesWorkplaceFocusFilter(item, workplaceFocus))
+        : roles,
+    [roles, isOfficeMarket, officeScope, workplaceFocus]
+  )
+  const activeItems = activeTab === "blueprints" ? visibleBlueprints : visibleRoles
   const activeCounts = activeTab === "blueprints" ? blueprintCounts : roleCounts
 
   const handleSelectItem = (id: string) => {
@@ -585,6 +615,61 @@ function TemplatesViewInner({
         </header>
 
         <div className="tonal-surface mx-4 my-2 flex shrink-0 flex-wrap items-center gap-2 rounded-xl p-3 md:mx-6">
+          {isOfficeMarket && (
+            <div className="flex w-full flex-wrap items-center gap-2 pb-1">
+              <div className="inline-flex rounded-full bg-muted p-[3px]">
+                {(
+                  [
+                    { id: "office", label: "职场精选" },
+                    { id: "all", label: "全部市场" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setOfficeScope(opt.id)
+                      setWorkplaceFocus("all")
+                      setSelectedId("")
+                    }}
+                    className={cn(
+                      "rounded-full px-3.5 py-1 text-xs transition-colors max-sm:min-h-[44px]",
+                      officeScope === opt.id
+                        ? "bg-card font-semibold text-foreground shadow-2xs"
+                        : "font-medium text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {officeScope === "office" && (
+                <div className="flex flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {WORKPLACE_FOCUS_FILTERS.map((opt) => {
+                    const active = workplaceFocus === opt.id
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setWorkplaceFocus(opt.id)
+                          setSelectedId("")
+                        }}
+                        className={cn(
+                          "shrink-0 rounded-full px-3 py-1 text-xs whitespace-nowrap transition-colors max-sm:min-h-[44px]",
+                          active
+                            ? "bg-[var(--office-vermilion-soft)] font-semibold text-[var(--office-vermilion)]"
+                            : "bg-muted font-medium text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
           <ToggleGroup
             value={[sourceFilter]}
             onValueChange={(values) => {
@@ -770,28 +855,54 @@ function TemplatesViewInner({
                 </Empty>
               ) : activeTab === "blueprints" ? (
                 <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-                  {blueprints.map((item) => (
-                    <OrgBlueprintCard
-                      key={item.id}
-                      marketStatus={item.source==="custom"?<MarketStatus item={market.existing(item.id)}/>:null}
-                      blueprint={item}
-                      selected={item.id === selectedId}
-                      actionLabel="查看"
-                      onSelect={() => handleSelectItem(item.id)}
-                    />
+                  {visibleBlueprints.map((item) => (
+                    <div key={item.id} className="flex flex-col gap-1.5">
+                      <OrgBlueprintCard
+                        marketStatus={item.source==="custom"?<MarketStatus item={market.existing(item.id)}/>:null}
+                        blueprint={item}
+                        selected={item.id === selectedId}
+                        actionLabel="查看"
+                        onSelect={() => handleSelectItem(item.id)}
+                      />
+                      {isOfficeMarket && officeScope === "office" && (
+                        <div className="flex flex-wrap gap-1 px-1">
+                          {extractWorkplaceDeliverableBadges(item).map((badge) => (
+                            <span
+                              key={badge}
+                              className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                            >
+                              {badge}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   ))}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-                  {roles.map((item) => (
-                    <RoleTemplateCard
-                      key={item.id}
-                      marketStatus={item.source==="custom"?<MarketStatus item={market.existing(item.id)}/>:null}
-                      role={item}
-                      variant="standard"
-                      selected={item.id === selectedId}
-                      onSelect={() => handleSelectItem(item.id)}
-                    />
+                  {visibleRoles.map((item) => (
+                    <div key={item.id} className="flex flex-col gap-1.5">
+                      <RoleTemplateCard
+                        marketStatus={item.source==="custom"?<MarketStatus item={market.existing(item.id)}/>:null}
+                        role={item}
+                        variant="standard"
+                        selected={item.id === selectedId}
+                        onSelect={() => handleSelectItem(item.id)}
+                      />
+                      {isOfficeMarket && officeScope === "office" && (
+                        <div className="flex flex-wrap gap-1 px-1">
+                          {extractWorkplaceDeliverableBadges(item).map((badge) => (
+                            <span
+                              key={badge}
+                              className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                            >
+                              {badge}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   ))}
                 </div>
               )}
@@ -888,7 +999,10 @@ function TemplatesViewInner({
                                 <span className="font-mono text-[11px] text-muted-foreground">
                                   @{member.handle}
                                 </span>
-                                <BotGroupRoleBadge roleKind={member.role} />
+                                <BotGroupMemberPrivilegeBadge
+                                  isLead={member.isLead}
+                                  canWriteFiles={member.canWriteFiles}
+                                />
                               </div>
                               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                                 {member.focus}
@@ -1001,7 +1115,10 @@ function TemplatesViewInner({
                             @{roleDetail.defaultHandle}
                           </span>
                         )}
-                        <BotGroupRoleBadge roleKind={roleDetail.recommendedRole} />
+                        <BotGroupMemberPrivilegeBadge
+                          isLead={roleDetail.defaultIsLead}
+                          canWriteFiles={roleDetail.defaultCanWriteFiles}
+                        />
                         <TemplateSourceBadge source={roleDetail.source} />
                       </div>
                       <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">

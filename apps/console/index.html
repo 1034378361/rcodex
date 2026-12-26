@@ -93,6 +93,8 @@
         if (/^Mac/i.test(platform) && !(navigator.maxTouchPoints > 1) &&
             !/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
           document.documentElement.dataset.platform = "mac";
+        } else if (/^Win/i.test(platform) || /Windows/i.test(navigator.userAgent)) {
+          document.documentElement.dataset.platform = "win";
         }
         try {
           var m = localStorage.getItem("rcodexConsoleTheme") || "system";
@@ -190,6 +192,11 @@
       :root[data-platform="mac"] #console-startup code {
         font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, "PingFang SC", "PingFang TC", "Hiragino Sans GB", monospace;
       }
+      :root[data-platform="win"] #console-startup {
+        font-family: "Geist Variable", "Segoe UI Variable Text", "Segoe UI", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+        font-synthesis-weight: none;
+      }
+      :root[data-platform="win"] #console-startup button { font-family: inherit; }
     </style>
     <section id="console-startup" hidden role="alert" style="position:fixed;inset:0;z-index:9999;padding:20vh 1rem 1rem;overflow:auto;color-scheme:light dark;background:Canvas;color:CanvasText;text-align:center">
       <strong></strong>

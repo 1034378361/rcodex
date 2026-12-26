@@ -1,27 +1,25 @@
 import * as React from "react"
 import {
-  CheckIcon,
+  ArrowRightIcon,
   LanguagesIcon,
   MonitorIcon,
   MoonIcon,
-  PaletteIcon,
   SlidersIcon,
   SunIcon,
   Volume2Icon,
   VolumeXIcon,
 } from "lucide-react"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { SidebarMenuButton } from "@/components/ui/sidebar"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useI18n } from "@/lib/i18n"
-import { THEME_ACCENT_OPTIONS, useTheme, type ThemeMode } from "@/lib/theme"
+import { useTheme, type ThemeMode } from "@/lib/theme"
 import {
-  deriveCustomAccentTokens,
-  normalizeCustomAccentHex,
-} from "@/lib/theme-color-utils"
+  restoreDefaultStylePack,
+  useUiStylePacks,
+} from "@/lib/ui-style-pack-runtime"
 import { cn } from "@/lib/utils"
 
 const MODE_OPTIONS: ReadonlyArray<{
@@ -34,55 +32,71 @@ const MODE_OPTIONS: ReadonlyArray<{
   { id: "system", label: "跟随系统", icon: MonitorIcon },
 ]
 
-/** 左侧栏快捷偏好浮层：统一收纳外观模式、主题色、提示音与界面语言，为导轨降噪。 */
+/**
+ * 左侧栏轻量快捷偏好浮层（情景保持）：
+ * 仅保留高频快捷切换（外观模式 / 提示音 / 底部额度栏 / 语言 + 风格恢复默认逃生条），
+ * 完整主题色、风格包与外观设置统一收口至「设置 → 外观」。
+ */
 export function PreferencesPopover({
   soundEnabled,
   onToggleSound,
-  showQuotaBar,
+  showQuotaBar = false,
   onToggleQuotaBar,
+  onOpenAppearance,
+  trigger,
+  side = "right",
+  align = "end",
+  sideOffset = 10,
+  contentClassName,
 }: {
   soundEnabled: boolean
   onToggleSound: () => void
-  showQuotaBar: boolean
-  onToggleQuotaBar: () => void
+  showQuotaBar?: boolean
+  onToggleQuotaBar?: () => void
+  onOpenAppearance?: () => void
+  trigger?: React.ReactElement
+  side?: "top" | "right" | "bottom" | "left"
+  align?: "start" | "center" | "end"
+  sideOffset?: number
+  contentClassName?: string
 }) {
-  const { mode, resolved, accent, customAccent, setMode, setAccent, setCustomAccent } = useTheme()
+  const { mode, setMode } = useTheme()
+  const { activePack, isDefault: isDefaultStyle } = useUiStylePacks()
   const { isEnglish, setLocale } = useI18n()
   const [open, setOpen] = React.useState(false)
-  const [hexDraft, setHexDraft] = React.useState(customAccent)
-  const colorInputRef = React.useRef<HTMLInputElement | null>(null)
-
-  React.useEffect(() => {
-    setHexDraft(customAccent)
-  }, [customAccent])
-
-  const customPreview = React.useMemo(
-    () => deriveCustomAccentTokens(customAccent, resolved),
-    [customAccent, resolved]
-  )
-
-  function commitHexDraft() {
-    const normalized = normalizeCustomAccentHex(hexDraft)
-    if (normalized) {
-      setCustomAccent(normalized)
-      setHexDraft(normalized)
-    } else {
-      setHexDraft(customAccent)
-    }
-  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <SidebarMenuButton tooltip="外观偏好" isActive={open}>
-            <SlidersIcon />
-            <span className="truncate group-data-[collapsible=icon]:hidden">外观偏好</span>
-          </SidebarMenuButton>
+          trigger ?? (
+            <SidebarMenuButton tooltip="外观偏好" isActive={open}>
+              <SlidersIcon />
+              <span className="truncate group-data-[collapsible=icon]:hidden">外观偏好</span>
+            </SidebarMenuButton>
+          )
         }
       />
-      <PopoverContent side="right" align="end" sideOffset={10} className="w-72 p-3">
+      <PopoverContent
+        side={side}
+        align={align}
+        sideOffset={sideOffset}
+        className={cn("w-68 p-3", contentClassName)}
+      >
         <div className="flex flex-col gap-3">
+          {!isDefaultStyle && (
+            <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[#52525B]/40 bg-[#18181B] px-3 py-2 text-xs text-[#FFFFFF]">
+              <span className="truncate">当前风格：{activePack.name}</span>
+              <button
+                type="button"
+                onClick={() => void restoreDefaultStylePack()}
+                className="shrink-0 rounded-md bg-[#FFFFFF] px-2.5 py-1 text-[11.5px] font-semibold text-[#141414] transition-colors hover:bg-[#E4E4E7] max-sm:min-h-[44px]"
+              >
+                恢复默认
+              </button>
+            </div>
+          )}
+
           <div className="flex flex-col gap-1.5">
             <span className="text-[11px] font-medium text-muted-foreground">外观模式</span>
             <ToggleGroup
@@ -113,130 +127,6 @@ export function PreferencesPopover({
             </ToggleGroup>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-medium text-muted-foreground">主题色</span>
-            <div className="grid grid-cols-6 gap-1">
-              {THEME_ACCENT_OPTIONS.map((opt) => {
-                const active = accent === opt.id
-                const darkSwatch = resolved === "dark" ? opt.darkSwatch : undefined
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    title={opt.label}
-                    aria-label={`主题色：${opt.label}`}
-                    aria-pressed={active}
-                    onClick={() => setAccent(opt.id)}
-                    className={cn(
-                      "flex flex-col items-center gap-1 rounded-lg py-1.5 transition-colors hover:bg-muted/70",
-                      active && "bg-muted"
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "flex size-5 items-center justify-center rounded-full shadow-xs transition-transform",
-                        darkSwatch ? "text-background" : "text-white",
-                        active && "ring-2 ring-ring ring-offset-2 ring-offset-popover"
-                      )}
-                      style={{ backgroundColor: darkSwatch ?? opt.swatch }}
-                    >
-                      {active && <CheckIcon className="size-3 stroke-[2.5]" />}
-                    </span>
-                    <span className="text-[10px] leading-none text-muted-foreground">
-                      {opt.label.slice(-2)}
-                    </span>
-                  </button>
-                )
-              })}
-
-              <button
-                type="button"
-                title="自定义"
-                aria-label="主题色：自定义"
-                aria-pressed={accent === "custom"}
-                onClick={() => {
-                  if (accent === "custom") {
-                    colorInputRef.current?.click()
-                  } else {
-                    setAccent("custom")
-                  }
-                }}
-                className={cn(
-                  "flex flex-col items-center gap-1 rounded-lg py-1.5 transition-colors hover:bg-muted/70",
-                  accent === "custom" && "bg-muted"
-                )}
-              >
-                <span
-                  className={cn(
-                    "flex size-5 items-center justify-center rounded-full shadow-xs transition-transform",
-                    accent === "custom" && "ring-2 ring-ring ring-offset-2 ring-offset-popover"
-                  )}
-                  style={
-                    accent === "custom"
-                      ? {
-                          backgroundColor: customPreview.primary,
-                          color: customPreview.primaryForeground,
-                        }
-                      : {
-                          background:
-                            "conic-gradient(from 90deg, #D94E2A, #F59E0B, #10B981, #3B82F6, #8B5CF6, #D94E2A)",
-                          color: "#FFFFFF",
-                        }
-                  }
-                >
-                  {accent === "custom" ? (
-                    <CheckIcon className="size-3 stroke-[2.5]" />
-                  ) : (
-                    <PaletteIcon className="size-3 drop-shadow-xs" />
-                  )}
-                </span>
-                <span className="text-[10px] leading-none text-muted-foreground">自定义</span>
-              </button>
-            </div>
-
-            {accent === "custom" && (
-              <div className="flex items-center gap-2 rounded-lg bg-muted/55 p-1.5">
-                <label
-                  className="relative flex size-7 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md border border-border/70 shadow-2xs"
-                  style={{ backgroundColor: customAccent }}
-                  title="选择自定义主题色"
-                >
-                  <input
-                    ref={colorInputRef}
-                    type="color"
-                    value={customAccent}
-                    aria-label="选择自定义主题色"
-                    onChange={(e) => setCustomAccent(e.target.value)}
-                    className="absolute inset-0 size-full cursor-pointer opacity-0"
-                  />
-                </label>
-                <Input
-                  value={hexDraft}
-                  onChange={(e) => {
-                    const next = e.target.value
-                    setHexDraft(next)
-                    const normalized = normalizeCustomAccentHex(next)
-                    if (normalized && next.trim().replace(/^#/, "").length === 6) {
-                      setCustomAccent(normalized)
-                    }
-                  }}
-                  onBlur={commitHexDraft}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault()
-                      commitHexDraft()
-                    }
-                  }}
-                  maxLength={7}
-                  spellCheck={false}
-                  aria-label="输入十六进制色值"
-                  placeholder="#D94E2A"
-                  className="h-7 flex-1 bg-background font-mono text-xs uppercase"
-                />
-              </div>
-            )}
-          </div>
-
           <Label
             htmlFor="pref-sound"
             className="w-full cursor-pointer justify-between gap-2 border-t border-border/60 pt-2.5 text-xs font-medium"
@@ -257,18 +147,20 @@ export function PreferencesPopover({
             />
           </Label>
 
-          <Label
-            htmlFor="pref-quota-bar"
-            className="w-full cursor-pointer justify-between gap-2 border-t border-border/60 pt-2.5 text-xs font-medium"
-          >
-            <span>底部额度栏</span>
-            <Switch
-              id="pref-quota-bar"
-              size="sm"
-              checked={showQuotaBar}
-              onCheckedChange={onToggleQuotaBar}
-            />
-          </Label>
+          {onToggleQuotaBar && (
+            <Label
+              htmlFor="pref-quota-bar"
+              className="w-full cursor-pointer justify-between gap-2 border-t border-border/60 pt-2.5 text-xs font-medium"
+            >
+              <span>底部额度栏</span>
+              <Switch
+                id="pref-quota-bar"
+                size="sm"
+                checked={showQuotaBar}
+                onCheckedChange={onToggleQuotaBar}
+              />
+            </Label>
+          )}
 
           <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
             <span className="flex items-center gap-1.5 text-xs font-medium">
@@ -301,6 +193,22 @@ export function PreferencesPopover({
               </ToggleGroupItem>
             </ToggleGroup>
           </div>
+
+          {onOpenAppearance && (
+            <div className="border-t border-border/60 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false)
+                  onOpenAppearance()
+                }}
+                className="flex min-h-[34px] w-full items-center justify-between rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-sm:min-h-[44px]"
+              >
+                <span>更多外观与设置</span>
+                <ArrowRightIcon className="size-3.5 shrink-0" />
+              </button>
+            </div>
+          )}
         </div>
       </PopoverContent>
     </Popover>

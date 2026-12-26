@@ -13,6 +13,9 @@ import { ClaudeCodeConfigService, testClaudeCodeConfig } from "../claude-code-co
 import { ClaudeCodeRuntimeClient } from "../claude-code-runtime-client.js";
 import { ClaudeCodeUnifiedConfig } from "../claude-code-unified-config.js";
 import { ClaudeRuntimeInstaller, setDefaultClaudeRuntimeInstaller } from "../claude-runtime-installer.js";
+import { CliAutoProvisionService } from "../cli-auto-provision.js";
+import { testVoiceServiceProviderConfig } from "../office/voice-provider.js";
+import { discoverAllLocalClis } from "../cli-discovery.js";
 import { CodexAccountService } from "../codex-account-service.js";
 import { CodexExtensionService } from "../codex-extension-service.js";
 import { clearCodexMcpOauthCallbackOverrides } from "../codex-mcp-oauth-migration.js";
@@ -75,14 +78,24 @@ export async function createGatewayRuntimes(deps: GatewayRuntimesBootstrapDeps) 
     && !persistence.loadClaudeCodeConfig();
   const claudeCodeConfigService = new ClaudeCodeConfigService(config, persistence);
   const unifiedProviderService = new UnifiedProviderConfigService(persistence);
+  const cliAutoProvisionService = new CliAutoProvisionService({
+    stateFilePath: path.join(dataDirectoryPath, "cli-auto-provision.json"),
+    unifiedProviderService,
+  });
+  cliAutoProvisionService.attachProviderLifecycleHooks();
   const inheritedCodex = await inheritInitialCodexProvider(
     firstProviderInstall,
     config.codexConfigPath,
     unifiedProviderService,
   ).catch(() => console.warn("[codex-import] 未能继承本机配置；可在 Provider 管理中手动导入。"));
-  const officialCodexProvider = unifiedProviderService.ensureOfficialCodexProvider(
-    firstProviderInstall && !inheritedCodex,
-  );
+  const codexDismissed = cliAutoProvisionService.isDismissed("codex");
+  const officialCodexProvider = codexDismissed
+    ? (unifiedProviderService.findFirstByType("codex")
+        ? unifiedProviderService.get(unifiedProviderService.findFirstByType("codex")!.id)
+        : undefined)
+    : unifiedProviderService.ensureOfficialCodexProvider(
+        firstProviderInstall && !inheritedCodex,
+      );
   const codexRuntimeConfig = new CodexProviderRuntimeConfig(config);
   const legacyCodexSessionsRoot = path.join(path.dirname(config.codexConfigPath), "sessions");
   let resolveActiveCodexAccountId: (() => string) | undefined;
@@ -194,11 +207,14 @@ export async function createGatewayRuntimes(deps: GatewayRuntimesBootstrapDeps) 
   }
 
   // Codex 改为真正按需懒启动：启动期不再强制拉起 app-server，未安装 Codex 时也不影响 Gateway 启动。
-  const officialCodexConfigPath = path.join(
-    codexRuntimeConfig.homePath(officialCodexProvider.id),
-    "config.toml",
-  );
-  await clearCodexMcpOauthCallbackOverrides(officialCodexConfigPath);
+  const resolveCodexProviderId = (): string | undefined =>
+    officialCodexProvider?.id ?? unifiedProviderService.findFirstByType("codex")?.id;
+  const officialCodexConfigPath = officialCodexProvider
+    ? path.join(codexRuntimeConfig.homePath(officialCodexProvider.id), "config.toml")
+    : "";
+  if (officialCodexConfigPath) {
+    await clearCodexMcpOauthCallbackOverrides(officialCodexConfigPath);
+  }
   const codexProviderServices = new CodexProviderServices(
     config,
     appServerClient,
@@ -216,8 +232,10 @@ export async function createGatewayRuntimes(deps: GatewayRuntimesBootstrapDeps) 
       const resolvedAccountId = providerConfigId
         ? accountId
         : (codexOfficialAccountService?.getActiveAccountId() ?? accountId);
+      const targetProviderId = providerConfigId ?? resolveCodexProviderId();
+      if (!targetProviderId) return;
       accountFailoverCoordinator.reconcileCodexQuotaCooldown({
-        providerConfigId: providerConfigId ?? officialCodexProvider.id,
+        providerConfigId: targetProviderId,
         accountId: resolvedAccountId,
         rateLimits: usage.rateLimits,
         nowMs,
@@ -271,11 +289,15 @@ export async function createGatewayRuntimes(deps: GatewayRuntimesBootstrapDeps) 
   });
   accountFailoverCoordinator.registerRuntime("codex", "default", {
     getActiveAccountId: () => codexOfficialAccountService!.getActiveAccountId(),
-    getCandidates: (_scopeKey, providerId) =>
-      codexOfficialAccountService!.getFailoverCandidates(providerId ?? officialCodexProvider.id),
+    getCandidates: (_scopeKey, providerId) => {
+      const targetId = providerId ?? resolveCodexProviderId();
+      return targetId ? codexOfficialAccountService!.getFailoverCandidates(targetId) : [];
+    },
     switchToAccount: (targetAccountId, failedAccountId, providerId) => {
+      const targetId = providerId ?? resolveCodexProviderId();
+      if (!targetId) return;
       codexOfficialAccountService!.switchAccountForFailover(
-        providerId ?? officialCodexProvider.id,
+        targetId,
         targetAccountId,
         failedAccountId,
       );
@@ -455,6 +477,9 @@ export async function createGatewayRuntimes(deps: GatewayRuntimesBootstrapDeps) 
   );
   unifiedProviderService.registerRuntimeTester("antigravity", () => antigravityClient.testConfig());
   unifiedProviderService.registerRuntimeTester("deveco-code", () => devecoCodeClient.testConfig());
+  unifiedProviderService.registerRuntimeTester("voice-service", (provider) =>
+    testVoiceServiceProviderConfig(provider),
+  );
   unifiedProviderService.registerRuntimeTester("deepseek-harness", async (provider) => {
     if (!provider.enabled) return { ok: false, message: "deepseek_harness_disabled" };
     return deepseekHarnessClient.testConfig(provider);
@@ -488,9 +513,31 @@ export async function createGatewayRuntimes(deps: GatewayRuntimesBootstrapDeps) 
     (await modelDiscovery.getModels(provider, true)).map((model) => model.id),
   );
 
+  // 启动期纯本地只读扫描 + 首启幂等自动装配（无网络阻塞，不触发 /quota，尊重删禁墓碑）。
+  const discoveryStartedAt = Date.now();
+  const discoveredClis = discoverAllLocalClis();
+  const codexResolvedAtStart = resolveCurrentCodexRuntime(codexRuntimeInstaller.runtimeDir);
+  const claudeSdkAtStart = claudeRuntimeInstaller.findInstalledSync();
+  const claudeReadyAtStart = Boolean(claudeSdkAtStart);
+  const startupProvisioned = cliAutoProvisionService.provisionAvailableClis({
+    codex: codexResolvedAtStart.available,
+    "claude-code": claudeReadyAtStart,
+    antigravity: Boolean(discoveredClis.antigravity.executable),
+  });
+  const discoveryDurationMs = Date.now() - discoveryStartedAt;
+  const claudeSummary = claudeSdkAtStart
+    ? `ready(${claudeSdkAtStart.source})`
+    : discoveredClis["claude-code"].executable
+      ? `needs_sdk(${discoveredClis["claude-code"].source})`
+      : "not_found";
+  console.info(
+    `[cli-discovery] 启动扫描完成 (${discoveryDurationMs}ms): codex=${codexResolvedAtStart.available ? codexResolvedAtStart.source : "none"}, claude-code=${claudeSummary}, antigravity=${discoveredClis.antigravity.source}${startupProvisioned.length > 0 ? `, autoProvisioned=[${startupProvisioned.map((item) => item.runtimeId).join(",")}]` : ""}`,
+  );
+
   return {
     computerUse: new ComputerUseBackend(config.computerUse ?? readComputerUseConfig({}), dataDirectoryPath),
     unifiedProviderService,
+    cliAutoProvisionService,
     officialCodexProvider,
     officialCodexConfigPath,
     codexRuntimeConfig,

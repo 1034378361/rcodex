@@ -879,7 +879,12 @@ void main() {
         expect(tabsRect.top - tokenRect.bottom, closeTo(10, 0.5));
         expect(tokenRect.left, closeTo(tabsRect.left, 0.5));
         expect(tokenRect.right, closeTo(tabsRect.right, 0.5));
+        // Clean-First：全新空间尚未探测到匿名统计开放前，首帧仅渲染单区用量卡（76dp）防闪现。
         expect(tokenRect.height, closeTo(76, 0.5));
+        expect(
+          find.byKey(const ValueKey('drawer-leaderboard-entry')),
+          findsNothing,
+        );
         expect(
           find.byKey(const ValueKey('drawer-list-bottom-fade')),
           findsOneWidget,

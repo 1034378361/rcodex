@@ -240,6 +240,25 @@ button {
   flex: 0 0 auto;
 }
 
+.menu-cmd-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.menu-conflict-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+  flex: 0 0 auto;
+}
+
+.menu-conflict-dot[hidden] {
+  display: none;
+}
+
 .menu-connection[hidden] {
   display: none;
 }

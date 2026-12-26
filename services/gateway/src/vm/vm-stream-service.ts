@@ -5,6 +5,7 @@ import { parseVmStreamFrame, type ScreenFrame, VM_STREAM_LIMITS } from "./vm-str
 export interface VmStreamPeer { send(raw: string): void; close(code: number, reason: string): void; bufferedBytes(): number }
 interface Connection {
   id: string; ownerId: string; taskId: string; handle: ComputerUseHandle; peer: VmStreamPeer; seq: number;
+  wantsFrames: boolean;
   leaseId?: string; pending?: number; ackTimer?: NodeJS.Timeout; closed: boolean; unsubscribe: () => void;
   inputWindow: number; inputBytes: number; outputWindow: number; outputBytes: number; lastFrameAt: number;
 }
@@ -14,12 +15,13 @@ export class VmStreamService {
   constructor(
     private readonly service: ComputerUseService,
     private readonly now = Date.now,
-    private readonly hasActiveVnc?: (taskId: string) => boolean,
+    _hasActiveVnc?: (taskId: string) => boolean,
   ) {}
-  open(ownerId: string, taskId: string, peer: VmStreamPeer) {
+  open(ownerId: string, taskId: string, peer: VmStreamPeer, options?: { wantsFrames?: boolean }) {
     if (this.connections.size >= 8) throw new ComputerUseError("COMPUTER_USE_BUSY");
     const handle = this.service.get(ownerId, taskId), now = this.now();
-    const c: Connection = { id: randomUUID(), ownerId, taskId, handle, peer, seq: 0, closed: false,
+    const wantsFrames = options?.wantsFrames !== false;
+    const c: Connection = { id: randomUUID(), ownerId, taskId, handle, peer, seq: 0, wantsFrames, closed: false,
       unsubscribe: () => {}, inputWindow: now, inputBytes: 0, outputWindow: now, outputBytes: 0, lastFrameAt: -Infinity };
     c.unsubscribe = handle.session.subscribe(snapshot => {
       if (snapshot.status !== "user_control") { c.leaseId = undefined; clearTimeout(c.ackTimer); }
@@ -30,6 +32,7 @@ export class VmStreamService {
       receive: (raw: string) => this.receive(c, raw),
       close: (code = 1000) => this.disconnected(c, code),
       frame: (frame: ScreenFrame) => this.frame(c, frame),
+      isControlled: () => Boolean(!c.closed && c.leaseId),
     };
   }
   hasConnection(ownerId: string, taskId: string): boolean {
@@ -129,16 +132,28 @@ export class VmStreamService {
     }
     return false;
   }
+  private hasFrameConsumer(taskId: string): boolean {
+    for (const c of this.connections.values()) {
+      if (!c.closed && c.taskId === taskId && c.wantsFrames) return true;
+    }
+    return false;
+  }
   async pump(): Promise<void> {
     const tasks = new Map([...this.connections.values()].map(c => [c.taskId, c.handle]));
     await Promise.all([...tasks].map(async ([id, h]) => {
-      // 用户输入在途或存在活跃 VNC 观看连接时让路，避免 200ms 周期 JPEG 抓图抢占通道/CPU。
-      if (this.capturing.has(id) || this.hasPendingInput(id) || this.hasActiveVnc?.(id)) return;
+      // 仅当无任何 wantsFrames===true 观看端（如仅存在 frames=0 伴随控制信道且 VNC 活跃）或用户输入在途时跳过抓图；
+      // 只要存在任意 wantsFrames===true 连接（如手机端 P2P/中继），即使电脑端开着 VNC 仍正常抓帧。
+      const wantsFrames = this.hasFrameConsumer(id);
+      if (this.capturing.has(id) || this.hasPendingInput(id) || !wantsFrames) return;
       this.capturing.add(id);
       const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 4000);
       try {
         const frame = await h.session.captureView(controller.signal);
-        if (frame) for (const c of this.connections.values()) if (c.taskId === id) this.frame(c, frame);
+        if (frame) {
+          for (const c of this.connections.values()) {
+            if (c.taskId === id && c.wantsFrames) this.frame(c, frame);
+          }
+        }
       } catch { await h.session.revokeInput(true); }
       finally { clearTimeout(timer); this.capturing.delete(id); }
     }));

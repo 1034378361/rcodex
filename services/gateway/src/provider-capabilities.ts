@@ -5,10 +5,13 @@ import type {
   SessionType,
 } from "./session.js";
 
+export type ProviderMidTurnInputMode = "steer" | "queue_default";
+
 export interface ProviderActionCapabilities {
   continue: boolean;
   interrupt: boolean;
   steer: boolean;
+  midTurnInputMode?: ProviderMidTurnInputMode;
   fork: boolean;
   handoff?: boolean;
   rebuild: boolean;
@@ -90,6 +93,7 @@ const CODEX_CAPABILITIES: ProviderCapabilityTemplate = {
     continue: true,
     interrupt: true,
     steer: true,
+    midTurnInputMode: "steer",
     fork: true,
     handoff: true,
     rebuild: true,
@@ -119,6 +123,7 @@ const CLAUDE_CODE_CAPABILITIES: ProviderCapabilityTemplate = {
     continue: true,
     interrupt: true,
     steer: true,
+    midTurnInputMode: "steer",
     fork: false,
     handoff: true,
     rebuild: true,
@@ -148,6 +153,7 @@ const PI_AGENT_CAPABILITIES: ProviderCapabilityTemplate = {
     continue: true,
     interrupt: true,
     steer: true,
+    midTurnInputMode: "steer",
     fork: false,
     rebuild: true,
     updateRuntimeConfig: true,
@@ -240,7 +246,7 @@ export function providerCapabilitiesForType(
           permissionModes: ["ask", "auto", "full"],
         },
         features: { ...SAFE_DEFAULT.features, contextUsage: true },
-        actions: { ...SAFE_DEFAULT.actions, continue: true, interrupt: true, steer: true, updateRuntimeConfig: true },
+        actions: { ...SAFE_DEFAULT.actions, continue: true, interrupt: true, steer: true, midTurnInputMode: "queue_default", updateRuntimeConfig: true },
       });
     case "deveco-code":
       // DevEco Code（ACP）无原生权限模式，ask/auto/full 由网关在 request_permission 审批流内代答实现。
@@ -254,7 +260,7 @@ export function providerCapabilitiesForType(
           permissionModes: ["ask", "auto", "full"],
         },
         features: { ...SAFE_DEFAULT.features, contextUsage: true },
-        actions: { ...SAFE_DEFAULT.actions, continue: true, interrupt: true, steer: true, updateRuntimeConfig: true },
+        actions: { ...SAFE_DEFAULT.actions, continue: true, interrupt: true, steer: true, midTurnInputMode: "queue_default", updateRuntimeConfig: true },
       });
     default:
       return cloneCapabilities(SAFE_DEFAULT);

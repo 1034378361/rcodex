@@ -4,7 +4,9 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { buildCodexCommandInvocation } from "./codex-command.js";
 import {
+  isChatProviderType,
   isProviderRuntimeEnabled,
+  type ChatProviderType,
   type ProviderType,
   type StoredProviderConfig,
 } from "./provider-config.js";
@@ -251,6 +253,7 @@ export function buildRuntimeModelCatalogFromProviders(
   const catalogs: RuntimeModelProviderCatalog[] = [];
 
   for (const provider of unifiedProviders) {
+    if (!isChatProviderType(provider.type)) continue;
     const sessionProvider: SessionProvider = mapProviderTypeToSession(provider.type);
 
     const isCodexLike =
@@ -361,7 +364,7 @@ function buildProviderScopedCodexModels(
 }
 
 function mapProviderTypeToSession(
-  type: StoredProviderConfig["type"],
+  type: ChatProviderType,
 ): SessionProvider {
   switch (type) {
     case "codex":

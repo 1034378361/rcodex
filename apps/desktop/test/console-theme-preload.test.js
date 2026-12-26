@@ -144,6 +144,10 @@ test("Console preload 只在主 frame 暴露冻结的文件桥接并复用该来
     "getCapabilities",
     "openRemoteOrLocalFile",
     "onLowPowerMode",
+    "getDesktopPetState",
+    "notifyDesktopPetRefresh",
+    "onDesktopPetStateChanged",
+    "onDesktopOpenTarget",
   ]);
   const powerEvents = [];
   const stopListening = bridge.onLowPowerMode((payload) => powerEvents.push(payload));

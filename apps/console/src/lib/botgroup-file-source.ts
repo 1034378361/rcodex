@@ -148,7 +148,11 @@ async function resolveFile(groupId: string, href: string, scope: FileScope): Pro
     if (pending.get(key) !== request) throw new DOMException("File request superseded", "AbortError")
     if (!file) throw new Error("未定位到群内对应文件")
     const now = Date.now()
-    const until = Math.min(now + RESOLVE_TTL_MS, file.accessMode === "referenced-readonly" ? Date.parse(file.expiresAt) : Infinity)
+    const expiresAtMs =
+      file.accessMode === "referenced-readonly" && file.expiresAt
+        ? Date.parse(file.expiresAt)
+        : Infinity
+    const until = Math.min(now + RESOLVE_TTL_MS, Number.isFinite(expiresAtMs) ? expiresAtMs : Infinity)
     if (until > now) {
       resolved.set(key, { file, until })
       if (resolved.size > MAX_CACHED_RESOLVES) resolved.delete(resolved.keys().next().value!)
@@ -172,9 +176,9 @@ function makeResolvedSource(
   link?: { href: string; absolutePathHint?: string },
 ): FileViewerSource {
   const referenced = file.accessMode === "referenced-readonly"
-  const locator: BotGroupFileLocator = referenced
+  const locator: BotGroupFileLocator = referenced && file.fileToken
     ? { fileToken: file.fileToken }
-    : { scope: file.scope, path: file.relativePath }
+    : { scope: (file.scope && file.scope !== "external" ? file.scope : "workspace"), path: file.relativePath || "" }
   const downloadPath = botGroupFileRoute(groupId, "download", locator)
   const fileName = file.displayName
   const source: FileViewerSource = {
@@ -217,13 +221,14 @@ function makeResolvedSource(
 
   if (referenced) {
     source.accessMode = file.accessMode
-    if (file.canArchiveToDeliverables) {
+    if (file.canArchiveToDeliverables && file.fileToken) {
+      const token = file.fileToken
       source.archiveToDeliverables = async () => {
         assertScope(scope)
         // 使用当前预览的票据，避免过期重解后误归档已被替换的文件。
         const result = await requestJson<{ file: OwnedBotGroupFile }>(
           `/botgroups/${encodeURIComponent(groupId)}/files/archive-referenced`,
-          { method: "POST", body: JSON.stringify({ fileToken: file.fileToken }), timeoutMs: 120_000 },
+          { method: "POST", body: JSON.stringify({ fileToken: token }), timeoutMs: 120_000 },
         )
         assertScope(scope)
         if (result.file?.scope !== "deliverables" || !result.file.relativePath || result.file.readonly !== false) {

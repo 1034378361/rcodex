@@ -57,9 +57,9 @@ test("输入队列：结束竞态、SDK 拒绝及限额均不静默丢失", asyn
   const bounded = new PiAgentInputQueue(update => updates.push(update));
   await assert.rejects(bounded.submit("fail", "失败", "steer", async () => { throw new Error("sdk"); }), /sdk/);
   assert.equal(updates.at(-1).status, "failed");
-  for (let i = 0; i < 32; i++) await bounded.submit(`q${i}`, "内容", "steer", async () => "queued");
+  for (let i = 0; i < 64; i++) await bounded.submit(`q${i}`, "内容", "steer", async () => "queued");
   await assert.rejects(bounded.submit("overflow", "内容", "steer", async () => "queued"), /上限/);
   await assert.rejects(bounded.submit("long", "x".repeat(65_537), "steer", async () => "queued"), /过长/);
   bounded.close();
-  assert.equal(updates.filter(u => u.status === "cancelled").length, 33);
+  assert.equal(updates.filter(u => u.status === "cancelled").length, 65);
 });

@@ -70,7 +70,8 @@ class BotGroupEditorController extends ChangeNotifier {
   ]);
   String get _memberSnapshot => jsonEncode([
     for (final m in members)
-      if (m.selected) [m.bot.id, m.role, m.focusController.text],
+      if (m.selected)
+        [m.bot.id, m.isLead, m.canWriteFiles, m.focusController.text],
   ]);
 
   bool get hasWorkspace => workspaceController.text.trim().isNotEmpty;
@@ -260,33 +261,34 @@ class BotGroupEditorController extends ChangeNotifier {
       return null;
     }
 
-    // 兜底保障成员列表中恰好 1 名 lead，防止极端异常状态下提交被后端拒收。
-    final leads = selected.where((m) => m.role == 'lead').toList();
+    // 兜底保障成员列表中恰好 1 名负责人，防止极端异常状态下提交被后端拒收。
+    final leads = selected.where((m) => m.isLead).toList();
     if (leads.isEmpty) {
-      selected.first.role = 'lead';
+      selected.first.isLead = true;
+      selected.first.canWriteFiles = false;
     } else if (leads.length > 1) {
       for (var i = 1; i < leads.length; i++) {
-        leads[i].role = hasWorkspace
-            ? (leads[i].preservedWritableRole ?? 'dev')
-            : 'specialist';
+        leads[i].isLead = false;
       }
     }
 
     final workspaceRaw = workspaceController.text;
     final workspaceTrimmed = workspaceRaw.trim();
+    final hasWs = workspaceTrimmed.isNotEmpty;
     final payload = <String, dynamic>{
       'name': name,
       'description': descController.text.trim(),
-      if (workspaceTrimmed.isNotEmpty)
+      if (hasWs)
         'workspacePath': WorkspaceRootsModel.workspaceInputPath(workspaceRaw)
       else if (initialGroup != null)
         'workspacePath': null,
-      if (workspaceTrimmed.isNotEmpty) 'worktreeMode': worktreeMode,
+      if (hasWs) 'worktreeMode': worktreeMode,
       'members': selected
           .map(
             (m) => {
               'botId': m.bot.id,
-              'role': m.role,
+              'isLead': m.isLead,
+              'canWriteFiles': !m.isLead && hasWs && m.canWriteFiles,
               'handle': m.handle.trim().isEmpty ? m.bot.id : m.handle.trim(),
               if (m.focusController.text.trim().isNotEmpty ||
                   initialGroup != null)

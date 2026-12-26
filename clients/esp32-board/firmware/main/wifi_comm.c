@@ -343,6 +343,19 @@ const char *wifi_comm_get_ssid(void)
     return s_connected_ssid[0] ? s_connected_ssid : "";
 }
 
+void wifi_comm_set_low_power(bool low_power)
+{
+    if (!s_wifi_ready || s_ap_running) {
+        return;
+    }
+    wifi_ps_type_t mode = low_power ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE;
+    esp_err_t ret = esp_wifi_set_ps(mode);
+    if (ret != ESP_OK) {
+        ESP_LOGD(TAG, "切换 WiFi 省电模式失败(已容错忽略): mode=%d err=%s",
+                 (int)mode, esp_err_to_name(ret));
+    }
+}
+
 void wifi_comm_send_decision(void *msg)
 {
     /*

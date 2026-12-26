@@ -1,9 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
+  APPROVAL_DEFAULT_L3_TTL_MS,
   buildApprovalRuleCommandPreview,
   type ApprovalDecision,
   type ApprovalPermissionMetadata,
   type ApprovalRequest,
+  type ApprovalRiskLevel,
   type ApprovalRule,
 } from "./approval.js";
 import {
@@ -36,7 +38,36 @@ export interface CreateApprovalInput {
   rawEvent?: string;
   permissionMetadata?: ApprovalPermissionMetadata;
   autoApproved?: boolean;
+  riskLevel?: ApprovalRiskLevel;
+  ttlMs?: number;
+  businessActionTitle?: string;
+  targetSummary?: string;
+  triggerSnapshot?: string;
 }
+
+export interface L3DecisionInput {
+  approvalId: string;
+  decision: ApprovalDecision;
+  note?: string;
+  confirmChallenge?: string;
+  interactionOrigin?: string;
+  nowMs?: number;
+}
+
+export type L3DecisionResult =
+  | { ok: true; approval: ApprovalRequest }
+  | {
+      ok: false;
+      statusCode: 403 | 404 | 409 | 410;
+      errorCode:
+        | "APPROVAL_NOT_FOUND"
+        | "APPROVAL_EXPIRED"
+        | "APPROVAL_ALREADY_RESOLVED"
+        | "VOICE_APPROVAL_BLOCKED"
+        | "INVALID_CONFIRM_CHALLENGE";
+      userMessage: string;
+      approval?: ApprovalRequest;
+    };
 
 export class ApprovalStore {
   private readonly approvals = new Map<string, ApprovalRequest>();
@@ -63,9 +94,44 @@ export class ApprovalStore {
   }
 
   pendingSessionIds(): Set<string> {
+    this.expireStaleApprovals();
     const ids = new Set<string>();
     for (const approval of this.approvals.values()) if (approval.status === "pending") ids.add(approval.sessionId);
     return ids;
+  }
+
+  /** 将超过 expiresAt（默认 L3 为 24h）的待审批条目自动置为 expired，避免陈旧授权被误点。 */
+  expireStaleApprovals(nowMs = Date.now()): ApprovalRequest[] {
+    const expired: ApprovalRequest[] = [];
+    const changedSessions = new Set<string>();
+    for (const [id, approval] of this.approvals) {
+      if (approval.status !== "pending" || !approval.expiresAt) continue;
+      const expiryMs = Date.parse(approval.expiresAt);
+      if (!Number.isFinite(expiryMs) || expiryMs > nowMs) continue;
+      const next: ApprovalRequest = {
+        ...approval,
+        status: "expired",
+        resolvedAt: new Date(nowMs).toISOString(),
+      };
+      this.approvals.set(id, next);
+      expired.push(next);
+      changedSessions.add(approval.sessionId);
+    }
+    for (const sid of changedSessions) {
+      this.notifySessionChange(sid);
+    }
+    return expired;
+  }
+
+  listPendingApprovals(options?: { riskLevel?: ApprovalRiskLevel; nowMs?: number }): ApprovalRequest[] {
+    this.expireStaleApprovals(options?.nowMs);
+    const results: ApprovalRequest[] = [];
+    for (const approval of this.approvals.values()) {
+      if (approval.status !== "pending") continue;
+      if (options?.riskLevel && approval.riskLevel !== options.riskLevel) continue;
+      results.push(approval);
+    }
+    return results.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
   listApprovalsBySession(sessionId: string): ApprovalRequest[] {
@@ -169,6 +235,16 @@ export class ApprovalStore {
       return mergedApproval;
     }
 
+    const createdAtIso = nowIso();
+    const riskLevel = input.riskLevel;
+    const ttlMs = input.ttlMs && input.ttlMs > 0
+      ? input.ttlMs
+      : riskLevel === "L3"
+        ? APPROVAL_DEFAULT_L3_TTL_MS
+        : undefined;
+    const expiresAt = ttlMs ? new Date(Date.parse(createdAtIso) + ttlMs).toISOString() : undefined;
+    const confirmChallenge = riskLevel === "L3" ? randomBytes(24).toString("base64url") : undefined;
+
     const approval: ApprovalRequest = {
       id: randomUUID(),
       sessionId: input.sessionId,
@@ -177,8 +253,12 @@ export class ApprovalStore {
       itemId: input.itemId,
       backendRequestId: input.backendRequestId,
       status: "pending",
+      ...(riskLevel ? { riskLevel } : {}),
       summary: input.summary,
       reason: input.reason,
+      ...(input.businessActionTitle ? { businessActionTitle: input.businessActionTitle } : {}),
+      ...(input.targetSummary ? { targetSummary: input.targetSummary } : {}),
+      ...(input.triggerSnapshot ? { triggerSnapshot: input.triggerSnapshot } : {}),
       source: input.source,
       requestMethod: input.requestMethod,
       command: input.command,
@@ -187,12 +267,98 @@ export class ApprovalStore {
       rawEvent: input.rawEvent,
       permissionMetadata: input.permissionMetadata,
       autoApproved: input.autoApproved ?? false,
-      createdAt: nowIso(),
+      createdAt: createdAtIso,
+      ...(expiresAt ? { expiresAt } : {}),
+      ...(confirmChallenge ? { confirmChallenge } : {}),
     };
 
     this.approvals.set(approval.id, approval);
     this.notifySessionChange(approval.sessionId);
     return approval;
+  }
+
+  /**
+   * 办公壳 L3 高危审批提交：
+   * - 硬阻断非 human_ui_click 来源（如语音口述/Agent 代理调用）；
+   * - 自动检查 24h TTL 过期态；
+   * - 恒定时间比对一次性 confirmChallenge 并立即消费，彻底防重放与伪造。
+   */
+  decideL3Approval(input: L3DecisionInput): L3DecisionResult {
+    const nowMs = input.nowMs ?? Date.now();
+    this.expireStaleApprovals(nowMs);
+
+    const existing = this.approvals.get(input.approvalId);
+    if (!existing) {
+      return {
+        ok: false,
+        statusCode: 404,
+        errorCode: "APPROVAL_NOT_FOUND",
+        userMessage: "未找到对应的审批请求。",
+      };
+    }
+
+    if (input.interactionOrigin !== "human_ui_click") {
+      return {
+        ok: false,
+        statusCode: 403,
+        errorCode: "VOICE_APPROVAL_BLOCKED",
+        userMessage: "高风险操作须由您在界面上亲手点击确认，不支持语音或自动代签。",
+        approval: existing,
+      };
+    }
+
+    if (existing.status === "expired") {
+      return {
+        ok: false,
+        statusCode: 410,
+        errorCode: "APPROVAL_EXPIRED",
+        userMessage: "该审批请求已超过 24 小时有效期，请重新发起任务。",
+        approval: existing,
+      };
+    }
+
+    if (existing.status !== "pending") {
+      return {
+        ok: false,
+        statusCode: 409,
+        errorCode: "APPROVAL_ALREADY_RESOLVED",
+        userMessage: "该审批请求已处理，无需重复提交。",
+        approval: existing,
+      };
+    }
+
+    const expected = existing.confirmChallenge ?? "";
+    const provided = typeof input.confirmChallenge === "string" ? input.confirmChallenge.trim() : "";
+    const expectedBuf = Buffer.from(expected, "utf8");
+    const providedBuf = Buffer.from(provided, "utf8");
+    const challengeValid = Boolean(
+      expected
+      && provided
+      && !existing.confirmChallengeConsumedAt
+      && expectedBuf.length === providedBuf.length
+      && timingSafeEqual(expectedBuf, providedBuf),
+    );
+    if (!challengeValid) {
+      return {
+        ok: false,
+        statusCode: 403,
+        errorCode: "INVALID_CONFIRM_CHALLENGE",
+        userMessage: "确认凭证无效或已使用，请刷新审批卡片后重试。",
+        approval: existing,
+      };
+    }
+
+    const consumedAt = new Date(nowMs).toISOString();
+    const resolved: ApprovalRequest = {
+      ...existing,
+      status: input.decision,
+      resolvedAt: consumedAt,
+      confirmChallengeConsumedAt: consumedAt,
+      ...(input.note?.trim() ? { decisionNote: input.note.trim().slice(0, 1000) } : {}),
+    };
+    this.approvals.set(resolved.id, resolved);
+    this.notifySessionChange(resolved.sessionId);
+    return { ok: true, approval: resolved };
   }
 
   resolveApproval(approvalId: string, decision: ApprovalDecision, note?: string): ApprovalRequest | undefined {

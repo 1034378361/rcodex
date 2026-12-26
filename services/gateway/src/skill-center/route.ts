@@ -3,6 +3,12 @@ import { GitPluginInstallError } from "../user-plugins/git-installer.js";
 import { PluginNetworkGuardError } from "../user-plugins/network-guard.js";
 import { UserPluginActionError } from "../user-plugins/manager.js";
 import {
+  parseSkillArchiveBundle,
+  parseSkillFolderBundle,
+  SkillBundlePreviewStore,
+  type FolderUploadFileInput,
+} from "./bundle-importer.js";
+import {
   SKILL_CENTER_MAX_MCPS,
   SKILL_CENTER_MAX_SKILLS,
   SkillCenterActionError,
@@ -20,6 +26,9 @@ export interface SkillCenterRouteRequest {
   pathname: string;
   searchParams?: URLSearchParams;
   body?: unknown;
+  rawBody?: Buffer;
+  contentType?: string;
+  bundleFileName?: string;
 }
 
 export interface SkillCenterRouteResult {
@@ -80,6 +89,7 @@ export function isAuthenticatedSkillCenterRoute(pathname: string): boolean {
  */
 export class SkillCenterRouteService {
   private readonly relay?:ReturnType<typeof relaySkills>
+  private readonly bundlePreviews = new SkillBundlePreviewStore();
   constructor(
     private readonly manager: SkillCenterManager,
     private readonly marketplace?: SkillMarketplaceService,
@@ -166,6 +176,149 @@ export class SkillCenterRouteService {
       const runtime = typeof body.runtime === "string" ? body.runtime : undefined;
       const result = await this.manager.syncProjections({ runtime });
       return { statusCode: 200, body: result };
+    }
+
+    if (pathname === "/skill-center/skills/bundle/preview" && method === "POST") {
+      const contentType = (request.contentType ?? "").toLowerCase();
+      const isBinaryUpload =
+        Buffer.isBuffer(request.rawBody)
+        && (
+          contentType.includes("application/octet-stream")
+          || contentType.includes("application/zip")
+          || contentType.includes("application/gzip")
+          || contentType.includes("application/x-gzip")
+          || contentType.includes("application/x-tar")
+          || !contentType.includes("application/json")
+        );
+
+      const parsed = isBinaryUpload
+        ? await parseSkillArchiveBundle(request.rawBody!, request.bundleFileName)
+        : (() => {
+            const body = isRecord(request.body) ? request.body : {};
+            if (body.mode !== "files" || !Array.isArray(body.files)) {
+              throw new SkillCenterActionError(
+                400,
+                "skill_bundle_invalid_request",
+                "请上传压缩包或提供 mode=\"files\" 的文件夹上传载荷",
+              );
+            }
+            return parseSkillFolderBundle({
+              rootName: typeof body.rootName === "string" ? body.rootName : undefined,
+              files: body.files as FolderUploadFileInput[],
+            });
+          })();
+
+      const cached = this.bundlePreviews.put(parsed);
+      const conflict = await this.manager.hasSkillId(parsed.suggestedId);
+      return {
+        statusCode: 200,
+        body: {
+          ok: true,
+          previewToken: cached.previewToken,
+          expiresAt: new Date(cached.expiresAtMs).toISOString(),
+          suggestedId: parsed.suggestedId,
+          name: parsed.name,
+          description: parsed.description,
+          conflict,
+          summary: {
+            totalFiles: parsed.fileEntries.length,
+            totalBytes: parsed.totalBytes,
+            scriptCount: parsed.scriptCount,
+            skippedJunkCount: parsed.skippedJunkCount,
+          },
+          files: parsed.fileEntries,
+          requiresRiskAck: parsed.requiresRiskAck,
+          ...(parsed.riskAckToken ? { riskAckToken: parsed.riskAckToken } : {}),
+          riskFlags: parsed.riskFlags,
+        },
+      };
+    }
+
+    if (pathname === "/skill-center/skills/bundle/commit" && method === "POST") {
+      const body = isRecord(request.body) ? request.body : {};
+      const previewToken = typeof body.previewToken === "string" ? body.previewToken.trim() : "";
+      const cached = previewToken ? this.bundlePreviews.get(previewToken) : undefined;
+      if (!cached) {
+        throw new SkillCenterActionError(
+          404,
+          "skill_bundle_preview_expired",
+          "预检会话已过期或不存在，请重新上传技能包",
+        );
+      }
+
+      if (cached.parsed.requiresRiskAck) {
+        const ackOk =
+          body.acknowledgeRisks === true
+          && typeof body.riskAckToken === "string"
+          && body.riskAckToken === cached.parsed.riskAckToken;
+        if (!ackOk) {
+          throw new SkillCenterActionError(
+            400,
+            "skill_bundle_risk_ack_required",
+            "该技能包包含脚本或风险提示，请先阅读并确认风险后再导入",
+          );
+        }
+      }
+
+      const targetId = typeof body.id === "string" && body.id.trim() ? body.id.trim() : cached.parsed.suggestedId;
+      const targetName = typeof body.name === "string" && body.name.trim() ? body.name.trim() : cached.parsed.name;
+      const targetDescription =
+        typeof body.description === "string" ? body.description : cached.parsed.description;
+
+      // 单飞锁：并发双提交同一 previewToken 直接返回 409，防止落盘前重入写入两份不同 ID 技能。
+      if (cached.committing) {
+        throw new SkillCenterActionError(
+          409,
+          "skill_bundle_commit_in_progress",
+          "该预检技能包正在导入提交中，请勿重复提交",
+        );
+      }
+      cached.committing = true;
+      try {
+        // 落盘成功才作废 previewToken；任何失败分支复位 committing 并保留 token 供原地改名重提。
+        const item = await this.manager.createSkill({
+          id: targetId,
+          name: targetName,
+          description: targetDescription,
+          markdown: cached.parsed.markdown,
+          bundle: cached.parsed.files,
+          source: "imported",
+          enabled: typeof body.enabled === "boolean" ? body.enabled : true,
+          bindings: isRecord(body.bindings) ? (body.bindings as unknown as SkillBindings) : undefined,
+        });
+        this.bundlePreviews.delete(previewToken);
+        return { statusCode: 201, body: { ok: true, item } };
+      } catch (error) {
+        cached.committing = false;
+        throw error;
+      }
+    }
+
+    const skillFilesContentMatch = pathname.match(/^\/skill-center\/skills\/([^/]+)\/files\/content$/);
+    if (skillFilesContentMatch && method === "GET") {
+      const id = decodeSegment(skillFilesContentMatch[1]!);
+      const relativePath = request.searchParams?.get("path") ?? "";
+      const file = await this.manager.readSkillFileContent(id, relativePath);
+      return {
+        statusCode: 200,
+        body: {
+          ok: true,
+          ...file,
+        },
+      };
+    }
+
+    const skillFilesMatch = pathname.match(/^\/skill-center\/skills\/([^/]+)\/files$/);
+    if (skillFilesMatch && method === "GET") {
+      const id = decodeSegment(skillFilesMatch[1]!);
+      const listing = await this.manager.listSkillFiles(id);
+      return {
+        statusCode: 200,
+        body: {
+          ok: true,
+          ...listing,
+        },
+      };
     }
 
     const skillMatch = pathname.match(/^\/skill-center\/skills\/([^/]+)$/);
@@ -323,10 +476,12 @@ export class SkillCenterRouteService {
 
     if (pathname === "/skill-center/marketplace/skills" && method === "GET") {
       const trustRaw = searchParams?.get("trustLevel")?.trim().toLowerCase();
+      const domainRaw = searchParams?.get("domain")?.trim().toLowerCase();
       const sortRaw = searchParams?.get("sort")?.trim().toLowerCase();
       const refreshRaw = searchParams?.get("refresh");
       const result = await marketplace.listSkills({
         sourceId: searchParams?.get("sourceId")?.trim() || undefined,
+        domain: domainRaw === "office" || domainRaw === "dev" ? domainRaw : "all",
         q: searchParams?.get("q") ?? undefined,
         category: parseMarketplaceCategory(searchParams?.get("category")),
         role: parseMarketplaceRole(searchParams?.get("role")),

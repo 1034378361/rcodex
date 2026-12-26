@@ -11,6 +11,9 @@ class TodoDraft {
   String title = '', description = '', priority = 'P1', category = 'idea';
   bool ready = false, details = false;
   String? editing;
+
+  bool get hasUnsavedInput =>
+      title.trim().isNotEmpty || description.trim().isNotEmpty;
 }
 
 class GroupTodos extends ChangeNotifier {
@@ -21,12 +24,18 @@ class GroupTodos extends ChangeNotifier {
   TodoChange? change;
   TodoSnapshot? data;
   TodoDraft draft = TodoDraft();
-  bool busy = false, closed = false, opened = false;
+  String? busyItemId;
+  bool savingDraft = false, savingConfig = false, _clearing = false;
+  bool closed = false, opened = false;
   String? error;
   int _request = 0;
   final _abort = Completer<void>();
   StreamSubscription<TodoChange>? _events;
   Timer? _retry;
+
+  bool get busy =>
+      busyItemId != null || savingDraft || savingConfig || _clearing;
+
   void start() {
     unawaited(load());
     _listen();
@@ -86,9 +95,18 @@ class GroupTodos extends ChangeNotifier {
     if (!closed && id == _request) notifyListeners();
   }
 
-  Future<void> run(Future<void> Function() action) async {
+  Future<void> run(
+    Future<void> Function() action, {
+    String? itemId,
+    bool draft = false,
+    bool config = false,
+    bool clear = false,
+  }) async {
     if (busy || closed) return;
-    busy = true;
+    busyItemId = itemId;
+    savingDraft = draft;
+    savingConfig = config;
+    _clearing = clear || (itemId == null && !draft && !config);
     error = null;
     notifyListeners();
     try {
@@ -100,7 +118,10 @@ class GroupTodos extends ChangeNotifier {
           : '操作失败，请核对后重试';
     } finally {
       await load();
-      busy = false;
+      busyItemId = null;
+      savingDraft = false;
+      savingConfig = false;
+      _clearing = false;
       if (!closed) {
         notifyListeners();
         if (error == null && (change?.revision ?? 0) > (data?.revision ?? 0)) {
@@ -123,7 +144,9 @@ class GroupTodos extends ChangeNotifier {
         }
       }
     },
+    itemId: id,
   );
+
   @override
   void dispose() {
     closed = true;

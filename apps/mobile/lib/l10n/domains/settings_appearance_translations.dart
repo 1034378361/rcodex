@@ -5,6 +5,9 @@ const settingsAppearanceEnglish = <String, String>{
   '关闭后仅在 Wi-Fi 下自动显示缩略图':
       'Turn off to load thumbnails automatically on Wi-Fi only',
   '图片不可用': 'Image unavailable',
+  '请在 Gateway 插件管理中安装或更新「小牛娘桌宠」并启用，再点选角色重试。':
+      'Install or update 小牛娘桌宠 in Gateway plugin management, enable it, then tap the character to retry.',
+  '桌宠下载失败，请检查网络和插件后重试。': 'Check your connection and the pet plugin, then try downloading again.',
   'GIF': 'GIF',
   '原图': 'Original',
   '查看原图': 'View original',
@@ -125,6 +128,7 @@ const settingsAppearanceEnglish = <String, String>{
   '低眩光工作台，适合长任务监控和夜间使用。':
       'A low-glare workspace for long-running tasks and night use.',
   '小': 'Small',
+  '悬浮窗大小': 'Overlay size',
   '更紧凑，适合小屏或信息密度优先。':
       'More compact, suitable for small screens or dense information.',
   '标准': 'Standard',
@@ -391,6 +395,10 @@ const settingsAppearanceEnglish = <String, String>{
   '查看最新进展': 'Review latest progress',
   '模型设置': 'Model settings',
   '两套主题共享同一套页面结构。': 'Both themes use the same layout.',
+  '更新内容': "What's New",
+  '查看完整说明': 'Full release notes',
+  '查看全部更新内容': 'View all updates',
+  '宽屏双栏分屏': 'Split-Screen Sidebar',
   '跟随系统，或固定使用浅色、深色主题。':
       'Follow the system or always use the light or dark theme.',
   '相机权限未开启。请在系统设置里允许 rCodex 使用相机。':

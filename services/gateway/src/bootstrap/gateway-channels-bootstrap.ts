@@ -31,6 +31,7 @@ import {
   IlinkNotificationChannelAdapter,
 } from "../ilink-notification-channel.js";
 import { NotificationChannelRegistry } from "../notification-channel.js";
+import { WeComWebhookNotificationChannelAdapter } from "../wecom-webhook-channel.js";
 import { NotificationOutboxWorker } from "../notification-outbox.js";
 import type { GatewayPersistence } from "../persistence.js";
 import type { ProviderModelDiscoveryService } from "../provider-model-discovery-service.js";
@@ -240,7 +241,7 @@ export function createGatewayChannelsAndSchedules(deps: GatewayChannelsBootstrap
         members: enabledMembers.map((m) => ({
           handle: m.handle,
           name: m.name,
-          role: m.role,
+          ...(m.isLead ? { isLead: true } : {}),
         })),
         busyCount: group.stats?.activeWorkerCount ?? 0,
       };
@@ -352,6 +353,7 @@ export function createGatewayChannelsAndSchedules(deps: GatewayChannelsBootstrap
   });
 
   const notificationChannelRegistry = new NotificationChannelRegistry([
+    new WeComWebhookNotificationChannelAdapter(),
     new IlinkNotificationChannelAdapter(ilinkClient, scheduleStore),
     new FeishuNotificationChannelAdapter({
       isInstalled: () => channelPluginManager.isInstalled("feishu"),
@@ -600,8 +602,19 @@ export function createGatewayChannelsAndSchedules(deps: GatewayChannelsBootstrap
     scheduleEngine,
     taskBotHeartbeatScheduler,
     channelPluginManager,
+    notificationChannelRegistry,
     notificationOutboxWorker,
     ilinkManagedWorker,
+    ilinkBindingService: scheduleRouteService.getIlinkBindingService(),
+    isFeishuPluginInstalled: () => channelPluginManager.isInstalled("feishu"),
+    feishuWorker: {
+      refresh: (channelId: string) => {
+        void channelPluginManager.refreshChannel(channelId);
+      },
+      remove: (channelId: string) => {
+        void channelPluginManager.removeChannel(channelId);
+      },
+    },
     feishuConversationStore,
     channelPluginRouteService,
     scheduleRouteService,

@@ -1,4 +1,5 @@
 import {
+  isChatProviderType,
   isProviderRuntimeEnabled,
   MAX_PROVIDER_CONFIGS,
   providerTypeRequiresApiKey,
@@ -21,7 +22,7 @@ export type ProviderRuntimeDiagnosticStatus =
 export interface ProviderRuntimeDiagnostic {
   providerConfigId: string;
   type: StoredProviderConfig["type"];
-  sessionProvider: SessionProvider;
+  sessionProvider?: SessionProvider;
   displayName: string;
   enabled: boolean;
   configured: boolean;
@@ -97,7 +98,7 @@ function buildDiagnostic(provider: StoredProviderConfig): ProviderRuntimeDiagnos
   return {
     providerConfigId: provider.id,
     type: provider.type,
-    sessionProvider: providerTypeToSessionProvider(provider.type),
+    ...(isChatProviderType(provider.type) ? { sessionProvider: providerTypeToSessionProvider(provider.type) } : {}),
     displayName: provider.displayName,
     enabled,
     configured,

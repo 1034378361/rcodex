@@ -53,7 +53,7 @@ export interface SkillProjectionStatusItem {
   message?: string;
 }
 
-export type SkillCenterSkillSource = "local" | "git" | "migrated" | "adopted";
+export type SkillCenterSkillSource = "local" | "git" | "migrated" | "adopted" | "imported";
 export type SkillCenterSkillViewSource = SkillCenterSkillSource | "v1-plugin";
 
 const TARGET_RUNTIME_SET = new Set<string>(ALL_SKILL_TARGET_RUNTIMES);

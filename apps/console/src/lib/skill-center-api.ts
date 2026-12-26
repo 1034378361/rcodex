@@ -1,4 +1,10 @@
 import { requestJson } from "@/lib/gateway-api"
+import type {
+  SkillBundleCommitRequest,
+  SkillBundlePreviewResponse,
+  SkillCompanionFileContentResponse,
+  SkillCompanionFilesResponse,
+} from "@/lib/skill-bundle-import"
 import {
   ALL_SKILL_TARGET_RUNTIMES,
   aggregateSkillProjectionState,
@@ -57,6 +63,7 @@ export type SkillOrigin = "center" | "v1-plugin"
 export type SkillSourceKind =
   | "local"
   | "git"
+  | "imported"
   | "migrated"
   | "adopted"
   | "v1-plugin"
@@ -98,6 +105,7 @@ export interface SkillCenterSkillView {
   adoptedFromPath?: string
   bindings: SkillBindings
   projections?: SkillProjectionStatusItem[]
+  companionFileCount?: number
   createdAt?: string
   updatedAt?: string
 }
@@ -396,5 +404,76 @@ export const skillCenterApi = {
     )
     notifySkillCenterChanged()
     return resp
+  },
+
+  previewSkillBundleArchive(
+    file: File,
+    signal?: AbortSignal,
+  ): Promise<SkillBundlePreviewResponse> {
+    return requestJson<SkillBundlePreviewResponse>("/skill-center/skills/bundle/preview", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-Skill-Bundle-Filename": encodeURIComponent(file.name),
+      },
+      body: file,
+      signal,
+      timeoutMs: 30_000,
+    })
+  },
+
+  previewSkillBundleFolder(
+    payload: {
+      mode: "files"
+      rootName?: string
+      files: Array<{ path: string; contentBase64: string }>
+    },
+    signal?: AbortSignal,
+  ): Promise<SkillBundlePreviewResponse> {
+    return requestJson<SkillBundlePreviewResponse>("/skill-center/skills/bundle/preview", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      signal,
+      timeoutMs: 30_000,
+    })
+  },
+
+  async commitSkillBundle(
+    body: SkillBundleCommitRequest,
+    signal?: AbortSignal,
+  ): Promise<{ ok: boolean; item: SkillCenterSkillView }> {
+    const resp = await requestJson<{ ok: boolean; item: SkillCenterSkillView }>(
+      "/skill-center/skills/bundle/commit",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        signal,
+        timeoutMs: 30_000,
+      },
+    )
+    notifySkillCenterChanged()
+    return resp
+  },
+
+  listSkillFiles(
+    skillId: string,
+    signal?: AbortSignal,
+  ): Promise<SkillCompanionFilesResponse> {
+    return requestJson<SkillCompanionFilesResponse>(
+      `/skill-center/skills/${encodeURIComponent(skillId)}/files`,
+      { signal },
+    )
+  },
+
+  readSkillFileContent(
+    skillId: string,
+    filePath: string,
+    signal?: AbortSignal,
+  ): Promise<SkillCompanionFileContentResponse> {
+    const qs = new URLSearchParams({ path: filePath })
+    return requestJson<SkillCompanionFileContentResponse>(
+      `/skill-center/skills/${encodeURIComponent(skillId)}/files/content?${qs.toString()}`,
+      { signal },
+    )
   },
 }

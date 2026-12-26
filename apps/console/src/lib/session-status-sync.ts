@@ -15,6 +15,32 @@ export function isActiveConsoleSessionStatus(status?: string): boolean {
   return status === "running" || status === "starting" || status === "waiting-approval"
 }
 
+export function isInterruptedSessionStatus(status?: string): boolean {
+  const normalized = (status ?? "").trim().toLowerCase()
+  return (
+    normalized === "interrupted" ||
+    normalized === "cancelled" ||
+    normalized === "canceled" ||
+    normalized === "stopped" ||
+    normalized === "aborted"
+  )
+}
+
+export function isFailedSessionStatus(status?: string): boolean {
+  const normalized = (status ?? "").trim().toLowerCase()
+  return normalized === "failed" || normalized === "error"
+}
+
+/** 严格区分四态，严禁将中断或失败轮次归类为已完成。 */
+export function normalizeConsoleTaskFourState(
+  status?: string
+): "running" | "interrupted" | "failed" | "completed" {
+  if (isActiveConsoleSessionStatus(status)) return "running"
+  if (isInterruptedSessionStatus(status)) return "interrupted"
+  if (isFailedSessionStatus(status)) return "failed"
+  return "completed"
+}
+
 /**
  * 解析 WebSocket `console-snapshot` 负载中的会话列表（兼容数组与 `{ items }` 两种形态）。
  */
@@ -92,8 +118,16 @@ export function extractSessionStateFromReconciledEvents(
         }
       }
       const explicitStatus = typeof payload?.status === "string" ? payload.status.trim() : ""
+      const explicitReason = typeof payload?.reason === "string" ? payload.reason.trim().toLowerCase() : ""
       if (explicitStatus) {
         nextPatch.status = explicitStatus
+      } else if (msgType === "session-finished" && !nextPatch.status) {
+        // 严禁把携带中断/失败原因的 session-finished 误判为 completed
+        if (isInterruptedSessionStatus(explicitReason)) {
+          nextPatch.status = "interrupted"
+        } else if (isFailedSessionStatus(explicitReason) || payload?.error) {
+          nextPatch.status = "failed"
+        }
       }
       const ts = typeof msg.timestamp === "string" ? msg.timestamp.trim() : ""
       if (ts && !nextPatch.lastUpdatedAt) {

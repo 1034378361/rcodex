@@ -43,9 +43,13 @@ async function readJsonFile<T>(filePath: string): Promise<T | undefined> {
   }
 }
 
+export type TemplateDomainFilter = "all" | "office" | "dev";
+
 export interface TemplateListFilter {
   source?: "all" | TemplateSource;
+  domain?: TemplateDomainFilter;
   category?: TemplateCategory;
+  includeAll?: boolean;
   q?: string;
 }
 
@@ -79,15 +83,61 @@ function assertCleanSensitivityForSave(
   }
 }
 
+const OFFICE_TEMPLATE_TAGS = new Set([
+  "office",
+  "办公",
+  "文档",
+  "文档撰写",
+  "汇报",
+  "纪要",
+  "文案",
+  "深度写作",
+  "内容策划",
+  "一稿多吃",
+  "行政",
+  "财务",
+  "人事",
+  "法务",
+  "客服",
+  "运营",
+  "excel",
+  "ppt",
+  "word",
+]);
+
+const OFFICE_CATEGORY_SORT_ORDER: Record<TemplateCategory, number> = {
+  office: 0,
+  "content-growth": 1,
+  "product-design": 2,
+  general: 3,
+  engineering: 4,
+};
+
 function matchesSearchFilter(
   item: { name: string; description: string; tags: readonly string[]; category: TemplateCategory },
   category: TemplateCategory | undefined,
   query: string,
+  domain: TemplateDomainFilter = "all",
+  includeAll = false,
 ): boolean {
+  if (!includeAll && domain === "office" && item.category === "engineering") return false;
+  if (!includeAll && domain === "dev" && (item.category === "content-growth" || item.category === "office")) return false;
   if (category && item.category !== category) return false;
   if (!query) return true;
   const haystack = `${item.name}\n${item.description}\n${item.tags.join(" ")}`.toLowerCase();
   return haystack.includes(query);
+}
+
+function sortForDomain<T extends { category: TemplateCategory }>(items: T[], domain: TemplateDomainFilter): T[] {
+  if (domain !== "office") return items;
+  return [...items].sort((a, b) => OFFICE_CATEGORY_SORT_ORDER[a.category] - OFFICE_CATEGORY_SORT_ORDER[b.category]);
+}
+
+export function parseTemplateDomainFilter(raw: string | null | undefined): TemplateDomainFilter {
+  if (!raw || !raw.trim() || raw.trim().toLowerCase() === "all") return "all";
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "office" || normalized === "dev") return normalized;
+  return "all";
 }
 
 export function parseTemplateSourceFilter(raw: string | null | undefined): "all" | TemplateSource {
@@ -171,15 +221,38 @@ export class TemplateStore {
 
       await mapWithConcurrency(roleJsonNames, 8, async (fileName) => {
         try {
-          const loaded = await readJsonFile<RoleTemplate>(path.join(this.rolesDir, fileName));
+          const loaded = await readJsonFile<Record<string, unknown>>(path.join(this.rolesDir, fileName));
           if (!loaded || typeof loaded.id !== "string") return;
           if (this.builtinCatalog.roleById.has(loaded.id)) return;
-          this.customRoleSummaries.set(loaded.id, toRoleTemplateSummary({
-            ...loaded,
+          const normalized = normalizeRoleTemplateInput(loaded);
+          const role: RoleTemplate = {
+            id: loaded.id,
+            schemaVersion: TEMPLATE_SCHEMA_VERSION,
             source: "custom",
             readonly: false,
-            schemaVersion: TEMPLATE_SCHEMA_VERSION,
-          }));
+            name: normalized.name,
+            description: normalized.description,
+            category: normalized.category,
+            tags: normalized.tags,
+            avatar: normalized.avatar,
+            ...(normalized.defaultIsLead !== undefined ? { defaultIsLead: normalized.defaultIsLead } : {}),
+            ...(normalized.defaultCanWriteFiles !== undefined ? { defaultCanWriteFiles: normalized.defaultCanWriteFiles } : {}),
+            ...(normalized.defaultCapabilities !== undefined ? { defaultCapabilities: normalized.defaultCapabilities } : {}),
+            defaultHandle: normalized.defaultHandle,
+            defaultFocus: normalized.defaultFocus,
+            executionMode: normalized.executionMode,
+            permissionMode: normalized.permissionMode,
+            worktreeMode: normalized.worktreeMode,
+            ...(normalized.modelPreference ? { modelPreference: normalized.modelPreference } : {}),
+            recommendedSkills: normalized.recommendedSkills,
+            knowledgeFileCount: normalized.knowledgeFiles.length,
+            identity: normalized.identity,
+            soul: normalized.soul,
+            knowledgeFiles: normalized.knowledgeFiles,
+            createdAt: typeof loaded.createdAt === "string" ? loaded.createdAt : this.now().toISOString(),
+            updatedAt: typeof loaded.updatedAt === "string" ? loaded.updatedAt : this.now().toISOString(),
+          };
+          this.customRoleSummaries.set(loaded.id, toRoleTemplateSummary(role));
         } catch {
           // 忽略单个损坏文件，避免阻断整个模板库。
         }
@@ -187,15 +260,39 @@ export class TemplateStore {
 
       await mapWithConcurrency(bpJsonNames, 8, async (fileName) => {
         try {
-          const loaded = await readJsonFile<OrgBlueprint>(path.join(this.blueprintsDir, fileName));
+          const loaded = await readJsonFile<Record<string, unknown>>(path.join(this.blueprintsDir, fileName));
           if (!loaded || typeof loaded.id !== "string") return;
           if (this.builtinCatalog.blueprintById.has(loaded.id)) return;
-          this.customBlueprintSummaries.set(loaded.id, toOrgBlueprintSummary({
-            ...loaded,
+          const normalized = normalizeOrgBlueprintInput(loaded);
+          const blueprint: OrgBlueprint = {
+            id: loaded.id,
+            schemaVersion: TEMPLATE_SCHEMA_VERSION,
             source: "custom",
             readonly: false,
-            schemaVersion: TEMPLATE_SCHEMA_VERSION,
-          }));
+            name: normalized.name,
+            description: normalized.description,
+            category: normalized.category,
+            tags: normalized.tags,
+            requiresWorkspace: normalized.requiresWorkspace,
+            defaultWorktreeMode: normalized.defaultWorktreeMode,
+            memberCount: normalized.members.length,
+            memberPreviews: normalized.members.map((m) => ({
+              memberKey: m.memberKey,
+              ...(m.roleTemplateId ? { roleTemplateId: m.roleTemplateId } : {}),
+              name: m.name,
+              isLead: m.isLead,
+              ...(m.canWriteFiles !== undefined ? { canWriteFiles: m.canWriteFiles } : {}),
+              ...(m.capabilities !== undefined ? { capabilities: m.capabilities } : {}),
+              handle: m.handle,
+              focus: m.focus,
+              avatar: m.avatar,
+            })),
+            orchestration: normalized.orchestration,
+            members: normalized.members,
+            createdAt: typeof loaded.createdAt === "string" ? loaded.createdAt : this.now().toISOString(),
+            updatedAt: typeof loaded.updatedAt === "string" ? loaded.updatedAt : this.now().toISOString(),
+          };
+          this.customBlueprintSummaries.set(loaded.id, toOrgBlueprintSummary(blueprint));
         } catch {
           // 忽略单个损坏文件。
         }
@@ -223,14 +320,21 @@ export class TemplateStore {
   }> {
     await this.ensureCustomIndex();
     const source = filter.source ?? "all";
+    const domain = filter.domain ?? "all";
     const query = (filter.q ?? "").trim().toLowerCase();
 
-    const matchedBuiltin = this.builtinCatalog.roleSummaries.filter((item) =>
-      matchesSearchFilter(item, filter.category, query),
+    const matchedBuiltin = sortForDomain(
+      this.builtinCatalog.roleSummaries.filter((item) =>
+        matchesSearchFilter(item, filter.category, query, domain, filter.includeAll),
+      ),
+      domain,
     );
-    const matchedCustom = [...this.customRoleSummaries.values()]
-      .filter((item) => matchesSearchFilter(item, filter.category, query))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const matchedCustom = sortForDomain(
+      [...this.customRoleSummaries.values()]
+        .filter((item) => matchesSearchFilter(item, filter.category, query, domain, filter.includeAll))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+      domain,
+    );
 
     const counts: TemplateCounts = {
       all: matchedBuiltin.length + matchedCustom.length,
@@ -253,13 +357,35 @@ export class TemplateStore {
     const builtin = this.builtinCatalog.roleById.get(id);
     if (builtin) return builtin;
     await this.ensureCustomIndex();
-    const loaded = await readJsonFile<RoleTemplate>(this.roleFilePath(id));
+    const loaded = await readJsonFile<Record<string, unknown>>(this.roleFilePath(id));
     if (!loaded) return undefined;
+    const normalized = normalizeRoleTemplateInput(loaded);
     return {
-      ...loaded,
+      id,
+      schemaVersion: TEMPLATE_SCHEMA_VERSION,
       source: "custom",
       readonly: false,
-      schemaVersion: TEMPLATE_SCHEMA_VERSION,
+      name: normalized.name,
+      description: normalized.description,
+      category: normalized.category,
+      tags: normalized.tags,
+      avatar: normalized.avatar,
+      ...(normalized.defaultIsLead !== undefined ? { defaultIsLead: normalized.defaultIsLead } : {}),
+      ...(normalized.defaultCanWriteFiles !== undefined ? { defaultCanWriteFiles: normalized.defaultCanWriteFiles } : {}),
+      ...(normalized.defaultCapabilities !== undefined ? { defaultCapabilities: normalized.defaultCapabilities } : {}),
+      defaultHandle: normalized.defaultHandle,
+      defaultFocus: normalized.defaultFocus,
+      executionMode: normalized.executionMode,
+      permissionMode: normalized.permissionMode,
+      worktreeMode: normalized.worktreeMode,
+      ...(normalized.modelPreference ? { modelPreference: normalized.modelPreference } : {}),
+      recommendedSkills: normalized.recommendedSkills,
+      knowledgeFileCount: normalized.knowledgeFiles.length,
+      identity: normalized.identity,
+      soul: normalized.soul,
+      knowledgeFiles: normalized.knowledgeFiles,
+      createdAt: typeof loaded.createdAt === "string" ? loaded.createdAt : this.now().toISOString(),
+      updatedAt: typeof loaded.updatedAt === "string" ? loaded.updatedAt : this.now().toISOString(),
     };
   }
 
@@ -322,7 +448,9 @@ export class TemplateStore {
         category: normalized.category,
         tags: normalized.tags,
         avatar: normalized.avatar,
-        recommendedRole: normalized.recommendedRole,
+        ...(normalized.defaultIsLead !== undefined ? { defaultIsLead: normalized.defaultIsLead } : {}),
+        ...(normalized.defaultCanWriteFiles !== undefined ? { defaultCanWriteFiles: normalized.defaultCanWriteFiles } : {}),
+        ...(normalized.defaultCapabilities !== undefined ? { defaultCapabilities: normalized.defaultCapabilities } : {}),
         defaultHandle: normalized.defaultHandle,
         defaultFocus: normalized.defaultFocus,
         executionMode: normalized.executionMode,
@@ -385,7 +513,9 @@ export class TemplateStore {
         category: merged.category,
         tags: merged.tags,
         avatar: merged.avatar,
-        recommendedRole: merged.recommendedRole,
+        ...(merged.defaultIsLead !== undefined ? { defaultIsLead: merged.defaultIsLead } : {}),
+        ...(merged.defaultCanWriteFiles !== undefined ? { defaultCanWriteFiles: merged.defaultCanWriteFiles } : {}),
+        ...(merged.defaultCapabilities !== undefined ? { defaultCapabilities: merged.defaultCapabilities } : {}),
         defaultHandle: merged.defaultHandle,
         defaultFocus: merged.defaultFocus,
         executionMode: merged.executionMode,
@@ -431,14 +561,21 @@ export class TemplateStore {
   }> {
     await this.ensureCustomIndex();
     const source = filter.source ?? "all";
+    const domain = filter.domain ?? "all";
     const query = (filter.q ?? "").trim().toLowerCase();
 
-    const matchedBuiltin = this.builtinCatalog.blueprintSummaries.filter((item) =>
-      matchesSearchFilter(item, filter.category, query),
+    const matchedBuiltin = sortForDomain(
+      this.builtinCatalog.blueprintSummaries.filter((item) =>
+        matchesSearchFilter(item, filter.category, query, domain, filter.includeAll),
+      ),
+      domain,
     );
-    const matchedCustom = [...this.customBlueprintSummaries.values()]
-      .filter((item) => matchesSearchFilter(item, filter.category, query))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const matchedCustom = sortForDomain(
+      [...this.customBlueprintSummaries.values()]
+        .filter((item) => matchesSearchFilter(item, filter.category, query, domain, filter.includeAll))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+      domain,
+    );
 
     const counts: TemplateCounts = {
       all: matchedBuiltin.length + matchedCustom.length,
@@ -467,13 +604,36 @@ export class TemplateStore {
     const builtin = this.builtinCatalog.blueprintById.get(id);
     if (builtin) return builtin;
     await this.ensureCustomIndex();
-    const loaded = await readJsonFile<OrgBlueprint>(this.blueprintFilePath(id));
+    const loaded = await readJsonFile<Record<string, unknown>>(this.blueprintFilePath(id));
     if (!loaded) return undefined;
+    const normalized = normalizeOrgBlueprintInput(loaded);
     return {
-      ...loaded,
+      id,
+      schemaVersion: TEMPLATE_SCHEMA_VERSION,
       source: "custom",
       readonly: false,
-      schemaVersion: TEMPLATE_SCHEMA_VERSION,
+      name: normalized.name,
+      description: normalized.description,
+      category: normalized.category,
+      tags: normalized.tags,
+      requiresWorkspace: normalized.requiresWorkspace,
+      defaultWorktreeMode: normalized.defaultWorktreeMode,
+      memberCount: normalized.members.length,
+      memberPreviews: normalized.members.map((m) => ({
+        memberKey: m.memberKey,
+        ...(m.roleTemplateId ? { roleTemplateId: m.roleTemplateId } : {}),
+        name: m.name,
+        isLead: m.isLead,
+        ...(m.canWriteFiles !== undefined ? { canWriteFiles: m.canWriteFiles } : {}),
+        ...(m.capabilities !== undefined ? { capabilities: m.capabilities } : {}),
+        handle: m.handle,
+        focus: m.focus,
+        avatar: m.avatar,
+      })),
+      orchestration: normalized.orchestration,
+      members: normalized.members,
+      createdAt: typeof loaded.createdAt === "string" ? loaded.createdAt : this.now().toISOString(),
+      updatedAt: typeof loaded.updatedAt === "string" ? loaded.updatedAt : this.now().toISOString(),
     };
   }
 
@@ -542,7 +702,9 @@ export class TemplateStore {
           memberKey: m.memberKey,
           ...(m.roleTemplateId ? { roleTemplateId: m.roleTemplateId } : {}),
           name: m.name,
-          role: m.role,
+          isLead: m.isLead,
+          ...(m.canWriteFiles !== undefined ? { canWriteFiles: m.canWriteFiles } : {}),
+          ...(m.capabilities !== undefined ? { capabilities: m.capabilities } : {}),
           handle: m.handle,
           focus: m.focus,
           avatar: m.avatar,
@@ -610,7 +772,9 @@ export class TemplateStore {
           memberKey: m.memberKey,
           ...(m.roleTemplateId ? { roleTemplateId: m.roleTemplateId } : {}),
           name: m.name,
-          role: m.role,
+          isLead: m.isLead,
+          ...(m.canWriteFiles !== undefined ? { canWriteFiles: m.canWriteFiles } : {}),
+          ...(m.capabilities !== undefined ? { capabilities: m.capabilities } : {}),
           handle: m.handle,
           focus: m.focus,
           avatar: m.avatar,

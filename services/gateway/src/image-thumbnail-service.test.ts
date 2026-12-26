@@ -18,11 +18,12 @@ import { TaskBotStore } from "./taskbot-store.js";
 async function fixture(t: test.TestContext) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "thumbnail-")));
   const workspace = path.join(root, "workspace");
+  const data = path.join(root, "data");
   await fs.mkdir(workspace);
-  const bots = new TaskBotStore(root);
+  const bots = new TaskBotStore(data);
   await bots.ensureRoot();
   await bots.createBot({ id: "artist", name: "画师", provider: "codex", workspacePath: workspace });
-  const groups = new BotGroupStore(root);
+  const groups = new BotGroupStore(data);
   await groups.createGroup({ id: "artists", name: "画室", members: [{ botId: "artist", role: "lead" }] });
   const groupDir = await groups.ensureGroupWorkspace("artists");
   const server = http.createServer(async (req, res) => {
@@ -45,7 +46,7 @@ async function fixture(t: test.TestContext) {
   const bot = base + "/taskbots/artist/files", group = base + "/botgroups/artists/files";
   const url = (name: string, endpoint = bot) =>
     endpoint + "/download?inline=1&variant=thumb&scope=workspace&path=" + encodeURIComponent(name);
-  return { root, workspace, groupDir, groups, bot, group, url };
+  return { root, data, workspace, groupDir, groups, bot, group, url };
 }
 
 test("同图单飞、全局并发 2、等待 8，溢出、超时和编码失败均回落", async () => {
@@ -103,9 +104,9 @@ test("小图与小 GIF 原样返回，像素炸弹、伪装图片、SVG、越界
 test("真实 PNG/JPEG、大 GIF 首帧、只读票据、两档宽度、缓存复用和 304", async t => {
   try { execFileSync("ffmpeg", ["-version"]); }
   catch { t.skip("未安装 ffmpeg，跳过系统编码器联调"); return; }
-  const { root, workspace, url, bot, groups, group, groupDir } = await fixture(t);
+  const { data, workspace, url, bot, groups, group, groupDir } = await fixture(t);
   // 模拟重启前已满的磁盘索引。稀疏文件无需实际分配 256 MiB。
-  const stale = path.join(root, "cache/image-thumbs/00", "0".repeat(64) + ".webp");
+  const stale = path.join(data, "cache/image-thumbs/00", "0".repeat(64) + ".webp");
   await fs.mkdir(path.dirname(stale), { recursive: true, mode: 0o700 });
   await fs.writeFile(stale, "");
   await fs.truncate(stale, 256 * 1024 * 1024);
@@ -156,7 +157,7 @@ test("真实 PNG/JPEG、大 GIF 首帧、只读票据、两档宽度、缓存复
     assert.notEqual((await fetch(tokenUrl)).status, 200);
     assert.notEqual((await fetch(uri + "&w=360", { method: "HEAD" })).headers.get("etag"), etag);
   }
-  const dir = path.join(root, "cache/image-thumbs");
+  const dir = path.join(data, "cache/image-thumbs");
   const files = (await fs.readdir(dir, { recursive: true })).filter(f => f.endsWith(".webp"));
   assert.equal(files.length, 7);
   if (process.platform !== "win32") assert.equal((await fs.stat(path.join(dir, files[0]))).mode & 0o777, 0o600);

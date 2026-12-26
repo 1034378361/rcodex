@@ -65,6 +65,10 @@ export class WorkspaceGitHistoryService {
   addAllowedFilesystemRoot(canonicalRoot: string): void {
     if (!this.allowedRoots.includes(canonicalRoot)) this.allowedRoots.push(canonicalRoot);
   }
+  removeAllowedFilesystemRoot(canonicalRoot: string): void {
+    const index = this.allowedRoots.indexOf(canonicalRoot);
+    if (index !== -1) this.allowedRoots.splice(index, 1);
+  }
 
   get cacheSize(): number { return this.cache.size; }
 

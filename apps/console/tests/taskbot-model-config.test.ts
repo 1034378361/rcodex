@@ -241,7 +241,7 @@ test("matchQuotaForProvider 仅精确匹配 providerConfigId 或官方单例源"
 })
 
 test("App WS reason=model-group 分流不亮未读红点且不污染 dirtyBots", () => {
-  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8")
+  const app = readFileSync(new URL("../src/shells/dev-shell.tsx", import.meta.url), "utf8")
   assert.match(app, /msg\.payload\.reason === "model-group"[\s\S]*?notifyModelGroupChangeFromWs\(\)[\s\S]*?return/)
   assert.match(app, /#taskbots\/model-groups/)
 })

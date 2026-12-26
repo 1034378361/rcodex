@@ -7,7 +7,7 @@ const packageUrl = new URL("../package.json", import.meta.url);
 test("Desktop 使用受控 Electron 自动更新依赖", async () => {
   const pkg = JSON.parse(await readFile(packageUrl, "utf8"));
 
-  assert.equal(pkg.version, "2.0.2");
+  assert.equal(pkg.version, "2.0.4");
   assert.equal(pkg.type, "module");
   assert.equal(pkg.main, "src/main.js");
   assert.deepEqual(pkg.dependencies, {

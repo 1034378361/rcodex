@@ -1,5 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { lstat } from "node:fs/promises";
+import net from "node:net";
 import { validComputerId } from "../computer-use/computer-action.js";
 import { ComputerUseError } from "../computer-use/computer-use-errors.js";
 import type { ComputerUseHandle, ComputerUseService } from "../computer-use/computer-use-service.js";
@@ -16,6 +18,7 @@ const MAX_VNC_GLOBAL = 8;
 const DOWNLINK_HIGH_WATER_BYTES = 4 * 1024 * 1024;
 const DOWNLINK_LOW_WATER_BYTES = 1 * 1024 * 1024;
 const KILL_GRACE_MS = 1500;
+const UDS_CONNECT_TIMEOUT_MS = 10_000;
 
 export interface VncWebSocketPeer {
   send(chunk: Buffer): void;
@@ -24,8 +27,15 @@ export interface VncWebSocketPeer {
   bufferedBytes(): number;
 }
 
+export interface VncUpstreamStream {
+  readonly readable: NodeJS.ReadableStream;
+  readonly writable: NodeJS.WritableStream;
+  close(): void;
+}
+
 export interface VncProxyServiceOptions {
-  getSshOptions: () => SshVmHostOptions | undefined;
+  openUpstream?: (ctx: { ownerId: string; taskId: string; vmId: string }) => Promise<VncUpstreamStream | undefined>;
+  getSshOptions?: () => SshVmHostOptions | undefined;
   spawnBridge?: (sshOptions: SshVmHostOptions) => Promise<ChildProcessWithoutNullStreams>;
   onConnectionOpened?: (ownerId: string, taskId: string, vncConnectionId: string) => void;
 }
@@ -38,10 +48,9 @@ interface VncConnection {
   peer: VncWebSocketPeer;
   gate: RfbInputGate;
   leaseId?: string;
-  child?: ChildProcessWithoutNullStreams;
+  upstream?: VncUpstreamStream;
   unsubscribe: () => void;
   backpressureTimer?: NodeJS.Timeout;
-  killTimer?: NodeJS.Timeout;
   pausedStdout: boolean;
   closed: boolean;
 }
@@ -59,6 +68,86 @@ async function defaultSpawnVncBridge(sshOptions: SshVmHostOptions): Promise<Chil
     ),
     { stdio: ["pipe", "pipe", "pipe"] },
   );
+}
+
+/** 适配旧 Remote KVM SSH --vnc 子进程为统一 VncUpstreamStream，保留 1.5s 优雅回收。 */
+export async function createSshVncUpstream(
+  sshOptions: SshVmHostOptions,
+  spawnBridge: (opts: SshVmHostOptions) => Promise<ChildProcessWithoutNullStreams> = defaultSpawnVncBridge,
+): Promise<VncUpstreamStream> {
+  const child = await spawnBridge(sshOptions);
+  child.stderr.resume();
+  let killTimer: NodeJS.Timeout | undefined;
+  let closed = false;
+  child.once("error", () => child.stdout.destroy(new Error("vnc_ssh_error")));
+  child.once("close", () => {
+    if (killTimer) {
+      clearTimeout(killTimer);
+      killTimer = undefined;
+    }
+    if (!child.stdout.destroyed) child.stdout.push(null);
+  });
+  return {
+    readable: child.stdout,
+    writable: child.stdin,
+    close() {
+      if (closed) return;
+      closed = true;
+      try { child.stdin.end(); } catch { /* 忽略已关闭流 */ }
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      try { child.kill("SIGTERM"); } catch { /* 忽略已退出 */ }
+      killTimer = setTimeout(() => {
+        try {
+          if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+        } catch { /* 忽略已退出 */ }
+      }, KILL_GRACE_MS);
+      killTimer.unref();
+    },
+  };
+}
+
+/** 通过宿主机 Unix Domain Socket 直连 Docker 沙箱 x11vnc（零子进程、lstat 防软链、10s 建连超时）。 */
+export async function createUnixSocketVncUpstream(
+  socketPath: string,
+  timeoutMs = UDS_CONNECT_TIMEOUT_MS,
+): Promise<VncUpstreamStream> {
+  const st = await lstat(socketPath).catch(() => undefined);
+  if (!st || st.isSymbolicLink() || !st.isSocket()) {
+    throw new ComputerUseError("COMPUTER_USE_UNAVAILABLE");
+  }
+  const socket = await new Promise<net.Socket>((resolve, reject) => {
+    let settled = false;
+    const sock = net.createConnection({ path: socketPath });
+    const done = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      sock.removeListener("connect", onConnect);
+      sock.removeListener("error", onError);
+      if (err) {
+        sock.destroy();
+        reject(err);
+      } else {
+        resolve(sock);
+      }
+    };
+    const onConnect = () => done();
+    const onError = (err: Error) => done(err);
+    const timer = setTimeout(() => done(new Error("vnc_uds_timeout")), Math.max(100, timeoutMs));
+    timer.unref();
+    sock.once("connect", onConnect);
+    sock.once("error", onError);
+  });
+  let closed = false;
+  return {
+    readable: socket,
+    writable: socket,
+    close() {
+      if (closed) return;
+      closed = true;
+      socket.destroy();
+    },
+  };
 }
 
 /**
@@ -182,30 +271,41 @@ export class VncProxyService {
   }
 
   private async attachBridge(conn: VncConnection): Promise<void> {
-    const sshOptions = this.options.getSshOptions();
-    if (!sshOptions) {
-      this.closeConnection(conn, 1011, "vnc_unavailable");
-      return;
-    }
-    let child: ChildProcessWithoutNullStreams;
+    let upstream: VncUpstreamStream | undefined;
     try {
-      const spawner = this.options.spawnBridge ?? defaultSpawnVncBridge;
-      child = await spawner(sshOptions);
+      if (this.options.openUpstream) {
+        upstream = await this.options.openUpstream({
+          ownerId: conn.ownerId,
+          taskId: conn.taskId,
+          vmId: conn.handle.vmId ?? conn.handle.session.vmId,
+        });
+        if (!upstream) {
+          this.closeConnection(conn, 1011, "vnc_unavailable");
+          return;
+        }
+      } else {
+        const sshOptions = this.options.getSshOptions?.();
+        if (!sshOptions) {
+          this.closeConnection(conn, 1011, "vnc_unavailable");
+          return;
+        }
+        upstream = await createSshVncUpstream(sshOptions, this.options.spawnBridge);
+      }
     } catch {
       this.closeConnection(conn, 1011, "vnc_bridge_failed");
       return;
     }
 
     if (conn.closed) {
-      this.terminateChild(conn, child);
+      upstream.close();
       return;
     }
-    conn.child = child;
-    child.stderr.resume();
+    conn.upstream = upstream;
 
-    child.stdout.on("data", (chunk: Buffer) => {
+    upstream.readable.on("data", (chunk: Buffer | string) => {
       if (conn.closed) return;
-      const result = conn.gate.feedServerBytes(chunk);
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      const result = conn.gate.feedServerBytes(buf);
       for (const frame of result.forward) {
         if (conn.closed) return;
         try {
@@ -222,19 +322,20 @@ export class VncProxyService {
       this.applyDownlinkBackpressure(conn);
     });
 
-    child.once("error", () => this.closeConnection(conn, 1011, "vnc_ssh_error"));
-    child.stdout.once("end", () => this.closeConnection(conn, 1000, "vnc_eof"));
-    child.once("close", () => this.closeConnection(conn, 1000, "vnc_closed"));
+    upstream.readable.once("error", () => this.closeConnection(conn, 1011, "vnc_upstream_error"));
+    upstream.writable.once("error", () => this.closeConnection(conn, 1011, "vnc_upstream_error"));
+    upstream.readable.once("end", () => this.closeConnection(conn, 1000, "vnc_eof"));
+    upstream.readable.once("close", () => this.closeConnection(conn, 1000, "vnc_closed"));
   }
 
   private applyDownlinkBackpressure(conn: VncConnection): void {
-    const child = conn.child;
-    if (!child || conn.closed || conn.pausedStdout) return;
+    const upstream = conn.upstream;
+    if (!upstream || conn.closed || conn.pausedStdout) return;
     if (conn.peer.bufferedBytes() <= DOWNLINK_HIGH_WATER_BYTES) return;
     conn.pausedStdout = true;
-    child.stdout.pause();
+    upstream.readable.pause();
     conn.backpressureTimer = setInterval(() => {
-      if (conn.closed || !conn.child) {
+      if (conn.closed || !conn.upstream) {
         clearInterval(conn.backpressureTimer);
         conn.backpressureTimer = undefined;
         return;
@@ -243,7 +344,7 @@ export class VncProxyService {
         clearInterval(conn.backpressureTimer);
         conn.backpressureTimer = undefined;
         conn.pausedStdout = false;
-        conn.child.stdout.resume();
+        conn.upstream.readable.resume();
       }
     }, 50);
     conn.backpressureTimer.unref();
@@ -259,11 +360,11 @@ export class VncProxyService {
       this.closeConnection(conn, 1008, result.disconnectReason);
       return;
     }
-    if (conn.child && !conn.closed) {
+    if (conn.upstream && !conn.closed) {
       for (const frame of result.forward) {
         try {
-          if (conn.child.stdin.writable) {
-            conn.child.stdin.write(frame);
+          if (conn.upstream.writable.writable) {
+            conn.upstream.writable.write(frame);
           }
         } catch {
           this.closeConnection(conn, 1011, "vnc_write_failed");
@@ -271,36 +372,6 @@ export class VncProxyService {
         }
       }
     }
-  }
-
-  private terminateChild(conn: VncConnection, child: ChildProcessWithoutNullStreams): void {
-    try {
-      child.stdin.end();
-    } catch {
-      // 忽略已关闭流
-    }
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    try {
-      child.kill("SIGTERM");
-    } catch {
-      // 忽略已退出错误
-    }
-    conn.killTimer = setTimeout(() => {
-      try {
-        if (child.exitCode === null && child.signalCode === null) {
-          child.kill("SIGKILL");
-        }
-      } catch {
-        // 忽略已退出错误
-      }
-    }, KILL_GRACE_MS);
-    conn.killTimer.unref();
-    child.once("exit", () => {
-      if (conn.killTimer) {
-        clearTimeout(conn.killTimer);
-        conn.killTimer = undefined;
-      }
-    });
   }
 
   private closeConnection(conn: VncConnection, code: number, reason: string): void {
@@ -313,10 +384,14 @@ export class VncProxyService {
       conn.backpressureTimer = undefined;
     }
     this.connections.delete(conn.id);
-    if (conn.child) {
-      const child = conn.child;
-      conn.child = undefined;
-      this.terminateChild(conn, child);
+    if (conn.upstream) {
+      const upstream = conn.upstream;
+      conn.upstream = undefined;
+      try {
+        upstream.close();
+      } catch {
+        // 忽略重复关闭
+      }
     }
     try {
       conn.peer.close(code, reason);

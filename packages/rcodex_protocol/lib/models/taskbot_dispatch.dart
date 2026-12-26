@@ -57,6 +57,7 @@ class BotGroupDispatchTargetSummary {
   BotGroupDispatchTargetSummary.fromJson(Map json)
     : groupId = json['groupId']?.toString() ?? '',
       name = json['name']?.toString() ?? '',
+      description = json['description']?.toString().trim() ?? '',
       members = {
         for (final m
             in (json['members'] is List ? json['members'] as List : [])
@@ -67,7 +68,7 @@ class BotGroupDispatchTargetSummary {
               m['name'] != '')
             m['handle'] as String: m['name'] as String,
       };
-  final String groupId, name;
+  final String groupId, name, description;
   final Map<String, String> members;
 }
 

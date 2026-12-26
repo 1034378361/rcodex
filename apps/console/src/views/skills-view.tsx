@@ -10,6 +10,7 @@ import {
   DownloadIcon,
   FolderSearchIcon,
   MoreHorizontalIcon,
+  PaperclipIcon,
   PencilIcon,
   PlusIcon,
   RefreshCwIcon,
@@ -24,7 +25,11 @@ import {
 import { McpToolsPanel } from "@/components/skills/mcp-tools-panel"
 import { SkillAdoptDrawer } from "@/components/skills/skill-adopt-drawer"
 import { SkillBindingsDrawer } from "@/components/skills/skill-bindings-drawer"
-import { SkillEditorDrawer, type SkillEditorMode } from "@/components/skills/skill-editor-drawer"
+import {
+  SkillEditorDrawer,
+  type SkillEditorEditTab,
+  type SkillEditorMode,
+} from "@/components/skills/skill-editor-drawer"
 import { SkillMarketplacePanel } from "@/components/skills/skill-marketplace-panel"
 import { ConfirmAlertDialog } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
@@ -143,6 +148,7 @@ export function SkillsView({
     open: boolean
     mode: SkillEditorMode
     skill: SkillCenterSkillView | null
+    initialTab?: SkillEditorEditTab
   }>({ open: false, mode: "create", skill: null })
   const [adoptOpen, setAdoptOpen] = React.useState(false)
   const [bindingsTarget, setBindingsTarget] = React.useState<SkillCenterSkillView | null>(null)
@@ -641,6 +647,24 @@ export function SkillsView({
                               </Badge>
                             )}
 
+                            {(skill.companionFileCount ?? 0) > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditorState({
+                                    open: true,
+                                    mode: "edit",
+                                    skill,
+                                    initialTab: "files",
+                                  })
+                                }
+                                className="inline-flex h-5 cursor-pointer items-center gap-1 rounded px-1 font-mono text-[11.5px] text-muted-foreground transition-colors hover:text-foreground"
+                              >
+                                <PaperclipIcon className="size-3" />
+                                <span>{skill.companionFileCount} 个附属文件</span>
+                              </button>
+                            )}
+
                             {projectionAggregate.visible && skill.projections && (
                               <Popover>
                                 <PopoverTrigger
@@ -776,6 +800,7 @@ export function SkillsView({
           open={editorState.open}
           mode={editorState.mode}
           skill={editorState.skill}
+          initialTab={editorState.initialTab}
           onOpenChange={(open) => setEditorState((prev) => ({ ...prev, open }))}
           onSaved={() => void loadAll(true)}
         />

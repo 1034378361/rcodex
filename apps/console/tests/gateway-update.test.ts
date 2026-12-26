@@ -6,6 +6,8 @@ import test from "node:test"
 import { fileURLToPath } from "node:url"
 import {
   applyRuntimeUpdateStatus,
+  beginOptimisticGatewayUpdate,
+  clearOptimisticGatewayUpdate,
   compareSemverTriplet,
   DEFAULT_RELEASE_NOTES_URL,
   gatewayUpdateDelay,
@@ -160,9 +162,13 @@ test("applyRuntimeUpdateStatus 与 resetGatewayUpdateState 正确更新全局快
 })
 
 test("Console 一级与二级导航同步挂载更新小黄点且登录后轻量触发一次", () => {
-  const appSource = fs.readFileSync(path.join(SRC_ROOT, "App.tsx"), "utf8")
+  const appSource = fs.readFileSync(path.join(SRC_ROOT, "shells/dev-shell.tsx"), "utf8")
   const shellSource = fs.readFileSync(path.join(SRC_ROOT, "components/app-shell.tsx"), "utf8")
   const systemViewSource = fs.readFileSync(path.join(SRC_ROOT, "views/system-view.tsx"), "utf8")
+  const settingsLayoutSource = fs.readFileSync(
+    path.join(SRC_ROOT, "components/settings/settings-shell-layout.tsx"),
+    "utf8"
+  )
   const aboutPanelSource = fs.readFileSync(path.join(SRC_ROOT, "components/system-about-panel.tsx"), "utf8")
 
   assert.match(appSource, /refreshGatewayUpdateState\(\{\s*silent:\s*true\s*\}\)/)
@@ -170,7 +176,7 @@ test("Console 一级与二级导航同步挂载更新小黄点且登录后轻量
   assert.match(shellSource, /id:\s*"system"[\s\S]*dot:\s*Boolean\(hasGatewayUpdate\)/)
   assert.match(shellSource, /bg-warning/)
   assert.match(systemViewSource, /section === "about"[\s\S]*SystemAboutPanel/)
-  assert.match(systemViewSource, /关于[\s\S]*hasGatewayUpdate[\s\S]*bg-warning/)
+  assert.match(settingsLayoutSource, /id === "about" && hasGatewayUpdate[\s\S]*warning/)
   assert.match(aboutPanelSource, /refreshGatewayUpdateState\(\{\s*silent:\s*false\s*\}\)/)
   assert.match(aboutPanelSource, /shouldPollGatewayUpdate/)
   assert.match(aboutPanelSource, /buildSanitizedEnvInfo/)
@@ -219,15 +225,15 @@ test("状态浮层双提示与关于页深链、可见态清理均已接入", ()
   assert.match(popover, /top-0.*bg-sidebar[\s\S]*CircleArrowUpIcon[\s\S]*bg-warning.*bottom-1/)
   assert.match(popover, /href="#system\/about" onClick=\{\(\) => setOpen\(false\)\}/)
   assert.match(popover, /void refreshHealth\(\)\s+void refreshGatewayUpdateState/)
-  const app = read("App.tsx")
+  const app = read("shells/dev-shell.tsx")
   assert.ok(app.includes('"#system/about"'))
   assert.ok(app.includes('"#system/runtime"'))
   assert.match(app, /visibilityState !== "visible"[\s\S]*removeEventListener\("visibilitychange", schedule\)/)
   const system = read("views/system-view.tsx")
-  assert.equal(system.split('"#system/runtime"').length, 3)
-  assert.equal(system.split('"#system/about"').length, 4)
-  assert.match(system, /const linked = \["runtime", "about"/)
-  assert.match(system, /运行参数/)
+  const registry = read("components/settings/settings-registry.ts")
+  assert.ok(registry.includes('"#system/runtime"'))
+  assert.ok(registry.includes('"#system/about"'))
+  assert.ok(system.includes("resolveDevSettingsHash"))
   assert.ok(!system.includes("GatewayUpdateCard"))
 })
 
@@ -298,4 +304,82 @@ test("compareSemverTriplet 与 up-to-date / ahead-of-manifest / manifestError �
   assert.equal(offline.publishedAt, "")
   assert.equal(offline.latestVersion, "")
   assert.equal(offline.releaseNotesUrl, DEFAULT_RELEASE_NOTES_URL)
+})
+
+test("PATROL-66：乐观更新锁定防闪烁、静默刷新不翻动 loading 且终态正确解锁", async () => {
+  resetGatewayUpdateState()
+  applyRuntimeUpdateStatus({
+    phase: "idle",
+    currentVersion: "2.2.6",
+    supported: true,
+  })
+  assert.equal(getGatewayUpdateSnapshot().loaded, true)
+
+  // 点击下载后立即进入乐观 installing 锁定；即使后端瞬态回传 idle，仍保持 busy 禁用态不闪回按钮
+  beginOptimisticGatewayUpdate("installing")
+  assert.equal(getGatewayUpdateSnapshot().optimisticPhase, "installing")
+  assert.equal(shouldPollGatewayUpdate({ phase: "idle" }, "installing"), true)
+  const duringDownload = deriveGatewayUpdatePresentation({
+    diagnostics: {
+      gatewayVersion: "2.2.6",
+      gatewayUpdate: { latestVersion: "2.2.7", hasUpdate: true },
+    },
+    runtimeStatus: { phase: "idle", currentVersion: "2.2.6", supported: true },
+    optimisticPhase: getGatewayUpdateSnapshot().optimisticPhase,
+  })
+  assert.equal(duringDownload.busy, true)
+  assert.equal(duringDownload.phase, "installing")
+  assert.equal(duringDownload.action, "none")
+
+  // 收到明确终态 ready 自动解除乐观锁
+  applyRuntimeUpdateStatus({
+    phase: "ready",
+    currentVersion: "2.2.6",
+    targetVersion: "2.2.7",
+    installedVersion: "2.2.7",
+    supported: true,
+  })
+  assert.equal(getGatewayUpdateSnapshot().optimisticPhase, null)
+
+  // 点击重启升级进入乐观 restarting 锁定；瞬态回传 ready 不回退可点击按钮
+  beginOptimisticGatewayUpdate("restarting")
+  const duringRestart = deriveGatewayUpdatePresentation({
+    runtimeStatus: {
+      phase: "ready",
+      currentVersion: "2.2.6",
+      targetVersion: "2.2.7",
+      installedVersion: "2.2.7",
+      supported: true,
+    },
+    optimisticPhase: getGatewayUpdateSnapshot().optimisticPhase,
+  })
+  assert.equal(duringRestart.busy, true)
+  assert.equal(duringRestart.phase, "restarting")
+
+  // 已加载后执行静默刷新（silent: true）不得将 loading 翻为 true 导致按钮闪烁
+  const origDiag = platformApi.getDiagnostics
+  const origStatus = platformApi.getGatewayUpdateStatus
+  let sawLoadingDuringSilent = false
+  try {
+    platformApi.getDiagnostics = async () => {
+      sawLoadingDuringSilent = sawLoadingDuringSilent || getGatewayUpdateSnapshot().loading
+      return { gatewayVersion: "2.2.7", gatewayUpdate: { latestVersion: "2.2.7", hasUpdate: false } }
+    }
+    platformApi.getGatewayUpdateStatus = async () => ({
+      status: { phase: "idle", currentVersion: "2.2.7", supported: true },
+    })
+    await refreshGatewayUpdateState({ silent: true })
+  } finally {
+    platformApi.getDiagnostics = origDiag
+    platformApi.getGatewayUpdateStatus = origStatus
+    clearOptimisticGatewayUpdate()
+  }
+  assert.equal(sawLoadingDuringSilent, false)
+  assert.equal(getGatewayUpdateSnapshot().optimisticPhase, null)
+
+  // 校验 SystemAboutPanel 短轮询依赖标量 pollingPhase 而非对象引用
+  const panelSrc = fs.readFileSync(path.join(SRC_ROOT, "components/system-about-panel.tsx"), "utf8")
+  assert.match(panelSrc, /beginOptimisticGatewayUpdate\("installing"\)/)
+  assert.match(panelSrc, /beginOptimisticGatewayUpdate\("restarting"\)/)
+  assert.match(panelSrc, /\[pollingPhase, t\]/)
 })

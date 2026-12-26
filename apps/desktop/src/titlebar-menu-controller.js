@@ -6,6 +6,7 @@ const MENU_ACTIONS = new Set([
   "measure",
   "new",
   "manage",
+  "preferences",
   "retry-p2p",
   "retry-lan",
   "reload",
@@ -128,7 +129,7 @@ export class TitlebarMenuController {
     const window = this.menuWindow;
     const height = Math.round(Number(rawHeight));
     if (!window || window.isDestroyed?.() || !Number.isFinite(height)) return;
-    const clampedHeight = Math.min(Math.max(height, 180), 560);
+    const clampedHeight = Math.min(Math.max(height, 180), 600);
     const bounds = window.getBounds?.();
     if (!bounds || bounds.height === clampedHeight) return;
     window.setBounds?.({ ...bounds, height: clampedHeight });
@@ -170,6 +171,9 @@ export class TitlebarMenuController {
       connectionHost: cleanText(rawState?.connectionHost, 255),
       canRetryLan: Boolean(rawState?.canRetryLan),
       canRetryP2p: Boolean(rawState?.canRetryP2p),
+      desktopShortcutEnabled: Boolean(rawState?.desktopShortcutEnabled),
+      desktopShortcutDisplay: cleanText(rawState?.desktopShortcutDisplay, 40),
+      desktopShortcutConflict: Boolean(rawState?.desktopShortcutConflict),
       zoomPercent: zoomPercent(this.appController.commandWebContents()),
     };
   }
@@ -193,6 +197,8 @@ export class TitlebarMenuController {
           return await this.appController.openNewGateway();
         case "manage":
           return await this.appController.openConnectionSettings();
+        case "preferences":
+          return await this.appController.openDesktopPreferences?.();
         case "retry-lan":
           return await this.appController.retryLan();
         case "retry-p2p":
@@ -210,7 +216,7 @@ export class TitlebarMenuController {
         case "zoomOut":
           return this.appController.zoomOut();
         case "quit":
-          return this.app.quit();
+          return this.onQuit ? this.onQuit() : this.app.quit();
         default:
           return undefined;
       }

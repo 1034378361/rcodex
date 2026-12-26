@@ -1,6 +1,7 @@
 import type { BotGroupAttachment } from "./gateway-api"
+import { MAX_ATTACHMENTS_PER_TURN } from "./session-attachment-input.ts"
 
-export const todoFileLimit = 5
+export const todoFileLimit = MAX_ATTACHMENTS_PER_TURN
 export const todoByteLimit = 50 * 1024 * 1024
 export type TodoFile =
   | {

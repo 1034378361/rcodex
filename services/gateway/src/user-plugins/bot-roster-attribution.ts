@@ -15,7 +15,7 @@ import {
   type PluginSessionAttribution,
 } from "./telemetry-service.js";
 
-export const BOT_ROSTER_MAX_BOTS = 100;
+export const BOT_ROSTER_MAX_BOTS = 500;
 export const BOT_ROSTER_MAX_GROUPS_PER_BOT = 32;
 export const BOT_ATTRIBUTION_CACHE_TTL_MS = 30_000;
 const TASK_SCAN_LIMIT_PER_BOT = 12;
@@ -41,12 +41,11 @@ export function buildSanitizedBotRoster(
       const list = groupsByBotId.get(member.botId) ?? [];
       if (list.length >= BOT_ROSTER_MAX_GROUPS_PER_BOT) continue;
       const handle = sanitizeBotRosterText(member.handle, 48);
-      const role = sanitizeBotRosterText(member.role, 48);
       list.push({
         groupId: group.id,
         groupName,
         ...(handle ? { handle } : {}),
-        ...(role ? { role } : {}),
+        ...(member.isLead ? { isLead: true } : {}),
       });
       groupsByBotId.set(member.botId, list);
     }
@@ -61,8 +60,7 @@ export function buildSanitizedBotRoster(
   return sorted.slice(0, BOT_ROSTER_MAX_BOTS).map((bot) => {
     const botGroups = groupsByBotId.get(bot.id) ?? [];
     const primaryRole =
-      botGroups[0]?.role
-      || sanitizeBotRosterText(bot.description, 48)
+      sanitizeBotRosterText(bot.description, 48)
       || undefined;
     const safeName = sanitizeBotRosterText(bot.name, 64) || bot.id;
     const safeModel = sanitizeBotRosterText(bot.model, 80);

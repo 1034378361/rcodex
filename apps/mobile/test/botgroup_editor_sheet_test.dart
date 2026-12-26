@@ -123,8 +123,12 @@ void main() {
       await tap(find.text('继续编辑'));
       await tap(key('editor-save-btn'));
       final members = (result!['members'] as List).cast<Map<String, dynamic>>();
-      expect(members.first['role'], 'lead');
-      expect(members.last['role'], 'ops');
+      expect(members.first['isLead'], isTrue);
+      expect(members.first['canWriteFiles'], isFalse);
+      expect(members.first.containsKey('role'), isFalse);
+      expect(members.last['isLead'], isFalse);
+      expect(members.last['canWriteFiles'], isTrue);
+      expect(members.last.containsKey('role'), isFalse);
       expect(members.last['focus'], '新专长');
       await tap(find.text('打开'));
       await tap(ops);

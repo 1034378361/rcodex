@@ -4,17 +4,21 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import {
+  DEFAULT_COLLABORATOR_CAPABILITIES,
+  DEFAULT_LEAD_CAPABILITIES,
+  DEFAULT_WRITABLE_CAPABILITIES,
+  migrateLegacyRoleToCapabilities,
   normalizeBotGroupCapabilities,
   normalizeBotGroupResourceScopes,
   parseBotGroupCapabilityPolicyMode,
+  parseLegacyBotGroupRole,
   type BotGroupCapability,
   type BotGroupCapabilityPolicyMode,
   type BotGroupGitChangeCommit,
   type BotGroupGitChangeFile,
   type BotGroupGitChangesMeta,
   type BotGroupGitCommitState,
-  type BotGroupMemberBinding,
-  type BotGroupRole,
+  type LegacyBotGroupRole,
 } from "./botgroup-types.js";
 
 const execFileAsync = promisify(execFile);
@@ -48,72 +52,14 @@ export interface UnauthorizedWriteGuardResult {
 }
 
 /**
- * 老配置缺省 capabilities（undefined）时的 role 兼容推导集合。
- * 安全红线：严禁自动新增 git.push_feature / pr.create / deploy.production。
- */
-const LEGACY_ROLE_CAPABILITIES: Record<BotGroupRole, readonly BotGroupCapability[]> = {
-  dev: [
-    "code.write",
-    "code.review",
-    "test.execute",
-    "artifact.write",
-    "git.commit_local",
-    "orchestrate.delegate",
-    "approval.request",
-  ],
-  ops: [
-    "code.write",
-    "code.review",
-    "test.execute",
-    "artifact.write",
-    "git.commit_local",
-    "deploy.verify",
-    "orchestrate.delegate",
-    "approval.request",
-  ],
-  lead: [
-    "code.review",
-    "artifact.write",
-    "deploy.verify",
-    "orchestrate.delegate",
-    "approval.request",
-  ],
-  reviewer: [
-    "code.review",
-    "artifact.write",
-    "orchestrate.delegate",
-    "approval.request",
-  ],
-  specialist: [
-    "artifact.write",
-    "orchestrate.delegate",
-    "approval.request",
-  ],
-};
-
-/**
- * 新配置显式推荐权限模板（面向 enforced 模式迁移与配置示例）：
+ * 新配置显式推荐权限模板（面向不同协作分工的预设能力集）：
  * - ops_delivery 显式排除 code.write 与 git.commit_local；
  * - architect_readonly 显式排除 code.write 与 git.commit_local；
  * - qa_tester 独立持有 test.execute，不具备源码写权。
  */
 export const RECOMMENDED_PROFILE_CAPABILITIES = {
-  lead: [
-    "code.review",
-    "artifact.write",
-    "deploy.verify",
-    "orchestrate.delegate",
-    "approval.request",
-  ],
-  dev_implementer: [
-    "code.write",
-    "code.review",
-    "test.execute",
-    "artifact.write",
-    "git.commit_local",
-    "orchestrate.delegate",
-    "approval.request",
-  ],
+  lead: [...DEFAULT_LEAD_CAPABILITIES],
+  dev_implementer: [...DEFAULT_WRITABLE_CAPABILITIES],
   architect_readonly: [
     "code.review",
     "artifact.write",
@@ -136,69 +82,60 @@ export const RECOMMENDED_PROFILE_CAPABILITIES = {
     "orchestrate.delegate",
     "approval.request",
   ],
-  designer: [
-    "artifact.write",
-    "orchestrate.delegate",
-    "approval.request",
-  ],
+  designer: [...DEFAULT_COLLABORATOR_CAPABILITIES],
 } as const satisfies Record<string, readonly BotGroupCapability[]>;
+
+export interface BotGroupCapabilityMemberInput {
+  capabilities?: readonly BotGroupCapability[];
+  isLead?: boolean;
+  /** 仅用于老测试/历史兼容入参，生产数据模型已移除。 */
+  role?: LegacyBotGroupRole;
+}
 
 export interface ResolvedMemberCapabilities {
   policyMode: BotGroupCapabilityPolicyMode;
   source: "explicit" | "legacy_role";
   capabilities: ReadonlySet<BotGroupCapability>;
-  legacyCapabilities: ReadonlySet<BotGroupCapability>;
-  /** 实际生效的能力集合：shadow 模式恒等于 legacyCapabilities；enforced 模式按显式能力执行。 */
+  /** 实际生效的能力集合：统一以显式 capabilities 生效（等价于 enforced）。 */
   effectiveCapabilities: ReadonlySet<BotGroupCapability>;
-  /** 显式配置与旧 role 推导存在差异时返回结构化 diff（不含任何敏感信息）。 */
-  shadowDiff: {
-    added: BotGroupCapability[];
-    removed: BotGroupCapability[];
-  } | null;
+  shadowDiff: null;
 }
 
 /**
- * 统一成员权限解析器（角色 / 职能 / 权限三元分离唯一真源）：
- * - 老配置 capabilities === undefined 时按 role 推导兼容集合（不新增高危远端/发布权限）；
- * - 新配置显式 capabilities: [] 代表零授权，严禁回退到 role 默认值；
- * - 非法 policyMode 或非法 capabilities 必须抛 BotGroupValidationError 拒绝生效，严禁静默降级为 shadow 或回退扩权；
+ * 统一成员权限解析器（capabilities 唯一真源）：
+ * - 运行时统一以显式 capabilities 生效（兼容读历史 shadow，均等价 enforced）；
+ * - 显式 capabilities: [] 代表零授权，严禁回退到任何默认值；
+ * - 非法 policyMode 或非法 capabilities 必须抛 BotGroupValidationError 拒绝生效；
  * - 身份文件、模型输出或队友派单均不可在此扩权。
  */
 export function resolveMemberCapabilities(
-  member: Pick<BotGroupMemberBinding, "role" | "capabilities">,
-  groupPolicyMode: BotGroupCapabilityPolicyMode = "shadow",
+  member: BotGroupCapabilityMemberInput,
+  groupPolicyMode: BotGroupCapabilityPolicyMode = "enforced",
 ): ResolvedMemberCapabilities {
-  const policyMode = parseBotGroupCapabilityPolicyMode(groupPolicyMode, "shadow");
-  const legacyCapabilities = new Set<BotGroupCapability>(
-    LEGACY_ROLE_CAPABILITIES[member.role] ?? [],
-  );
+  const policyMode = parseBotGroupCapabilityPolicyMode(groupPolicyMode, "enforced");
   const normalizedExplicit = normalizeBotGroupCapabilities(member.capabilities, true);
-  const isExplicit = normalizedExplicit !== undefined;
-  const capabilities = isExplicit
-    ? new Set<BotGroupCapability>(normalizedExplicit)
-    : new Set<BotGroupCapability>(legacyCapabilities);
-
-  const added: BotGroupCapability[] = [];
-  const removed: BotGroupCapability[] = [];
-  if (isExplicit) {
-    for (const cap of capabilities) {
-      if (!legacyCapabilities.has(cap)) added.push(cap);
-    }
-    for (const cap of legacyCapabilities) {
-      if (!capabilities.has(cap)) removed.push(cap);
+  let capabilities: Set<BotGroupCapability>;
+  let source: "explicit" | "legacy_role" = "explicit";
+  if (normalizedExplicit !== undefined) {
+    capabilities = new Set<BotGroupCapability>(normalizedExplicit);
+  } else {
+    const legacyRole = parseLegacyBotGroupRole(member.role, false);
+    if (legacyRole) {
+      source = "legacy_role";
+      capabilities = new Set<BotGroupCapability>(migrateLegacyRoleToCapabilities(legacyRole));
+    } else {
+      capabilities = new Set<BotGroupCapability>(
+        member.isLead ? DEFAULT_LEAD_CAPABILITIES : DEFAULT_COLLABORATOR_CAPABILITIES,
+      );
     }
   }
-  const shadowDiff = added.length > 0 || removed.length > 0
-    ? { added, removed }
-    : null;
 
   return {
     policyMode,
-    source: isExplicit ? "explicit" : "legacy_role",
+    source,
     capabilities,
-    legacyCapabilities,
-    effectiveCapabilities: policyMode === "enforced" ? capabilities : legacyCapabilities,
-    shadowDiff,
+    effectiveCapabilities: capabilities,
+    shadowDiff: null,
   };
 }
 
@@ -209,25 +146,21 @@ export interface CapabilityGateDecision {
   capability: BotGroupCapability;
   policyMode: BotGroupCapabilityPolicyMode;
   source: "explicit" | "legacy_role";
-  /** shadow 模式下当前放行但切换 enforced 后将被拒绝时为 true，供外层记录灰度差异。 */
   shadowDenied: boolean;
   reason: string | null;
 }
 
 /**
  * 统一能力门禁判定函数：
- * - enforced 模式下缺少对应 capability 时硬拒绝并返回 capability_denied / 403；
- * - shadow 模式下沿用旧 role 推导，同时标记 shadowDenied 供日志观测。
+ * - 运行时统一以显式 capabilities 生效，缺少对应 capability 时硬拒绝并返回 capability_denied / 403。
  */
 export function evaluateMemberCapabilityGate(
-  member: Pick<BotGroupMemberBinding, "role" | "capabilities">,
+  member: BotGroupCapabilityMemberInput,
   capability: BotGroupCapability,
-  groupPolicyMode: BotGroupCapabilityPolicyMode = "shadow",
+  groupPolicyMode: BotGroupCapabilityPolicyMode = "enforced",
 ): CapabilityGateDecision {
   const resolved = resolveMemberCapabilities(member, groupPolicyMode);
   const hasEffective = resolved.effectiveCapabilities.has(capability);
-  const hasExplicit = resolved.capabilities.has(capability);
-  const shadowDenied = resolved.policyMode === "shadow" && hasEffective && !hasExplicit;
 
   if (!hasEffective) {
     return {
@@ -248,85 +181,85 @@ export function evaluateMemberCapabilityGate(
     capability,
     policyMode: resolved.policyMode,
     source: resolved.source,
-    shadowDenied,
+    shadowDenied: false,
     reason: null,
   };
 }
 
 export function hasMemberCapability(
-  member: Pick<BotGroupMemberBinding, "role" | "capabilities">,
+  member: BotGroupCapabilityMemberInput,
   capability: BotGroupCapability,
-  groupPolicyMode: BotGroupCapabilityPolicyMode = "shadow",
+  groupPolicyMode: BotGroupCapabilityPolicyMode = "enforced",
 ): boolean {
   return resolveMemberCapabilities(member, groupPolicyMode).effectiveCapabilities.has(capability);
 }
 
 export function canMemberWriteCode(
-  member: Pick<BotGroupMemberBinding, "role" | "capabilities">,
-  groupPolicyMode: BotGroupCapabilityPolicyMode = "shadow",
+  member: BotGroupCapabilityMemberInput,
+  groupPolicyMode: BotGroupCapabilityPolicyMode = "enforced",
 ): boolean {
   return hasMemberCapability(member, "code.write", groupPolicyMode);
 }
 
 export function canMemberCommitLocal(
-  member: Pick<BotGroupMemberBinding, "role" | "capabilities">,
-  groupPolicyMode: BotGroupCapabilityPolicyMode = "shadow",
+  member: BotGroupCapabilityMemberInput,
+  groupPolicyMode: BotGroupCapabilityPolicyMode = "enforced",
 ): boolean {
   return hasMemberCapability(member, "git.commit_local", groupPolicyMode);
 }
 
 export function canMemberPushFeature(
-  member: Pick<BotGroupMemberBinding, "role" | "capabilities">,
-  groupPolicyMode: BotGroupCapabilityPolicyMode = "shadow",
+  member: BotGroupCapabilityMemberInput,
+  groupPolicyMode: BotGroupCapabilityPolicyMode = "enforced",
 ): boolean {
   return hasMemberCapability(member, "git.push_feature", groupPolicyMode);
 }
 
 export function canMemberCreatePr(
-  member: Pick<BotGroupMemberBinding, "role" | "capabilities">,
-  groupPolicyMode: BotGroupCapabilityPolicyMode = "shadow",
+  member: BotGroupCapabilityMemberInput,
+  groupPolicyMode: BotGroupCapabilityPolicyMode = "enforced",
 ): boolean {
   return hasMemberCapability(member, "pr.create", groupPolicyMode);
 }
 
 export function canMemberReviewCode(
-  member: Pick<BotGroupMemberBinding, "role" | "capabilities">,
-  groupPolicyMode: BotGroupCapabilityPolicyMode = "shadow",
+  member: BotGroupCapabilityMemberInput,
+  groupPolicyMode: BotGroupCapabilityPolicyMode = "enforced",
 ): boolean {
   return hasMemberCapability(member, "code.review", groupPolicyMode);
 }
 
 export function canMemberExecuteTest(
-  member: Pick<BotGroupMemberBinding, "role" | "capabilities">,
-  groupPolicyMode: BotGroupCapabilityPolicyMode = "shadow",
+  member: BotGroupCapabilityMemberInput,
+  groupPolicyMode: BotGroupCapabilityPolicyMode = "enforced",
 ): boolean {
   return hasMemberCapability(member, "test.execute", groupPolicyMode);
 }
 
 export function canMemberVerifyDeploy(
-  member: Pick<BotGroupMemberBinding, "role" | "capabilities">,
-  groupPolicyMode: BotGroupCapabilityPolicyMode = "shadow",
+  member: BotGroupCapabilityMemberInput,
+  groupPolicyMode: BotGroupCapabilityPolicyMode = "enforced",
 ): boolean {
   return hasMemberCapability(member, "deploy.verify", groupPolicyMode);
 }
 
 export function canMemberDeployProduction(
-  member: Pick<BotGroupMemberBinding, "role" | "capabilities">,
-  groupPolicyMode: BotGroupCapabilityPolicyMode = "shadow",
+  member: BotGroupCapabilityMemberInput,
+  groupPolicyMode: BotGroupCapabilityPolicyMode = "enforced",
 ): boolean {
   return hasMemberCapability(member, "deploy.production", groupPolicyMode);
 }
 
 export function canMemberDelegate(
-  member: Pick<BotGroupMemberBinding, "role" | "capabilities">,
-  groupPolicyMode: BotGroupCapabilityPolicyMode = "shadow",
+  member: BotGroupCapabilityMemberInput,
+  groupPolicyMode: BotGroupCapabilityPolicyMode = "enforced",
 ): boolean {
   return hasMemberCapability(member, "orchestrate.delegate", groupPolicyMode);
 }
 
 export function canMemberRequestApproval(
-  member: Pick<BotGroupMemberBinding, "role" | "capabilities">,
-  groupPolicyMode: BotGroupCapabilityPolicyMode = "shadow",
+  member: BotGroupCapabilityMemberInput,
+  groupPolicyMode: BotGroupCapabilityPolicyMode = "enforced",
 ): boolean {
   return hasMemberCapability(member, "approval.request", groupPolicyMode);
 }
@@ -812,11 +745,6 @@ export async function inspectAndGuardResourceScopeWrites(input: {
   };
 }
 
-/** @deprecated 请改用 resolveMemberCapabilities / canMemberWriteCode。 */
-export function isImplementerGroupRole(role: BotGroupRole): boolean {
-  return role === "dev" || role === "ops";
-}
-
 async function runGitCommand(args: string[], cwd: string): Promise<string> {
   const { stdout } = await execFileAsync("git", args, {
     cwd,
@@ -1235,9 +1163,9 @@ export async function collectImplementerGitChanges(input: {
 }
 
 /**
- * 比对非研发成员回合前后的 Git 工作树快照：
+ * 比对只读协作成员回合前后的 Git 工作树快照：
  * - 仅针对本轮新增变脏/新建的文件做精准回退（不碰回合前原有未提交改动）；
- * - 当回合窗口内存在并发研发/运维活动时（allowRevert=false），绝不自动回退以免误伤，仅返回告警清单。
+ * - 当回合窗口内存在并发可写成员活动时（allowRevert=false），绝不自动回退以免误伤，仅返回告警清单。
  */
 export async function inspectAndGuardUnauthorizedWrites(input: {
   workspacePath: string;

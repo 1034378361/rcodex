@@ -909,6 +909,8 @@ export async function handleTaskBotAdminRoute(
         ...(body.reasoningEffort !== undefined
           ? { reasoningEffort: body.reasoningEffort as SessionReasoningEffort | null }
           : {}),
+        ...(body.officePlanMode === true ? { officePlanMode: true } : {}),
+        ...(body.quote !== undefined && body.quote !== null ? { quote: body.quote } : {}),
       });
       return {
         status: 202,
@@ -925,7 +927,17 @@ export async function handleTaskBotAdminRoute(
     const primaryChatInterruptMatch = pathname.match(/^\/taskbots\/([^/]+)\/chat\/interrupt$/);
     if (primaryChatInterruptMatch && method === "POST") {
       const botId = assertValidBotId(decodeURIComponent(primaryChatInterruptMatch[1]!));
-      const interrupted = await deps.service.interruptChatThread(botId);
+      let body: Record<string, unknown> = {};
+      try {
+        body = asRecord(await request.readBody(16 * 1024));
+      } catch {
+        // 兼容无请求体的旧客户端 POST /chat/interrupt 调用
+      }
+      const resetSession = typeof body.resetSession === "boolean" ? body.resetSession : undefined;
+      const interrupted = await deps.service.interruptChatThread(
+        botId,
+        resetSession !== undefined ? { resetSession } : undefined,
+      );
       return {
         status: 200,
         body: {
@@ -1018,6 +1030,8 @@ export async function handleTaskBotAdminRoute(
         ...(body.reasoningEffort !== undefined
           ? { reasoningEffort: body.reasoningEffort as SessionReasoningEffort | null }
           : {}),
+        ...(body.officePlanMode === true ? { officePlanMode: true } : {}),
+        ...(body.quote !== undefined && body.quote !== null ? { quote: body.quote } : {}),
       });
       return {
         status: 202,

@@ -7,6 +7,7 @@ import {
   DEFAULT_DESKTOP_CONFIG,
   DesktopConfigStore,
 } from "../src/config-store.js";
+import { DEFAULT_DESKTOP_PREFERENCES } from "../src/desktop-preferences.js";
 
 async function withTempStore(callback) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-desktop-config-"));
@@ -67,6 +68,30 @@ test("旧 Gateway origin 会迁移并只持久化非敏感 profile", async () =>
   });
 });
 
+test("updateReminder 仅在包含有效版本号与截止时间时持久化", async () => {
+  await withTempStore(async ({ store }) => {
+    const initial = await store.load();
+    await store.save({
+      ...initial,
+      updateReminder: {
+        deferredVersion: "2.0.3",
+        deferredUntil: 1800000000000,
+        extraSecret: "should-be-dropped",
+      },
+    });
+    const loaded = await store.load();
+    assert.deepEqual(loaded.updateReminder, {
+      deferredVersion: "2.0.3",
+      deferredUntil: 1800000000000,
+    });
+
+    const cleared = { ...loaded };
+    delete cleared.updateReminder;
+    await store.save(cleared);
+    assert.equal((await store.load()).updateReminder, undefined);
+  });
+});
+
 test("配置只持久化 Gateway profiles 和窗口状态", async () => {
   await withTempStore(async ({ filePath, store }) => {
     await store.save({
@@ -85,6 +110,7 @@ test("配置只持久化 Gateway profiles 和窗口状态", async () => {
         bounds: { x: 20, y: 30, width: 1280, height: 760 },
         maximized: true,
       },
+      preferences: { ...DEFAULT_DESKTOP_PREFERENCES },
     });
 
     assert.deepEqual(await store.load(), {
@@ -101,6 +127,7 @@ test("配置只持久化 Gateway profiles 和窗口状态", async () => {
         bounds: { x: 20, y: 30, width: 1280, height: 760 },
         maximized: true,
       },
+      preferences: { ...DEFAULT_DESKTOP_PREFERENCES },
     });
     const raw = await fs.readFile(filePath, "utf8");
     assert.doesNotMatch(raw, /secret/);

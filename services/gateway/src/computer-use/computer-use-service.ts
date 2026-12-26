@@ -9,7 +9,14 @@ import { computerUseSessionBridge, sanitizeComputerUseSnapshot } from "./compute
 import type { ComputerUseErrorCode } from "./computer-use-errors.js";
 import { ComputerUseError } from "./computer-use-errors.js";
 import { record, validComputerId, type DisplaySize } from "./computer-action.js";
-import type { VmRuntime, VmResourceLimits } from "../vm/vm-runtime.js";
+import {
+  PERSISTENT_SPACE_ID_RE,
+  SHARED_BROWSER_SPACE_ID,
+  type DockerSandboxMode,
+  type VmBackend,
+  type VmRuntime,
+  type VmResourceLimits,
+} from "../vm/vm-runtime.js";
 import type { VmExecutor } from "../vm/vm-agent-client.js";
 export type ComputerUseMode = "direct" | "manual" | "loop";
 export interface CreateComputerUseRequest {
@@ -24,6 +31,15 @@ export interface CreateComputerUseRequest {
 }
 export interface ComputerUseServiceDeps {
   runtime: VmRuntime; enabled: boolean; limits: VmResourceLimits; store: SessionStore; approvals: ApprovalStore;
+  backend?: VmBackend;
+  getRuntime?: () => VmRuntime;
+  getEnabled?: () => boolean;
+  getLimits?: () => VmResourceLimits;
+  getBackend?: () => VmBackend | undefined;
+  getDockerMode?: () => DockerSandboxMode | undefined;
+  isSharedLeaseVm?: (vmId: string) => boolean;
+  getPersistentReady?: () => boolean;
+  onSessionRemoved?: (sessionId: string) => void;
   publisher: Pick<SessionEventPublisher, "emitApprovalRequested" | "emitApprovalResolved"> & {
     emitComputerUseUpdated?: (snapshot: ComputerUseSnapshot) => void;
   };
@@ -43,19 +59,78 @@ export interface ComputerUseServiceDeps {
   networkReady?: boolean; persistentReady?: boolean;
 }
 const TERMINAL_STATES = new Set(["completed", "failed", "expired", "stopped"]);
-const PERSISTENT_SPACE_ID_RE = /^bot-[A-Za-z0-9][A-Za-z0-9_-]{1,96}$/;
 export function validTaskBotOrThreadId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{1,127}$/.test(value);
 }
-export interface ComputerUseHandle { ownerId: string; session: ComputerUseSession; display: DisplaySize; taskBotId?: string }
+export interface ComputerUseHandle {
+  ownerId: string;
+  vmId: string;
+  session: ComputerUseSession;
+  display: DisplaySize;
+  taskBotId?: string;
+  transferSpaceId: string;
+}
 export class ComputerUseService {
   private readonly sessions = new Map<string, ComputerUseHandle>();
   private readonly creating = new Set<string>();
   private closed = false;
   private readonly loops = new Map<string, ComputerUseLoop>();
   constructor(private readonly deps: ComputerUseServiceDeps) {}
+  private currentRuntime(): VmRuntime { return this.deps.getRuntime?.() ?? this.deps.runtime; }
+  private currentEnabled(): boolean { return this.deps.getEnabled?.() ?? this.deps.enabled; }
+  private currentLimits(): VmResourceLimits { return this.deps.getLimits?.() ?? this.deps.limits; }
+  private currentBackend(): VmBackend | undefined { return this.deps.getBackend?.() ?? this.deps.backend; }
+  private currentPersistentReady(): boolean { return this.deps.getPersistentReady?.() ?? Boolean(this.deps.persistentReady); }
+
+  activeSessionCount(): number {
+    let count = this.creating.size;
+    for (const handle of this.sessions.values()) {
+      if (!TERMINAL_STATES.has(handle.session.snapshot().status)) count += 1;
+    }
+    return count;
+  }
+
+  async stopAllActive(): Promise<void> {
+    const activeIds: string[] = [];
+    for (const [id, handle] of this.sessions.entries()) {
+      if (!TERMINAL_STATES.has(handle.session.snapshot().status)) activeIds.push(id);
+    }
+    for (const id of activeIds) {
+      const h = this.sessions.get(id);
+      if (!h) continue;
+      const loop = this.loops.get(id);
+      const stopPromise = loop?.stop();
+      try {
+        await h.session.finish();
+      } catch {
+        // 强制清理时吞掉单条清理失败，确保其余会话继续收尾
+      } finally {
+        await stopPromise;
+        if (this.loops.get(id) === loop) this.loops.delete(id);
+        if (this.sessions.get(id) === h) this.sessions.delete(id);
+        try { this.deps.onSessionRemoved?.(id); } catch { /* 忽略 */ }
+      }
+    }
+  }
+
   async capabilities() {
-    const capabilities = await this.deps.runtime.capabilities(), enabled = this.deps.enabled && !this.closed;
+    const enabled = this.currentEnabled() && !this.closed;
+    // PRD-33 AC-1：关闭态立即短路，严禁触发 Docker/KVM/SSH 任何探测调用
+    if (!enabled) {
+      const backend = this.currentBackend() ?? "docker";
+      return {
+        available: false,
+        enabled: false,
+        backend,
+        reason: "disabled" as const,
+        transport: (backend === "docker" ? "docker-stdio" : backend === "remote" ? "ssh-stdio" : "virtio-serial") as "docker-stdio" | "ssh-stdio" | "virtio-serial",
+        maxConcurrent: this.currentLimits().maxConcurrent,
+        vncAvailable: false,
+        persistentProfile: false,
+        streamTransport: "jpeg" as const,
+      };
+    }
+    const capabilities = await this.currentRuntime().capabilities();
     const available = enabled && capabilities.available;
     const vncAvailable = available && capabilities.vncAvailable === true;
     const persistentProfile = available && capabilities.persistentProfile === true;
@@ -108,7 +183,7 @@ export class ComputerUseService {
     return stored ? sanitizeComputerUseSnapshot(stored) : null;
   }
   async create(ownerId: string, raw: unknown, trustedMeta?: { taskBotId?: string }) {
-    if (!this.deps.enabled || this.closed) throw new ComputerUseError("COMPUTER_USE_UNAVAILABLE");
+    if (!this.currentEnabled() || this.closed) throw new ComputerUseError("COMPUTER_USE_UNAVAILABLE");
     const input = parseCreate(raw);
     if (!validComputerId(ownerId)) throw new ComputerUseError("COMPUTER_USE_NOT_FOUND");
     let gatewaySessionId = input.gatewaySessionId;
@@ -138,45 +213,117 @@ export class ComputerUseService {
     if (!validComputerId(gatewaySessionId) || !this.deps.canAccess(ownerId, gatewaySessionId)
       || !this.deps.store.getSessionById(gatewaySessionId)) throw new ComputerUseError("COMPUTER_USE_NOT_FOUND");
     const existing = this.deps.store.getSessionById(gatewaySessionId)?.computerUseSessionId;
-    if (existing || this.creating.has(gatewaySessionId) || this.creating.size >= this.deps.limits.maxConcurrent)
+    const limits = this.currentLimits();
+    const runtime = this.currentRuntime();
+    const mode: ComputerUseMode = input.mode ?? (input.providerId && input.model ? "loop" : "manual");
+    if (existing) {
+      const existingHandle = this.sessions.get(existing);
+      const existingSnap = existingHandle?.session.snapshot();
+      const existingActive = Boolean(existingHandle && existingSnap && !TERMINAL_STATES.has(existingSnap.status));
+      if (existingActive && existingHandle && existingSnap) {
+        // 同一 owner 对同一 gatewaySessionId 再次打开浏览器（如客户端退出重开未及时拉回 active 快照）时，
+        // 非无痕、非 loop 新任务场景直接幂等返回活跃会话快照，允许无感重连查看实时画面，不再误报 429 占用。
+        if (
+          existingHandle.ownerId === ownerId
+          && input.incognito !== true
+          && mode !== "loop"
+        ) {
+          return sanitizeComputerUseSnapshot(existingSnap);
+        }
+        throw new ComputerUseError("COMPUTER_USE_BUSY");
+      }
+      // 若 store 中的 computerUseSessionId 已不在内存或已进入终态（脏指针），不拦死新建。
+    }
+    if (this.creating.has(gatewaySessionId) || this.creating.size >= limits.maxConcurrent)
       throw new ComputerUseError("COMPUTER_USE_BUSY");
-    if ((!this.deps.networkReady && input.networkPolicy.allowedHosts.length) || (!this.deps.persistentReady && input.persistentBrowserSpaceId))
+    if ((!this.deps.networkReady && input.networkPolicy.allowedHosts.length) || (!this.currentPersistentReady() && input.persistentBrowserSpaceId))
       throw new ComputerUseError("COMPUTER_USE_UNAVAILABLE");
     this.creating.add(gatewaySessionId);
     let vmId: string | undefined;
     try {
-      const mode: ComputerUseMode = input.mode ?? (input.providerId && input.model ? "loop" : "manual");
-      const vm = await this.deps.runtime.create({ ownerId, persistentBrowserSpaceId: input.persistentBrowserSpaceId ?? undefined }); vmId = vm.id;
-      if (this.closed || !this.deps.canAccess(ownerId, gatewaySessionId)) throw new ComputerUseError("COMPUTER_USE_NOT_FOUND");
-      const model = mode === "loop" ? this.deps.modelFactory?.(input.providerId!, input.model!) : undefined;
+      const isSharedDocker = this.currentBackend() === "docker"
+        && this.deps.getDockerMode?.() === "shared"
+        && input.incognito !== true;
       const candidateSpaceId = resolvedTaskBotId && input.incognito !== true ? `bot-${resolvedTaskBotId}` : undefined;
       const derivedProfileSpaceId = candidateSpaceId && PERSISTENT_SPACE_ID_RE.test(candidateSpaceId)
         ? candidateSpaceId
         : undefined;
+      const effectiveSpaceId = input.incognito === true
+        ? undefined
+        : isSharedDocker
+          ? SHARED_BROWSER_SPACE_ID
+          : (input.persistentBrowserSpaceId ?? derivedProfileSpaceId);
       const id = randomUUID();
+      let vm: Awaited<ReturnType<VmRuntime["create"]>>;
+      try {
+        vm = await runtime.create({
+          ownerId,
+          sessionId: id,
+          ...(resolvedTaskBotId ? { taskBotId: resolvedTaskBotId } : {}),
+          persistentBrowserSpaceId: effectiveSpaceId,
+          ...(input.incognito === true ? { incognito: true } : {}),
+        });
+      } catch (createError) {
+        if (
+          createError instanceof ComputerUseError
+          && createError.code === "COMPUTER_USE_BUSY"
+          && createError.details?.busyReason === "shared_lease_occupied"
+        ) {
+          // 严格 fail-closed：仅当占用会话已落入 sessions 且当前 ownerId 具备访问权限时才透出脱敏 activeLease
+          const rawLease = createError.details.activeLease;
+          const occupiedHandle = rawLease ? this.sessions.get(rawLease.sessionId) : undefined;
+          const canExposeLease = Boolean(
+            rawLease
+            && occupiedHandle
+            && occupiedHandle.ownerId === ownerId
+            && this.deps.canAccess(ownerId, occupiedHandle.session.snapshot().gatewaySessionId),
+          );
+          throw new ComputerUseError("COMPUTER_USE_BUSY", {
+            busyReason: "shared_lease_occupied",
+            ...(canExposeLease && rawLease ? {
+              activeLease: {
+                sessionId: rawLease.sessionId,
+                ...(rawLease.taskBotId ? { taskBotId: rawLease.taskBotId } : {}),
+                acquiredAt: rawLease.acquiredAt,
+              },
+            } : {}),
+            activeSessionCount: this.activeSessionCount(),
+          });
+        }
+        throw createError;
+      }
+      vmId = vm.id;
+      if (this.closed || !this.deps.canAccess(ownerId, gatewaySessionId)) throw new ComputerUseError("COMPUTER_USE_NOT_FOUND");
+      const model = mode === "loop" ? this.deps.modelFactory?.(input.providerId!, input.model!) : undefined;
       const executor = await this.deps.executorFactory(vm.id, id, {
         ...(input.initialUrl ? { initialUrl: input.initialUrl } : {}),
-        ...(derivedProfileSpaceId ? { persistentBrowserSpaceId: derivedProfileSpaceId } : {}),
+        ...(effectiveSpaceId ? { persistentBrowserSpaceId: effectiveSpaceId } : {}),
         ...(input.incognito === true ? { incognito: true } : {}),
       });
       const bridge = computerUseSessionBridge(gatewaySessionId, id, this.deps.store, this.deps.approvals, this.deps.publisher);
       const session = new ComputerUseSession({ sessionId: id, gatewaySessionId, ownerId, vmId: vm.id,
-        runtime: this.deps.runtime, executor, display: this.deps.display ?? { width: 1280, height: 900 }, limits: this.deps.limits,
+        runtime, executor, display: this.deps.display ?? { width: 1280, height: 900 },
+        backend: this.currentBackend(), limits,
         ...bridge, onCleanupFailure: this.deps.onCleanupFailure });
       this.prune();
+      const transferSpaceId = (isSharedDocker || this.deps.isSharedLeaseVm?.(vm.id))
+        ? SHARED_BROWSER_SPACE_ID
+        : id;
       this.sessions.set(id, {
         ownerId,
+        vmId: vm.id,
         session,
         display: this.deps.display ?? { width: 1280, height: 900 },
         ...(resolvedTaskBotId ? { taskBotId: resolvedTaskBotId } : {}),
+        transferSpaceId,
       });
       if (mode === "loop" && model) this.loops.set(id, new ComputerUseLoop(session,
         new ComputerUseProviderAdapter(model, this.deps.display ?? { width: 1280, height: 900 }),
         { prompt: input.prompt ?? "浏览器任务", providerId: input.providerId!, model: input.model! },
-        this.deps.limits.maxActions));
+        limits.maxActions));
       bridge.onState(session.snapshot()); return session.snapshot();
     } catch (error) {
-      if (vmId) await this.deps.runtime.destroy(vmId);
+      if (vmId) await runtime.destroy(vmId);
       throw error instanceof ComputerUseError ? error : new ComputerUseError("COMPUTER_USE_VM_FAILED");
     } finally { this.creating.delete(gatewaySessionId); }
   }
@@ -196,17 +343,31 @@ export class ComputerUseService {
     return null;
   }
   async getActiveByTaskBot(ownerId: string, taskBotId: string, threadId?: string): Promise<ComputerUseSnapshot | null> {
-    if (!validTaskBotOrThreadId(taskBotId) || (threadId !== undefined && !validTaskBotOrThreadId(threadId))
-      || !this.deps.getTaskBotSessionId) {
+    if (!validComputerId(ownerId) || !validTaskBotOrThreadId(taskBotId) || (threadId !== undefined && !validTaskBotOrThreadId(threadId))) {
       return null;
     }
-    try {
-      const resolved = await this.deps.getTaskBotSessionId(taskBotId, threadId);
-      if (!resolved.sessionId) return null;
-      return this.getActive(ownerId, resolved.sessionId);
-    } catch {
-      return null;
+    if (this.deps.getTaskBotSessionId) {
+      try {
+        const resolved = await this.deps.getTaskBotSessionId(taskBotId, threadId);
+        if (resolved.sessionId) {
+          const direct = this.getActive(ownerId, resolved.sessionId);
+          if (direct) return direct;
+        }
+      } catch {
+        // 查不到默认线程会话时继续走内存活跃会话兜底扫描
+      }
     }
+    // 兜底按 taskBotId 扫描当前 owner 有权访问的活跃浏览器会话，防止客户端退出重开/切线程后丢失重连入口。
+    for (const handle of this.sessions.values()) {
+      if (handle.ownerId !== ownerId) continue;
+      const snap = handle.session.snapshot();
+      if (TERMINAL_STATES.has(snap.status)) continue;
+      if (!this.deps.canAccess(ownerId, snap.gatewaySessionId)) continue;
+      if (handle.taskBotId === taskBotId || this.deps.findTaskBotBySessionId?.(snap.gatewaySessionId)?.taskBotId === taskBotId) {
+        return sanitizeComputerUseSnapshot(snap);
+      }
+    }
+    return null;
   }
   async hasActiveForTaskBot(ownerId: string, taskBotId: string): Promise<boolean> {
     if (!validComputerId(ownerId) || !validTaskBotOrThreadId(taskBotId)) return false;
@@ -221,12 +382,33 @@ export class ComputerUseService {
     const active = await this.getActiveByTaskBot(ownerId, taskBotId);
     return Boolean(active);
   }
+  /** 解析会话对应的宿主机传输空间目录 ID（共享模式为 shared-default，独立/无痕模式为 sessionId）。 */
+  resolveTransferSpaceId(ownerId: string, computerSessionId: string): string {
+    const handle = this.sessions.get(computerSessionId);
+    if (handle && handle.ownerId === ownerId) {
+      return handle.transferSpaceId;
+    }
+    if (this.currentBackend() === "docker" && this.deps.getDockerMode?.() === "shared") {
+      return SHARED_BROWSER_SPACE_ID;
+    }
+    return computerSessionId;
+  }
+
+  /** 清空统一共享登录态（shared-default）：有活跃共享租约返 409 COMPUTER_USE_BUSY，否则先停删空闲共享容器再清目录。 */
+  async clearSharedBrowserState(ownerId: string): Promise<void> {
+    if (!validComputerId(ownerId)) throw new ComputerUseError("COMPUTER_USE_NOT_FOUND");
+    if (!this.currentEnabled() || this.closed || !this.deps.clearPersistentProfile) {
+      throw new ComputerUseError("COMPUTER_USE_UNAVAILABLE");
+    }
+    await this.deps.clearPersistentProfile(SHARED_BROWSER_SPACE_ID);
+  }
+
   async clearTaskBotBrowserState(ownerId: string, taskBotId: string): Promise<void> {
     if (!validComputerId(ownerId)) throw new ComputerUseError("COMPUTER_USE_NOT_FOUND");
     if (!validTaskBotOrThreadId(taskBotId)) throw new ComputerUseError("COMPUTER_USE_CONTROL_REQUIRED");
     const spaceId = `bot-${taskBotId}`;
     if (!PERSISTENT_SPACE_ID_RE.test(spaceId)) throw new ComputerUseError("COMPUTER_USE_CONTROL_REQUIRED");
-    if (!this.deps.enabled || this.closed || !this.deps.clearPersistentProfile) {
+    if (!this.currentEnabled() || this.closed || !this.deps.clearPersistentProfile) {
       throw new ComputerUseError("COMPUTER_USE_UNAVAILABLE");
     }
     if (await this.hasActiveForTaskBot(ownerId, taskBotId)) {
@@ -247,7 +429,13 @@ export class ComputerUseService {
     return approval;
   }
   async start(ownerId: string, id: string) {
-    const h = this.get(ownerId, id); await h.session.start();
+    const h = this.get(ownerId, id);
+    const current = h.session.snapshot();
+    // 对已处于运行态/等待接管态的活跃会话做幂等返回，支持客户端退出重开后通过 create+start 无感重连。
+    if (!TERMINAL_STATES.has(current.status) && current.status !== "created") {
+      return sanitizeComputerUseSnapshot(current);
+    }
+    await h.session.start();
     const loop = this.loops.get(id);
     if (loop) void loop.run().catch(() => this.deps.onCleanupFailure(id));
     return h.session.snapshot();
@@ -263,6 +451,14 @@ export class ComputerUseService {
       await stopPromise;
       if (this.loops.get(id) === loop) this.loops.delete(id);
       if (this.sessions.get(id) === h) this.sessions.delete(id);
+      try {
+        // 共享模式共用 transfers/shared-default，释放单个会话租约时不销毁共享传输目录
+        if (h.transferSpaceId !== SHARED_BROWSER_SPACE_ID) {
+          this.deps.onSessionRemoved?.(id);
+        }
+      } catch {
+        // 清理回调异常不影响会话关闭
+      }
     }
   }
   private prune(): void {

@@ -18,6 +18,7 @@ import {
   readSessionTextFile,
   resolveSessionDownloadFile,
   resolveSessionFileLink,
+  SessionFileAccessError,
 } from "../session-file-access.js";
 import { streamSessionFileDownload } from "../session-file-download.js";
 import { resolveSessionImageFile } from "../session-image.js";
@@ -59,6 +60,7 @@ export async function handleSessionContentRoutes(
     timelineReadBudget,
     eventHistoryReadBudget,
   } = deps;
+  const builtinReadonlyRoots = deps.getBuiltinReadonlyRoots?.() ?? deps.builtinReadonlyRoots;
 
   const sessionTimelineRoute = matchSessionTimelineRoute(url);
   if (sessionTimelineRoute) {
@@ -248,6 +250,8 @@ export async function handleSessionContentRoutes(
           worktreePath,
           href: parsedUrl.searchParams.get("href") ?? "",
           allowedFilesystemRoots,
+          builtinReadonlyRoots,
+          dataDir: config.dataDir,
         });
         const { absolutePath: _absolutePath, ...publicFile } = file;
         res.setHeader("Cache-Control", "private, no-store");
@@ -261,6 +265,8 @@ export async function handleSessionContentRoutes(
           worktreePath,
           relativePath,
           allowedFilesystemRoots,
+          builtinReadonlyRoots,
+          dataDir: config.dataDir,
         });
         res.writeHead(200, {
           "Content-Type": "text/plain; charset=utf-8",
@@ -279,6 +285,8 @@ export async function handleSessionContentRoutes(
           worktreePath,
           relativePath,
           allowedFilesystemRoots,
+          builtinReadonlyRoots,
+          dataDir: config.dataDir,
         });
         await streamSessionFileDownload(req, res, file);
         return true;
@@ -289,18 +297,31 @@ export async function handleSessionContentRoutes(
         worktreePath,
         relativePath,
         allowedFilesystemRoots,
+        builtinReadonlyRoots,
+        dataDir: config.dataDir,
       });
       res.setHeader("Cache-Control", "private, no-store");
       writeJson(res, 200, { listing });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "session_file_read_failed";
       if (res.headersSent || res.destroyed) {
         res.destroy();
         return true;
       }
+      if (error instanceof SessionFileAccessError) {
+        writeJson(res, error.statusCode, {
+          error: error.code,
+          message: error.message,
+          ...(error.details ?? {}),
+        });
+        return true;
+      }
+      const message = error instanceof Error ? error.message : "session_file_read_failed";
       const status = message === "workspace_not_allowed"
         || message === "session_file_path_escape"
         || message === "session_file_symlink_not_allowed"
+        || message === "session_symlink_not_allowed"
+        || message === "session_sensitive_path_forbidden"
+        || message === "session_external_root_not_allowed"
         ? 403
         : message === "session_file_not_found"
           || message === "session_directory_not_found"
@@ -310,17 +331,24 @@ export async function handleSessionContentRoutes(
             : message === "session_file_invalid_utf8"
               ? 422
               : 400;
+      const errorCode = message === "session_file_symlink_not_allowed" ? "session_symlink_not_allowed" : message;
       writeJson(res, status, {
-        error: message,
-        message: status === 403
-          ? "该文件不在可访问的工作区或已登记 worktree 内，或路径包含符号链接。"
-          : status === 404
-            ? "没有找到该文件或目录。"
-            : status === 413
-              ? "文件超过 10 MiB，无法预览，但仍可尝试下载。"
-              : status === 422
-                ? "该文件不是有效的 UTF-8 文本，无法作为代码预览。"
-                : "文件路径无效，无法访问。",
+        error: errorCode,
+        message: errorCode === "session_file_is_directory"
+          ? "这是文件夹，请在目录列表中打开查看"
+          : errorCode === "session_symlink_not_allowed"
+            ? "无法打开符号链接指向的目标"
+            : errorCode === "session_sensitive_path_forbidden"
+              ? "受安全策略保护，无法打开此类敏感文件或目录"
+              : status === 403
+                ? "该文件不在可访问的工作区或已登记 worktree 内，或路径包含符号链接。"
+                : status === 404
+                  ? "找不到该文件或文件夹，可能已移动或删除"
+                  : status === 413
+                    ? "文件超过 10 MiB，无法预览，但仍可尝试下载。"
+                    : status === 422
+                      ? "该文件不是有效的 UTF-8 文本，无法作为代码预览。"
+                      : "文件路径无效，无法访问。",
       });
     }
     return true;

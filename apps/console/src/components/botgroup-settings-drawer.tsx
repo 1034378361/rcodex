@@ -21,6 +21,7 @@ import { BotGroupAiNewBotsSection } from "@/components/botgroup-ai-new-bots-sect
 import {
   RightSideDrawerDiscardBanner,
   RightSideDrawerShell,
+  useRightSideDrawerWidth,
 } from "@/components/right-side-drawer-shell"
 import { WorkspacePathField } from "@/components/session-extras"
 import {
@@ -67,11 +68,10 @@ import type { ProviderConfigItem } from "@/lib/platform-api"
 
 export interface BotGroupDraftMember {
   botId: string
-  role: string
+  isLead: boolean
+  canWriteFiles: boolean
   handle?: string
   focus: string
-  /** 暂存旧数据的可写身份（dev / ops），开关切换时避免 ops 身份丢失。 */
-  preservedWritableRole?: "dev" | "ops"
 }
 
 export interface BotGroupDraft {
@@ -100,12 +100,26 @@ export type BotGroupDiscardAction =
   | { type: "openSessions" }
   | { type: "openGit" }
 
-export function normalizeGroupMemberRole(role?: string): string {
-  return role === "developer" ? "dev" : role || "specialist"
-}
+export const BOTGROUP_DEFAULT_AUTONOMOUS_HOPS = 50
+export const BOTGROUP_MAX_AUTONOMOUS_HOPS = 200
+export const BOTGROUP_DEFAULT_PINGPONG_LIMIT = 10
+export const BOTGROUP_MAX_PINGPONG_LIMIT = 50
 
-export function isWritableMemberRole(role?: string): boolean {
-  return role === "dev" || role === "developer" || role === "ops"
+export function clampBotGroupOrchestrationLimits(
+  hopsRaw: string,
+  pingPongRaw: string
+): { maxAutonomousHops: number; maxPingPongRounds: number } {
+  const parsedHops = Number.parseInt(hopsRaw, 10)
+  const maxAutonomousHops =
+    Number.isFinite(parsedHops) && parsedHops >= 1
+      ? Math.min(BOTGROUP_MAX_AUTONOMOUS_HOPS, parsedHops)
+      : BOTGROUP_DEFAULT_AUTONOMOUS_HOPS
+  const parsedPingPong = Number.parseInt(pingPongRaw, 10)
+  const maxPingPongRounds =
+    Number.isFinite(parsedPingPong) && parsedPingPong >= 1
+      ? Math.min(BOTGROUP_MAX_PINGPONG_LIMIT, parsedPingPong)
+      : BOTGROUP_DEFAULT_PINGPONG_LIMIT
+  return { maxAutonomousHops, maxPingPongRounds }
 }
 
 export function createEmptyBotGroupDraft(): BotGroupDraft {
@@ -116,8 +130,8 @@ export function createEmptyBotGroupDraft(): BotGroupDraft {
     worktreeMode: "isolated",
     members: [],
     autonomousEnabled: true,
-    maxAutonomousHops: "12",
-    maxPingPongRounds: "5",
+    maxAutonomousHops: String(BOTGROUP_DEFAULT_AUTONOMOUS_HOPS),
+    maxPingPongRounds: String(BOTGROUP_DEFAULT_PINGPONG_LIMIT),
     guidelines: "",
     autoRoute: { provider: "", providerConfigId: "", model: "" },
     aiPrompt: "",
@@ -138,24 +152,20 @@ export function buildBotGroupDraftFromGroup(
     description: group.description || "",
     workspacePath: group.workspacePath || "",
     worktreeMode: group.worktreeMode === "direct" ? "direct" : "isolated",
-    members: group.members.map((m) => {
-      const normalizedRole = normalizeGroupMemberRole(m.role)
-      return {
-        botId: m.botId,
-        role: normalizedRole,
-        handle: m.handle || m.botId,
-        focus: (m.focus ?? botsById.get(m.botId)?.description ?? "").slice(0, 300),
-        preservedWritableRole:
-          normalizedRole === "ops"
-            ? "ops"
-            : normalizedRole === "dev"
-              ? "dev"
-              : undefined,
-      }
-    }),
+    members: group.members.map((m) => ({
+      botId: m.botId,
+      isLead: m.isLead === true,
+      canWriteFiles: m.isLead === true ? false : m.canWriteFiles === true,
+      handle: m.handle || m.botId,
+      focus: (m.focus ?? botsById.get(m.botId)?.description ?? "").slice(0, 300),
+    })),
     autonomousEnabled: group.orchestration?.autonomousEnabled !== false,
-    maxAutonomousHops: String(group.orchestration?.maxAutonomousHops ?? 12),
-    maxPingPongRounds: String(group.orchestration?.maxPingPongRounds ?? 5),
+    maxAutonomousHops: String(
+      group.orchestration?.maxAutonomousHops ?? BOTGROUP_DEFAULT_AUTONOMOUS_HOPS
+    ),
+    maxPingPongRounds: String(
+      group.orchestration?.maxPingPongRounds ?? BOTGROUP_DEFAULT_PINGPONG_LIMIT
+    ),
     guidelines: group.orchestration?.guidelines || "",
     autoRoute: {
       provider: matchedCatalog?.provider || "",
@@ -193,7 +203,8 @@ export function isBotGroupDraftEqual(a: BotGroupDraft, b: BotGroupDraft): boolea
     if (
       na.tempId !== nb.tempId ||
       na.included !== nb.included ||
-      na.role !== nb.role ||
+      na.isLead !== nb.isLead ||
+      na.canWriteFiles !== nb.canWriteFiles ||
       na.handle !== nb.handle ||
       na.focus !== nb.focus ||
       na.bot.name !== nb.bot.name ||
@@ -210,7 +221,8 @@ export function isBotGroupDraftEqual(a: BotGroupDraft, b: BotGroupDraft): boolea
     const mb = b.members[i]
     if (
       ma.botId !== mb.botId ||
-      ma.role !== mb.role ||
+      ma.isLead !== mb.isLead ||
+      ma.canWriteFiles !== mb.canWriteFiles ||
       ma.focus !== mb.focus ||
       (ma.handle || ma.botId) !== (mb.handle || mb.botId)
     ) {
@@ -560,19 +572,18 @@ export function BotGroupSettingsDrawer({
     (bot: TaskBot) => {
       if (draft.members.some((m) => m.botId === bot.id)) return
       const hasLead =
-        draft.members.some((m) => m.role === "lead") ||
-        (draft.pendingNewBots ?? []).some((b) => b.included && b.role === "lead")
-      const nextRole = !hasLead && draft.members.length === 0 && (draft.pendingNewBots ?? []).every((b) => !b.included)
-        ? "lead"
-        : draft.workspacePath.trim()
-          ? "dev"
-          : "specialist"
+        draft.members.some((m) => m.isLead) ||
+        (draft.pendingNewBots ?? []).some((b) => b.included && b.isLead)
+      const shouldBeLead =
+        !hasLead &&
+        draft.members.length === 0 &&
+        (draft.pendingNewBots ?? []).every((b) => !b.included)
       const nextMember: BotGroupDraftMember = {
         botId: bot.id,
-        role: nextRole,
+        isLead: shouldBeLead,
+        canWriteFiles: !shouldBeLead && Boolean(draft.workspacePath.trim()),
         handle: bot.id,
         focus: (bot.description || "").slice(0, 300),
-        ...(nextRole === "dev" ? { preservedWritableRole: "dev" as const } : {}),
       }
       const nextRemainingCount = remainingBots.length - 1
       onDraftChange((prev) => ({
@@ -692,25 +703,12 @@ export function BotGroupSettingsDrawer({
         ...prev,
         members: prev.members.map((m) => {
           if (m.botId === targetBotId) {
-            const writableKeep =
-              m.role === "ops"
-                ? "ops"
-                : m.role === "dev"
-                  ? "dev"
-                  : m.preservedWritableRole
-            return {
-              ...m,
-              role: "lead",
-              ...(writableKeep ? { preservedWritableRole: writableKeep } : {}),
-            }
+            return { ...m, isLead: true, canWriteFiles: false }
           }
-          if (m.role === "lead") {
-            return { ...m, role: "specialist" }
-          }
-          return m
+          return m.isLead ? { ...m, isLead: false } : m
         }),
         pendingNewBots: prev.pendingNewBots?.map((b) =>
-          b.role === "lead" ? { ...b, role: "specialist" } : b
+          b.isLead ? { ...b, isLead: false } : b
         ),
       }))
     },
@@ -722,23 +720,8 @@ export function BotGroupSettingsDrawer({
       onDraftChange((prev) => ({
         ...prev,
         members: prev.members.map((m) => {
-          if (m.botId !== targetBotId || m.role === "lead") return m
-          if (checked) {
-            const restored =
-              m.role === "ops" || m.preservedWritableRole === "ops" ? "ops" : "dev"
-            return {
-              ...m,
-              role: restored,
-              preservedWritableRole: restored,
-            }
-          }
-          const prevWritable =
-            m.role === "ops" ? "ops" : m.role === "dev" ? "dev" : m.preservedWritableRole
-          return {
-            ...m,
-            role: "specialist",
-            ...(prevWritable ? { preservedWritableRole: prevWritable } : {}),
-          }
+          if (m.botId !== targetBotId || m.isLead) return m
+          return { ...m, canWriteFiles: checked }
         }),
       }))
     },
@@ -768,25 +751,25 @@ export function BotGroupSettingsDrawer({
 
       const nextMembers = draft.members.filter((m) => m.botId !== botId)
       const hasLeadInNew = (draft.pendingNewBots ?? []).some(
-        (b) => b.included && b.role === "lead"
+        (b) => b.included && b.isLead
       )
       const needsLeadPromote =
-        target.role === "lead" &&
+        target.isLead &&
         !hasLeadInNew &&
         nextMembers.length > 0 &&
-        !nextMembers.some((m) => m.role === "lead")
+        !nextMembers.some((m) => m.isLead)
       onDraftChange((prev) => {
         const remaining = prev.members.filter((m) => m.botId !== botId)
         let nextNewBots = prev.pendingNewBots
-        const newHasLead = (nextNewBots ?? []).some((b) => b.included && b.role === "lead")
-        if (target.role === "lead" && !newHasLead) {
-          if (remaining.length > 0 && !remaining.some((m) => m.role === "lead")) {
-            remaining[0] = { ...remaining[0], role: "lead" }
+        const newHasLead = (nextNewBots ?? []).some((b) => b.included && b.isLead)
+        if (target.isLead && !newHasLead) {
+          if (remaining.length > 0 && !remaining.some((m) => m.isLead)) {
+            remaining[0] = { ...remaining[0], isLead: true, canWriteFiles: false }
           } else if (remaining.length === 0 && nextNewBots && nextNewBots.length > 0) {
             const firstIdx = nextNewBots.findIndex((b) => b.included)
             if (firstIdx >= 0) {
               nextNewBots = nextNewBots.map((b, i) =>
-                i === firstIdx ? { ...b, role: "lead" } : b
+                i === firstIdx ? { ...b, isLead: true, canWriteFiles: false } : b
               )
             }
           }
@@ -817,15 +800,12 @@ export function BotGroupSettingsDrawer({
     onDraftChange((prev) => {
       if (prev.members.some((m) => m.botId === member.botId)) return prev
       const hasLeadAlready =
-        prev.members.some((m) => m.role === "lead") ||
-        (prev.pendingNewBots ?? []).some((b) => b.included && b.role === "lead")
-      // 唯一负责人约束：若群内已有 lead（含待新建已勾选成员），撤销恢复时自动降级避免双 lead
-      const fallbackRole = prev.workspacePath.trim()
-        ? (member.preservedWritableRole ?? "specialist")
-        : "specialist"
+        prev.members.some((m) => m.isLead) ||
+        (prev.pendingNewBots ?? []).some((b) => b.included && b.isLead)
+      // 唯一负责人约束：若群内已有负责人（含待新建已勾选成员），撤销恢复时自动降级避免双负责人
       const restoredMember =
-        member.role === "lead" && hasLeadAlready
-          ? { ...member, role: fallbackRole }
+        member.isLead && hasLeadAlready
+          ? { ...member, isLead: false }
           : member
       const next = [...prev.members]
       next.splice(Math.min(index, next.length), 0, restoredMember)
@@ -978,14 +958,14 @@ export function BotGroupSettingsDrawer({
             )
             // 若取消勾选了唯一的负责人，自动将首位剩余成员提升为负责人
             const hasLead =
-              prev.members.some((m) => m.role === "lead") ||
-              updated.some((b) => b.included && b.role === "lead")
+              prev.members.some((m) => m.isLead) ||
+              updated.some((b) => b.included && b.isLead)
             if (!hasLead) {
               if (prev.members.length > 0) {
                 return {
                   ...prev,
                   members: prev.members.map((m, i) =>
-                    i === 0 ? { ...m, role: "lead" } : m
+                    i === 0 ? { ...m, isLead: true, canWriteFiles: false } : m
                   ),
                   pendingNewBots: updated,
                 }
@@ -994,7 +974,8 @@ export function BotGroupSettingsDrawer({
               if (firstIncludedIdx >= 0) {
                 updated[firstIncludedIdx] = {
                   ...updated[firstIncludedIdx],
-                  role: "lead",
+                  isLead: true,
+                  canWriteFiles: false,
                 }
               }
             }
@@ -1005,13 +986,13 @@ export function BotGroupSettingsDrawer({
           onDraftChange((prev) => ({
             ...prev,
             members: prev.members.map((m) =>
-              m.role === "lead" ? { ...m, role: "specialist" } : m
+              m.isLead ? { ...m, isLead: false } : m
             ),
             pendingNewBots: (prev.pendingNewBots ?? []).map((b) => {
               if (b.tempId === tempId) {
-                return { ...b, role: "lead" }
+                return { ...b, isLead: true, canWriteFiles: false }
               }
-              return b.role === "lead" ? { ...b, role: "specialist" } : b
+              return b.isLead ? { ...b, isLead: false } : b
             }),
           }))
         }
@@ -1019,13 +1000,8 @@ export function BotGroupSettingsDrawer({
           onDraftChange((prev) => ({
             ...prev,
             pendingNewBots: (prev.pendingNewBots ?? []).map((b) => {
-              if (b.tempId !== tempId || b.role === "lead") return b
-              if (writable) {
-                const restored =
-                  b.role === "ops" || b.preservedWritableRole === "ops" ? "ops" : "dev"
-                return { ...b, role: restored, preservedWritableRole: restored }
-              }
-              return { ...b, role: "specialist" }
+              if (b.tempId !== tempId || b.isLead) return b
+              return { ...b, canWriteFiles: writable }
             }),
           }))
         }
@@ -1062,6 +1038,11 @@ export function BotGroupSettingsDrawer({
     onSubmit(e)
   }
 
+  const drawerResize = useRightSideDrawerWidth("rcodex.drawerWidth.botgroupSettings", {
+    defaultWidth: 400,
+    minWidth: 340,
+    maxWidth: 640,
+  })
   const discardInfo = pendingDiscardAction ? getDiscardPromptText(pendingDiscardAction) : null
 
   return (
@@ -1072,6 +1053,9 @@ export function BotGroupSettingsDrawer({
       closeAriaLabel="收起群设置"
       closeTitle="收起群设置 (Esc)"
       title={mode === "create" ? "新建协作群" : "群设置"}
+      drawerStyle={drawerResize.drawerStyle}
+      innerWidthClassName={drawerResize.innerWidthClassName}
+      resizable={drawerResize.resizable}
       headerExtra={
         mode === "edit" ? (
           <div className="flex items-center gap-1.5">
@@ -1452,10 +1436,11 @@ export function BotGroupSettingsDrawer({
                                   const bot = botsById.get(m.botId)
                                   const displayName = bot?.name || m.botId
                                   const isExpanded = expandedReusedBotId === m.botId
-                                  const isLead = m.role === "lead"
+                                  const isLead = m.isLead
                                   const isWritable =
+                                    !m.isLead &&
                                     Boolean(draft.workspacePath.trim()) &&
-                                    isWritableMemberRole(m.role)
+                                    m.canWriteFiles
                                   const toggleReused = () => {
                                     const next = isExpanded ? null : m.botId
                                     setExpandedReusedBotId(next)
@@ -1568,7 +1553,7 @@ export function BotGroupSettingsDrawer({
                                               <label className="flex cursor-pointer items-center justify-between gap-2 border-t border-border/50 pt-1.5 text-xs">
                                                 <span>允许修改工作区文件</span>
                                                 <Switch
-                                                  checked={isWritableMemberRole(m.role)}
+                                                  checked={isWritable}
                                                   disabled={isLead}
                                                   onCheckedChange={(checked) =>
                                                     toggleReusedMemberWritable(m.botId, checked)
@@ -1695,7 +1680,7 @@ export function BotGroupSettingsDrawer({
                                     "ring-2 ring-primary ring-offset-2 ring-offset-card"
                                 )}
                               />
-                              {m.role === "lead" && (
+                              {m.isLead && (
                                 <span className="absolute -top-1 -right-1 inline-flex h-4.5 min-w-4 items-center justify-center rounded-[5px] border-[1.5px] border-card bg-foreground px-1 text-[11px] font-semibold leading-none text-background">
                                   负责人
                                 </span>
@@ -1704,11 +1689,11 @@ export function BotGroupSettingsDrawer({
                             <span className="w-full truncate text-center text-[11.5px] font-medium leading-tight text-foreground">
                               {displayName}
                             </span>
-                            {m.role === "lead" ? (
+                            {m.isLead ? (
                               <span className="text-[10px] leading-none text-muted-foreground">
                                 默认统筹
                               </span>
-                            ) : draft.workspacePath.trim() && isWritableMemberRole(m.role) ? (
+                            ) : draft.workspacePath.trim() && m.canWriteFiles ? (
                               <span className="text-[10px] leading-none text-muted-foreground">
                                 可改文件
                               </span>
@@ -2027,13 +2012,13 @@ export function BotGroupSettingsDrawer({
                             htmlFor={`bg-ed-lead-${selectedMember.botId}`}
                             className={cn(
                               "flex items-center justify-between gap-3",
-                              selectedMember.role === "lead" ? "cursor-default" : "cursor-pointer"
+                              selectedMember.isLead ? "cursor-default" : "cursor-pointer"
                             )}
                           >
                             <div className="min-w-0 flex-1">
                               <div className="text-xs font-medium text-foreground">设为群负责人</div>
                               <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                                {selectedMember.role === "lead"
+                                {selectedMember.isLead
                                   ? draft.members.length > 1
                                     ? "当前唯一负责人（只读把关），可在其他成员中开启以移交"
                                     : "当前唯一负责人，未 @ 成员时由其默认统筹与汇总收口"
@@ -2044,37 +2029,11 @@ export function BotGroupSettingsDrawer({
                             </div>
                             <Switch
                               id={`bg-ed-lead-${selectedMember.botId}`}
-                              checked={selectedMember.role === "lead"}
-                              disabled={selectedMember.role === "lead"}
+                              checked={selectedMember.isLead}
+                              disabled={selectedMember.isLead}
                               onCheckedChange={(checked) => {
                                 if (!checked) return
-                                onDraftChange((prev) => ({
-                                  ...prev,
-                                  members: prev.members.map((m) => {
-                                    if (m.botId === selectedMember.botId) {
-                                      const writableKeep =
-                                        m.role === "ops"
-                                          ? "ops"
-                                          : m.role === "dev"
-                                            ? "dev"
-                                            : m.preservedWritableRole
-                                      return {
-                                        ...m,
-                                        role: "lead",
-                                        ...(writableKeep
-                                          ? { preservedWritableRole: writableKeep }
-                                          : {}),
-                                      }
-                                    }
-                                    if (m.role === "lead") {
-                                      return { ...m, role: "specialist" }
-                                    }
-                                    return m
-                                  }),
-                                  pendingNewBots: prev.pendingNewBots?.map((b) =>
-                                    b.role === "lead" ? { ...b, role: "specialist" } : b
-                                  ),
-                                }))
+                                promoteReusedMemberLead(selectedMember.botId)
                               }}
                             />
                           </label>
@@ -2084,7 +2043,7 @@ export function BotGroupSettingsDrawer({
                               htmlFor={`bg-ed-write-${selectedMember.botId}`}
                               className={cn(
                                 "flex items-center justify-between gap-3 border-t border-border/60 pt-2",
-                                selectedMember.role === "lead"
+                                selectedMember.isLead
                                   ? "cursor-not-allowed opacity-75"
                                   : "cursor-pointer"
                               )}
@@ -2094,49 +2053,20 @@ export function BotGroupSettingsDrawer({
                                   允许修改工作区文件
                                 </div>
                                 <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                                  {selectedMember.role === "lead"
+                                  {selectedMember.isLead
                                     ? "群负责人默认只读把关；如需改代码，请先将负责人移交他人"
-                                    : isWritableMemberRole(selectedMember.role)
+                                    : selectedMember.canWriteFiles
                                       ? "允许修改绑定项目目录或隔离 worktree 中的代码文件"
                                       : "仅参与讨论、评审与产出建议，禁止改动工作区代码"}
                                 </p>
                               </div>
                               <Switch
                                 id={`bg-ed-write-${selectedMember.botId}`}
-                                checked={isWritableMemberRole(selectedMember.role)}
-                                disabled={selectedMember.role === "lead"}
+                                checked={!selectedMember.isLead && selectedMember.canWriteFiles}
+                                disabled={selectedMember.isLead}
                                 onCheckedChange={(checked) => {
-                                  if (selectedMember.role === "lead") return
-                                  onDraftChange((prev) => ({
-                                    ...prev,
-                                    members: prev.members.map((m) => {
-                                      if (m.botId !== selectedMember.botId) return m
-                                      if (checked) {
-                                        const restored =
-                                          m.role === "ops" || m.preservedWritableRole === "ops"
-                                            ? "ops"
-                                            : "dev"
-                                        return {
-                                          ...m,
-                                          role: restored,
-                                          preservedWritableRole: restored,
-                                        }
-                                      }
-                                      const prevWritable =
-                                        m.role === "ops"
-                                          ? "ops"
-                                          : m.role === "dev"
-                                            ? "dev"
-                                            : m.preservedWritableRole
-                                      return {
-                                        ...m,
-                                        role: "specialist",
-                                        ...(prevWritable
-                                          ? { preservedWritableRole: prevWritable }
-                                          : {}),
-                                      }
-                                    }),
-                                  }))
+                                  if (selectedMember.isLead) return
+                                  toggleReusedMemberWritable(selectedMember.botId, checked)
                                 }}
                               />
                             </label>
@@ -2300,7 +2230,7 @@ export function BotGroupSettingsDrawer({
                             id="bg-ed-max-hops"
                             type="number"
                             min={1}
-                            max={30}
+                            max={BOTGROUP_MAX_AUTONOMOUS_HOPS}
                             value={draft.maxAutonomousHops}
                             onChange={(e) =>
                               onDraftChange((prev) => ({
@@ -2308,7 +2238,7 @@ export function BotGroupSettingsDrawer({
                                 maxAutonomousHops: e.target.value,
                               }))
                             }
-                            className="h-7 w-16 px-2 text-center text-xs tabular-nums"
+                            className="h-7 w-20 px-2 text-center text-xs tabular-nums"
                           />
                         </div>
                         <div className="flex items-center justify-between border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
@@ -2317,7 +2247,7 @@ export function BotGroupSettingsDrawer({
                             id="bg-ed-max-pingpong"
                             type="number"
                             min={1}
-                            max={20}
+                            max={BOTGROUP_MAX_PINGPONG_LIMIT}
                             value={draft.maxPingPongRounds}
                             onChange={(e) =>
                               onDraftChange((prev) => ({
@@ -2325,7 +2255,7 @@ export function BotGroupSettingsDrawer({
                                 maxPingPongRounds: e.target.value,
                               }))
                             }
-                            className="h-7 w-16 px-2 text-center text-xs tabular-nums"
+                            className="h-7 w-20 px-2 text-center text-xs tabular-nums"
                           />
                         </div>
                       </div>

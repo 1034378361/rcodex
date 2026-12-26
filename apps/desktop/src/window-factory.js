@@ -88,11 +88,12 @@ function contentBounds(window) {
   };
 }
 
-function raiseSpaceModal(window) {
-  const view = window.spaceModalView;
-  if (!view) return;
-  window.contentView.removeChildView?.(view);
-  window.contentView.addChildView(view);
+function raiseOverlayModals(window) {
+  for (const view of [window.spaceModalView, window.preferencesModalView, window.alertModalView]) {
+    if (!view) continue;
+    window.contentView.removeChildView?.(view);
+    window.contentView.addChildView(view);
+  }
 }
 
 export function attachConsoleView(window, options = {}) {
@@ -142,7 +143,7 @@ export function attachConsoleView(window, options = {}) {
   }
 
   window.layoutChildViews();
-  raiseSpaceModal(window);
+  raiseOverlayModals(window);
   window.consoleLoadPromise = window.loadConsoleURL(gatewayConsoleUrl(options.gatewayOrigin));
   consoleView.loadPromise = window.consoleLoadPromise;
   window.loadPromise = Promise.all([
@@ -192,10 +193,14 @@ export function createConsoleWindow(options = {}) {
   window.consoleView = null;
   window.consoleWebContents = null;
   window.spaceModalView = null;
+  window.preferencesModalView = null;
+  window.alertModalView = null;
   window.layoutChildViews = () => {
     const bounds = contentBounds(window);
     window.consoleView?.setBounds(bounds);
     window.spaceModalView?.setBounds(bounds);
+    window.preferencesModalView?.setBounds(bounds);
+    window.alertModalView?.setBounds(bounds);
   };
   for (const eventName of ["resize", "maximize", "unmaximize"]) {
     window.on(eventName, window.layoutChildViews);

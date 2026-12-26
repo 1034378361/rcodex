@@ -94,12 +94,11 @@ void main() {
     await Future.wait([c.submitManualGroup(), c.submitManualGroup()]);
     expect(created, ['grp-manual-1']);
     expect(server.manualCreatePayloads, hasLength(1));
-    expect(
-      (server.manualCreatePayloads.single['members'] as List)
-          .cast<Map<String, dynamic>>()
-          .last['role'],
-      'lead',
-    );
+    final submittedMembers = (server.manualCreatePayloads.single['members'] as List)
+        .cast<Map<String, dynamic>>();
+    expect(submittedMembers.last['isLead'], isTrue);
+    expect(submittedMembers.last['canWriteFiles'], isFalse);
+    expect(submittedMembers.every((m) => !m.containsKey('role')), isTrue);
   });
 
   test('销毁后切换模板不改变模式或加载蓝图', () {

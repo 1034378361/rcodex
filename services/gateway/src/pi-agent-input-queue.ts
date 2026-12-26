@@ -34,7 +34,7 @@ export class PiAgentInputQueue {
     if (this.closed) throw new Error("当前轮次已结束，请继续对话");
     const pending = [...this.entries.values()].filter(e => e.status === "queued");
     // 全轮保留最多 1024 个摘要用于幂等，已消费正文立即释放；待处理正文合计最多 256Ki 字符。
-    if (this.entries.size >= 1024 || pending.length >= 32
+    if (this.entries.size >= 1024 || pending.length >= 64
       || pending.reduce((sum, e) => sum + (e.text?.length ?? 0), 0) + text.length > 262_144
       || pending.reduce((sum, e) => sum + (e.imageBytes ?? 0), 0) + images.bytes > 8 * 1024 * 1024) {
       throw new Error("待处理输入已达上限，请稍后重试");

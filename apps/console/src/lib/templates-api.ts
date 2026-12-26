@@ -23,6 +23,12 @@ function buildTemplateListQueryString(query?: TemplateListQuery): string {
   if (query.category && query.category !== "all") {
     qs.set("category", query.category)
   }
+  if (query.domain) {
+    qs.set("domain", query.domain)
+  }
+  if (query.includeAll) {
+    qs.set("includeAll", "1")
+  }
   if (query.q && query.q.trim()) {
     qs.set("q", query.q.trim())
   }
@@ -59,7 +65,9 @@ export interface CreateOrUpdateRoleTemplateInput {
   name: string
   description?: string
   category?: TemplateCategory
-  recommendedRole?: RoleTemplate["recommendedRole"]
+  defaultIsLead?: boolean
+  defaultCanWriteFiles?: boolean
+  defaultCapabilities?: string[]
   defaultHandle?: string
   defaultFocus?: string
   avatar?: RoleTemplate["avatar"]
@@ -92,7 +100,9 @@ export interface RoleTemplateDraft {
   name: string
   description?: string
   category?: TemplateCategory
-  recommendedRole?: RoleTemplate["recommendedRole"]
+  defaultIsLead?: boolean
+  defaultCanWriteFiles?: boolean
+  defaultCapabilities?: string[]
   defaultHandle?: string
   defaultFocus?: string
   identity?: string

@@ -280,7 +280,16 @@ export interface UserPluginWidgetPetStateDef {
   minDwellMs?: number;
 }
 
+export interface PetCharacter<State> {
+  aspectRatio?: "square" | "landscape" | "portrait";
+  custom?: boolean;
+  label: string;
+  states: Record<string, State>;
+}
+
 export interface UserPluginWidgetDef {
+  defaultCharacter?: string;
+  characters?: Record<string, PetCharacter<UserPluginWidgetPetStateDef>>;
   id: string;
   title: string;
   kind: UserPluginWidgetKind;
@@ -295,7 +304,8 @@ export interface UserPluginWidgetPetStateView extends UserPluginWidgetPetStateDe
   assetUrl: string;
 }
 
-export interface UserPluginWidgetView extends Omit<UserPluginWidgetDef, "states"> {
+export interface UserPluginWidgetView extends Omit<UserPluginWidgetDef, "states" | "characters"> {
+  characters?: Record<string, PetCharacter<UserPluginWidgetPetStateView>>;
   states: Record<string, UserPluginWidgetPetStateView>;
 }
 
@@ -1618,6 +1628,83 @@ function parseWidgetRatio(raw: unknown, fieldLabel: string, fallback: number): n
   return Math.round(raw * 10_000) / 10_000;
 }
 
+async function resolvePetStates(pluginRealRoot: string, raw: Record<string, unknown>, fieldLabel: string, defaultState: string) {
+  if (!isRecord(raw.states)) {
+    throw new UserPluginManifestError(`${fieldLabel}.states 必须为对象`);
+  }
+  const stateEntries = Object.entries(raw.states);
+  if (stateEntries.length === 0 || stateEntries.length > USER_PLUGIN_MAX_WIDGET_STATES) {
+    throw new UserPluginManifestError(
+      `${fieldLabel}.states 数量必须为 1..${USER_PLUGIN_MAX_WIDGET_STATES}`,
+    );
+  }
+
+  const states: Record<string, UserPluginWidgetPetStateDef> = {};
+  for (const [stateId, rawState] of stateEntries) {
+    const stateLabel = `${fieldLabel}.states.${stateId}`;
+    if (!WIDGET_STATE_ID_RE.test(stateId)) {
+      throw new UserPluginManifestError(`${stateLabel} 状态名格式非法`);
+    }
+    if (!isRecord(rawState)) {
+      throw new UserPluginManifestError(`${stateLabel} 必须为对象`);
+    }
+
+    const rawAsset = asTrimmedString(rawState.asset, 512);
+    if (!rawAsset) throw new UserPluginManifestError(`${stateLabel}.asset 不能为空`);
+    const assetRealPath = await resolveContainedPath(pluginRealRoot, rawAsset, `${stateLabel}.asset`);
+    const assetStat = await fs.stat(assetRealPath);
+    const extension = path.extname(assetRealPath).toLowerCase();
+    if (!assetStat.isFile() || !WIDGET_ASSET_EXTENSIONS.has(extension)) {
+      throw new UserPluginManifestError(`${stateLabel}.asset 仅支持 webp/png/gif/svg 常规文件`);
+    }
+    if (assetStat.size <= 0 || assetStat.size > USER_PLUGIN_WIDGET_ASSET_MAX_BYTES) {
+      throw new UserPluginManifestError(
+        `${stateLabel}.asset 必须为 1 字节至 2 MB 的常规文件`,
+      );
+    }
+
+    let bubbles: string[] | undefined;
+    if (rawState.bubbles !== undefined) {
+      if (!Array.isArray(rawState.bubbles) || rawState.bubbles.length > USER_PLUGIN_MAX_WIDGET_BUBBLES) {
+        throw new UserPluginManifestError(
+          `${stateLabel}.bubbles 必须为数组（上限 ${USER_PLUGIN_MAX_WIDGET_BUBBLES}）`,
+        );
+      }
+      bubbles = [];
+      for (const rawBubble of rawState.bubbles) {
+        const bubble = asTrimmedString(rawBubble, 16);
+        if (!bubble) throw new UserPluginManifestError(`${stateLabel}.bubbles 含空文案或超过 16 字符`);
+        if (!bubbles.includes(bubble)) bubbles.push(bubble);
+      }
+      if (bubbles.length === 0) bubbles = undefined;
+    }
+
+    let minDwellMs: number | undefined;
+    if (rawState.minDwellMs !== undefined) {
+      if (
+        typeof rawState.minDwellMs !== "number"
+        || !Number.isFinite(rawState.minDwellMs)
+        || rawState.minDwellMs < 0
+        || rawState.minDwellMs > 15_000
+      ) {
+        throw new UserPluginManifestError(`${stateLabel}.minDwellMs 必须为 0..15000 的数字`);
+      }
+      minDwellMs = Math.round(rawState.minDwellMs);
+    }
+
+    states[stateId] = {
+      asset: path.relative(pluginRealRoot, assetRealPath).replaceAll("\\", "/"),
+      ...(bubbles ? { bubbles } : {}),
+      ...(minDwellMs !== undefined ? { minDwellMs } : {}),
+    };
+  }
+
+  if (!defaultState || !Object.hasOwn(states, defaultState)) {
+    throw new UserPluginManifestError(`${fieldLabel}.defaultState 必须存在于 states 中`);
+  }
+  return states;
+}
+
 async function resolveWidgets(
   pluginRealRoot: string,
   rawWidgets: unknown,
@@ -1680,79 +1767,41 @@ async function resolveWidgets(
       hitbox = { widthRatio: 0.52, heightRatio: 0.86 };
     }
 
-    if (!isRecord(raw.states)) {
-      throw new UserPluginManifestError(`${fieldLabel}.states 必须为对象`);
-    }
-    const stateEntries = Object.entries(raw.states);
-    if (stateEntries.length === 0 || stateEntries.length > USER_PLUGIN_MAX_WIDGET_STATES) {
-      throw new UserPluginManifestError(
-        `${fieldLabel}.states 数量必须为 1..${USER_PLUGIN_MAX_WIDGET_STATES}`,
-      );
-    }
-
-    const states: Record<string, UserPluginWidgetPetStateDef> = {};
-    for (const [stateId, rawState] of stateEntries) {
-      const stateLabel = `${fieldLabel}.states.${stateId}`;
-      if (!WIDGET_STATE_ID_RE.test(stateId)) {
-        throw new UserPluginManifestError(`${stateLabel} 状态名格式非法`);
+    const defaultState = asTrimmedString(raw.defaultState, 48) ?? "";
+    const states = await resolvePetStates(pluginRealRoot, raw, fieldLabel, defaultState);
+    const characters: NonNullable<UserPluginWidgetDef["characters"]> = {};
+    if (raw.characters !== undefined) {
+      if (!isRecord(raw.characters) || !Object.keys(raw.characters).length || Object.keys(raw.characters).length > 16) {
+        throw new UserPluginManifestError(`${fieldLabel}.characters 数量必须为 1..16`);
       }
-      if (!isRecord(rawState)) {
-        throw new UserPluginManifestError(`${stateLabel} 必须为对象`);
-      }
-
-      const rawAsset = asTrimmedString(rawState.asset, 512);
-      if (!rawAsset) throw new UserPluginManifestError(`${stateLabel}.asset 不能为空`);
-      const assetRealPath = await resolveContainedPath(pluginRealRoot, rawAsset, `${stateLabel}.asset`);
-      const assetStat = await fs.stat(assetRealPath);
-      const extension = path.extname(assetRealPath).toLowerCase();
-      if (!assetStat.isFile() || !WIDGET_ASSET_EXTENSIONS.has(extension)) {
-        throw new UserPluginManifestError(`${stateLabel}.asset 仅支持 webp/png/gif/svg 常规文件`);
-      }
-      if (assetStat.size <= 0 || assetStat.size > USER_PLUGIN_WIDGET_ASSET_MAX_BYTES) {
-        throw new UserPluginManifestError(
-          `${stateLabel}.asset 必须为 1 字节至 2 MB 的常规文件`,
-        );
-      }
-
-      let bubbles: string[] | undefined;
-      if (rawState.bubbles !== undefined) {
-        if (!Array.isArray(rawState.bubbles) || rawState.bubbles.length > USER_PLUGIN_MAX_WIDGET_BUBBLES) {
+      for (const [key, character] of Object.entries(raw.characters)) {
+        const field = `${fieldLabel}.characters.${key}`;
+        if (!WIDGET_STATE_ID_RE.test(key) || !isRecord(character)) {
+          throw new UserPluginManifestError(`${field} 角色定义非法`);
+        }
+        const label = asTrimmedString(character.label, 48);
+        if (!label) throw new UserPluginManifestError(`${field}.label 必须为 1..48 字符`);
+        const { aspectRatio } = character;
+        if (
+          aspectRatio !== undefined
+          && aspectRatio !== "square"
+          && aspectRatio !== "portrait"
+          && aspectRatio !== "landscape"
+        ) {
           throw new UserPluginManifestError(
-            `${stateLabel}.bubbles 必须为数组（上限 ${USER_PLUGIN_MAX_WIDGET_BUBBLES}）`,
+            `${field}.aspectRatio 必须为 square、portrait 或 landscape`,
           );
         }
-        bubbles = [];
-        for (const rawBubble of rawState.bubbles) {
-          const bubble = asTrimmedString(rawBubble, 16);
-          if (!bubble) throw new UserPluginManifestError(`${stateLabel}.bubbles 含空文案或超过 16 字符`);
-          if (!bubbles.includes(bubble)) bubbles.push(bubble);
-        }
-        if (bubbles.length === 0) bubbles = undefined;
+        characters[key] = {
+          label,
+          ...(aspectRatio ? { aspectRatio } : {}),
+          states: await resolvePetStates(pluginRealRoot, character, field, defaultState),
+        };
       }
-
-      let minDwellMs: number | undefined;
-      if (rawState.minDwellMs !== undefined) {
-        if (
-          typeof rawState.minDwellMs !== "number"
-          || !Number.isFinite(rawState.minDwellMs)
-          || rawState.minDwellMs < 0
-          || rawState.minDwellMs > 15_000
-        ) {
-          throw new UserPluginManifestError(`${stateLabel}.minDwellMs 必须为 0..15000 的数字`);
-        }
-        minDwellMs = Math.round(rawState.minDwellMs);
-      }
-
-      states[stateId] = {
-        asset: path.relative(pluginRealRoot, assetRealPath).replaceAll("\\", "/"),
-        ...(bubbles ? { bubbles } : {}),
-        ...(minDwellMs !== undefined ? { minDwellMs } : {}),
-      };
     }
-
-    const defaultState = asTrimmedString(raw.defaultState, 48);
-    if (!defaultState || !states[defaultState]) {
-      throw new UserPluginManifestError(`${fieldLabel}.defaultState 必须存在于 states 中`);
+    const defaultCharacter = raw.defaultCharacter;
+    if (defaultCharacter !== undefined && (typeof defaultCharacter !== "string" || !Object.hasOwn(characters, defaultCharacter))) {
+      throw new UserPluginManifestError(`${fieldLabel}.defaultCharacter 必须存在于 characters 中`);
     }
 
     widgets.push({
@@ -1763,6 +1812,8 @@ async function resolveWidgets(
       ...(defaultSize ? { defaultSize } : {}),
       hitbox,
       defaultState,
+      ...(defaultCharacter ? { defaultCharacter } : {}),
+      ...(raw.characters ? { characters } : {}),
       states,
     });
   }

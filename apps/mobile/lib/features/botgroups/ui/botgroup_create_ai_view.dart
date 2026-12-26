@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../l10n/app_text.dart';
 import '../../../theme/app_theme_tokens.dart';
+import '../../../widgets/taskbots/ai_draft_wait_notice.dart';
 import '../../../widgets/taskbots/taskbot_avatar.dart';
 import '../../../widgets/taskbots/taskbot_create_mode_views.dart';
 import '../../../widgets/botgroups/botgroup_create_draft_helpers.dart';
@@ -169,7 +170,7 @@ class _BotGroupAiCreateViewState extends State<BotGroupAiCreateView> {
           onChanged: widget.onPreferReuseChanged,
         ),
         const SizedBox(height: 16),
-        if (generating)
+        if (generating) ...[
           Row(
             children: [
               Expanded(
@@ -218,7 +219,9 @@ class _BotGroupAiCreateViewState extends State<BotGroupAiCreateView> {
                 child: Text(context.tr('取消')),
               ),
             ],
-          )
+          ),
+          const AiDraftWaitNotice(active: true),
+        ]
         else
           FilledButton.icon(
             key: const ValueKey('botgroup-ai-submit-btn'),

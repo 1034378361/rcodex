@@ -5,6 +5,17 @@ import { BotGroupValidationError } from "./botgroup/botgroup-types.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { chatProcessFile, readChatProcess, TaskBotChatProcess } from "./taskbot-chat-process.js";
 import { randomUUID } from "node:crypto";
+import {
+  ATTACHMENT_ONLY_QUOTE_EXCERPT,
+  DELETED_QUOTE_EXCERPT,
+  formatQuoteExcerpt,
+  MessageQuoteError,
+  normalizeQuoteSenderName,
+  parseRawQuoteInput,
+  prependQuoteContextToPrompt,
+  type MessageQuoteRef,
+} from "./message-quote.js";
+import { collectSessionReturnedAttachments } from "./session/session-returned-attachments.js";
 import fs from "node:fs/promises";
 import type http from "node:http";
 import path from "node:path";
@@ -170,7 +181,7 @@ import {
   type PreparedTaskWorktree,
 } from "./taskbot-worktree.js";
 
-const MAX_GLOBAL_CONCURRENCY = 4;
+const MAX_GLOBAL_CONCURRENCY = 16;
 const MAX_BOT_READ_CONCURRENCY = 2;
 
 export interface TaskBotSessionManager {
@@ -254,7 +265,7 @@ function deriveTaskTitle(prompt: string, explicitTitle?: string): string {
 
 const MAX_CHAT_TASK_INPUT_CHARS = 6_000;
 const MAX_CHAT_TASK_OUTPUT_CHARS = 16_000;
-const MAX_ACTIVE_TASKS_IN_CHAT = 10;
+const MAX_ACTIVE_TASKS_IN_CHAT = 50;
 const MAX_LIVE_PREVIEW_CHARS = 1_200;
 const MAX_LIVE_REASONING_CHARS = 600;
 const MAX_LIVE_STEPS = 10;
@@ -551,6 +562,8 @@ interface QueuedTaskBotChatTurn {
   reasoningEffort?: SessionReasoningEffort | null;
   /** 用户单条消息显式指定模型时保持原快照，否则出队时重读 Bot 最新配置。 */
   modelOverride?: boolean;
+  /** 办公模式单轮瞬态「先出方案」开关。 */
+  officePlanMode?: boolean;
   createdAt: string;
 }
 
@@ -569,7 +582,7 @@ function summarizeQueuedChatMessage(item: QueuedTaskBotChatTurn): TaskBotQueuedC
 
 /** 单轮私聊实时缓冲的 tokenUsage 事件上限，防止超长运行期内存无限增长。 */
 const MAX_CAPTURED_CHAT_TOKEN_USAGE_EVENTS = 128;
-const DISPATCH_RATE_LIMIT_MAX_PER_MIN = 10;
+const DISPATCH_RATE_LIMIT_MAX_PER_MIN = 60;
 const DISPATCH_RATE_LIMIT_WINDOW_MS = 60_000;
 const DISPATCH_IDEMPOTENCY_MAX_ENTRIES = 500;
 const DISPATCH_IDEMPOTENCY_TTL_MS = 5 * 60_000;
@@ -1919,12 +1932,49 @@ export class TaskBotService {
     };
   }
 
+  private async resolveBotSessionModelState(bot: TaskBotPublicView): Promise<{
+    activeSessionModel?: string;
+    activeSessionProvider?: SessionProvider;
+    modelPendingNewSession?: boolean;
+  }> {
+    const threads = await this.store.listChatThreads(bot.id).catch(() => []);
+    const primaryThread = threads.find((thread) => thread.sessionId);
+    const primaryNative = primaryThread?.sessionId
+      ? this.sessions.getSessionById(primaryThread.sessionId)
+      : undefined;
+    const activeSessionModel = primaryNative?.modelOverride?.trim()
+      || primaryNative?.modelLabel?.trim()
+      || undefined;
+    const activeSessionProvider = primaryNative?.provider;
+    const configuredModel = bot.model?.trim() || undefined;
+    const modelPendingNewSession = Boolean(
+      primaryThread?.sessionId
+      && primaryNative
+      && (
+        primaryNative.provider !== bot.provider
+        || (primaryNative.providerConfigId ?? undefined) !== (bot.providerConfigId ?? undefined)
+        || (configuredModel && activeSessionModel && activeSessionModel !== configuredModel)
+      ),
+    );
+    return {
+      ...(activeSessionModel ? { activeSessionModel } : {}),
+      ...(activeSessionProvider ? { activeSessionProvider } : {}),
+      ...(modelPendingNewSession ? { modelPendingNewSession: true } : {}),
+    };
+  }
+
   async listBotsWithRuntime(): Promise<TaskBotPublicView[]> {
     const [bots, skillCatalog] = await Promise.all([
       this.store.listBots(),
       listAvailableTaskBotSkills().catch(() => [] as TaskBotAvailableSkill[]),
     ]);
-    return bots.map((bot) => this.enrichBotPublicView(bot, skillCatalog));
+    return await Promise.all(
+      bots.map(async (bot) => {
+        const view = this.enrichBotPublicView(bot, skillCatalog);
+        const sessionModelState = await this.resolveBotSessionModelState(bot);
+        return { ...view, ...sessionModelState };
+      }),
+    );
   }
 
   /**
@@ -1938,7 +1988,8 @@ export class TaskBotService {
       const inGroup = activeGroupBotIds?.has(bot.id) ?? false;
       const busy = this.isBotBusy(bot.id);
       const independentRunning = busy || heartbeatRunning;
-      const groupOnly = inGroup && !independentRunning;
+      // 群回合退出后 activeGroupBotIds 已清空，仍须按工作日志来源去重。
+      const groupOnly = !independentRunning && (inGroup || bot.activitySummary?.lastSource === "group");
       const running = independentRunning || inGroup;
       const runningAction = heartbeatRunning
         ? "主动巡检中"
@@ -1978,7 +2029,9 @@ export class TaskBotService {
       listAvailableTaskBotSkills().catch(() => [] as TaskBotAvailableSkill[]),
     ]);
     if (!bot) return undefined;
-    return this.enrichBotPublicView(bot, skillCatalog);
+    const view = this.enrichBotPublicView(bot, skillCatalog);
+    const sessionModelState = await this.resolveBotSessionModelState(bot);
+    return { ...view, ...sessionModelState };
   }
 
   async refreshBotHeartbeat(botId: string): Promise<void> {
@@ -4093,6 +4146,8 @@ export class TaskBotService {
       providerConfigId?: string | null;
       model?: string | null;
       reasoningEffort?: SessionReasoningEffort | null;
+      officePlanMode?: boolean;
+      quote?: unknown;
     },
   ): Promise<{
     thread: TaskBotChatThreadDetail;
@@ -4131,6 +4186,43 @@ export class TaskBotService {
 
       // 强制 1 Bot = 1 唯一会话：无论是否传 threadId，均复用唯一主会话。
       const thread = await this.store.getOrCreatePrimaryChatThread(bot.id);
+      let resolvedQuote: MessageQuoteRef | undefined;
+      if (input.quote !== undefined && input.quote !== null) {
+        let parsedQuote: { messageId: string; seq?: number } | undefined;
+        try {
+          parsedQuote = parseRawQuoteInput(input.quote);
+        } catch (error) {
+          if (error instanceof MessageQuoteError) {
+            throw new TaskBotValidationError(error.message, error.code, error.statusCode);
+          }
+          throw error;
+        }
+        if (parsedQuote) {
+          const targetMsg = thread.messages.find((m) => m.id === parsedQuote.messageId);
+          if (!targetMsg) {
+            throw new TaskBotValidationError(
+              "引用的消息不存在或不属于当前智能体对话",
+              "quote_target_not_found",
+              404,
+            );
+          }
+          const hasText = Boolean(targetMsg.content?.trim());
+          const hasAtts = (targetMsg.attachments?.length ?? 0) > 0;
+          resolvedQuote = {
+            messageId: targetMsg.id,
+            senderRole: targetMsg.role === "user" ? "user" : "assistant",
+            ...(targetMsg.role === "assistant" && normalizeQuoteSenderName(bot.name)
+              ? { senderName: normalizeQuoteSenderName(bot.name) }
+              : {}),
+            excerpt: hasText
+              ? formatQuoteExcerpt(targetMsg.content)
+              : hasAtts
+                ? ATTACHMENT_ONLY_QUOTE_EXCERPT
+                : DELETED_QUOTE_EXCERPT,
+          };
+        }
+      }
+      const promptWithQuote = prependQuoteContextToPrompt(content, resolvedQuote);
       const threadKey = `${bot.id}:${thread.id}`;
       const activeTurn = this.runningChatTurns.get(threadKey);
       const isWaitingApproval = thread.status === "waiting_approval" || thread.status === "waiting_input";
@@ -4145,7 +4237,8 @@ export class TaskBotService {
         ? (input.model?.trim() || undefined)
         : (bot.model?.trim() || undefined);
       const reasoningEffort = input.reasoningEffort !== undefined ? input.reasoningEffort : bot.reasoningEffort;
-      const canSteer = providerCapabilitiesForSessionProvider(provider).actions.steer;
+      const providerActions = providerCapabilitiesForSessionProvider(provider).actions;
+      const canSteer = providerActions.steer && providerActions.midTurnInputMode !== "queue_default";
       const requestedMode = input.deliveryMode ?? "auto";
       const nowIso = this.now().toISOString();
       const msgId = `msg_${randomUUID().slice(0, 10)}`;
@@ -4168,11 +4261,13 @@ export class TaskBotService {
               role: "user",
               content,
               ...(attachments.length > 0 ? { attachments } : {}),
+              ...(resolvedQuote ? { quote: resolvedQuote } : {}),
               deliveryMode: "started",
               processTurnId: msgId,
               provider,
               ...(providerConfigId ? { providerConfigId } : {}),
               ...(model ? { model } : {}),
+              ...(input.officePlanMode === true ? { officePlanMode: true } : {}),
               createdAt: nowIso,
             },
           ],
@@ -4181,12 +4276,13 @@ export class TaskBotService {
         this.launchChatTurn(bot, updated, {
           humanChat: true,
           id: msgId,
-          content,
+          content: promptWithQuote,
           attachments,
           provider,
           providerConfigId,
           model,
           reasoningEffort,
+          ...(input.officePlanMode === true ? { officePlanMode: true } : {}),
         });
         const queueCount = this.queuedChatTurnsByBot.get(bot.id)?.length ?? 0;
         return { thread: updated, deliveredMode: "started", queuedCount: queueCount };
@@ -4212,7 +4308,10 @@ export class TaskBotService {
         && typeof this.sessions.steerSession === "function"
       ) {
         try {
-          const steerPrompt = content || "请查看并分析本条补充附件。";
+          const steerPrompt = prependQuoteContextToPrompt(
+            content || "请查看并分析本条补充附件。",
+            resolvedQuote,
+          );
           const previousId = liveSession.activeTurnId;
           const nextScope = new TaskBotChatTurnEvents(
             this.readChatWindow(liveSessionId),
@@ -4246,6 +4345,7 @@ export class TaskBotService {
                   role: "user",
                   content,
                   ...(attachments.length > 0 ? { attachments } : {}),
+                  ...(resolvedQuote ? { quote: resolvedQuote } : {}),
                   deliveryMode: "steered",
                   provider,
                   ...(providerConfigId ? { providerConfigId } : {}),
@@ -4276,7 +4376,7 @@ export class TaskBotService {
       queue.push({
         humanChat: true,
         id: msgId,
-        content,
+        content: promptWithQuote,
         attachments,
         provider,
         providerConfigId,
@@ -4286,6 +4386,7 @@ export class TaskBotService {
           || input.providerConfigId !== undefined
           || input.model !== undefined
           || input.reasoningEffort !== undefined,
+        ...(input.officePlanMode === true ? { officePlanMode: true } : {}),
         createdAt: nowIso,
       });
       this.queuedChatTurnsByBot.set(bot.id, queue);
@@ -4299,10 +4400,12 @@ export class TaskBotService {
             role: "user",
             content,
             ...(attachments.length > 0 ? { attachments } : {}),
+            ...(resolvedQuote ? { quote: resolvedQuote } : {}),
             deliveryMode: "queued",
             provider,
             ...(providerConfigId ? { providerConfigId } : {}),
             ...(model ? { model } : {}),
+            ...(input.officePlanMode === true ? { officePlanMode: true } : {}),
             createdAt: nowIso,
           },
         ],
@@ -4319,17 +4422,26 @@ export class TaskBotService {
    */
   async interruptChatThread(
     botId: string,
-    _threadId?: string,
+    threadIdOrOptions?: string | { threadId?: string; resetSession?: boolean },
+    options?: { resetSession?: boolean },
   ): Promise<{
     thread: TaskBotChatThreadDetail;
     interruptedCount: number;
     clearedQueueCount: number;
   }> {
-    return await this.withChatLock(botId, async () => await this.interruptChatThreadLocked(botId));
+    const resetSession =
+      typeof threadIdOrOptions === "object" && threadIdOrOptions !== null
+        ? Boolean(threadIdOrOptions.resetSession)
+        : Boolean(options?.resetSession);
+    return await this.withChatLock(
+      botId,
+      async () => await this.interruptChatThreadLocked(botId, { resetSession }),
+    );
   }
 
   private async interruptChatThreadLocked(
     botId: string,
+    options?: { resetSession?: boolean },
   ): Promise<{
     thread: TaskBotChatThreadDetail;
     interruptedCount: number;
@@ -4425,8 +4537,10 @@ export class TaskBotService {
         interruptedCount = 1;
       }
 
+      const shouldResetSession = options?.resetSession === true;
       const updatedThread = await this.store.updateChatThread(bot.id, thread.id, (current) => ({
         ...current,
+        ...(shouldResetSession ? { sessionId: undefined } : {}),
         status: "idle",
         pendingApproval: undefined,
         pendingInput: undefined,
@@ -4663,6 +4777,7 @@ export class TaskBotService {
                 ...(turn.model ? { model: turn.model } : {}),
                 ...(turn.reasoningEffort !== undefined ? { reasoningEffort: turn.reasoningEffort } : {}),
               },
+              ...(turn.officePlanMode === true ? { officePlanMode: true } : {}),
             });
             if (session?.id === thread.sessionId) {
               binding.scope.bind(session);
@@ -4810,6 +4925,7 @@ export class TaskBotService {
               },
               approvalDelegationPolicy: "bot-delegated",
               internalOrigin: "taskbot",
+              ...(turn.officePlanMode === true ? { officePlanMode: true } : {}),
             });
           } catch (startErr) {
             releaseBinding();
@@ -5061,6 +5177,18 @@ export class TaskBotService {
             return;
           }
           let wroteAssistantReply = false;
+          const returnedAttachmentsResult = terminal.status === "completed" && !isTurnCancelled()
+            ? await collectSessionReturnedAttachments({
+                sessionId: session!.id,
+                turnId: turn.id,
+                workspacePath: session!.workspacePath || undefined,
+                taskbotOutputsDir: this.store.outputsDir(bot.id),
+                turnStartedAtMs: terminal.lastTurnStartedAt ? (Date.parse(terminal.lastTurnStartedAt) || 0) : 0,
+                replyText: finalReplyText,
+                historyEntries: turnEvents,
+              }).catch(() => undefined)
+            : undefined;
+
           await this.store.updateChatThread(bot.id, thread.id, (current) => {
             // 若在异步执行期间切换了项目绑定（contextEpoch 已推进），绝不将旧项目回复写入新项目线程。
             if (isTurnCancelled() || (current.contextEpoch ?? 0) !== capturedContextEpoch) {
@@ -5091,6 +5219,17 @@ export class TaskBotService {
                     : {}),
                   ...(finalizedChatPlan ? { plan: finalizedChatPlan } : {}),
                   ...(groupDispatches.length > 0 ? { groupDispatches } : {}),
+                  ...(returnedAttachmentsResult && returnedAttachmentsResult.attachments.length > 0
+                    ? {
+                        returnedAttachments: returnedAttachmentsResult.attachments,
+                        ...(returnedAttachmentsResult.truncatedCount !== undefined
+                          ? { returnedAttachmentsTruncatedCount: returnedAttachmentsResult.truncatedCount }
+                          : {}),
+                      }
+                    : {}),
+                  ...(turn.officePlanMode === true && terminal.status === "completed" && !isTurnCancelled() && finalReplyText.trim().length > 0
+                    ? { officePlanMode: true }
+                    : {}),
                   createdAt: nowReplyIso,
                 },
               ],

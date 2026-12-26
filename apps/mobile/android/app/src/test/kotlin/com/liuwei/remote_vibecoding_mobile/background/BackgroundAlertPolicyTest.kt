@@ -186,6 +186,21 @@ class BackgroundAlertPolicyTest {
         assertTrue(debouncer.shouldTrigger(nowMs = 4_500L, force = true))
     }
 
+    @Test
+    fun screenOnWakeBypassesDebounceWithinThreeSeconds() {
+        assertTrue(shouldForceWakeOnScreenInteractive(wasInteractive = false, nowInteractive = true))
+        assertFalse(shouldForceWakeOnScreenInteractive(wasInteractive = true, nowInteractive = true))
+        assertFalse(shouldForceWakeOnScreenInteractive(wasInteractive = true, nowInteractive = false))
+        assertFalse(shouldForceWakeOnScreenInteractive(wasInteractive = false, nowInteractive = false))
+
+        // 模拟 3 秒内先发生过常规同步触发，随后熄屏再快速亮屏：force=true 必须穿透防抖唤醒阻塞线程。
+        val debouncer = ImmediateSyncDebouncer(minIntervalMs = 3_000L)
+        assertTrue(debouncer.shouldTrigger(nowMs = 10_000L, force = false))
+        assertFalse(debouncer.shouldTrigger(nowMs = 11_000L, force = false))
+        val shouldForceWake = shouldForceWakeOnScreenInteractive(wasInteractive = false, nowInteractive = true)
+        assertTrue(debouncer.shouldTrigger(nowMs = 11_000L, force = shouldForceWake))
+    }
+
     private fun baseSummary(
         primaryFocus: WidgetPrimaryFocus? = null,
         primarySession: WidgetSessionSummary? = null,

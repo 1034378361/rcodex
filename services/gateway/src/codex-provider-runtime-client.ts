@@ -72,6 +72,9 @@ export class CodexProviderRuntimeClient extends CodexAppServerClient {
   private readonly loginDeadlines = new Map<string, number>();
   private readonly awaitingRequests = new Map<string, number>();
   private readonly nonAccountReadRequests = new Map<string, number>();
+  // 进程内预留端口集合，防止多槽位并发 freePort() 拿到同一回环端口。
+  private readonly reservedPorts = new Set<number>();
+  private readonly entryPorts = new Map<string, number>();
   private readonly runtimeConfig: {
     homePath: (runtimeKey: string) => string;
     prepare: (provider: CodexRuntimeProvider, runtimeKey?: string) => Promise<PreparedCodexRuntime>;
@@ -524,6 +527,17 @@ export class CodexProviderRuntimeClient extends CodexAppServerClient {
     return this.gatewayConfig.codexRuntimeAvailable === false;
   }
 
+  private async allocateUnreservedPort(excluded: ReadonlySet<number>): Promise<number> {
+    const allocator = this.options.allocatePort ?? freePort;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const candidate = await allocator();
+      if (candidate > 0 && !this.reservedPorts.has(candidate) && !excluded.has(candidate)) {
+        return candidate;
+      }
+    }
+    throw new Error("codex_provider_port_in_use");
+  }
+
   private async createRuntime(entry: RuntimeEntry, provider: CodexRuntimeProvider): Promise<CodexAppServerClient> {
     if (this.isRuntimeUnavailable()) {
       this.options.refreshRuntimeConfig?.();
@@ -532,39 +546,60 @@ export class CodexProviderRuntimeClient extends CodexAppServerClient {
       }
     }
     const prepared: PreparedCodexRuntime = await this.runtimeConfig.prepare(provider, entry.runtimeKey);
-    // 只有首份官方配置的 default 槽位优先使用固定健康检查端口；若被残留孤儿/其他实例占用则回退至空闲回环端口。
+    // 只有首份官方配置的 default 槽位优先使用固定健康检查端口；任何槽位遇端口冲突均重新分配空闲回环端口重试（最多 3 次）。
     const primaryOfficialId = this.options.getProviders().find((item) => item.type === "codex")?.id;
     const preferFixedPort = entry.runtimeKey === primaryOfficialId && this.gatewayConfig.codexAppServerPort > 0;
-    const port = preferFixedPort
-      ? this.gatewayConfig.codexAppServerPort : await (this.options.allocatePort ?? freePort)();
-    try {
-      return await this.startIsolatedClient(entry, provider, prepared, port);
-    } catch (error) {
-      if (preferFixedPort && error instanceof Error && error.message === "codex_provider_port_in_use") {
-        const fallbackPort = await (this.options.allocatePort ?? freePort)();
-        if (fallbackPort !== port) {
-          console.warn(
-            `[codex-provider] 默认端口 ${port} 已被占用，自动回退至空闲回环端口 ${fallbackPort}（runtimeKey=${entry.runtimeKey}）`,
+    const triedPorts = new Set<number>();
+    const maxPortRetries = 3;
+
+    for (let attempt = 0; attempt <= maxPortRetries; attempt += 1) {
+      const port = attempt === 0 && preferFixedPort && !this.reservedPorts.has(this.gatewayConfig.codexAppServerPort)
+        ? this.gatewayConfig.codexAppServerPort
+        : await this.allocateUnreservedPort(triedPorts);
+      triedPorts.add(port);
+      this.reservedPorts.add(port);
+      try {
+        const client = await this.startIsolatedClient(entry, provider, prepared, port);
+        this.entryPorts.set(entry.runtimeKey, port);
+        return client;
+      } catch (error) {
+        if (error instanceof Error && error.message === "codex_provider_port_in_use") {
+          this.reservedPorts.delete(port);
+          if (attempt < maxPortRetries) {
+            console.warn(
+              `[codex-provider] 端口 ${port} 已被占用，第 ${attempt + 1}/${maxPortRetries} 次重新分配空闲回环端口（runtimeKey=${entry.runtimeKey}）`,
+            );
+            continue;
+          }
+          throw error;
+        }
+        if (!isMissingCodexExecutableError(error)) {
+          this.reservedPorts.delete(port);
+          throw error;
+        }
+        const previousCommand = this.gatewayConfig.codexCommand;
+        const previousArgs = JSON.stringify(this.gatewayConfig.codexCommandArgs ?? []);
+        this.options.refreshRuntimeConfig?.();
+        const commandChanged = !this.isRuntimeUnavailable()
+          && (
+            this.gatewayConfig.codexCommand !== previousCommand
+            || JSON.stringify(this.gatewayConfig.codexCommandArgs ?? []) !== previousArgs
           );
-          return await this.startIsolatedClient(entry, provider, prepared, fallbackPort);
+        if (!commandChanged) {
+          this.reservedPorts.delete(port);
+          throw new CodexNotInstalledError();
+        }
+        try {
+          const client = await this.startIsolatedClient(entry, provider, prepared, port);
+          this.entryPorts.set(entry.runtimeKey, port);
+          return client;
+        } catch (retryError) {
+          this.reservedPorts.delete(port);
+          throw retryError;
         }
       }
-      if (!isMissingCodexExecutableError(error)) {
-        throw error;
-      }
-      const previousCommand = this.gatewayConfig.codexCommand;
-      const previousArgs = JSON.stringify(this.gatewayConfig.codexCommandArgs ?? []);
-      this.options.refreshRuntimeConfig?.();
-      const commandChanged = !this.isRuntimeUnavailable()
-        && (
-          this.gatewayConfig.codexCommand !== previousCommand
-          || JSON.stringify(this.gatewayConfig.codexCommandArgs ?? []) !== previousArgs
-        );
-      if (!commandChanged) {
-        throw new CodexNotInstalledError();
-      }
-      return this.startIsolatedClient(entry, provider, prepared, port);
     }
+    throw new Error("codex_provider_port_in_use");
   }
 
   private async startIsolatedClient(
@@ -665,6 +700,11 @@ export class CodexProviderRuntimeClient extends CodexAppServerClient {
     entry.threadIdle.reset();
     try { await entry.client?.stop(options); }
     catch (error) { entry.retiring = false; throw error; }
+    const reservedPort = this.entryPorts.get(entry.runtimeKey);
+    if (reservedPort !== undefined) {
+      this.entryPorts.delete(entry.runtimeKey);
+      this.reservedPorts.delete(reservedPort);
+    }
     for (const id of entry.ephemeralThreads) this.forgetThread(entry, id);
     if (this.runtimes.get(entry.runtimeKey) === entry) this.runtimes.delete(entry.runtimeKey);
     entry.unsubscribe.splice(0).forEach((unsubscribe) => unsubscribe());

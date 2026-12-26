@@ -363,15 +363,19 @@ test("POST /botgroups/ai-draft 与 POST /botgroups/ai-commit：幻觉 ID 过滤�
       ok: boolean;
       draft: {
         name: string;
-        members: Array<{ mode: string; existingBotId?: string; role: string; handle: string }>;
+        members: Array<{ mode: string; existingBotId?: string; isLead: boolean; canWriteFiles: boolean; handle: string; role?: string }>;
       };
       warnings?: string[];
     };
     assert.equal(draftBody.ok, true);
     assert.equal(draftBody.draft.members.length, 2);
     assert.equal(draftBody.draft.members[0]?.existingBotId, existing.bot.id);
+    assert.equal(draftBody.draft.members[0]?.isLead, true);
+    assert.equal(draftBody.draft.members[0]?.canWriteFiles, false);
     assert.equal(draftBody.draft.members[1]?.mode, "create");
-    assert.equal(draftBody.draft.members[1]?.role, "specialist");
+    assert.equal(draftBody.draft.members[1]?.isLead, false);
+    assert.equal(draftBody.draft.members[1]?.canWriteFiles, false);
+    assert.equal(draftBody.draft.members[1]?.role, undefined);
     assert.notEqual(draftBody.draft.members[1]?.handle, "lead");
     assert.ok(draftBody.warnings?.some((w) => w.includes("non-existent-ghost-bot")));
     assert.ok(draftBody.warnings?.some((w) => w.includes("上限（1 个）")));

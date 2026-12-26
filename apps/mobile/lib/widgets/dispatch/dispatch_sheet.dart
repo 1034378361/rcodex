@@ -1,11 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+
 import '../../features/botgroups/state/group_access.dart';
-import '../../models/taskbot.dart';
-import '../../models/auth_config.dart';
 import '../../l10n/app_text.dart';
+import '../../models/auth_config.dart';
+import '../../models/taskbot.dart';
+import '../../theme/app_motion.dart';
 import '../../theme/app_theme_tokens.dart';
+import '../app_dialog.dart';
 import '../app_modal_bottom_sheet.dart';
+import '../app_toast.dart';
+import '../motion/neon_shimmer_text.dart';
 import 'dispatch_common.dart';
+
+part 'dispatch_sheet_sections.dart';
 
 class DispatchSession {
   DispatchSession(this.api, this.config, this.botId, this.threadId);
@@ -13,13 +22,24 @@ class DispatchSession {
   final AuthConfig config;
   final String botId, threadId;
   Future<List<BotGroupDispatchTargetSummary>>? _targets;
+  List<BotGroupDispatchTargetSummary>? _cachedTargets;
+
   // 同一会话所有提案共享一次成员查询，网络失败允许重新拉取。
-  Future<List<BotGroupDispatchTargetSummary>> targets() => _targets ??= api
-      .listTaskBotDispatchGroups(config, botId)
-      .catchError((Object e) {
-        _targets = null;
-        throw e;
-      });
+  Future<List<BotGroupDispatchTargetSummary>> targets({
+    bool forceRefresh = false,
+  }) {
+    if (forceRefresh) _targets = null;
+    return _targets ??= api
+        .listTaskBotDispatchGroups(config, botId)
+        .then((list) {
+          _cachedTargets = list;
+          return list;
+        })
+        .catchError((Object e) {
+          _targets = null;
+          throw e;
+        });
+  }
 
   Future<TaskBotGroupDispatchProposal?> send(
     TaskBotChatMessage message,
@@ -56,222 +76,31 @@ class DispatchSession {
     TaskBotGroupDispatchProposal? proposal,
     String? preset,
     bool auto = true,
+    bool initialExpandAdjust = false,
     ValueChanged<TaskBotGroupDispatchProposal>? onSuccess,
   }) async {
     final p = proposal;
-    var group = preset ?? p?.groupId ?? '';
-    var content = p?.content ?? msg.content;
-    var wake = p?.wakeSourceBot ?? true, dirty = false, query = '';
-    final mentions = {...?p?.mentions};
-    final files = [
-      ...?p?.attachments,
-      if (p == null)
-        for (final a in msg.attachments)
-          TaskBotGroupDispatchAttachmentSource(
-            'chat_attachment',
-            attachmentId: a.id,
-          ),
-    ];
     final key = p == null
         ? 'mobile:${msg.id}:${DateTime.now().microsecondsSinceEpoch}'
         : dispatchKey(msg, p);
-    _targets = null;
-    final pending = targets();
     return await showAppModalBottomSheet<bool>(
           context: context,
           isScrollControlled: true,
-          maxHeightRatio: .85,
-          enableDrag: false,
-          showDragHandle: false,
-          isDismissible: false,
-          builder: (_) => FutureBuilder(
-            future: pending,
-            builder: (ctx, snapshot) => StatefulBuilder(
-              builder: (ctx, update) {
-                final groups =
-                    snapshot.data ?? const <BotGroupDispatchTargetSummary>[];
-                bool recommended(BotGroupDispatchTargetSummary g) =>
-                    p?.candidateGroupIds.contains(g.groupId) == true;
-                final visible = groups
-                    .where((g) => g.name.toLowerCase().contains(query))
-                    .toList();
-                final options = [
-                  ...visible.where(recommended),
-                  ...visible.where((g) => !recommended(g)),
-                ];
-                final current = groups
-                    .where((g) => g.groupId == group)
-                    .firstOrNull;
-                void change(VoidCallback action) => update(() {
-                  dirty = true;
-                  action();
-                });
-                return DispatchForm(
-                  title: '投放到协作群',
-                  action: '确认投放',
-                  dirty: dirty,
-                  submit:
-                      current == null ||
-                          (content.trim().isEmpty && files.isEmpty)
-                      ? null
-                      : () async {
-                          final result = await send(
-                            msg,
-                            p,
-                            group,
-                            content.trim(),
-                            mentions
-                                .where(current.members.containsKey)
-                                .toList(),
-                            files,
-                            auto,
-                            wake,
-                            key,
-                          );
-                          if (result != null) onSuccess?.call(result);
-                        },
-                  children: [
-                    if (snapshot.hasError)
-                      dispatchErrorBanner(ctx, dispatchError(snapshot.error!))
-                    else if (!snapshot.hasData)
-                      const Center(child: dispatchSpinner),
-                    // 加载提示消失时保持搜索框的输入与焦点。
-                    KeyedSubtree(
-                      key: const ValueKey('dispatch-search'),
-                      child: dispatchField(
-                        ctx,
-                        '搜索协作群',
-                        (s) => update(() => query = s.trim().toLowerCase()),
-                      ),
-                    ),
-                    if (snapshot.hasData && options.isEmpty)
-                      Text(ctx.tr('暂无可选协作群')),
-                    if (current != null)
-                      Text(
-                        current.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    SizedBox(
-                      height: 52.0 * options.length.clamp(0, 4),
-                      child: ListView.builder(
-                        itemCount: options.length,
-                        itemBuilder: (_, i) {
-                          final g = options[i];
-                          return ListTile(
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            selected: group == g.groupId,
-                            selectedTileColor: ctx.appThemeTokens.primarySoft,
-                            selectedColor: ctx.appThemeTokens.textPrimary,
-                            minTileHeight: 52,
-                            leading: Icon(
-                              group == g.groupId
-                                  ? Icons.radio_button_checked
-                                  : Icons.radio_button_off,
-                            ),
-                            title: Text(
-                              g.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: recommended(g)
-                                ? Text(ctx.tr('推荐'))
-                                : null,
-                            onTap: () => change(() {
-                              if (group != g.groupId) mentions.clear();
-                              group = g.groupId;
-                            }),
-                          );
-                        },
-                      ),
-                    ),
-                    if (current != null)
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          for (final m in current.members.entries)
-                            FilterChip(
-                              visualDensity: VisualDensity.standard,
-                              side: BorderSide.none,
-                              materialTapTargetSize:
-                                  MaterialTapTargetSize.padded,
-                              backgroundColor: ctx.appThemeTokens.surfaceSoft,
-                              selectedColor: ctx.appThemeTokens.primary,
-                              checkmarkColor: Theme.of(
-                                ctx,
-                              ).colorScheme.onPrimary,
-                              labelStyle: TextStyle(
-                                color: mentions.contains(m.key)
-                                    ? Theme.of(ctx).colorScheme.onPrimary
-                                    : ctx.appThemeTokens.textSecondary,
-                              ),
-                              label: Text(
-                                m.value,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              selected: mentions.contains(m.key),
-                              onSelected: (v) => change(() {
-                                if (v) {
-                                  mentions.add(m.key);
-                                } else {
-                                  mentions.remove(m.key);
-                                }
-                              }),
-                            ),
-                        ],
-                      ),
-                    KeyedSubtree(
-                      key: const ValueKey('dispatch-content'),
-                      child: dispatchField(
-                        ctx,
-                        '摘要',
-                        (s) => change(() => content = s),
-                        initial: content,
-                      ),
-                    ),
-                    for (final f in files)
-                      ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                        ),
-                        tileColor: ctx.appThemeTokens.surfaceSoft,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        title: Text(
-                          f.path?.split('/').last ?? ctx.tr('附件'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: IconButton(
-                          tooltip: ctx.tr('移除'),
-                          onPressed: () => change(() => files.remove(f)),
-                          icon: const Icon(Icons.close),
-                        ),
-                      ),
-                    dispatchSwitch(
-                      ctx,
-                      '完成后自动回传',
-                      auto,
-                      (v) => change(() => auto = v),
-                    ),
-                    if (auto)
-                      dispatchSwitch(
-                        ctx,
-                        '回传后自动唤醒继续',
-                        wake,
-                        (v) => change(() => wake = v),
-                      ),
-                  ],
-                );
-              },
-            ),
+          maxHeightRatio: 0.85,
+          enableDrag: true,
+          showDragHandle: true,
+          isDismissible: true,
+          builder: (_) => _DispatchQuickForwardSheet(
+            session: this,
+            message: msg,
+            proposal: p,
+            presetGroupId: preset ?? p?.groupId ?? '',
+            initialAutoCallback: p?.autoCallback ?? auto,
+            initialWakeSourceBot: p?.wakeSourceBot ?? true,
+            initialExpandAdjust: initialExpandAdjust,
+            idempotencyKey: key,
+            cachedGroups: _cachedTargets,
+            onSuccess: onSuccess,
           ),
         ) ??
         false;
@@ -280,3 +109,372 @@ class DispatchSession {
 
 String dispatchKey(TaskBotChatMessage msg, TaskBotGroupDispatchProposal p) =>
     p.idempotencyKey.isNotEmpty ? p.idempotencyKey : 'mobile:${msg.id}:${p.id}';
+
+class _DispatchQuickForwardSheet extends StatefulWidget {
+  const _DispatchQuickForwardSheet({
+    required this.session,
+    required this.message,
+    required this.proposal,
+    required this.presetGroupId,
+    required this.initialAutoCallback,
+    required this.initialWakeSourceBot,
+    required this.initialExpandAdjust,
+    required this.idempotencyKey,
+    required this.cachedGroups,
+    required this.onSuccess,
+  });
+
+  final DispatchSession session;
+  final TaskBotChatMessage message;
+  final TaskBotGroupDispatchProposal? proposal;
+  final String presetGroupId;
+  final bool initialAutoCallback;
+  final bool initialWakeSourceBot;
+  final bool initialExpandAdjust;
+  final String idempotencyKey;
+  final List<BotGroupDispatchTargetSummary>? cachedGroups;
+  final ValueChanged<TaskBotGroupDispatchProposal>? onSuccess;
+
+  @override
+  State<_DispatchQuickForwardSheet> createState() =>
+      _DispatchQuickForwardSheetState();
+}
+
+class _DispatchQuickForwardSheetState
+    extends State<_DispatchQuickForwardSheet> {
+  final TextEditingController _searchController = TextEditingController();
+  late final TextEditingController _contentController;
+
+  List<BotGroupDispatchTargetSummary> _groups = const [];
+  bool _loadingGroups = true;
+  String? _loadError;
+
+  String _query = '';
+  late bool _autoCallback = widget.initialAutoCallback;
+  late bool _wakeSourceBot =
+      widget.initialAutoCallback && widget.initialWakeSourceBot;
+  late bool _adjustExpanded = widget.initialExpandAdjust;
+
+  late String _selectedGroupId = widget.presetGroupId;
+  late final String _initialContent =
+      widget.proposal?.content ?? widget.message.content;
+  late final Set<String> _mentions = {...?widget.proposal?.mentions};
+  late final List<TaskBotGroupDispatchAttachmentSource> _files = [
+    ...?widget.proposal?.attachments,
+    if (widget.proposal == null)
+      for (final a in widget.message.attachments)
+        TaskBotGroupDispatchAttachmentSource(
+          'chat_attachment',
+          attachmentId: a.id,
+        ),
+  ];
+
+  bool _dirty = false;
+  bool _sending = false;
+  String? _sendingGroupId;
+  String? _sendError;
+
+  void _updateState(VoidCallback fn) => setState(fn);
+
+  @override
+  void initState() {
+    super.initState();
+    _contentController = TextEditingController(text: _initialContent);
+    if (widget.cachedGroups != null) {
+      _groups = widget.cachedGroups!;
+      _loadingGroups = false;
+    }
+    unawaited(_loadGroups(forceRefresh: true));
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _contentController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadGroups({bool forceRefresh = false}) async {
+    if (mounted && _groups.isEmpty) {
+      setState(() {
+        _loadingGroups = true;
+        _loadError = null;
+      });
+    } else if (mounted && _loadError != null) {
+      setState(() => _loadError = null);
+    }
+    try {
+      final list = await widget.session.targets(forceRefresh: forceRefresh);
+      if (!mounted) return;
+      setState(() {
+        _groups = list;
+        _loadingGroups = false;
+        _loadError = null;
+        if (_selectedGroupId.isEmpty && _adjustExpanded && list.isNotEmpty) {
+          _selectedGroupId = _sortedGroups(list).first.groupId;
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingGroups = false;
+        _loadError = dispatchError(e);
+      });
+    }
+  }
+
+  bool _isRecommended(BotGroupDispatchTargetSummary g) =>
+      widget.proposal?.candidateGroupIds.contains(g.groupId) == true;
+
+  List<BotGroupDispatchTargetSummary> _sortedGroups(
+    List<BotGroupDispatchTargetSummary> source,
+  ) {
+    return [
+      ...source.where(_isRecommended),
+      ...source.where((g) => !_isRecommended(g)),
+    ];
+  }
+
+  String _compactHeaderSummary(BuildContext context) {
+    final text = _contentController.text
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (text.isNotEmpty) return text;
+    return context.tr('附件消息');
+  }
+
+  bool get _hasPayload =>
+      _contentController.text.trim().isNotEmpty || _files.isNotEmpty;
+
+  Future<void> _handleAttemptClose() async {
+    if (_sending) return;
+    if (_dirty) {
+      final discard = await showAppConfirmDialog(
+        context,
+        title: context.tr('放弃已微调的内容？'),
+        cancelLabel: context.tr('继续编辑'),
+        confirmLabel: context.tr('放弃'),
+        destructive: true,
+      );
+      if (!discard || !mounted) return;
+    }
+    if (mounted) Navigator.of(context).pop(false);
+  }
+
+  Future<void> _dispatchToGroup(BotGroupDispatchTargetSummary target) async {
+    if (_sending || !_hasPayload) return;
+    setState(() {
+      _sending = true;
+      _sendingGroupId = target.groupId;
+      _selectedGroupId = target.groupId;
+      _sendError = null;
+    });
+    try {
+      final validMentions = _mentions
+          .where(target.members.containsKey)
+          .toList(growable: false);
+      final result = await widget.session.send(
+        widget.message,
+        widget.proposal,
+        target.groupId,
+        _contentController.text.trim(),
+        validMentions,
+        List<TaskBotGroupDispatchAttachmentSource>.unmodifiable(_files),
+        _autoCallback,
+        _autoCallback && _wakeSourceBot,
+        widget.idempotencyKey,
+      );
+      if (result != null) widget.onSuccess?.call(result);
+      if (!mounted) return;
+      AppToast.showSuccess(context, '${context.tr('已转发至')} ${target.name}');
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _sendingGroupId = null;
+        _sendError = dispatchError(e);
+      });
+    }
+  }
+
+  void _handleTapGroup(BotGroupDispatchTargetSummary target) {
+    if (_sending) return;
+    if (!_adjustExpanded) {
+      unawaited(_dispatchToGroup(target));
+      return;
+    }
+    setState(() {
+      if (_selectedGroupId != target.groupId) {
+        _mentions.removeWhere((handle) => !target.members.containsKey(handle));
+      }
+      _selectedGroupId = target.groupId;
+      _sendError = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.appThemeTokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final hairlineColor = tokens.border.withValues(alpha: isDark ? 0.55 : 0.75);
+
+    final normalizedQuery = _query.trim().toLowerCase();
+    final filtered = _groups
+        .where((g) {
+          if (normalizedQuery.isEmpty) return true;
+          return g.name.toLowerCase().contains(normalizedQuery) ||
+              g.description.toLowerCase().contains(normalizedQuery);
+        })
+        .toList(growable: false);
+    final recommendedList = filtered
+        .where(_isRecommended)
+        .toList(growable: false);
+    final otherList = filtered
+        .where((g) => !_isRecommended(g))
+        .toList(growable: false);
+    final currentTarget = _groups
+        .where((g) => g.groupId == _selectedGroupId)
+        .firstOrNull;
+    final isEmptyAll = !_loadingGroups && _loadError == null && _groups.isEmpty;
+
+    return PopScope(
+      canPop: !_sending && !_dirty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_handleAttemptClose());
+      },
+      child: Padding(
+        padding: EdgeInsets.only(bottom: viewInsetsBottom),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildHeaderRow(context),
+              Divider(height: 1, thickness: 0.5, color: hairlineColor),
+              if (_loadError != null || _sendError != null)
+                _buildErrorBanner(context),
+              if (!isEmptyAll) _buildSearchField(context),
+              if (!isEmptyAll) _buildToggleRow(context),
+              _buildGroupListArea(
+                context,
+                isEmptyAll: isEmptyAll,
+                filtered: filtered,
+                recommendedList: recommendedList,
+                otherList: otherList,
+              ),
+              if (!isEmptyAll)
+                _buildAdjustSection(
+                  context,
+                  hairlineColor: hairlineColor,
+                  filtered: filtered,
+                  currentTarget: currentTarget,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeaderRow(BuildContext context) {
+    final tokens = context.appThemeTokens;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Text(
+            context.tr('转发：'),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: tokens.textMuted,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              _compactHeaderSummary(context),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: tokens.textPrimary,
+              ),
+            ),
+          ),
+          if (_files.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(left: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+              decoration: BoxDecoration(
+                color: tokens.surfaceSoft,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.attach_file_rounded,
+                    size: 12,
+                    color: tokens.textSecondary,
+                  ),
+                  const SizedBox(width: 2),
+                  Text(
+                    '${_files.length}',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildErrorBanner(BuildContext context) {
+    final tokens = context.appThemeTokens;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: tokens.dangerSoft,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.error_outline_rounded, size: 16, color: tokens.danger),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                context.tr(_sendError ?? _loadError!),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.danger,
+                ),
+              ),
+            ),
+            if (_loadError != null && _sendError == null)
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 44),
+                  foregroundColor: tokens.danger,
+                ),
+                onPressed: () => unawaited(_loadGroups(forceRefresh: true)),
+                child: Text(context.tr('重试')),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

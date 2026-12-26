@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { isProviderRuntimeEnabled, providerTypeRequiresApiKey, providerTypeToSessionProvider, type StoredProviderConfig } from "./provider-config.js";
+import { isChatProviderType, isProviderRuntimeEnabled, providerTypeRequiresApiKey, providerTypeToSessionProvider, type StoredProviderConfig } from "./provider-config.js";
 import { resolveModelReasoning } from "./model-reasoning-policy.js";
 import { resolveProviderModelForStart } from "./provider-model-resolution.js";
 import { parseTaskBotProvider, TaskBotValidationError, type TaskBotConfig, type TaskBotPublicView, type UpdateTaskBotInput } from "./taskbot-types.js";
@@ -35,10 +35,10 @@ import {
 } from "./taskbot-model-group-types.js";
 
 export class ModelGroupConflictError extends TaskBotValidationError {
-  readonly details: Record<string, unknown>;
+  override readonly details: Record<string, unknown>;
 
   constructor(message: string, code: string, statusCode: number, details: Record<string, unknown>) {
-    super(message, code, statusCode);
+    super(message, code, statusCode, details);
     this.name = "ModelGroupConflictError";
     this.details = details;
   }
@@ -283,6 +283,9 @@ export class TaskBotModelGroupService {
     const id = typeof rawProviderConfigId === "string" ? rawProviderConfigId.trim() : "";
     const provider = id ? this.providers.getStored(id) : undefined;
     if (!provider) throw new TaskBotValidationError("找不到指定 Provider", "model_group_provider_not_found", 400);
+    if (!isChatProviderType(provider.type)) {
+      throw new TaskBotValidationError("语音服务不支持作为对话模型组", "model_group_provider_type_mismatch", 400);
+    }
     const expectedProvider = input.provider;
     if (expectedProvider !== undefined && expectedProvider !== providerTypeToSessionProvider(provider.type)) {
       throw new TaskBotValidationError("Provider 类型与会话协议不匹配", "model_group_provider_type_mismatch", 400);

@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
 
-import { AppController, deriveP2pPresentation } from "../src/app-controller.js";
+import {
+  AppController,
+  applyConsoleSessionProxyPolicy,
+  deriveP2pPresentation,
+} from "../src/app-controller.js";
 import { gatewayConsoleUrl, relayGatewayId } from "../src/gateway-url.js";
 import { IPC_CHANNELS, IPC_EVENTS } from "../src/ipc-channels.js";
 
@@ -102,8 +106,26 @@ class FakeWindow extends EventEmitter {
     this.focused = true;
   }
 
+  isFocused() {
+    return this.focused;
+  }
+
+  show() {
+    this.visible = true;
+  }
+
+  hide() {
+    this.visible = false;
+    this.focused = false;
+  }
+
+  setSkipTaskbar(skip) {
+    this.skipTaskbar = Boolean(skip);
+  }
+
   restore() {
     this.maximized = false;
+    this.minimized = false;
   }
 
   isMinimized() {
@@ -265,6 +287,21 @@ function createHarness(initialConfig, options = {}) {
 
   const controller = new AppController({
     appVersion: "0.3.0",
+    platform: options.platform,
+    globalShortcutController: options.globalShortcutController,
+    trayController: options.trayController,
+    focusApplication: options.focusApplication,
+    requestQuit: options.requestQuit,
+    createPreferencesModalView: options.createPreferencesModalView || (({ parentWindow, onRendererGone }) => {
+      const contents = new FakeContents();
+      const view = { webContents: contents, loadPromise: Promise.resolve(), onRendererGone };
+      parentWindow.preferencesModalView = view;
+      return view;
+    }),
+    destroyPreferencesModalView: options.destroyPreferencesModalView || ((parentWindow, view) => {
+      if (parentWindow?.preferencesModalView === view) parentWindow.preferencesModalView = null;
+      view?.webContents?.close?.();
+    }),
     healthPollEnabled: options.healthPollEnabled ?? false,
     healthPollIntervalMs: options.healthPollIntervalMs ?? 25,
     errorPollIntervalMs: options.errorPollIntervalMs ?? 20,
@@ -412,6 +449,11 @@ test("无空间配置时创建一个主窗口和不可关闭模态", async () =>
     IPC_CHANNELS.ACTIVATE_GATEWAY,
     IPC_CHANNELS.REMOVE_GATEWAY,
     IPC_CHANNELS.CLOSE_SPACE_MODAL,
+    IPC_CHANNELS.GET_DESKTOP_PREFERENCES,
+    IPC_CHANNELS.UPDATE_DESKTOP_PREFERENCES,
+    IPC_CHANNELS.SET_SHORTCUT_RECORDING,
+    IPC_CHANNELS.RESOLVE_FIRST_CLOSE_HINT,
+    IPC_CHANNELS.CLOSE_PREFERENCES_MODAL,
   ]));
 });
 
@@ -1377,4 +1419,177 @@ test("菜单测速只测已保存地址，中止不覆盖延迟，切空间取�
   assert.equal(await pending, null);
   await switching;
   assert.equal((await controller.getTitlebarState()).connectionLatencyMs, 8);
+});
+
+test("偏好设置 IPC 严检 sender、校验快捷键冲突并支持录键暂停自动恢复", async (t) => {
+  const pausedHistory = [];
+  let recording = false;
+  const fakeShortcutController = {
+    apply(prefs) {
+      if (!prefs.globalShortcutEnabled) return "disabled";
+      if (prefs.globalShortcut === "Control+Alt+K") return "conflict";
+      return "active";
+    },
+    pauseForRecording() {
+      recording = true;
+      pausedHistory.push("pause");
+    },
+    resumeAfterRecording() {
+      recording = false;
+      pausedHistory.push("resume");
+      return "active";
+    },
+    isRecordingPaused() { return recording; },
+    shutdown() {},
+  };
+  const { controller, ipcHandlers } = createHarness(configWithGateways(), {
+    platform: "win32",
+    globalShortcutController: fakeShortcutController,
+  });
+  t.after(() => controller.shutdown());
+  await controller.start();
+
+  // 未打开浮层或伪造 sender 均拒绝。
+  const unauthorized = await ipcHandlers.get(IPC_CHANNELS.GET_DESKTOP_PREFERENCES)({ sender: {} });
+  assert.equal(unauthorized.ok, false);
+  assert.equal(unauthorized.error.code, "invalid_sender");
+
+  const view = await controller.openDesktopPreferences();
+  const sender = view.webContents;
+  const state = await ipcHandlers.get(IPC_CHANNELS.GET_DESKTOP_PREFERENCES)({ sender });
+  assert.equal(state.ok, true);
+  assert.equal(state.shortcutDisplay, "Alt+Shift+R");
+  assert.deepEqual(state.shortcutTokens, ["Alt", "Shift", "R"]);
+
+  // 系统占用冲突保留已保存键位并返回 shortcut_conflict。
+  const conflict = await ipcHandlers.get(IPC_CHANNELS.UPDATE_DESKTOP_PREFERENCES)(
+    { sender },
+    { globalShortcut: "Control+Alt+K" },
+  );
+  assert.equal(conflict.ok, false);
+  assert.equal(conflict.error.code, "shortcut_conflict");
+  assert.equal(conflict.shortcutStatus, "conflict");
+
+  // 录键期间关闭浮层时自动恢复热键。
+  await ipcHandlers.get(IPC_CHANNELS.SET_SHORTCUT_RECORDING)({ sender }, true);
+  assert.equal(recording, true);
+  const closed = await ipcHandlers.get(IPC_CHANNELS.CLOSE_PREFERENCES_MODAL)({ sender });
+  assert.equal(closed.ok, true);
+  assert.equal(recording, false);
+  assert.deepEqual(pausedHistory, ["pause", "resume"]);
+});
+
+test("关闭与最小化至托盘拦截、首次关闭分流与最小化不覆盖窗口尺寸", async (t) => {
+  const balloons = [];
+  const trayRefreshes = [];
+  const trayController = {
+    updateShortcutState() {},
+    refreshMenu() { trayRefreshes.push(true); },
+    showFirstCloseBalloon(display) { balloons.push(display); },
+    destroy() {},
+  };
+  const { controller, consoleWindows, saved } = createHarness(configWithGateways(), {
+    platform: "win32",
+    trayController,
+  });
+  t.after(() => controller.shutdown());
+  await controller.start();
+  const win = consoleWindows[0];
+
+  // Windows 首次关闭拦截收起至托盘并触发气球提示。
+  let prevented = false;
+  assert.equal(controller.handleWindowClose({ preventDefault: () => { prevented = true; } }), true);
+  assert.equal(prevented, true);
+  assert.equal(win.visible, false);
+  assert.equal(win.skipTaskbar, true);
+  assert.deepEqual(balloons, ["Alt+Shift+R"]);
+
+  // toggleMainWindow 恢复显示并聚焦；再次前台触发则隐藏回托盘。
+  controller.toggleMainWindow();
+  assert.equal(win.visible, true);
+  assert.equal(win.skipTaskbar, false);
+  assert.equal(win.focused, true);
+
+  controller.toggleMainWindow();
+  assert.equal(win.visible, false);
+
+  // 最小化态不覆盖正常窗口尺寸。
+  await controller.saveChain;
+  const savedCountBefore = saved.length;
+  win.minimized = true;
+  await controller.persistWindowState(win);
+  assert.equal(saved.length, savedCountBefore);
+
+  // quitting=true 放行真正关闭。
+  controller.markQuitting();
+  let quitPrevented = false;
+  assert.equal(controller.handleWindowClose({ preventDefault: () => { quitPrevented = true; } }), false);
+  assert.equal(quitPrevented, false);
+});
+
+test("macOS 首次关闭弹出轻量确认浮层，选择退出则持久化并触发真正退出", async (t) => {
+  let quitCalled = 0;
+  const { controller, ipcHandlers, getConfig } = createHarness(configWithGateways(), {
+    platform: "darwin",
+    requestQuit: () => { quitCalled += 1; },
+  });
+  t.after(() => controller.shutdown());
+  await controller.start();
+
+  let prevented = false;
+  assert.equal(controller.handleWindowClose({ preventDefault: () => { prevented = true; } }), true);
+  assert.equal(prevented, true);
+  await new Promise(setImmediate);
+  assert.ok(controller.preferencesModalView);
+  assert.equal(controller.preferencesModalMode, "first-close-hint");
+
+  const sender = controller.preferencesModalView.webContents;
+  const resolved = await ipcHandlers.get(IPC_CHANNELS.RESOLVE_FIRST_CLOSE_HINT)({ sender }, "quit");
+  assert.equal(resolved.ok, true);
+  assert.equal(quitCalled, 1);
+  assert.equal(getConfig().preferences.closeBehavior, "quit");
+  assert.equal(getConfig().preferences.firstCloseHintShown, true);
+});
+
+test("PATROL-55: 回环分区走 direct 绕过系统代理，远端保持 system；双地址 lanOrigin 失败自动回退主地址且不污染分区", async (t) => {
+  const proxyModes = [];
+  const fakeSession = { setProxy: async (cfg) => proxyModes.push(cfg.mode) };
+  assert.equal(await applyConsoleSessionProxyPolicy(fakeSession, "http://127.0.0.1:8787"), "direct");
+  assert.equal(await applyConsoleSessionProxyPolicy(fakeSession, "http://localhost:8787"), "direct");
+  assert.equal(await applyConsoleSessionProxyPolicy(fakeSession, "https://office.example.com"), "system");
+  assert.deepEqual(proxyModes, ["direct", "direct", "system"]);
+
+  // 双地址 auto 模式：lanOrigin 指向 127.0.0.1:8787 加载失败时自动回退主地址，lastLoadError 保持 false。
+  const dualConfig = {
+    version: 2,
+    gateways: [{
+      id: "dual",
+      name: "Dual",
+      origin: "https://office.example.com",
+      lanOrigin: "http://127.0.0.1:8787",
+      connectionMode: "auto",
+      lastUsedAt: 20,
+    }],
+    activeGatewayId: "dual",
+    window: defaultWindow,
+  };
+  let attempts = 0;
+  const dualProxy = createMockGatewayLocalProxy();
+  dualProxy.registerProfile = () => "http://127.0.0.1:48787/gw-1234567890abcdef";
+  const { controller } = createHarness(dualConfig, { gatewayLocalProxy: dualProxy });
+  t.after(() => controller.shutdown());
+  const originalMount = controller.mountConsole.bind(controller);
+  controller.mountConsole = async (origin, opts) => {
+    attempts += 1;
+    if (attempts === 1 && controller.viaLan) {
+      // 模拟 lan 通道加载超时，验证 mountConsole 失败后自动回退主地址
+      throw new Error("Console 页面资源未完整加载，请重试。");
+    }
+    return originalMount(origin, opts);
+  };
+  await controller.start();
+  assert.equal(attempts, 2);
+  assert.equal(controller.viaLan, false);
+  assert.equal(controller.lastLoadError, false);
+  assert.equal(controller.activeOrigin, "https://office.example.com");
 });

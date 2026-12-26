@@ -2,6 +2,14 @@ import { createHash } from "node:crypto";
 import type { Stats } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import {
+  collectBuiltinExemptedRootsSync,
+  collectHostHomesSync,
+  expandDataDirsSync,
+  isSensitiveReferencedFilePath,
+  logFilesystemSecurityBlock,
+  READ_REGULAR_NOFOLLOW,
+} from "./botgroup/botgroup-referenced-file-path.js";
 import type { DirectoryEntry } from "./directory-entry.js";
 import type { SessionDownloadFile } from "./session-file-access.js";
 import { isPathWithinAllowedRoots, normalizeWorkspacePath } from "./workspace-path.js";
@@ -16,19 +24,34 @@ export interface ReadWorkspaceFileInput {
   workspacePath: string;
   relativePath: string;
   allowedFilesystemRoots: string[];
+  builtinReadonlyRoots?: readonly string[];
+  dataDir?: string;
   maxBytes?: number;
 }
+
+export type WorkspaceDirectorySort = "mtime" | "name";
 
 export interface ListWorkspaceDirectoryInput {
   workspacePath: string;
   relativePath?: string;
   allowedFilesystemRoots: string[];
+  builtinReadonlyRoots?: readonly string[];
+  dataDir?: string;
+  sort?: WorkspaceDirectorySort;
+  offset?: number;
+  limit?: number;
+  bypassCache?: boolean;
 }
 
 export interface WorkspaceDirectoryListing {
   path: string;
   parentPath: string | null;
   entries: DirectoryEntry[];
+  totalCount?: number;
+  truncated?: boolean;
+  hasMore?: boolean;
+  nextOffset?: number | null;
+  sort?: WorkspaceDirectorySort;
 }
 
 export interface WorkspaceFileReference {
@@ -42,6 +65,8 @@ export interface WorkspaceFileSearchInput {
   workspacePath: string;
   query: string;
   allowedFilesystemRoots: string[];
+  builtinReadonlyRoots?: readonly string[];
+  dataDir?: string;
   limit?: number;
 }
 
@@ -59,6 +84,66 @@ export const MAX_WORKSPACE_DOWNLOAD_BYTES = 100 * 1_048_576;
 const MAX_WORKSPACE_REFERENCE_FILE_BYTES = 2 * 1_048_576;
 const MAX_WORKSPACE_REFERENCE_TOTAL_BYTES = 6 * 1_048_576;
 const MAX_WORKSPACE_FILE_SEARCH_RESULTS = 50;
+const MAX_SEARCH_DIRECTORIES = 500;
+const MAX_SEARCH_DEPTH = 8;
+const MAX_SEARCH_ENTRIES_PER_DIR = 2_000;
+export const DEFAULT_WORKSPACE_READ_MAX_BYTES = 2 * 1_048_576;
+export const DEFAULT_WORKSPACE_LIST_LIMIT = 200;
+export const MAX_WORKSPACE_LIST_LIMIT = 500;
+const LIST_STAT_CONCURRENCY = 32;
+const LIST_CACHE_TTL_MS = 10_000;
+const MAX_LIST_CACHE_ENTRIES = 32;
+const MAX_LIST_CACHE_TOTAL_ITEMS = 20_000;
+
+interface CachedDirectoryListing {
+  expiresAt: number;
+  mtimeMs: number;
+  entries: DirectoryEntry[];
+}
+
+const workspaceDirListCache = new Map<string, CachedDirectoryListing>();
+let workspaceDirCacheTotalItems = 0;
+
+function evictListCacheKey(key: string): void {
+  const existing = workspaceDirListCache.get(key);
+  if (!existing) return;
+  workspaceDirListCache.delete(key);
+  workspaceDirCacheTotalItems = Math.max(0, workspaceDirCacheTotalItems - existing.entries.length);
+}
+
+function setListCache(key: string, value: CachedDirectoryListing): void {
+  evictListCacheKey(key);
+  workspaceDirListCache.set(key, value);
+  workspaceDirCacheTotalItems += value.entries.length;
+  while (
+    workspaceDirListCache.size > MAX_LIST_CACHE_ENTRIES
+    || (workspaceDirListCache.size > 1 && workspaceDirCacheTotalItems > MAX_LIST_CACHE_TOTAL_ITEMS)
+  ) {
+    const oldestKey = workspaceDirListCache.keys().next().value;
+    if (!oldestKey) break;
+    evictListCacheKey(oldestKey);
+  }
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.max(1, Math.min(concurrency, items.length));
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        results[index] = await worker(items[index]!);
+      }
+    }),
+  );
+  return results;
+}
 const SKIPPED_SEARCH_DIRECTORIES = new Set([
   ".git",
   ".dart_tool",
@@ -117,15 +202,36 @@ function extractDocumentTitle(relativePath: string, markdown: string): string {
   return baseName || relativePath;
 }
 
+function resolveReadAllowedRoots(
+  allowedFilesystemRoots: readonly string[],
+  builtinReadonlyRoots?: readonly string[],
+): string[] {
+  if (!builtinReadonlyRoots?.length) return [...allowedFilesystemRoots];
+  return [...new Set([...allowedFilesystemRoots, ...builtinReadonlyRoots])];
+}
+
+function createSensitivePathChecker(dataDir?: string): (targetPath: string) => boolean {
+  const homes = collectHostHomesSync();
+  const agyBrainRoots = collectBuiltinExemptedRootsSync({ dataDir }).flatMap((entry) => entry.aliases);
+  const dataDirs = expandDataDirsSync(dataDir);
+  return (targetPath: string) => isSensitiveReferencedFilePath(targetPath, homes, false, agyBrainRoots, dataDirs);
+}
+
 /**
- * 逐级校验相对路径并阻断任意中间目录或目标文件符号链接及 realpath 越界。
+ * 逐级校验相对路径并阻断任意中间目录或目标文件符号链接、敏感黑名单及 realpath 越界。
  */
 async function resolveContainedRegularFile(
   workspacePath: string,
   relativePath: string,
+  isSensitive: (targetPath: string) => boolean,
+  source: string,
 ): Promise<{ absolutePath: string; stats: Stats }> {
   const absolutePath = normalizeWorkspacePath(path.resolve(workspacePath, relativePath));
   if (!isPathWithinAllowedRoots(absolutePath, [workspacePath])) {
+    throw new Error("document_path_escape");
+  }
+  if (isSensitive(absolutePath)) {
+    logFilesystemSecurityBlock({ source, targetPath: absolutePath, reason: "sensitive_blacklist" });
     throw new Error("document_path_escape");
   }
 
@@ -158,6 +264,10 @@ async function resolveContainedRegularFile(
   if (!isPathWithinAllowedRoots(normalizedRealTarget, [normalizedRealWorkspace])) {
     throw new Error("document_path_escape");
   }
+  if (isSensitive(normalizedRealTarget)) {
+    logFilesystemSecurityBlock({ source, targetPath: normalizedRealTarget, reason: "sensitive_blacklist_realpath" });
+    throw new Error("document_path_escape");
+  }
 
   return { absolutePath, stats };
 }
@@ -166,20 +276,49 @@ export async function readWorkspaceFile(
   input: ReadWorkspaceFileInput,
 ): Promise<WorkspaceFileDocument> {
   const workspacePath = normalizeWorkspacePath(input.workspacePath);
-  if (!isPathWithinAllowedRoots(workspacePath, input.allowedFilesystemRoots)) {
+  const readAllowedRoots = resolveReadAllowedRoots(input.allowedFilesystemRoots, input.builtinReadonlyRoots);
+  if (!isPathWithinAllowedRoots(workspacePath, readAllowedRoots)) {
     throw new Error("workspace_not_allowed");
   }
 
   // 文件浏览只接受相对路径，避免客户端通过绝对路径或 .. 离开当前会话工作区。
   const relativePath = normalizeWorkspaceRelativePath(input.relativePath);
-  const { absolutePath, stats } = await resolveContainedRegularFile(workspacePath, relativePath);
+  const isSensitive = createSensitivePathChecker(input.dataDir);
+  const { absolutePath } = await resolveContainedRegularFile(
+    workspacePath,
+    relativePath,
+    isSensitive,
+    "workspace_read",
+  );
 
-  const maxBytes = input.maxBytes ?? 1_048_576;
-  if (stats.size > maxBytes) {
-    throw new Error("document_too_large");
+  const maxBytes = input.maxBytes ?? DEFAULT_WORKSPACE_READ_MAX_BYTES;
+  // 通过 O_NOFOLLOW 句柄读取并基于句柄 stat 复核类型与体积，消除 lstat→readFile 间的 TOCTOU 竞态。
+  const handle = await fs.open(absolutePath, READ_REGULAR_NOFOLLOW).catch((error) => {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (code === "ELOOP") throw new Error("document_path_escape");
+    if (code === "ENOENT") throw new Error("document_not_found");
+    throw error;
+  });
+  let markdown: string;
+  try {
+    const handleStats = await handle.stat();
+    if (!handleStats.isFile()) {
+      throw new Error("document_not_found");
+    }
+    if (handleStats.size > maxBytes) {
+      throw new Error("document_too_large");
+    }
+    const buffer = Buffer.allocUnsafe(handleStats.size);
+    let offset = 0;
+    while (offset < handleStats.size) {
+      const { bytesRead } = await handle.read(buffer, offset, handleStats.size - offset, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    markdown = buffer.subarray(0, offset).toString("utf8");
+  } finally {
+    await handle.close();
   }
-
-  const markdown = await fs.readFile(absolutePath, "utf8");
   return {
     title: extractDocumentTitle(relativePath, markdown),
     markdown,
@@ -188,18 +327,25 @@ export async function readWorkspaceFile(
 }
 
 /**
- * 解析并校验工作区下载文件，禁止路径穿越、中间目录/目标符号链接及超过 100 MB 的超大产物。
+ * 解析并校验工作区下载文件，禁止路径穿越、敏感黑名单、中间目录/目标符号链接及超过 100 MB 的超大产物。
  */
 export async function resolveWorkspaceDownloadFile(
   input: Omit<ReadWorkspaceFileInput, "maxBytes">,
 ): Promise<SessionDownloadFile> {
   const workspacePath = normalizeWorkspacePath(input.workspacePath);
-  if (!isPathWithinAllowedRoots(workspacePath, input.allowedFilesystemRoots)) {
+  const readAllowedRoots = resolveReadAllowedRoots(input.allowedFilesystemRoots, input.builtinReadonlyRoots);
+  if (!isPathWithinAllowedRoots(workspacePath, readAllowedRoots)) {
     throw new Error("workspace_not_allowed");
   }
 
   const relativePath = normalizeWorkspaceRelativePath(input.relativePath);
-  const { absolutePath, stats } = await resolveContainedRegularFile(workspacePath, relativePath);
+  const isSensitive = createSensitivePathChecker(input.dataDir);
+  const { absolutePath, stats } = await resolveContainedRegularFile(
+    workspacePath,
+    relativePath,
+    isSensitive,
+    "workspace_download",
+  );
 
   if (stats.size > MAX_WORKSPACE_DOWNLOAD_BYTES) {
     throw new Error("document_too_large");
@@ -221,13 +367,19 @@ export async function listWorkspaceDirectory(
   input: ListWorkspaceDirectoryInput,
 ): Promise<WorkspaceDirectoryListing> {
   const workspacePath = normalizeWorkspacePath(input.workspacePath);
-  if (!isPathWithinAllowedRoots(workspacePath, input.allowedFilesystemRoots)) {
+  const readAllowedRoots = resolveReadAllowedRoots(input.allowedFilesystemRoots, input.builtinReadonlyRoots);
+  if (!isPathWithinAllowedRoots(workspacePath, readAllowedRoots)) {
     throw new Error("workspace_not_allowed");
   }
 
   const relativePath = normalizeWorkspaceRelativePath(input.relativePath ?? "", { allowRoot: true });
   const absolutePath = normalizeWorkspacePath(path.resolve(workspacePath, relativePath || "."));
   if (!isPathWithinAllowedRoots(absolutePath, [workspacePath])) {
+    throw new Error("document_path_escape");
+  }
+  const isSensitive = createSensitivePathChecker(input.dataDir);
+  if (isSensitive(absolutePath)) {
+    logFilesystemSecurityBlock({ source: "workspace_list", targetPath: absolutePath, reason: "sensitive_blacklist" });
     throw new Error("document_path_escape");
   }
 
@@ -237,47 +389,95 @@ export async function listWorkspaceDirectory(
     throw new Error("directory_not_found");
   }
 
-  const entries = await fs.readdir(absolutePath, { withFileTypes: true });
-  const visibleEntries: Array<DirectoryEntry | null> = await Promise.all(
-    entries
-      .filter(entry => !entry.name.startsWith(UPLOAD_TEMP_PREFIX))
-      .sort((a, b) => {
-        if (a.isDirectory() !== b.isDirectory()) {
-          return a.isDirectory() ? -1 : 1;
-        }
-        return a.name.localeCompare(b.name);
-      })
-      .map(async (entry) => {
-        const entryAbsolutePath = path.join(absolutePath, entry.name);
-        const entryRelativePath = path.posix.join(relativePath, entry.name);
-        const entryStats = await fs.lstat(entryAbsolutePath).catch(() => undefined);
-        if (!entryStats || entryStats.isSymbolicLink()) {
-          return null;
-        }
+  const sort: WorkspaceDirectorySort = input.sort === "mtime" ? "mtime" : "name";
+  const offset = Number.isFinite(input.offset) ? Math.max(0, Math.trunc(input.offset!)) : 0;
+  const limit = Number.isFinite(input.limit)
+    ? Math.max(1, Math.min(MAX_WORKSPACE_LIST_LIMIT, Math.trunc(input.limit!)))
+    : MAX_WORKSPACE_LIST_LIMIT;
+  const cacheKey = `${absolutePath}\0${sort}\0${input.dataDir ?? ""}`;
+  const now = Date.now();
+  let sortedEntries: DirectoryEntry[] | undefined;
 
-        if (entryStats.isDirectory()) {
-          return {
+  if (!input.bypassCache) {
+    const cached = workspaceDirListCache.get(cacheKey);
+    if (cached) {
+      if (cached.expiresAt > now && cached.mtimeMs === directoryStats.mtimeMs) {
+        workspaceDirListCache.delete(cacheKey);
+        workspaceDirListCache.set(cacheKey, cached);
+        sortedEntries = cached.entries;
+      } else {
+        evictListCacheKey(cacheKey);
+      }
+    }
+  }
+
+  if (!sortedEntries) {
+    const entries = await fs.readdir(absolutePath, { withFileTypes: true });
+    const filtered = entries.filter((entry) => {
+      if (entry.name.startsWith(UPLOAD_TEMP_PREFIX)) return false;
+      const entryAbsolutePath = path.join(absolutePath, entry.name);
+      return !isSensitive(entryAbsolutePath);
+    });
+    // 受控并发 lstat，避免 /tmp 等万级目录一次性打满线程池。
+    const statResults = await mapWithConcurrency(
+      filtered,
+      LIST_STAT_CONCURRENCY,
+      async (entry): Promise<{ entry: DirectoryEntry; mtimeMs: number } | null> => {
+      const entryAbsolutePath = path.join(absolutePath, entry.name);
+      const entryRelativePath = path.posix.join(relativePath, entry.name);
+      const entryStats = await fs.lstat(entryAbsolutePath).catch(() => undefined);
+      if (!entryStats || entryStats.isSymbolicLink()) {
+        return null;
+      }
+      if (entryStats.isDirectory()) {
+        return {
+          entry: {
             name: entry.name,
             path: entryRelativePath,
             type: "directory",
             size: null,
             modifiedAt: entryStats.mtime.toISOString(),
-          } satisfies DirectoryEntry;
-        }
-
-        if (!entryStats.isFile()) {
-          return null;
-        }
-
-        return {
+          } satisfies DirectoryEntry,
+          mtimeMs: entryStats.mtimeMs,
+        };
+      }
+      if (!entryStats.isFile()) {
+        return null;
+      }
+      return {
+        entry: {
           name: entry.name,
           path: entryRelativePath,
           type: "file",
           size: entryStats.size,
           modifiedAt: entryStats.mtime.toISOString(),
-        } satisfies DirectoryEntry;
-      }),
-  );
+        } satisfies DirectoryEntry,
+        mtimeMs: entryStats.mtimeMs,
+      };
+    });
+
+    const valid = statResults.filter((item): item is { entry: DirectoryEntry; mtimeMs: number } => item !== null);
+    valid.sort((a, b) => {
+      if (sort === "mtime") {
+        if (a.mtimeMs !== b.mtimeMs) return b.mtimeMs - a.mtimeMs;
+        return a.entry.name.localeCompare(b.entry.name);
+      }
+      if (a.entry.type !== b.entry.type) {
+        return a.entry.type === "directory" ? -1 : 1;
+      }
+      return a.entry.name.localeCompare(b.entry.name);
+    });
+    sortedEntries = valid.map((item) => item.entry);
+    setListCache(cacheKey, {
+      expiresAt: now + LIST_CACHE_TTL_MS,
+      mtimeMs: directoryStats.mtimeMs,
+      entries: sortedEntries,
+    });
+  }
+
+  const totalCount = sortedEntries.length;
+  const pageEntries = sortedEntries.slice(offset, offset + limit);
+  const hasMore = offset + pageEntries.length < totalCount;
 
   return {
     path: relativePath,
@@ -287,7 +487,12 @@ export async function listWorkspaceDirectory(
         : path.posix.dirname(relativePath) === "."
           ? ""
           : path.posix.dirname(relativePath),
-    entries: visibleEntries.filter((entry): entry is DirectoryEntry => entry !== null),
+    entries: pageEntries,
+    totalCount,
+    truncated: hasMore,
+    hasMore,
+    nextOffset: hasMore ? offset + pageEntries.length : null,
+    sort,
   };
 }
 
@@ -295,8 +500,14 @@ export async function searchWorkspaceFiles(
   input: WorkspaceFileSearchInput,
 ): Promise<WorkspaceFileReference[]> {
   const workspacePath = normalizeWorkspacePath(input.workspacePath);
-  if (!isPathWithinAllowedRoots(workspacePath, input.allowedFilesystemRoots)) {
+  const readAllowedRoots = resolveReadAllowedRoots(input.allowedFilesystemRoots, input.builtinReadonlyRoots);
+  if (!isPathWithinAllowedRoots(workspacePath, readAllowedRoots)) {
     throw new Error("workspace_not_allowed");
+  }
+  const isSensitive = createSensitivePathChecker(input.dataDir);
+  if (isSensitive(workspacePath)) {
+    logFilesystemSecurityBlock({ source: "workspace_search", targetPath: workspacePath, reason: "sensitive_blacklist" });
+    throw new Error("document_path_escape");
   }
 
   const query = input.query.trim().toLowerCase();
@@ -306,15 +517,20 @@ export async function searchWorkspaceFiles(
 
   const limit = Math.max(1, Math.min(input.limit ?? MAX_WORKSPACE_FILE_SEARCH_RESULTS, 100));
   const results: WorkspaceFileReference[] = [];
+  let visitedDirs = 0;
 
-  async function visitDirectory(absoluteDirectory: string, relativeDirectory: string): Promise<void> {
-    if (results.length >= limit) {
+  async function visitDirectory(absoluteDirectory: string, relativeDirectory: string, depth: number): Promise<void> {
+    if (results.length >= limit || visitedDirs >= MAX_SEARCH_DIRECTORIES || depth > MAX_SEARCH_DEPTH) {
       return;
     }
+    visitedDirs += 1;
 
     const entries = await fs.readdir(absoluteDirectory, { withFileTypes: true }).catch(() => []);
-    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (results.length >= limit) {
+    const limitedEntries = entries
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, MAX_SEARCH_ENTRIES_PER_DIR);
+    for (const entry of limitedEntries) {
+      if (results.length >= limit || visitedDirs >= MAX_SEARCH_DIRECTORIES) {
         return;
       }
 
@@ -323,6 +539,9 @@ export async function searchWorkspaceFiles(
       }
 
       const entryAbsolutePath = path.join(absoluteDirectory, entry.name);
+      if (isSensitive(entryAbsolutePath)) {
+        continue;
+      }
       const entryRelativePath = path.posix.join(relativeDirectory, entry.name);
       const stats = await fs.lstat(entryAbsolutePath).catch(() => undefined);
       if (!stats || stats.isSymbolicLink()) {
@@ -330,7 +549,7 @@ export async function searchWorkspaceFiles(
       }
 
       if (entry.isDirectory()) {
-        await visitDirectory(entryAbsolutePath, entryRelativePath);
+        await visitDirectory(entryAbsolutePath, entryRelativePath, depth + 1);
         continue;
       }
 
@@ -352,7 +571,7 @@ export async function searchWorkspaceFiles(
     }
   }
 
-  await visitDirectory(workspacePath, "");
+  await visitDirectory(workspacePath, "", 0);
   return results
     .sort((a, b) => a.path.length - b.path.length || a.path.localeCompare(b.path))
     .slice(0, limit);

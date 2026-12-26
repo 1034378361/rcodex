@@ -43,6 +43,7 @@ import { Switch } from "./ui/switch"
 import {
   RightSideDrawerShell,
   RightSideDrawerDiscardBanner,
+  useRightSideDrawerWidth,
 } from "./right-side-drawer-shell"
 import {
   Collapsible,
@@ -475,7 +476,7 @@ export function BotGroupTodoDrawer({
   const intent = ready ? t("存入后加入自动推进队列") : t("仅记录，不自动推进")
   const add = original ? t("保存") : t("添加待办")
   const messages: Record<string, string> = {
-    botgroup_todo_too_many_attachments: "单条待办最多 5 个附件，已忽略超出文件",
+    botgroup_todo_too_many_attachments: "单条待办最多 20 个附件，已忽略超出文件",
     botgroup_attachment_not_found: "部分附件已失效，请移除后重新上传",
     botgroup_invalid_attachment_id: "部分附件已失效，请移除后重新上传",
     botgroup_todo_in_progress: "该待办已开始推进，无法修改",
@@ -505,7 +506,7 @@ export function BotGroupTodoDrawer({
           {t(
             messages[problem] ??
               (fullPool
-                ? "本群待办已达 200 条上限"
+                ? "本群待办已达 1000 条上限"
                 : error === "load"
                   ? "加载失败"
                   : "操作失败，请核对后重试")
@@ -739,6 +740,11 @@ export function BotGroupTodoDrawer({
       </div>
     </div>
   )
+  const drawerResize = useRightSideDrawerWidth("rcodex.drawerWidth.botgroupTodo", {
+    defaultWidth: 420,
+    minWidth: 340,
+    maxWidth: 640,
+  })
   return (
     <Collapsible className="contents" open={panel} onOpenChange={setPanel}>
       <RightSideDrawerShell
@@ -747,8 +753,10 @@ export function BotGroupTodoDrawer({
         title={t("待办池")}
         backAriaLabel={t("返回")}
         closeAriaLabel={t("关闭")}
-        widthClassName="md:w-[420px] xl:w-[420px]"
-        innerWidthClassName="xl:w-[420px]"
+        widthClassName="md:w-[420px]"
+        drawerStyle={drawerResize.drawerStyle}
+        innerWidthClassName={drawerResize.innerWidthClassName}
+        resizable={drawerResize.resizable}
         headerExtra={<MetaText>{sorted.length}</MetaText>}
         headerActions={panelButton}
         closeOnEscape={!prompt && !popup && !discard && !preview}

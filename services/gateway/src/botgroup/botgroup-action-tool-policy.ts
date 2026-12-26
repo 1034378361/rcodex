@@ -11,6 +11,10 @@ import {
   resolveAutonomousTargetMember,
   truncateHandoffTaskSummary,
 } from "./botgroup-autonomous.js";
+import {
+  validateOnAllSettledSpec,
+  type BotGroupWaveAutoForwardSpec,
+} from "./botgroup-scheduling-coalesce.js";
 
 export const RCODEX_BOTGROUP_MCP_SERVER_NAME = "rcodex_botgroup";
 export interface BotGroupActionContext {
@@ -25,7 +29,7 @@ export interface BotGroupActionContext {
   askUserCapabilityDenied?: boolean;
   /** 与仲裁器共用纯函数计算的可委派目标白名单，供工具层同步预检。 */
   allowedTargetBotIds?: ReadonlySet<string>;
-  /** 本轮允许委派的最大目标数（min(3, remainingHops)）。 */
+  /** 本轮允许委派的最大目标数（min(BOTGROUP_MAX_DELEGATES_PER_TURN, remainingHops)）。 */
   maxDelegateCount?: number;
   origin?: BotGroupTaskOrigin;
   allowedVerifyTargets?: ReadonlySet<string>;
@@ -36,7 +40,7 @@ export interface BotGroupActionContext {
   };
 }
 export type BotGroupAction =
-  | { action: "delegate"; handoffs: Array<{ to: string; task: string }> }
+  | { action: "delegate"; handoffs: Array<{ to: string; task: string }>; onAllSettled?: BotGroupWaveAutoForwardSpec }
   | { action: "ask_user"; question: string; options: string[] };
 
 /** MCP 动作拒绝原因只保留安全枚举，供同回合补偿与诊断使用。 */
@@ -259,7 +263,11 @@ export class BotGroupActionToolPolicy {
         : computeAllowedDelegateTargetBotIds(eligibilityCtx);
       const validMembers = turn.members
         .filter((m) => allowedTargetBotIds.has(m.botId))
-        .map((m) => ({ handle: m.handle, role: m.role, name: turn.nameByBotId.get(m.botId) }));
+        .map((m) => ({
+          handle: m.handle,
+          isLead: m.isLead,
+          name: turn.nameByBotId.get(m.botId),
+        }));
       const maxDelegateCount = Math.min(
         BOTGROUP_MAX_DELEGATES_PER_TURN,
         Math.max(0, turn.maxDelegateCount ?? BOTGROUP_MAX_DELEGATES_PER_TURN),
@@ -342,11 +350,43 @@ export class BotGroupActionToolPolicy {
           maxDelegateCount,
         };
       }
+      const onAllSettledCheck = validateOnAllSettledSpec({
+        raw: args.onAllSettled,
+        handoffTargetBotIds: seen,
+        senderBotId: turn.botId,
+        members: turn.members,
+        nameByBotId: turn.nameByBotId,
+        eligibilityCtx,
+        allowedTargetBotIds,
+      });
+      if (!onAllSettledCheck.ok) {
+        this.recordRejection(turn, "invalid_handoffs", {
+          operation: "botgroup_delegate",
+          targets: [{ botId: String((args.onAllSettled as { to?: unknown } | undefined)?.to ?? "onAllSettled"), reason: onAllSettledCheck.error }],
+        });
+        return {
+          ok: false as const,
+          error: "invalid_handoffs" as const,
+          detail: onAllSettledCheck.error,
+          validMembers,
+          allowedTargetBotIds: [...allowedTargetBotIds],
+        };
+      }
       delete turn.rejection;
       delete turn.rejectedOperation;
       delete turn.rejectedTargets;
-      turn.action = { action: "delegate", handoffs };
-      return { ok: true as const, status: "accepted" as const, resolved: handoffs.map((h) => h.to) };
+      turn.action = {
+        action: "delegate",
+        handoffs,
+        ...(onAllSettledCheck.spec ? { onAllSettled: onAllSettledCheck.spec } : {}),
+      };
+      return {
+        ok: true as const,
+        status: "accepted" as const,
+        resolved: handoffs.map((h) => h.to),
+        ...(onAllSettledCheck.spec ? { onAllSettled: { to: onAllSettledCheck.spec.toHandle ?? onAllSettledCheck.spec.toBotId } } : {}),
+        ...(onAllSettledCheck.ignoredReason ? { onAllSettledIgnored: onAllSettledCheck.ignoredReason } : {}),
+      };
     }
     if (operation !== "botgroup_ask_user") {
       this.recordRejection(turn, "unknown_operation", {

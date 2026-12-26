@@ -28,6 +28,7 @@ import type { SessionTurnLock } from "../session-turn-lock.js";
 import type { CodexEventHandler } from "./runtimes/codex-event-handler.js";
 import { RuntimeAdapterRegistry } from "./runtime-adapter-registry.js";
 import type { SessionEventPublisher } from "./session-event-publisher.js";
+import { isOfficePlanTurnActive } from "../office/office-plan-mode.js";
 import type { SessionFailoverController } from "./session-failover-controller.js";
 import type {
   CodexSessionManagerOptions,
@@ -190,10 +191,14 @@ export function createAssistantRuntimeServices(deps: {
     fetch: deps.options.assistantApiFetch,
     gatewayMemory: deps.options.gatewayMemory,
   });
+  const trimmedCodexConfigPath = deps.config.codexConfigPath?.trim();
   const assistantSessionPolicyService =
     deps.options.policyService
     ?? new AssistantSessionPolicyService(deps.appServerClient, {
-      memoryRootPath: path.join(path.dirname(deps.config.codexConfigPath), "memories"),
+      // codex 被删禁导致 codexConfigPath 为空时严禁退化为 path.dirname("") => "." 授权 <cwd>/memories。
+      memoryRootPath: trimmedCodexConfigPath
+        ? path.join(path.dirname(trimmedCodexConfigPath), "memories")
+        : undefined,
       allowedMcpServerNames: deps.options.scheduleToolPolicy
         ? [RCODEX_SCHEDULE_MCP_SERVER_NAME]
         : [],
@@ -236,6 +241,7 @@ export function createRuntimeAdapterRegistry(deps: {
       attachments?: Parameters<SessionEventPublisher["emitSessionUserInput"]>[2];
       workspaceFileRefs?: Parameters<SessionEventPublisher["emitSessionUserInput"]>[3];
       clientUserMessageId?: string;
+      quote?: Parameters<SessionEventPublisher["emitSessionUserInput"]>[6];
     }) =>
       deps.events.emitSessionUserInput(
         input.sessionId,
@@ -243,6 +249,8 @@ export function createRuntimeAdapterRegistry(deps: {
         input.attachments,
         input.workspaceFileRefs,
         input.clientUserMessageId,
+        isOfficePlanTurnActive(input.sessionId),
+        input.quote,
       ),
     output: (output: Parameters<SessionEventPublisher["emitSessionOutput"]>[0]) =>
       deps.events.emitSessionOutput(output),

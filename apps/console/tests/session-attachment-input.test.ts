@@ -13,7 +13,7 @@ function makeFakeFile(name: string, type: string, size = 128): File {
   return { name, type, size } as unknown as File
 }
 
-test("appendSessionPendingFiles 校验 20MB 上限、5 个上限与日常助手混合附件", () => {
+test("appendSessionPendingFiles 校验 20MB 上限、20 个上限与日常助手混合附件", () => {
   const img1 = makeFakeFile("a.png", "image/png", 1024)
   const doc1 = makeFakeFile("spec.md", "text/markdown", 512)
   const huge = makeFakeFile("video.mp4", "video/mp4", MAX_SESSION_ATTACHMENT_BYTES + 1)

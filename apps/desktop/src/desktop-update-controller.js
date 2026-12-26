@@ -2,6 +2,7 @@ const DEFAULT_DOWNLOAD_URL =
   "https://dl.rcodex.org/rcodex/desktop/rCodex-windows-x64-setup.exe";
 const DEFAULT_STARTUP_DELAY_MS = 6000;
 const DEFAULT_PROGRESS_INTERVAL_MS = 500;
+const DEFAULT_DEFER_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 const UPDATE_EVENTS = [
   "update-available",
@@ -25,16 +26,21 @@ export class DesktopUpdateController {
   constructor(options) {
     Object.assign(this, options);
     this.enabled = options.enabled !== false;
+    this.platform = options.platform || process.platform;
     this.downloadUrl = options.downloadUrl || DEFAULT_DOWNLOAD_URL;
     this.startupDelayMs = options.startupDelayMs ?? DEFAULT_STARTUP_DELAY_MS;
     this.progressIntervalMs = options.progressIntervalMs
       ?? DEFAULT_PROGRESS_INTERVAL_MS;
+    this.deferCooldownMs = options.deferCooldownMs ?? DEFAULT_DEFER_COOLDOWN_MS;
+    this.now = options.now || (() => Date.now());
     this.setTimer = options.setTimer || setTimeout;
     this.clearTimer = options.clearTimer || clearTimeout;
     this.logger = options.logger || console;
     this.getParentWindow = options.getParentWindow || (() => undefined);
     this.openExternal = options.openExternal || (async () => undefined);
     this.prepareForInstall = options.prepareForInstall || (async () => undefined);
+    this.getDeferredState = options.getDeferredState || (async () => null);
+    this.setDeferredState = options.setDeferredState || (async () => undefined);
     this.state = {
       status: "idle",
       availableVersion: null,
@@ -47,6 +53,7 @@ export class DesktopUpdateController {
     this.startupTimer = null;
     this.manualRequest = false;
     this.deferredInstall = false;
+    this.installing = false;
     this.downloadedInfo = null;
     this.lastProgressAt = 0;
     this.listeners = new Map([
@@ -72,6 +79,25 @@ export class DesktopUpdateController {
 
   getState() {
     return { ...this.state };
+  }
+
+  isInstalling() {
+    return this.installing;
+  }
+
+  async isDeferredVersionActive(version) {
+    if (!version) return false;
+    try {
+      const saved = await this.getDeferredState();
+      if (!saved || typeof saved !== "object") return false;
+      return (
+        cleanVersion(saved.deferredVersion) === version &&
+        Number.isFinite(Number(saved.deferredUntil)) &&
+        this.now() < Number(saved.deferredUntil)
+      );
+    } catch {
+      return false;
+    }
   }
 
   startAutomaticCheck() {
@@ -125,12 +151,13 @@ export class DesktopUpdateController {
     };
     if (!this.manualRequest) return;
     await this.showMessage({
-      type: "info",
-      message: version
-        ? `发现新版本 ${version}，正在后台下载。`
-        : "发现新版本，正在后台下载。",
+      tone: "info",
+      title: "发现新版本，正在后台下载",
+      badge: version ? `v${version}` : "",
       detail: "下载完成后会提示重启安装。",
-      buttons: ["确定"],
+      buttons: [{ label: "知道了", variant: "primary", response: 0 }],
+      defaultResponse: 0,
+      cancelResponse: 0,
     });
   }
 
@@ -144,9 +171,12 @@ export class DesktopUpdateController {
     };
     if (!manual) return;
     await this.showMessage({
-      type: "info",
-      message: "当前已是最新版本。",
-      buttons: ["确定"],
+      tone: "success",
+      title: "当前已是最新版本",
+      detail: "",
+      buttons: [{ label: "知道了", variant: "primary", response: 0 }],
+      defaultResponse: 0,
+      cancelResponse: 0,
     });
   }
 
@@ -162,13 +192,24 @@ export class DesktopUpdateController {
   }
 
   async onUpdateDownloaded(info) {
+    const manual = this.manualRequest;
     this.downloadedInfo = info || {};
     this.manualRequest = false;
+    const version = cleanVersion(info?.version) || this.state.availableVersion;
     if (this.state.status === "downloaded" && this.deferredInstall) return;
+    if (!manual && await this.isDeferredVersionActive(version)) {
+      this.deferredInstall = true;
+      this.state = {
+        status: "downloaded",
+        availableVersion: version,
+        percent: 100,
+      };
+      return;
+    }
     this.deferredInstall = false;
     this.state = {
       status: "downloaded",
-      availableVersion: cleanVersion(info?.version) || this.state.availableVersion,
+      availableVersion: version,
       percent: 100,
     };
     await this.promptToInstall();
@@ -178,16 +219,35 @@ export class DesktopUpdateController {
     if (!this.downloadedInfo || this.promptPromise) return this.promptPromise;
     const version = cleanVersion(this.downloadedInfo.version);
     const pending = this.showMessage({
-      type: "info",
-      message: version ? `rCodex ${version} 已准备好。` : "rCodex 新版本已准备好。",
-      detail: "可以立即重启安装，也可以稍后从菜单再次检查更新。",
-      buttons: ["立即重启安装", "稍后"],
-      defaultId: 0,
-      cancelId: 1,
+      tone: "brand",
+      title: "新版本已准备就绪",
+      badge: version ? `v${version}` : "",
+      detail: "立即重启以完成安装，也可以稍后从菜单再次更新。",
+      buttons: [
+        { label: "稍后", variant: "secondary", response: 1 },
+        { label: "立即重启安装", variant: "primary", response: 0 },
+      ],
+      defaultResponse: 0,
+      cancelResponse: 1,
     }).then(async ({ response }) => {
       if (response !== 0) {
         this.deferredInstall = true;
+        if (version) {
+          await Promise.resolve(this.setDeferredState({
+            deferredVersion: version,
+            deferredUntil: this.now() + this.deferCooldownMs,
+          })).catch(() => {});
+        }
         return { installed: false };
+      }
+      await Promise.resolve(this.setDeferredState(null)).catch(() => {});
+      this.installing = true;
+      if (this.platform === "darwin") {
+        // macOS 的 Squirrel.Mac 在 autoInstallOnAppQuit=false 下，quitAndInstall() 会异步从本地代理拉包、验签并触发 before-quit；
+        // 严禁在此之前调用 prepareForInstall() 关闭窗口或摘掉 error 监听，否则会提前杀死进程导致升级永不生效。
+        this.manualRequest = true;
+        this.autoUpdater.quitAndInstall(false, true);
+        return { installed: true };
       }
       await this.prepareForInstall();
       this.autoUpdater.quitAndInstall(false, true);
@@ -201,8 +261,9 @@ export class DesktopUpdateController {
   }
 
   async onError(error, options = {}) {
-    const manual = options.forceManual === true || this.manualRequest;
+    const manual = options.forceManual === true || this.manualRequest || this.installing;
     this.manualRequest = false;
+    this.installing = false;
     this.state = {
       ...this.state,
       status: "error",
@@ -211,23 +272,36 @@ export class DesktopUpdateController {
     this.logger.warn?.("[desktop-update] 更新失败", error);
     if (!manual) return { ok: false };
     const result = await this.showMessage({
-      type: "warning",
-      message: "检查更新失败。",
-      detail: "当前版本可以继续使用，也可以前往下载页手动安装。",
-      buttons: ["前往下载页", "关闭"],
-      defaultId: 1,
-      cancelId: 1,
+      tone: "warning",
+      role: "alertdialog",
+      title: "暂时无法检查更新",
+      detail: "当前版本可正常使用，也可以前往下载页手动安装。",
+      buttons: [
+        { label: "关闭", variant: "secondary", response: 1 },
+        { label: "前往下载页", variant: "primary", response: 0 },
+      ],
+      defaultResponse: 0,
+      cancelResponse: 1,
     });
     if (result.response === 0) await this.openExternal(this.downloadUrl);
     return { ok: false };
   }
 
-  showMessage(options) {
+  showMessage(spec) {
+    if (typeof this.showDialog === "function") {
+      return this.showDialog(spec);
+    }
+    // 兼容未注入 showDialog 的历史单测 mock。
     const parent = this.getParentWindow();
     const messageOptions = {
       title: "rCodex",
       noLink: true,
-      ...options,
+      type: spec.tone === "warning" ? "warning" : "info",
+      message: spec.badge ? `${spec.title} ${spec.badge}` : spec.title,
+      ...(spec.detail ? { detail: spec.detail } : {}),
+      buttons: (spec.buttons || []).map((button) => button.label),
+      defaultId: spec.defaultResponse,
+      cancelId: spec.cancelResponse,
     };
     return parent
       ? this.dialog.showMessageBox(parent, messageOptions)

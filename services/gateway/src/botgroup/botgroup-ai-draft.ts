@@ -34,11 +34,14 @@ import {
   BOTGROUP_MAX_GROUPS,
   BOTGROUP_MAX_MEMBERS,
   BotGroupValidationError,
+  hasWriteFilesCapability,
+  migrateLegacyRoleToCapabilities,
+  normalizeBotGroupCapabilities,
   normalizeMemberHandle,
-  parseBotGroupRole,
   parseBotGroupWorktreeMode,
+  parseLegacyBotGroupRole,
+  type BotGroupCapability,
   type BotGroupPublicView,
-  type BotGroupRole,
   type BotGroupWorktreeMode,
   type CreateBotGroupInput,
 } from "./botgroup-types.js";
@@ -51,7 +54,8 @@ export const BOTGROUP_AI_COMMIT_CACHE_MAX_ENTRIES = 200;
 export interface BotGroupAiDraftMember {
   mode: "reuse" | "create";
   existingBotId?: string;
-  role: BotGroupRole;
+  isLead: boolean;
+  canWriteFiles: boolean;
   handle: string;
   focus: string;
   newBotDraft?: TaskBotAiDraft;
@@ -93,13 +97,21 @@ export type CommitBotGroupAiMemberInput =
   | {
       mode: "reuse";
       botId: string;
-      role: string;
+      isLead?: boolean;
+      canWriteFiles?: boolean;
+      capabilities?: BotGroupCapability[];
+      /** 仅兼容旧客户端输入 */
+      role?: string;
       handle?: string;
       focus?: string;
     }
   | {
       mode: "create";
-      role: string;
+      isLead?: boolean;
+      canWriteFiles?: boolean;
+      capabilities?: BotGroupCapability[];
+      /** 仅兼容旧客户端输入 */
+      role?: string;
       handle?: string;
       focus?: string;
       bot: CreateTaskBotInput;
@@ -185,25 +197,30 @@ function normalizeDraftHandle(
   return candidate;
 }
 
-function normalizeDraftMemberRole(
-  rawRole: string,
+function normalizeDraftMemberPermissions(
+  rec: Record<string, unknown>,
   hasWorkspace: boolean,
   hasLeadAlready: boolean,
-): { role: BotGroupRole; hasLead: boolean } {
-  const lower = rawRole.trim().toLowerCase();
-  if (lower === "lead") {
-    return hasLeadAlready ? { role: "specialist", hasLead: true } : { role: "lead", hasLead: true };
+): { isLead: boolean; canWriteFiles: boolean; hasLead: boolean } {
+  const legacyRole = parseLegacyBotGroupRole(rec.role, false);
+  const wantsLead = typeof rec.isLead === "boolean" ? rec.isLead : legacyRole === "lead";
+  const isLead = wantsLead && !hasLeadAlready;
+  const hasLead = hasLeadAlready || isLead;
+  // 负责人默认只读（契约 2.2.3），无代码仓时强制只读。
+  if (isLead || !hasWorkspace) {
+    return { isLead, canWriteFiles: false, hasLead };
   }
-  if (lower === "dev" || lower === "developer") {
-    return { role: hasWorkspace ? "dev" : "specialist", hasLead: hasLeadAlready };
+  if (typeof rec.canWriteFiles === "boolean") {
+    return { isLead: false, canWriteFiles: rec.canWriteFiles, hasLead };
   }
-  if (lower === "ops") {
-    return { role: hasWorkspace ? "ops" : "specialist", hasLead: hasLeadAlready };
+  if (legacyRole) {
+    return {
+      isLead: false,
+      canWriteFiles: hasWriteFilesCapability(migrateLegacyRoleToCapabilities(legacyRole)),
+      hasLead,
+    };
   }
-  if (lower === "reviewer" || lower === "qa") {
-    return { role: "reviewer", hasLead: hasLeadAlready };
-  }
-  return { role: "specialist", hasLead: hasLeadAlready };
+  return { isLead: false, canWriteFiles: false, hasLead };
 }
 
 function buildBotGroupAiDraftInstructions(options: {
@@ -211,9 +228,6 @@ function buildBotGroupAiDraftInstructions(options: {
   preferReuseExisting: boolean;
   maxNewBots: number;
 }): string {
-  const allowedRoles = options.hasWorkspace
-    ? "lead | dev | ops | reviewer | specialist"
-    : "lead | reviewer | specialist";
   return [
     "你是 rCodex 多智能体协作群架构师。请根据管理员需求与现有智能体名录，设计一个结构清晰、职责互补的协作群方案。",
     "严格只输出一个合法 JSON 对象，不要附加解释或 Markdown 正文。",
@@ -222,10 +236,10 @@ function buildBotGroupAiDraftInstructions(options: {
     "- description: string（一句话群目标简介，20~120 字）",
     `- worktreeMode: "${options.hasWorkspace ? "isolated" : "direct"}"（绑定代码仓默认 "isolated"）`,
     "- guidelines: string（团队协作约定，含分工闭环、交接要求与质量护栏，100~800 字）",
-    `- members: 数组（1~${BOTGROUP_MAX_MEMBERS} 项，必须且仅 1 位 role="lead"；允许角色：${allowedRoles}）`,
+    `- members: 数组（1~${BOTGROUP_MAX_MEMBERS} 项，必须且仅 1 位 isLead=true 作为唯一群负责人；负责人默认 canWriteFiles=false；${options.hasWorkspace ? "需要直接修改代码文件的执行成员设 canWriteFiles=true，评审/策划/设计等只读成员设 canWriteFiles=false" : "未绑定代码仓库，所有成员均设 canWriteFiles=false"}）`,
     "  每项支持两种模式：",
-    '  1) 复用已有智能体：{ "mode": "reuse", "existingBotId": "精确填下面名录里的id", "role": "...", "handle": "小写字母数字_-", "focus": "本群职责聚焦" }',
-    '  2) 新建专属智能体：{ "mode": "create", "role": "...", "handle": "小写字母数字_-", "focus": "本群职责聚焦", "newBotDraft": { name, description, identity, soul, template, executionMode, avatar } }',
+    '  1) 复用已有智能体：{ "mode": "reuse", "existingBotId": "精确填下面名录里的id", "isLead": false, "canWriteFiles": false, "handle": "小写字母数字_-", "focus": "本群职责聚焦" }',
+    '  2) 新建专属智能体：{ "mode": "create", "isLead": false, "canWriteFiles": false, "handle": "小写字母数字_-", "focus": "本群职责聚焦", "newBotDraft": { name, description, identity, soul, template, executionMode, avatar } }',
     options.preferReuseExisting
       ? "优先复用现有智能体名录中职责匹配的成员，仅在能力明显缺失时再新建；existingBotId 必须严格复制名录原文，严禁编造 ID。"
       : "可根据需求直接设计新建专属成员或搭配已有成员。",
@@ -263,7 +277,7 @@ export async function generateBotGroupAiDraft(
     `管理员建群需求：${prompt}`,
     hasWorkspace
       ? `绑定代码仓库工作区：${input.workspacePath!.trim()}`
-      : "未绑定代码仓库（属于纯咨询/分析/内容/运营协作群，请勿使用 dev/ops 写代码角色）",
+      : "未绑定代码仓库（属于纯咨询/分析/内容/运营协作群，所有成员 canWriteFiles 均为 false）",
     `现有智能体名录（最多 ${existingBots.length} 条）：\n${rosterSummary}`,
   ].join("\n\n");
 
@@ -318,7 +332,6 @@ export async function generateBotGroupAiDraft(
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
     const rec = entry as Record<string, unknown>;
     const rawMode = String(rec.mode ?? "").trim().toLowerCase();
-    const rawRole = typeof rec.role === "string" ? rec.role : "specialist";
 
     if (rawMode === "reuse" || (typeof rec.existingBotId === "string" && rec.existingBotId.trim())) {
       const botId = String(rec.existingBotId ?? rec.botId ?? "").trim();
@@ -329,8 +342,8 @@ export async function generateBotGroupAiDraft(
       }
       if (usedBotIds.has(botId)) continue;
       usedBotIds.add(botId);
-      const roleNormalized = normalizeDraftMemberRole(rawRole, hasWorkspace, hasLead);
-      hasLead = roleNormalized.hasLead;
+      const perm = normalizeDraftMemberPermissions(rec, hasWorkspace, hasLead);
+      hasLead = perm.hasLead;
       const handle = normalizeDraftHandle(
         typeof rec.handle === "string" ? rec.handle : botId,
         usedHandles,
@@ -342,7 +355,8 @@ export async function generateBotGroupAiDraft(
       members.push({
         mode: "reuse",
         existingBotId: botId,
-        role: roleNormalized.role,
+        isLead: perm.isLead,
+        canWriteFiles: perm.canWriteFiles,
         handle,
         focus,
       });
@@ -359,8 +373,8 @@ export async function generateBotGroupAiDraft(
       continue;
     }
     newBotCount += 1;
-    const roleNormalized = normalizeDraftMemberRole(rawRole, hasWorkspace, hasLead);
-    hasLead = roleNormalized.hasLead;
+    const perm = normalizeDraftMemberPermissions(rec, hasWorkspace, hasLead);
+    hasLead = perm.hasLead;
     const handle = normalizeDraftHandle(
       typeof rec.handle === "string" ? rec.handle : `agent-${members.length + 1}`,
       usedHandles,
@@ -377,7 +391,8 @@ export async function generateBotGroupAiDraft(
       : (newBotDraft.description || newBotDraft.name).slice(0, 300);
     members.push({
       mode: "create",
-      role: roleNormalized.role,
+      isLead: perm.isLead,
+      canWriteFiles: perm.canWriteFiles,
       handle,
       focus,
       newBotDraft,
@@ -392,7 +407,7 @@ export async function generateBotGroupAiDraft(
     );
   }
   if (!hasLead) {
-    members[0] = { ...members[0]!, role: "lead" };
+    members[0] = { ...members[0]!, isLead: true, canWriteFiles: false };
   }
 
   return {
@@ -568,12 +583,37 @@ export class BotGroupAiCommitCoordinator {
     const seenHandles = new Set<string>();
     let leadCount = 0;
 
+    const normalizedCommitMembers: Array<{
+      raw: CommitBotGroupAiMemberInput;
+      isLead: boolean;
+      canWriteFiles?: boolean;
+      capabilities?: BotGroupCapability[];
+      legacyRole?: ReturnType<typeof parseLegacyBotGroupRole>;
+    }> = [];
+
     for (const member of rawMembers) {
       if (!member || (member.mode !== "reuse" && member.mode !== "create")) {
         throw new BotGroupValidationError("成员 mode 仅支持 reuse 或 create", "botgroup_invalid_member", 400);
       }
-      const role = parseBotGroupRole(member.role);
-      if (role === "lead") leadCount += 1;
+      const legacyRole = member.role !== undefined ? parseLegacyBotGroupRole(member.role, true) : undefined;
+      const isLead = typeof member.isLead === "boolean" ? member.isLead : legacyRole === "lead";
+      if (isLead) leadCount += 1;
+      const capabilities = member.capabilities !== undefined
+        ? normalizeBotGroupCapabilities(member.capabilities, true)
+        : undefined;
+      if (member.canWriteFiles !== undefined && typeof member.canWriteFiles !== "boolean") {
+        throw new BotGroupValidationError("成员 canWriteFiles 必须是布尔值", "botgroup_invalid_can_write_files", 400);
+      }
+      if (capabilities !== undefined && typeof member.canWriteFiles === "boolean" && member.canWriteFiles !== capabilities.includes("code.write")) {
+        throw new BotGroupValidationError("成员 capabilities 与 canWriteFiles 存在冲突", "botgroup_conflicting_write_capability", 400);
+      }
+      normalizedCommitMembers.push({
+        raw: member,
+        isLead,
+        ...(typeof member.canWriteFiles === "boolean" ? { canWriteFiles: member.canWriteFiles } : {}),
+        ...(capabilities !== undefined ? { capabilities } : {}),
+        ...(legacyRole ? { legacyRole } : {}),
+      });
 
       const rawHandle = typeof member.handle === "string" ? member.handle.trim() : "";
       const effectiveHandle = rawHandle
@@ -636,7 +676,7 @@ export class BotGroupAiCommitCoordinator {
 
     if (leadCount !== 1) {
       throw new BotGroupValidationError(
-        "每个研发群必须且只能指定 1 名 Lead 成员",
+        "每个协作群必须且只能指定 1 名群负责人",
         "botgroup_lead_required",
         400,
       );
@@ -648,13 +688,24 @@ export class BotGroupAiCommitCoordinator {
     const groupMembers: CreateBotGroupInput["members"] = [];
 
     try {
-      for (const member of rawMembers) {
+      for (const entry of normalizedCommitMembers) {
+        const member = entry.raw;
+        const permFields = {
+          isLead: entry.isLead,
+          ...(entry.capabilities !== undefined
+            ? { capabilities: entry.capabilities }
+            : entry.canWriteFiles !== undefined
+              ? { canWriteFiles: entry.canWriteFiles }
+              : entry.legacyRole
+                ? { role: entry.legacyRole }
+                : { canWriteFiles: false }),
+        };
         if (member.mode === "reuse") {
           const canonicalBot = existingBotsById.get(member.botId.trim().toLowerCase())!;
           reusedBotIds.push(canonicalBot.id);
           groupMembers.push({
             botId: canonicalBot.id,
-            role: parseBotGroupRole(member.role),
+            ...permFields,
             handle: member.handle ?? canonicalBot.id,
             focus: String(member.focus ?? "").trim().slice(0, 300),
           });
@@ -674,7 +725,7 @@ export class BotGroupAiCommitCoordinator {
           createdBotIds.push(created.bot.id);
           groupMembers.push({
             botId: created.bot.id,
-            role: parseBotGroupRole(member.role),
+            ...permFields,
             handle: member.handle ?? created.bot.id,
             focus: String(member.focus ?? "").trim().slice(0, 300),
           });

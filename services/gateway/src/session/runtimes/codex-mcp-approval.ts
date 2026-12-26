@@ -6,6 +6,10 @@ import {
   type ParsedAntigravityElicitation,
 } from "../../antigravity-acp-elicitation.js";
 import type { InputRequest } from "../../input-request.js";
+import {
+  isOfficePlanTurnActive,
+  OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+} from "../../office/office-plan-mode.js";
 import { sessionTypeOf, type RemoteSession } from "../../session.js";
 import { InputRequestError } from "../../structured-input.js";
 import type { SessionManagerContext } from "../session-manager-context.js";
@@ -164,6 +168,25 @@ export async function receiveMcpApproval(ctx: SessionManagerContext, session: Re
   const schema = params.requestedSchema;
   const server = params.serverName;
   const tool = meta.tool_name;
+  if (session && isOfficePlanTurnActive(session.id)) {
+    try {
+      await ctx.appServerClient.respond(message.id, response(false));
+    } catch {
+      console.warn("[gateway] 办公方案阶段 MCP 请求拒绝回包失败，连接可能已关闭");
+    }
+    ctx.events.emitSessionOutput({
+      sessionId: session.id,
+      stream: "event",
+      eventType: "office/plan-mode-blocked",
+      chunk: OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+      jsonPayload: {
+        officePlanMode: true,
+        blocked: true,
+        reason: OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+      },
+    });
+    return;
+  }
   const baseEligible = Boolean(
     session && isActiveSessionStatus(session.status) && sessionTypeOf(session) !== "assistant"
     && typeof params.threadId === "string" && params.threadId.trim()

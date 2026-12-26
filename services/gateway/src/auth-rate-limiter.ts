@@ -88,6 +88,29 @@ function isLoopbackRemoteAddress(remoteAddress: string | undefined): boolean {
   );
 }
 
+/**
+ * 判断 IP 是否属于回环地址（loopback）或 RFC1918 局域网私网段（10/8、172.16/12、192.168/16），
+ * 用于全局分布式熔断豁免，防止公网扫描风暴将内网管理员反锁在门外（单 IP 防爆破仍保留）。
+ */
+export function isLoopbackOrPrivateIp(ip: string | undefined): boolean {
+  if (!ip) return false;
+  const candidate = normalizeValidIpCandidate(ip);
+  if (!candidate) return false;
+  const lower = candidate.toLowerCase();
+  if (lower === "::1") return true;
+  if (isIP(lower) !== 4) return false;
+  const parts = lower.split(".").map((segment) => Number.parseInt(segment, 10));
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return false;
+  }
+  const [a, b] = parts as [number, number, number, number];
+  if (a === 127) return true;
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
+}
+
 function firstHeaderString(value: string | string[] | undefined): string | undefined {
   if (typeof value === "string") return value;
   if (Array.isArray(value) && value.length > 0) return value[0];
@@ -218,7 +241,10 @@ export class AuthRateLimiter {
     }
   }
 
-  checkGlobal(): { blocked: false } | { blocked: true; retryAfterSec: number } {
+  checkGlobal(ip?: string): { blocked: false } | { blocked: true; retryAfterSec: number } {
+    if (ip && isLoopbackOrPrivateIp(ip)) {
+      return { blocked: false };
+    }
     const currentMs = this.now();
     this.refreshGlobalState(currentMs);
     if (this.globalBlockedUntil !== undefined && this.globalBlockedUntil > currentMs) {
@@ -251,13 +277,13 @@ export class AuthRateLimiter {
     return { allowed: true };
   }
 
-  /** 同时检查单 IP 与全局分布式熔断（供 `POST /auth/token-login` 使用）。 */
+  /** 同时检查单 IP 与全局分布式熔断（供 `POST /auth/token-login` 使用；回环/RFC1918 私网豁免全局熔断）。 */
   checkTokenLogin(ip: string): AuthRateLimitCheckResult {
     const ipCheck = this.checkIpOnly(ip);
     if (!ipCheck.allowed) {
       return ipCheck;
     }
-    const globalCheck = this.checkGlobal();
+    const globalCheck = this.checkGlobal(ip);
     if (globalCheck.blocked) {
       return {
         allowed: false,
@@ -328,14 +354,15 @@ export class AuthRateLimiter {
     return this.bumpIpFailure(this.normalizeKey(ip), this.now());
   }
 
-  /** 同时累加单 IP 与全局分布式令牌失败计数。 */
+  /** 同时累加单 IP 与全局分布式令牌失败计数（回环/RFC1918 私网仅计单 IP，不受全局熔断连坐）。 */
   recordFailure(ip: string): AuthRateLimitFailureResult {
     const key = this.normalizeKey(ip);
     const currentMs = this.now();
     this.refreshGlobalState(currentMs);
+    const exemptFromGlobal = isLoopbackOrPrivateIp(key);
 
-    // 全局已处于熔断期且非本机已锁 IP 时，直接按全局熔断返回，不继续向 Map 注入新 IP 键。
-    if (this.globalBlockedUntil !== undefined && this.globalBlockedUntil > currentMs) {
+    // 全局已处于熔断期且非本机已锁 IP 时，公网请求直接按全局熔断返回，不继续向 Map 注入新 IP 键。
+    if (!exemptFromGlobal && this.globalBlockedUntil !== undefined && this.globalBlockedUntil > currentMs) {
       const existing = this.checkIpOnly(key);
       if (!existing.allowed) {
         return { blocked: true, scope: "ip", retryAfterSec: existing.retryAfterSec };
@@ -348,6 +375,9 @@ export class AuthRateLimiter {
     }
 
     const ipResult = this.bumpIpFailure(key, currentMs);
+    if (exemptFromGlobal) {
+      return ipResult;
+    }
 
     if (this.globalFailureCount === 0) {
       this.globalWindowStartedAt = currentMs;
@@ -437,7 +467,7 @@ export function checkProtectedHttpAuth(
     return false;
   }
 
-  const globalCheck = authRateLimiter.checkGlobal();
+  const globalCheck = authRateLimiter.checkGlobal(clientIp);
   if (globalCheck.blocked) {
     writeRateLimitedJson(res, globalCheck.retryAfterSec);
     return false;
@@ -490,7 +520,7 @@ export function checkProtectedWebSocketUpgrade(
 
   const presentedToken = extractTokenFromRequest(request);
   if (presentedToken && authRateLimiter) {
-    const globalCheck = authRateLimiter.checkGlobal();
+    const globalCheck = authRateLimiter.checkGlobal(clientIp);
     if (globalCheck.blocked) {
       socket.end(
         `HTTP/1.1 429 Too Many Requests\r\nCache-Control: no-store\r\nRetry-After: ${globalCheck.retryAfterSec}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,

@@ -13,8 +13,8 @@ class SessionSplitPreference {
       if (!_edited &&
           value is double &&
           value.isFinite &&
-          value >= 220 &&
-          value <= 420) {
+          value >= 240 &&
+          value <= 440) {
         width = value;
       }
     } catch (e) {

@@ -7,6 +7,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { invalidateTaskBotSkillsCache } from "../taskbot-skills.js";
 import { resolveUserHomeDirectory } from "../user-paths.js";
+import type { CustomPetStore } from "../custom-pets/store.js";
+import {
+  CUSTOM_PET_DEFAULT_CHARACTER,
+  CUSTOM_PET_PLUGIN_ID,
+  CustomPetError,
+} from "../custom-pets/types.js";
 import {
   UserPluginAuditStore,
   type PluginAuditAction,
@@ -56,6 +62,7 @@ import {
   type UserPluginPanelDef,
   type UserPluginRecommendedSkillDef,
   type UserPluginSettingField,
+  type UserPluginWidgetPetStateDef,
   type UserPluginWidgetView,
 } from "./manifest.js";
 import {
@@ -325,6 +332,7 @@ export interface UserPluginManagerOptions {
   officialMarketplaceCatalog?: MarketplaceServiceOptions["officialCatalog"];
   marketplaceCacheTtlMs?: number;
   now?: () => number;
+  customPetStore?: CustomPetStore;
   onSkillsChanged?: () => void;
   onPluginsChanged?: (event: UserPluginChangeEvent) => void;
 }
@@ -465,6 +473,7 @@ export class UserPluginManager {
   private readonly gitCloneExecutor?: GitCloneExecutor;
   private readonly gitLsRemoteExecutor?: GitLsRemoteExecutor;
   private readonly now: () => number;
+  private customPetStore?: CustomPetStore;
   private readonly onSkillsChanged?: () => void;
   private readonly onPluginsChanged?: (event: UserPluginChangeEvent) => void;
 
@@ -507,6 +516,7 @@ export class UserPluginManager {
     this.gitCloneExecutor = options.gitCloneExecutor;
     this.gitLsRemoteExecutor = options.gitLsRemoteExecutor;
     this.now = options.now ?? Date.now;
+    this.customPetStore = options.customPetStore;
     this.onSkillsChanged = options.onSkillsChanged;
     this.onPluginsChanged = options.onPluginsChanged;
 
@@ -614,22 +624,125 @@ export class UserPluginManager {
     return this.buildPluginViews();
   }
 
+  setCustomPetStore(store: CustomPetStore | undefined): void {
+    this.customPetStore = store;
+  }
+
+  /** 读取 `rcodex.cowgirl-pet` 当前生效的角色 ID，未配置时回退默认角色 `classic`。 */
+  getActivePetCharacter(): string {
+    const entry = this.registry[CUSTOM_PET_PLUGIN_ID];
+    const configured = entry?.settings?.character;
+    if (typeof configured === "string" && configured.trim()) {
+      return configured.trim();
+    }
+    const loaded = this.manifests.get(CUSTOM_PET_PLUGIN_ID);
+    if (loaded?.ok) {
+      const charField = loaded.manifest.settingsSchema.find((f) => f.key === "character");
+      if (typeof charField?.default === "string" && charField.default.trim()) {
+        return charField.default.trim();
+      }
+    }
+    return CUSTOM_PET_DEFAULT_CHARACTER;
+  }
+
+  /** 删除当前激活自定义宠物时，原子重置为 `classic` 并持久化。 */
+  async resetActivePetCharacterIfMatches(petId: string): Promise<{
+    reset: boolean;
+    activeCharacter: string;
+  }> {
+    return this.withMutationLock(async () => {
+      await this.ensureInitializedUnlocked();
+      const entry = this.registry[CUSTOM_PET_PLUGIN_ID];
+      if (!entry || entry.settings?.character !== petId) {
+        return { reset: false, activeCharacter: this.getActivePetCharacter() };
+      }
+      entry.settings = {
+        ...entry.settings,
+        character: CUSTOM_PET_DEFAULT_CHARACTER,
+      };
+      entry.updatedAt = new Date(this.now()).toISOString();
+      await this.persistRegistry();
+      this.onPluginsChanged?.({ reason: "settings", pluginId: CUSTOM_PET_PLUGIN_ID });
+      return { reset: true, activeCharacter: CUSTOM_PET_DEFAULT_CHARACTER };
+    });
+  }
+
+  private resolveEffectiveSettingsSchema(manifest: UserPluginManifest): UserPluginSettingField[] {
+    if (manifest.id !== CUSTOM_PET_PLUGIN_ID || !this.customPetStore) {
+      return manifest.settingsSchema;
+    }
+    const customIds = this.customPetStore.listIdsSync();
+    if (customIds.length === 0) {
+      return manifest.settingsSchema;
+    }
+    return manifest.settingsSchema.map((field) => {
+      if (field.key !== "character" || field.type !== "enum") return field;
+      const mergedOptions = [...(field.options ?? [])];
+      for (const id of customIds) {
+        if (!mergedOptions.includes(id)) mergedOptions.push(id);
+      }
+      return { ...field, options: mergedOptions };
+    });
+  }
+
   getPlugin(pluginId: string): UserPluginView | undefined {
     return this.buildPluginViews().find((item) => item.id === pluginId);
+  }
+
+  /**
+   * 仅当未启用插件同时满足「官方内置预置（builtin）」与「纯只读数据型（data-only，无能力/脚本/面板/查看器/MCP）」时，
+   * 允许只读预览其清单声明的挂件图片素材；第三方、非 data-only 或已熔断插件一律拒绝。
+   */
+  private canPreviewDisabledPluginAsset(
+    entry: PersistedUserPluginEntry,
+    manifest: UserPluginManifest,
+  ): boolean {
+    if (entry.circuitOpen) return false;
+    if (!this.isBuiltinBundledEntry(entry.id, entry) || !this.knownBundledIds.has(entry.id)) {
+      return false;
+    }
+    if (this.resolveTrustTier(entry) !== "builtin") return false;
+    if (manifest.profile !== "data-only") return false;
+    if (
+      manifest.capabilities.length > 0
+      || manifest.hooks.length > 0
+      || manifest.panels.length > 0
+      || manifest.fileViewers.length > 0
+      || Object.keys(manifest.mcpServers).length > 0
+    ) {
+      return false;
+    }
+    return manifest.widgets.length > 0;
   }
 
   async getPluginAsset(pluginId: string, relativePath: string): Promise<UserPluginAssetResult> {
     await this.ensureInitializedUnlockedIfNeeded();
     const entry = this.requireEntry(pluginId);
-    if (!entry.enabled || entry.circuitOpen) {
+    if (entry.circuitOpen) {
       throw new UserPluginActionError(403, "user_plugin_asset_forbidden", "插件未启用或已熔断");
     }
     const loaded = this.manifests.get(pluginId);
     if (!loaded || !loaded.ok) {
       throw new UserPluginActionError(403, "user_plugin_asset_forbidden", "插件清单不可用");
     }
+    if (!entry.enabled && !this.canPreviewDisabledPluginAsset(entry, loaded.manifest)) {
+      throw new UserPluginActionError(403, "user_plugin_asset_forbidden", "插件未启用或已熔断");
+    }
 
     const normalizedPath = normalizePluginAssetRelativePath(relativePath);
+    if (pluginId === CUSTOM_PET_PLUGIN_ID && this.customPetStore) {
+      const customMatch = normalizedPath.match(/^custom\/([^/]+)\/([^/]+)$/);
+      if (customMatch) {
+        try {
+          return await this.customPetStore.readAsset(customMatch[1]!, customMatch[2]!);
+        } catch (error) {
+          if (error instanceof CustomPetError) {
+            throw new UserPluginActionError(error.statusCode, error.code, error.message);
+          }
+          throw new UserPluginActionError(404, "user_plugin_asset_not_found", "自定义宠物资源不存在");
+        }
+      }
+    }
     const extension = path.extname(normalizedPath).toLowerCase();
     const contentType = PLUGIN_ASSET_CONTENT_TYPES[extension];
     if (!contentType) {
@@ -642,7 +755,8 @@ export class UserPluginManager {
 
     const declaredAssets = new Set(
       loaded.manifest.widgets.flatMap((widget) =>
-        Object.values(widget.states).map((state) => state.asset),
+        [widget.states, ...Object.values(widget.characters ?? {}).map((character) => character.states)]
+          .flatMap((states) => Object.values(states).map((state) => state.asset)),
       ),
     );
     if (!declaredAssets.has(normalizedPath)) {
@@ -855,107 +969,236 @@ export class UserPluginManager {
   }
 
   async updateGitPlugin(pluginId: string): Promise<UserPluginView> {
-    const { plugin } = await this.updateGitPluginWithResult(pluginId);
+    const { plugin } = await this.updatePluginWithResult(pluginId);
     return plugin;
   }
 
   async updateGitPluginWithResult(pluginId: string): Promise<{ plugin: UserPluginView; changed: boolean }> {
+    return this.updatePluginWithResult(pluginId);
+  }
+
+  /**
+   * 统一更新入口：支持 Git 插件远端拉取更新，以及 builtin 预置插件从内置源目录原子同步更新。
+   */
+  async updatePluginWithResult(pluginId: string): Promise<{ plugin: UserPluginView; changed: boolean }> {
     return this.withMutationLock(async () => {
       await this.ensureInitializedUnlocked();
       const entry = this.requireEntry(pluginId);
+      if (this.isBuiltinBundledEntry(pluginId, entry)) {
+        return this.updateBundledPluginUnlocked(pluginId, entry);
+      }
       if (entry.source !== "git" || !entry.repoUrl) {
         throw new UserPluginActionError(
           400,
           "plugin_not_git_source",
-          "仅支持更新从 Git 安装的插件",
+          "仅支持更新从 Git 安装的插件或内置预置插件",
         );
       }
+      return this.updateGitPluginUnlocked(pluginId, entry);
+    });
+  }
 
-      const prevLoaded = this.manifests.get(pluginId);
-      const prevVersion = prevLoaded?.ok ? prevLoaded.manifest.version : "0.0.0";
-      const prevPluginDir = path.join(this.pluginsDir, pluginId);
-      const prevIntegrity = entry.integritySha256
-        ?? (await computeDirectoryIntegritySha256(prevPluginDir).catch(() => undefined));
-      const prevCommit = entry.sourceCommitSha;
-      const snapshotPluginDir = path.join(this.pluginsDir, SNAPSHOTS_DIRNAME, pluginId);
+  private async updateBundledPluginUnlocked(
+    pluginId: string,
+    entry: PersistedUserPluginEntry,
+  ): Promise<{ plugin: UserPluginView; changed: boolean }> {
+    if (!this.bundledPluginsDir) {
+      throw new UserPluginActionError(404, "bundled_plugin_source_missing", "未配置预置插件源目录");
+    }
+    const sourceDir = path.join(this.bundledPluginsDir, pluginId);
+    const sourceLoaded = await loadPluginManifestFromDir(sourceDir, pluginId, {
+      gatewayVersion: this.gatewayVersion,
+    });
+    if (!sourceLoaded.ok) {
+      throw new UserPluginActionError(
+        404,
+        "bundled_plugin_source_missing",
+        `预置插件 "${pluginId}" 的源目录不存在或清单无效`,
+      );
+    }
 
-      const updated = await installPluginFromGit({
-        pluginsDir: this.pluginsDir,
-        repoUrl: entry.repoUrl,
-        ref: entry.gitRef,
-        expectedIdForUpdate: pluginId,
-        gatewayVersion: this.gatewayVersion,
-        trustedOfficialMarketplace: entry.trustTier === "verified",
-        allowedHosts: this.marketplace.getAllowedHosts(),
-        snapshotPluginDir,
-        previousSnapshotMeta: {
-          version: prevVersion,
-          sourceCommitSha: prevCommit,
-        },
-        gitCloneExecutor: this.gitCloneExecutor,
-      });
+    const targetDir = path.join(this.pluginsDir, pluginId);
+    const prevLoaded = this.manifests.get(pluginId);
+    const prevVersion = prevLoaded?.ok ? prevLoaded.manifest.version : "0.0.0";
+    const [sourceIntegrity, targetIntegrity] = await Promise.all([
+      computeDirectoryIntegritySha256(sourceDir).catch(() => undefined),
+      computeDirectoryIntegritySha256(targetDir).catch(() => undefined),
+    ]);
+    const prevIntegrity = targetIntegrity ?? entry.integritySha256;
+    const changed =
+      !prevLoaded?.ok
+      || prevVersion !== sourceLoaded.manifest.version
+      || Boolean(sourceIntegrity && prevIntegrity && sourceIntegrity !== prevIntegrity)
+      || Boolean(sourceIntegrity && !prevIntegrity);
 
-      const changed =
-        prevCommit !== updated.sourceCommitSha || prevIntegrity !== updated.integritySha256;
-
-      const nowIso = new Date(this.now()).toISOString();
-      if (updated.snapshotDirName) {
-        entry.previousSnapshot = {
-          dirName: updated.snapshotDirName,
-          version: prevVersion,
-          ...(prevCommit ? { sourceCommitSha: prevCommit } : {}),
-          ...(prevIntegrity ? { integritySha256: prevIntegrity } : {}),
-          capturedAt: nowIso,
-        };
+    const nowIso = new Date(this.now()).toISOString();
+    if (!changed) {
+      let metadataUpdated = false;
+      if (sourceIntegrity && entry.integritySha256 !== sourceIntegrity) {
+        entry.integritySha256 = sourceIntegrity;
+        metadataUpdated = true;
       }
-
-      entry.schemaVersion = updated.manifestResult.manifest.schemaVersion;
-      if (updated.sourceCommitSha) {
-        entry.sourceCommitSha = updated.sourceCommitSha;
-      } else {
-        delete entry.sourceCommitSha;
+      if (entry.trustTier !== "builtin") {
+        entry.trustTier = "builtin";
+        metadataUpdated = true;
       }
-      entry.integritySha256 = updated.integritySha256;
-      entry.updatedAt = nowIso;
       entry.updateCheck = {
         checkedAt: nowIso,
         hasUpdate: false,
-        latestVersion: updated.manifestResult.manifest.version,
-        ...(updated.sourceCommitSha ? { latestCommitSha: updated.sourceCommitSha } : {}),
+        latestVersion: sourceLoaded.manifest.version,
       };
-      this.manifests.set(pluginId, updated.manifestResult);
-      this.sandboxBundle.invalidatePlugin(pluginId);
-
-      // 若更新后提权或新增未填必填项，强制降级停用、强杀在途子进程并摘除热注入。
-      if (entry.enabled) {
-        const view = this.buildPluginView(pluginId)!;
-        if (view.needsPermissionConfirm || view.missingRequiredSettings.length > 0) {
-          entry.enabled = false;
-          this.hookRunner.abortPlugin(pluginId);
-          await this.removeSkillSymlinks(pluginId);
-        } else {
-          await this.syncSkillSymlinks(pluginId, updated.manifestResult);
-        }
+      if (metadataUpdated || entry.updateCheck) {
+        await this.persistRegistry();
       }
-      await this.persistRegistry();
-      await this.recordAuditSafe({
-        pluginId,
-        action: "update",
-        status: "ok",
-        summary: `升级插件至 ${updated.manifestResult.manifest.version}${entry.enabled ? "" : "（待确认权限/配置已自动暂停）"}`,
-        details: {
-          fromVersion: prevVersion,
-          toVersion: updated.manifestResult.manifest.version,
-          sourceCommitSha: updated.sourceCommitSha,
-          changed,
-        },
-      });
-      this.onPluginsChanged?.({ reason: "updated", pluginId });
       return {
         plugin: this.buildPluginView(pluginId)!,
-        changed,
+        changed: false,
       };
+    }
+
+    const synced = await this.syncBundledPluginDirAtomically(sourceDir, targetDir, pluginId);
+    if (!synced) {
+      throw new UserPluginActionError(
+        500,
+        "bundled_plugin_sync_failed",
+        `预置插件 "${pluginId}" 同步后清单校验失败`,
+      );
+    }
+
+    entry.schemaVersion = synced.loaded.manifest.schemaVersion;
+    entry.trustTier = "builtin";
+    if (synced.integritySha256) {
+      entry.integritySha256 = synced.integritySha256;
+    }
+    entry.updatedAt = nowIso;
+    entry.updateCheck = {
+      checkedAt: nowIso,
+      hasUpdate: false,
+      latestVersion: synced.loaded.manifest.version,
+    };
+    this.manifests.set(pluginId, synced.loaded);
+    this.sandboxBundle.invalidatePlugin(pluginId);
+
+    // 保留用户已有 enabled/settings/approvedPermissionFingerprint；若新版本权限变宽或新增必填项，强制降级停用。
+    if (entry.enabled) {
+      const view = this.buildPluginView(pluginId)!;
+      if (view.needsPermissionConfirm || view.missingRequiredSettings.length > 0) {
+        entry.enabled = false;
+        this.hookRunner.abortPlugin(pluginId);
+        await this.removeSkillSymlinks(pluginId);
+      } else {
+        await this.syncSkillSymlinks(pluginId, synced.loaded);
+      }
+    }
+    await this.persistRegistry();
+    await this.recordAuditSafe({
+      pluginId,
+      action: "update",
+      status: "ok",
+      summary: `同步预置插件至 ${synced.loaded.manifest.version}${entry.enabled ? "" : "（待确认权限/配置已自动暂停）"}`,
+      details: {
+        source: "builtin",
+        fromVersion: prevVersion,
+        toVersion: synced.loaded.manifest.version,
+        changed: true,
+      },
     });
+    this.onPluginsChanged?.({ reason: "updated", pluginId });
+    return {
+      plugin: this.buildPluginView(pluginId)!,
+      changed: true,
+    };
+  }
+
+  private async updateGitPluginUnlocked(
+    pluginId: string,
+    entry: PersistedUserPluginEntry,
+  ): Promise<{ plugin: UserPluginView; changed: boolean }> {
+    const repoUrl = entry.repoUrl!;
+    const prevLoaded = this.manifests.get(pluginId);
+    const prevVersion = prevLoaded?.ok ? prevLoaded.manifest.version : "0.0.0";
+    const prevPluginDir = path.join(this.pluginsDir, pluginId);
+    const prevIntegrity = entry.integritySha256
+      ?? (await computeDirectoryIntegritySha256(prevPluginDir).catch(() => undefined));
+    const prevCommit = entry.sourceCommitSha;
+    const snapshotPluginDir = path.join(this.pluginsDir, SNAPSHOTS_DIRNAME, pluginId);
+
+    const updated = await installPluginFromGit({
+      pluginsDir: this.pluginsDir,
+      repoUrl,
+      ref: entry.gitRef,
+      expectedIdForUpdate: pluginId,
+      gatewayVersion: this.gatewayVersion,
+      trustedOfficialMarketplace: entry.trustTier === "verified",
+      allowedHosts: this.marketplace.getAllowedHosts(),
+      snapshotPluginDir,
+      previousSnapshotMeta: {
+        version: prevVersion,
+        sourceCommitSha: prevCommit,
+      },
+      gitCloneExecutor: this.gitCloneExecutor,
+    });
+
+    const changed =
+      prevCommit !== updated.sourceCommitSha || prevIntegrity !== updated.integritySha256;
+
+    const nowIso = new Date(this.now()).toISOString();
+    if (updated.snapshotDirName) {
+      entry.previousSnapshot = {
+        dirName: updated.snapshotDirName,
+        version: prevVersion,
+        ...(prevCommit ? { sourceCommitSha: prevCommit } : {}),
+        ...(prevIntegrity ? { integritySha256: prevIntegrity } : {}),
+        capturedAt: nowIso,
+      };
+    }
+
+    entry.schemaVersion = updated.manifestResult.manifest.schemaVersion;
+    if (updated.sourceCommitSha) {
+      entry.sourceCommitSha = updated.sourceCommitSha;
+    } else {
+      delete entry.sourceCommitSha;
+    }
+    entry.integritySha256 = updated.integritySha256;
+    entry.updatedAt = nowIso;
+    entry.updateCheck = {
+      checkedAt: nowIso,
+      hasUpdate: false,
+      latestVersion: updated.manifestResult.manifest.version,
+      ...(updated.sourceCommitSha ? { latestCommitSha: updated.sourceCommitSha } : {}),
+    };
+    this.manifests.set(pluginId, updated.manifestResult);
+    this.sandboxBundle.invalidatePlugin(pluginId);
+
+    // 若更新后提权或新增未填必填项，强制降级停用、强杀在途子进程并摘除热注入。
+    if (entry.enabled) {
+      const view = this.buildPluginView(pluginId)!;
+      if (view.needsPermissionConfirm || view.missingRequiredSettings.length > 0) {
+        entry.enabled = false;
+        this.hookRunner.abortPlugin(pluginId);
+        await this.removeSkillSymlinks(pluginId);
+      } else {
+        await this.syncSkillSymlinks(pluginId, updated.manifestResult);
+      }
+    }
+    await this.persistRegistry();
+    await this.recordAuditSafe({
+      pluginId,
+      action: "update",
+      status: "ok",
+      summary: `升级插件至 ${updated.manifestResult.manifest.version}${entry.enabled ? "" : "（待确认权限/配置已自动暂停）"}`,
+      details: {
+        fromVersion: prevVersion,
+        toVersion: updated.manifestResult.manifest.version,
+        sourceCommitSha: updated.sourceCommitSha,
+        changed,
+      },
+    });
+    this.onPluginsChanged?.({ reason: "updated", pluginId });
+    return {
+      plugin: this.buildPluginView(pluginId)!,
+      changed,
+    };
   }
 
   /**
@@ -999,12 +1242,60 @@ export class UserPluginManager {
   private async probeEntrySnapshot(snapshot: {
     pluginId: string;
     source: "local" | "git";
+    trustTier?: PluginTrustTier;
     repoUrl?: string;
     gitRef?: string;
     currentVersion: string;
     currentCommitSha?: string;
+    currentIntegritySha256?: string;
+    isBuiltinBundled?: boolean;
   }): Promise<{ item: PluginUpdateCheckItem; persisted?: PersistedPluginUpdateCheck }> {
     const checkedAt = new Date(this.now()).toISOString();
+    if (snapshot.isBuiltinBundled && this.bundledPluginsDir) {
+      const sourceDir = path.join(this.bundledPluginsDir, snapshot.pluginId);
+      const sourceLoaded = await loadPluginManifestFromDir(sourceDir, snapshot.pluginId, {
+        gatewayVersion: this.gatewayVersion,
+      });
+      if (!sourceLoaded.ok) {
+        return {
+          item: {
+            pluginId: snapshot.pluginId,
+            status: "skipped",
+            hasUpdate: false,
+            currentVersion: snapshot.currentVersion,
+            checkedAt,
+          },
+        };
+      }
+      const targetDir = path.join(this.pluginsDir, snapshot.pluginId);
+      const [sourceIntegrity, diskIntegrity] = await Promise.all([
+        computeDirectoryIntegritySha256(sourceDir).catch(() => undefined),
+        computeDirectoryIntegritySha256(targetDir).catch(() => undefined),
+      ]);
+      const currentIntegrity = diskIntegrity ?? snapshot.currentIntegritySha256;
+      const versionChanged = sourceLoaded.manifest.version !== snapshot.currentVersion;
+      const integrityChanged = Boolean(sourceIntegrity && currentIntegrity && sourceIntegrity !== currentIntegrity);
+      const hasUpdate = versionChanged || integrityChanged;
+      const updateKind: "version" | "commit" | undefined = hasUpdate
+        ? (versionChanged ? "version" : "commit")
+        : undefined;
+      const item: PluginUpdateCheckItem = {
+        pluginId: snapshot.pluginId,
+        status: hasUpdate ? "update_available" : "up_to_date",
+        hasUpdate,
+        currentVersion: snapshot.currentVersion,
+        latestVersion: sourceLoaded.manifest.version,
+        ...(updateKind ? { updateKind } : {}),
+        checkedAt,
+      };
+      const persisted: PersistedPluginUpdateCheck = {
+        checkedAt,
+        hasUpdate,
+        latestVersion: sourceLoaded.manifest.version,
+        ...(updateKind ? { updateKind } : {}),
+      };
+      return { item, persisted };
+    }
     if (snapshot.source !== "git" || !snapshot.repoUrl) {
       return {
         item: {
@@ -1077,17 +1368,20 @@ export class UserPluginManager {
       return {
         pluginId,
         source: entry.source,
+        trustTier: entry.trustTier,
         repoUrl: entry.repoUrl,
         gitRef: entry.gitRef,
         currentVersion: loaded?.ok ? loaded.manifest.version : "0.0.0",
         currentCommitSha: entry.sourceCommitSha,
+        currentIntegritySha256: entry.integritySha256,
+        isBuiltinBundled: this.isBuiltinBundledEntry(pluginId, entry),
       };
     });
 
     const outcome = await this.probeEntrySnapshot(snapshot);
     return this.withMutationLock(async () => {
       const entry = this.requireEntry(pluginId);
-      if (outcome.persisted && entry.source === "git") {
+      if (outcome.persisted && (entry.source === "git" || this.isBuiltinBundledEntry(pluginId, entry))) {
         entry.updateCheck = outcome.persisted;
         await this.persistRegistry();
       }
@@ -1109,10 +1403,13 @@ export class UserPluginManager {
           return {
             pluginId: id,
             source: entry.source,
+            trustTier: entry.trustTier,
             repoUrl: entry.repoUrl,
             gitRef: entry.gitRef,
             currentVersion: loaded?.ok ? loaded.manifest.version : "0.0.0",
             currentCommitSha: entry.sourceCommitSha,
+            currentIntegritySha256: entry.integritySha256,
+            isBuiltinBundled: this.isBuiltinBundledEntry(id, entry),
           };
         });
     });
@@ -1141,7 +1438,7 @@ export class UserPluginManager {
         const snap = snapshots[i]!;
         const outcome = outcomes[i];
         const entry = this.registry[snap.pluginId];
-        if (entry && entry.source === "git" && outcome?.persisted) {
+        if (entry && (entry.source === "git" || this.isBuiltinBundledEntry(snap.pluginId, entry)) && outcome?.persisted) {
           entry.updateCheck = outcome.persisted;
           mutating = true;
         }
@@ -1557,7 +1854,8 @@ export class UserPluginManager {
       const clearSecrets = Array.isArray(input.clearSecrets)
         ? input.clearSecrets.filter((item): item is string => typeof item === "string")
         : [];
-      const schemaByKey = new Map(loaded.manifest.settingsSchema.map((f) => [f.key, f]));
+      const effectiveSettingsSchema = this.resolveEffectiveSettingsSchema(loaded.manifest);
+      const schemaByKey = new Map(effectiveSettingsSchema.map((f) => [f.key, f]));
 
       const secretPatch: Record<string, string | null | undefined> = {};
       const nextSettings: Record<string, string | boolean> = { ...entry.settings };
@@ -1609,7 +1907,7 @@ export class UserPluginManager {
         }
       }
 
-      const nextPublicSettings = this.effectivePublicSettings(loaded.manifest.settingsSchema, nextSettings);
+      const nextPublicSettings = this.effectivePublicSettings(effectiveSettingsSchema, nextSettings);
       const nextFingerprint = computePermissionFingerprint(loaded.manifest, nextPublicSettings);
       const nextExternalOrigins = extractExternalViewerOrigins(loaded.manifest, nextPublicSettings);
 
@@ -2179,6 +2477,61 @@ export class UserPluginManager {
     await this.initialize();
   }
 
+  private isBuiltinBundledEntry(pluginId: string, entry?: PersistedUserPluginEntry): boolean {
+    if (!this.bundledPluginsDir) return false;
+    if (!entry) return this.knownBundledIds.has(pluginId);
+    if (entry.source !== "local") return false;
+    return entry.trustTier === "builtin" || (!entry.trustTier && this.knownBundledIds.has(pluginId));
+  }
+
+  /**
+   * 同分区暂存 + 原子 rename 覆盖内置插件目录，清理源目录已删除的旧资产文件，失败时自动回滚旧目录。
+   */
+  private async syncBundledPluginDirAtomically(
+    sourceDir: string,
+    targetDir: string,
+    pluginId: string,
+  ): Promise<{ loaded: Extract<ManifestLoadResult, { ok: true }>; integritySha256?: string } | undefined> {
+    const token = randomBytes(6).toString("hex");
+    const stagingDir = path.join(this.pluginsDir, `.tmp-builtin-stage-${pluginId}-${token}`);
+    const backupDir = path.join(this.pluginsDir, `.tmp-builtin-backup-${pluginId}-${token}`);
+    await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
+    await fs.cp(sourceDir, stagingDir, { recursive: true });
+    const stagedLoaded = await loadPluginManifestFromDir(stagingDir, pluginId, {
+      gatewayVersion: this.gatewayVersion,
+    });
+    if (!stagedLoaded.ok) {
+      await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
+      return undefined;
+    }
+    const integritySha256 = await computeDirectoryIntegritySha256(stagingDir).catch(() => undefined);
+    const targetExists = await fs.stat(targetDir).then(() => true).catch(() => false);
+    let movedOldToBackup = false;
+    try {
+      if (targetExists) {
+        await fs.rename(targetDir, backupDir);
+        movedOldToBackup = true;
+      }
+      await fs.rename(stagingDir, targetDir);
+    } catch (error) {
+      if (movedOldToBackup) {
+        await fs.rename(backupDir, targetDir).catch(() => undefined);
+      }
+      await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
+      throw error;
+    }
+    if (movedOldToBackup) {
+      await fs.rm(backupDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+    const finalLoaded = await loadPluginManifestFromDir(targetDir, pluginId, {
+      gatewayVersion: this.gatewayVersion,
+    });
+    if (!finalLoaded.ok) {
+      return undefined;
+    }
+    return { loaded: finalLoaded, integritySha256 };
+  }
+
   private async materializeBundledPluginsUnlocked(): Promise<void> {
     if (!this.bundledPluginsDir) return;
     let entries: Dirent[] = [];
@@ -2213,16 +2566,83 @@ export class UserPluginManager {
       if (this.dismissedBundledIds.has(pluginId)) continue;
       const targetDir = path.join(this.pluginsDir, pluginId);
       const alreadyExists = await fs.stat(targetDir).then(() => true).catch(() => false);
-      if (alreadyExists) continue;
+      if (alreadyExists) {
+        const existingEntry = this.registry[pluginId];
+        // 若用户已替换为非 builtin / git 来源，尊重用户选择不自动覆盖
+        if (existingEntry && !this.isBuiltinBundledEntry(pluginId, existingEntry)) {
+          continue;
+        }
+        const [targetLoaded, sourceIntegrity, targetIntegrity] = await Promise.all([
+          loadPluginManifestFromDir(targetDir, pluginId, { gatewayVersion: this.gatewayVersion }),
+          computeDirectoryIntegritySha256(sourceDir).catch(() => undefined),
+          computeDirectoryIntegritySha256(targetDir).catch(() => undefined),
+        ]);
+        const needsSync =
+          !targetLoaded.ok
+          || targetLoaded.manifest.version !== sourceLoaded.manifest.version
+          || Boolean(sourceIntegrity && targetIntegrity && sourceIntegrity !== targetIntegrity);
+        if (!needsSync) {
+          if (existingEntry) {
+            if (sourceIntegrity && existingEntry.integritySha256 !== sourceIntegrity) {
+              existingEntry.integritySha256 = sourceIntegrity;
+              changed = true;
+            }
+            if (existingEntry.trustTier !== "builtin") {
+              existingEntry.trustTier = "builtin";
+              changed = true;
+            }
+          }
+          continue;
+        }
 
-      await fs.cp(sourceDir, targetDir, { recursive: true });
-      const loaded = await loadPluginManifestFromDir(targetDir, pluginId, {
-        gatewayVersion: this.gatewayVersion,
-      });
-      if (!loaded.ok) {
-        await fs.rm(targetDir, { recursive: true, force: true }).catch(() => undefined);
+        const synced = await this.syncBundledPluginDirAtomically(sourceDir, targetDir, pluginId).catch(() => undefined);
+        if (!synced) continue;
+        const { loaded, integritySha256 } = synced;
+        if (existingEntry) {
+          // 保留用户已有 enabled、settings、uiOverrides、approvedPermissionFingerprint 等状态；
+          // 若新版本权限变宽，scanDiskInternal() 会基于旧 approvedPermissionFingerprint 自动降级停用。
+          existingEntry.schemaVersion = loaded.manifest.schemaVersion;
+          existingEntry.trustTier = "builtin";
+          if (integritySha256) {
+            existingEntry.integritySha256 = integritySha256;
+          }
+          existingEntry.updatedAt = nowIso;
+          existingEntry.updateCheck = {
+            checkedAt: nowIso,
+            hasUpdate: false,
+            latestVersion: loaded.manifest.version,
+          };
+        } else {
+          const publicSettings = this.effectivePublicSettings(loaded.manifest.settingsSchema, {});
+          const externalOrigins = extractExternalViewerOrigins(loaded.manifest, publicSettings);
+          const isPureOfflineBundled =
+            loaded.manifest.hooks.length === 0
+            && Object.keys(loaded.manifest.mcpServers).length === 0
+            && externalOrigins.length === 0;
+          const autoApproveInitial = isPureOfflineBundled && loaded.manifest.defaultEnabled !== false;
+          const fingerprint = computePermissionFingerprint(loaded.manifest, publicSettings);
+          this.registry[pluginId] = {
+            id: pluginId,
+            source: "local",
+            schemaVersion: loaded.manifest.schemaVersion,
+            trustTier: "builtin",
+            ...(integritySha256 ? { integritySha256 } : {}),
+            enabled: autoApproveInitial,
+            settings: {},
+            ...(autoApproveInitial && fingerprint ? { approvedPermissionFingerprint: fingerprint } : {}),
+            consecutiveFailures: 0,
+            circuitOpen: false,
+            installedAt: nowIso,
+            updatedAt: nowIso,
+          };
+        }
+        changed = true;
         continue;
       }
+
+      const synced = await this.syncBundledPluginDirAtomically(sourceDir, targetDir, pluginId).catch(() => undefined);
+      if (!synced) continue;
+      const { loaded, integritySha256 } = synced;
 
       const publicSettings = this.effectivePublicSettings(loaded.manifest.settingsSchema, {});
       const externalOrigins = extractExternalViewerOrigins(loaded.manifest, publicSettings);
@@ -2231,17 +2651,17 @@ export class UserPluginManager {
         && Object.keys(loaded.manifest.mcpServers).length === 0
         && externalOrigins.length === 0;
 
+      const autoApproveInitial = isPureOfflineBundled && loaded.manifest.defaultEnabled !== false;
       const fingerprint = computePermissionFingerprint(loaded.manifest, publicSettings);
-      const integritySha256 = await computeDirectoryIntegritySha256(targetDir).catch(() => undefined);
       this.registry[pluginId] = {
         id: pluginId,
         source: "local",
         schemaVersion: loaded.manifest.schemaVersion,
         trustTier: "builtin",
         ...(integritySha256 ? { integritySha256 } : {}),
-        enabled: isPureOfflineBundled && loaded.manifest.defaultEnabled !== false,
+        enabled: autoApproveInitial,
         settings: {},
-        ...(isPureOfflineBundled && fingerprint ? { approvedPermissionFingerprint: fingerprint } : {}),
+        ...(autoApproveInitial && fingerprint ? { approvedPermissionFingerprint: fingerprint } : {}),
         consecutiveFailures: 0,
         circuitOpen: false,
         installedAt: nowIso,
@@ -2666,9 +3086,10 @@ export class UserPluginManager {
     }
 
     const { manifest, pluginDir } = loaded;
-    const publicSettings = this.effectivePublicSettings(manifest.settingsSchema, entry.settings);
+    const effectiveSettingsSchema = this.resolveEffectiveSettingsSchema(manifest);
+    const publicSettings = this.effectivePublicSettings(effectiveSettingsSchema, entry.settings);
     const missingRequiredSettings = this.computeMissingRequiredSettings(
-      manifest.settingsSchema,
+      effectiveSettingsSchema,
       publicSettings,
       configuredSecrets,
     );
@@ -2681,19 +3102,38 @@ export class UserPluginManager {
       resolveEffectiveFileViewer(viewer, publicSettings),
     );
     const mcpNames = Object.keys(manifest.mcpServers).sort();
-    const widgets: UserPluginWidgetView[] = manifest.widgets.map((widget) => ({
-      ...widget,
-      states: Object.fromEntries(
-        Object.entries(widget.states).map(([stateId, state]) => [
-          stateId,
-          {
-            ...state,
-            ...(state.bubbles ? { bubbles: [...state.bubbles] } : {}),
-            assetUrl: buildPluginWidgetAssetUrl(manifest.id, state.asset),
-          },
-        ]),
-      ),
-    }));
+    const viewStates = (states: Record<string, UserPluginWidgetPetStateDef>) =>
+      Object.fromEntries(Object.entries(states).map(([key, state]) => [key, {
+        ...state,
+        ...(state.bubbles ? { bubbles: [...state.bubbles] } : {}),
+        assetUrl: buildPluginWidgetAssetUrl(manifest.id, state.asset),
+      }]));
+    const customPetCharacters =
+      manifest.id === CUSTOM_PET_PLUGIN_ID && this.customPetStore
+        ? this.customPetStore.toPluginCharacters()
+        : undefined;
+    const hasCustomPetCharacters = Boolean(
+      customPetCharacters && Object.keys(customPetCharacters).length > 0,
+    );
+    const widgets: UserPluginWidgetView[] = manifest.widgets.map(({ states, characters, ...widget }, index) => {
+      const builtCharacters = characters
+        ? Object.fromEntries(
+            Object.entries(characters).map(([key, character]) => [
+              key,
+              { ...character, states: viewStates(character.states) },
+            ]),
+          )
+        : undefined;
+      const mergedCharacters =
+        index === 0 && hasCustomPetCharacters
+          ? { ...(builtCharacters ?? {}), ...customPetCharacters }
+          : builtCharacters;
+      return {
+        ...widget,
+        states: viewStates(states),
+        ...(mergedCharacters ? { characters: mergedCharacters } : {}),
+      };
+    });
     const shadowedBySkillCenter =
       this.shadowedMcpResolver && !entry.migratedCapabilities?.mcpServers && mcpNames.length > 0
         ? this.shadowedMcpResolver(manifest.id, mcpNames)
@@ -2766,7 +3206,7 @@ export class UserPluginManager {
         widgets,
       },
       externalOrigins,
-      settingsSchema: manifest.settingsSchema,
+      settingsSchema: effectiveSettingsSchema,
       settings: publicSettings,
       ...(entry.uiOverrides && Object.keys(entry.uiOverrides).length > 0
         ? { uiOverrides: entry.uiOverrides }

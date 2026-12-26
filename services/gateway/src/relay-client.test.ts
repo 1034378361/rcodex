@@ -4,9 +4,12 @@ import http from "node:http";
 import test from "node:test";
 import type WebSocket from "ws";
 import {
+  AI_DRAFT_LOOPBACK_REQUEST_TIMEOUT_MS,
   defaultReconnectDelay,
   GatewayRelayClient,
   forwardLoopbackHttp,
+  LOOPBACK_REQUEST_TIMEOUT_MS,
+  resolveLoopbackRequestTimeoutMs,
   type GatewayRelayClientConfig,
 } from "./relay-client.js";
 
@@ -708,6 +711,83 @@ test("Gateway Relay 建连开启 TCP_NODELAY 与 KeepAlive，静默心跳超时�
   await waitFor(() => sockets[0]!.terminated && sockets.length >= 2);
   assert.equal(sockets[0]!.terminated, true);
   await client.stop();
+});
+
+test("Relay 明文支持 /computer-use/sessions/:id/vnc 透传 binary 子协议并放宽并发流上限至 16", async () => {
+  const relaySocket = new FakeRelaySocket();
+  const capturedCalls: Array<{ url: string; headers: Record<string, string>; protocols?: string[] }> = [];
+  const client = new GatewayRelayClient(
+    relayTestConfig(),
+    () => relaySocket as unknown as WebSocket,
+    () => 1,
+    (url, headers, protocols) => {
+      capturedCalls.push({ url, headers: { ...headers }, protocols });
+      return new FakeLoopbackSocket() as unknown as WebSocket;
+    },
+  );
+  client.start();
+  relaySocket.emit("open");
+  relaySocket.emit("message", Buffer.from(JSON.stringify({
+    version: 1,
+    type: "gateway-ready",
+    payload: { gatewayId: "gw-1234567890abcdef" },
+  })), false);
+
+  relaySocket.emit("message", Buffer.from(JSON.stringify({
+    version: 1,
+    type: "stream-open",
+    streamId: "vnc-plain-01",
+    payload: {
+      path: "/computer-use/sessions/task-vnc-1/vnc",
+      headers: { "sec-websocket-protocol": "binary" },
+    },
+  })), false);
+  assert.equal(capturedCalls.length, 1);
+  assert.equal(capturedCalls[0]!.url, "ws://127.0.0.1:8787/computer-use/sessions/task-vnc-1/vnc");
+  assert.deepEqual(capturedCalls[0]!.protocols, ["binary"]);
+  assert.equal(capturedCalls[0]!.headers["sec-websocket-protocol"], undefined);
+
+  // 再开 15 条达到 16 条上限均放行，第 17 条返回 1013 relay_gateway_busy
+  for (let i = 2; i <= 16; i += 1) {
+    relaySocket.emit("message", Buffer.from(JSON.stringify({
+      version: 1,
+      type: "stream-open",
+      streamId: `vnc-plain-${String(i).padStart(2, "0")}`,
+      payload: { path: "/ws", headers: {} },
+    })), false);
+  }
+  assert.equal(capturedCalls.length, 16);
+  relaySocket.emit("message", Buffer.from(JSON.stringify({
+    version: 1,
+    type: "stream-open",
+    streamId: "vnc-plain-17",
+    payload: { path: "/ws", headers: {} },
+  })), false);
+  assert.equal(capturedCalls.length, 16);
+  assert.deepEqual(relaySocket.sent.at(-1), {
+    version: 1,
+    type: "stream-close",
+    streamId: "vnc-plain-17",
+    payload: { code: 1013, reason: "relay_gateway_busy" },
+  });
+  await client.stop();
+});
+
+test("Relay 回环超时仅对 AI 草稿白名单路由放宽至 210s，其他路由保持 120s 兜底", () => {
+  assert.equal(LOOPBACK_REQUEST_TIMEOUT_MS, 120_000);
+  assert.equal(AI_DRAFT_LOOPBACK_REQUEST_TIMEOUT_MS, 210_000);
+  assert.equal(resolveLoopbackRequestTimeoutMs("/taskbots/ai-draft"), 210_000);
+  assert.equal(resolveLoopbackRequestTimeoutMs("/botgroups/ai-draft"), 210_000);
+  assert.equal(resolveLoopbackRequestTimeoutMs("/api/botgroups/ai-draft"), 210_000);
+  assert.equal(resolveLoopbackRequestTimeoutMs("/taskbots/ai-draft?source=console"), 210_000);
+  assert.equal(resolveLoopbackRequestTimeoutMs("/api/botgroups/ai-draft?lang=zh"), 210_000);
+
+  assert.equal(resolveLoopbackRequestTimeoutMs("/taskbots"), 120_000);
+  assert.equal(resolveLoopbackRequestTimeoutMs("/botgroups"), 120_000);
+  assert.equal(resolveLoopbackRequestTimeoutMs("/taskbots/ai-draft/extra"), 120_000);
+  assert.equal(resolveLoopbackRequestTimeoutMs("/relay/e2ee/rpc"), 120_000);
+  assert.equal(resolveLoopbackRequestTimeoutMs(""), 120_000);
+  assert.equal(resolveLoopbackRequestTimeoutMs(undefined), 120_000);
 });
 
 async function waitFor(predicate: () => boolean): Promise<void> {

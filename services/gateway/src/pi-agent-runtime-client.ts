@@ -253,7 +253,7 @@ export class PiAgentRuntimeClient {
 
     if (this.branchLocks.has(input.sessionId)) throw new Error('PI 历史正在分支，请稍后继续');
     if (this.activeSessions.has(input.sessionId)) throw new Error("PI Agent 会话已有活动任务");
-    if (this.activeSessions.size >= 16) throw new Error("PI Agent 活动任务已达上限，请稍后重试");
+    if (this.activeSessions.size >= 64) throw new Error("PI Agent 活动任务已达上限，请稍后重试");
     if (input.prompt.length > 1_048_576) throw new Error("PI Agent 输入过长");
     const activeTurnId = randomUUID();
     const providerSessionId = input.providerSessionId || piSessionId(input.sessionId);

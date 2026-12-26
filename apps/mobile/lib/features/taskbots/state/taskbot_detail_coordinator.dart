@@ -189,6 +189,7 @@ class TaskBotDetailCoordinator<T extends TaskBotDetailTarget>
   final MenuController modelMenuController = MenuController();
   int targetEpoch = 0;
   int _chatRequest = 0;
+  String? _forcedResultSyncKey;
 
   bool current(int epoch) => mounted && epoch == targetEpoch;
 
@@ -234,7 +235,9 @@ class TaskBotDetailCoordinator<T extends TaskBotDetailTarget>
       (widget.pins ?? effects.localPins).addListener(_pinChanged);
     }
     final targetChanged =
-        oldWidget.bot.id != widget.bot.id || oldWidget.config != widget.config;
+        oldWidget.bot.id != widget.bot.id ||
+        oldWidget.namespaceId != widget.namespaceId ||
+        oldWidget.config != widget.config;
     if (!targetChanged) {
       if (oldWidget.bot != widget.bot && !detailModels.savingModel) {
         // 父页随消息刷新统计时可能仍携带保存前的配置。

@@ -5,6 +5,13 @@ extension SessionsNavigationActions on SessionsShellController {
     TaskBotModel bot, {
     bool refreshCatalog = true,
   }) async {
+    unawaited(
+      _dependencies.sessionOverlay.markTargetSeen(
+        namespaceId: input.namespaceId,
+        targetKind: 'taskbot',
+        targetId: bot.id,
+      ),
+    );
     final alreadyActive =
         home.selectedTaskBot?.id == bot.id &&
         home.selectedBotGroup == null &&
@@ -52,6 +59,13 @@ extension SessionsNavigationActions on SessionsShellController {
     BotGroupModel group, {
     bool refreshCatalog = true,
   }) async {
+    unawaited(
+      _dependencies.sessionOverlay.markTargetSeen(
+        namespaceId: input.namespaceId,
+        targetKind: 'botgroup',
+        targetId: group.id,
+      ),
+    );
     final alreadyActive =
         home.selectedBotGroup?.id == group.id &&
         home.selectedTaskBot == null &&
@@ -83,6 +97,13 @@ extension SessionsNavigationActions on SessionsShellController {
   }
 
   Future<void> openSession(RemoteSessionModel session) async {
+    unawaited(
+      _dependencies.sessionOverlay.markTargetSeen(
+        namespaceId: input.namespaceId,
+        targetKind: 'session',
+        targetId: session.id,
+      ),
+    );
     _change(() {
       home.restoringMainTarget = null;
       creation.abandonAttachments();
@@ -324,7 +345,9 @@ extension SessionsNavigationActions on SessionsShellController {
       selectedBotGroup: home.selectedBotGroup,
     );
     if (activeDrawerTab != tab) _change(() => activeDrawerTab = tab);
+    catalog.syncLeaderboardVisibilityOnOpen();
     unawaited(catalog.loadUsage(forceRefresh: true));
+    unawaited(catalog.loadLeaderboardToday(forceRefresh: false));
     unawaited(catalog.loadBots());
     unawaited(catalog.loadGroups());
   }
@@ -354,6 +377,7 @@ extension SessionsNavigationActions on SessionsShellController {
       }
     }
     if (isOpened) {
+      catalog.syncLeaderboardVisibilityOnOpen();
       final now = DateTime.now();
       if (!shouldRefreshSessionDrawer(
         lastRefreshAt: _lastDrawerRefreshAt,
@@ -367,6 +391,7 @@ extension SessionsNavigationActions on SessionsShellController {
       unawaited(creation.ensureCreationMetadataLoaded());
       unawaited(home.loadSessions());
       unawaited(catalog.loadUsage(forceRefresh: true));
+      unawaited(catalog.loadLeaderboardToday(forceRefresh: false));
       unawaited(catalog.loadBots());
       unawaited(catalog.loadGroups());
       return;

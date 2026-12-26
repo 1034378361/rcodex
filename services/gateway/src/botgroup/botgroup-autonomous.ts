@@ -164,31 +164,7 @@ function normalizeKey(value: string): string {
   return value.trim().replace(/^@+/, "").toLowerCase();
 }
 
-const ROLE_ALIAS_TO_GROUP_ROLE: Readonly<Record<string, BotGroupMemberBinding["role"]>> = {
-  ops: "ops",
-  devops: "ops",
-  sre: "ops",
-  "运维": "ops",
-  "发布": "ops",
-  "运维发布": "ops",
-  lead: "lead",
-  pm: "lead",
-  product: "lead",
-  "产品": "lead",
-  "产品经理": "lead",
-  "负责人": "lead",
-  qa: "reviewer",
-  test: "reviewer",
-  reviewer: "reviewer",
-  "测试": "reviewer",
-  "评审": "reviewer",
-  "质检": "reviewer",
-  dev: "dev",
-  developer: "dev",
-  engineer: "dev",
-  "研发": "dev",
-  "开发": "dev",
-};
+const LEAD_TARGET_ALIASES = new Set(["lead", "负责人", "群负责人"]);
 
 function buildMemberLookup(
   members: BotGroupMemberBinding[],
@@ -210,7 +186,8 @@ function buildMemberLookup(
  * 智能解析委派目标成员（去脆弱化，不再强依赖精确 handle 如 @rd-ops）：
  * 1. 精确匹配 botId / handle / 昵称；
  * 2. 短词段唯一匹配（如 `ops` 匹配 `rd-ops`、`ux` 匹配 `ux-architect`）；
- * 3. 角色语义唯一回退（如 `@ops`/`@运维` 命中群内唯一 ops 角色，`@qa`/`@测试` 命中唯一测试/评审角色）。
+ * 3. `@lead`/`@负责人`/`@群负责人` 直接命中群负责人 `isLead`；
+ * 4. 昵称或专长关键词唯一回退匹配。
  */
 export function resolveAutonomousTargetMember(
   rawTarget: string,
@@ -242,12 +219,11 @@ export function resolveAutonomousTargetMember(
     return tokenHits[0];
   }
 
-  // 角色语义唯一回退：例如 "@ops" / "@运维" 自动命中群内唯一 role="ops" 成员。
-  const mappedRole = ROLE_ALIAS_TO_GROUP_ROLE[targetKey];
-  if (mappedRole) {
-    const roleHits = candidates.filter((m) => m.role === mappedRole);
-    if (roleHits.length === 1) {
-      return roleHits[0];
+  // @lead / @负责人 / @群负责人 直接命中唯一群负责人。
+  if (LEAD_TARGET_ALIASES.has(targetKey)) {
+    const leadHits = candidates.filter((m) => m.isLead);
+    if (leadHits.length === 1) {
+      return leadHits[0];
     }
   }
 
@@ -259,6 +235,17 @@ export function resolveAutonomousTargetMember(
     });
     if (nameHits.length === 1) {
       return nameHits[0];
+    }
+
+    // 专长标签 / focus 唯一命中（如 "@测试" 命中专长含“测试”的唯一成员）。
+    const focusHits = candidates.filter((m) => {
+      const specialties = (m.specialties ?? []).map((s) => normalizeKey(s));
+      if (specialties.some((s) => s === targetKey || s.includes(targetKey))) return true;
+      const focus = normalizeKey(m.focus);
+      return Boolean(focus && focus.includes(targetKey));
+    });
+    if (focusHits.length === 1) {
+      return focusHits[0];
     }
   }
 

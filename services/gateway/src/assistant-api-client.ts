@@ -1,5 +1,6 @@
 import { startCall, type CallMeta } from "./llm-call-observer.js";
 import { AssistantResponseAccumulator, assistantResponseUsage } from "./assistant-api-response.js";
+import { createProxyFetch } from "./network-proxy-dispatcher.js";
 
 export interface AssistantApiTool {
   name: string;
@@ -52,7 +53,7 @@ export async function streamAssistantResponse(input: {
   touch();
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
-    const response = await (input.fetch ?? fetch)(`${input.baseUrl.replace(/\/$/, "")}/responses`, {
+    const response = await (input.fetch ?? createProxyFetch())(`${input.baseUrl.replace(/\/$/, "")}/responses`, {
       method: "POST",
       headers: {
         authorization: `Bearer ${input.apiKey}`,

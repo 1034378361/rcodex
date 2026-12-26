@@ -14,6 +14,10 @@ export class WorkspaceGitBrowserService {
     this.allowedRoots = normalizeAllowedFilesystemRoots(allowedRoots);
   }
   addAllowedFilesystemRoot(root: string): void { if (!this.allowedRoots.includes(root)) this.allowedRoots.push(root); }
+  removeAllowedFilesystemRoot(root: string): void {
+    const index = this.allowedRoots.indexOf(root);
+    if (index !== -1) this.allowedRoots.splice(index, 1);
+  }
   private async read<T>(workspace: string, action: (context: GitBrowserContext) => Promise<T>): Promise<T> {
     if (this.active >= 2) throw new WorkspaceGitError("workspace_git_busy");
     this.active++;

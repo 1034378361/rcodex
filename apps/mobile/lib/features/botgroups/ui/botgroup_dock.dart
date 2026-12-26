@@ -160,6 +160,8 @@ Widget buildBotGroupDock(
     onTogglePreferQueue: () => outbound.setPreferQueue(!outbound.preferQueue),
     pendingAskReply: outbound.pendingAskReply,
     onClearPendingAskReply: outbound.clearPendingAskReply,
+    activeQuote: outbound.activeQuote,
+    onClearActiveQuote: outbound.clearActiveQuote,
     onUnavailableMentionTap: (member) {
       final reason = member.unavailableReason?.trim();
       AppToast.show(
@@ -176,7 +178,7 @@ Widget buildBotGroupDock(
     onPickAttachmentsWithContext: (anchor) async {
       final action = await showAttachmentMenu(
         anchor,
-        remaining: 5 - outbound.pendingAttachments.length,
+        remaining: kMaxSessionAttachments - outbound.pendingAttachments.length,
       );
       if (anchor.mounted && action != null) {
         await outbound.pickAttachments(action);

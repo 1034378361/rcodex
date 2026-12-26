@@ -3,7 +3,11 @@
   "name": "全栈研发协作组",
   "description": "开箱即用的标准软件研发团队：系统架构统筹拆单、前后端并行交付、QA 独立验收与运维发布核对。",
   "category": "engineering",
-  "tags": ["全栈研发", "契约并行", "质量闭环"],
+  "tags": [
+    "全栈研发",
+    "契约并行",
+    "质量闭环"
+  ],
   "requiresWorkspace": true,
   "defaultWorktreeMode": "isolated",
   "orchestration": {
@@ -15,32 +19,37 @@
     {
       "memberKey": "architect",
       "roleTemplateId": "builtin-role-architect",
-      "role": "lead",
+      "isLead": true,
+      "canWriteFiles": false,
       "handle": "architect",
       "focus": "统筹研发节奏、模块边界设计、REST/WebSocket 接口契约定稿与跨端拆单把关"
     },
     {
       "memberKey": "frontend",
       "roleTemplateId": "builtin-role-frontend",
-      "role": "dev",
+      "isLead": false,
+      "canWriteFiles": true,
       "handle": "frontend"
     },
     {
       "memberKey": "backend",
       "roleTemplateId": "builtin-role-backend",
-      "role": "dev",
+      "isLead": false,
+      "canWriteFiles": true,
       "handle": "backend"
     },
     {
       "memberKey": "qa",
       "roleTemplateId": "builtin-role-qa",
-      "role": "reviewer",
+      "isLead": false,
+      "canWriteFiles": false,
       "handle": "qa"
     },
     {
       "memberKey": "ops",
       "roleTemplateId": "builtin-role-ops",
-      "role": "ops",
+      "isLead": false,
+      "canWriteFiles": true,
       "handle": "ops"
     }
   ]

@@ -144,11 +144,13 @@ export function WorkspaceFilesSheet({
   onOpenChange,
   workspacePath,
   initialFilePath,
+  initialDirPath,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   workspacePath: string
   initialFilePath?: string
+  initialDirPath?: string
 }) {
   const { plugins, refresh: refreshPlugins } = usePluginFileViewers()
   const viewerSurfaceRef = React.useRef<PluginFileViewerSurfaceHandle | null>(null)
@@ -166,6 +168,28 @@ export function WorkspaceFilesSheet({
   const [fileError, setFileError] = React.useState("")
 
   const [treeCollapsed, setTreeCollapsed] = React.useState(false)
+  const [dirHighlight, setDirHighlight] = React.useState("")
+  const dirHighlightTimerRef = React.useRef<number | null>(null)
+  const triggerDirHighlight = React.useCallback((dirPath: string) => {
+    if (dirHighlightTimerRef.current !== null) {
+      window.clearTimeout(dirHighlightTimerRef.current)
+      dirHighlightTimerRef.current = null
+    }
+    if (!dirPath) {
+      setDirHighlight("")
+      return
+    }
+    setDirHighlight(dirPath)
+    dirHighlightTimerRef.current = window.setTimeout(() => {
+      setDirHighlight("")
+      dirHighlightTimerRef.current = null
+    }, 1500)
+  }, [])
+  React.useEffect(() => () => {
+    if (dirHighlightTimerRef.current !== null) {
+      window.clearTimeout(dirHighlightTimerRef.current)
+    }
+  }, [])
   const [wrapLines, setWrapLines] = React.useState(false)
   const [copied, setCopied] = React.useState(false)
 
@@ -266,11 +290,27 @@ export function WorkspaceFilesSheet({
     setFileError("")
   }, [workspacePath, fileEpoch])
 
-  // 打开抽屉时加载根目录（支持 initialFilePath 精确定位）
+  // 打开抽屉时加载根目录（支持 initialFilePath / initialDirPath 精确定位）
   React.useEffect(() => {
     if (!open || !workspacePath) {
       tree.cancelAll()
       fileEpoch.cancel()
+      return
+    }
+    if (initialDirPath !== undefined) {
+      setSelectedFilePath("")
+      setFilePreview(null)
+      setFileError("")
+      void tree.openDirectoryPath(initialDirPath).then((res) => {
+        const target = res.reached ? initialDirPath : res.fallbackParent
+        if (target) triggerDirHighlight(target)
+        if (!res.reached && initialDirPath) {
+          toast.add({
+            title: "找不到目标文件夹，已定位至上级目录",
+            type: "info",
+          })
+        }
+      })
       return
     }
     const target = initialFilePath || selectedFilePath || undefined
@@ -278,9 +318,9 @@ export function WorkspaceFilesSheet({
     if (initialFilePath) {
       void openFile(initialFilePath)
     }
-    // 仅在抽屉打开或初始文件/工作区切换时触发
+    // 仅在抽屉打开或初始文件/目录/工作区切换时触发
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, workspacePath, initialFilePath])
+  }, [open, workspacePath, initialFilePath, initialDirPath])
 
   const selectedViewerSource = React.useMemo(
     () =>
@@ -486,6 +526,7 @@ export function WorkspaceFilesSheet({
                 </Empty>
               ) : (
                 <LazyFileTree {...upload.treeProps}
+                  highlight={dirHighlight || upload.treeProps.highlight}
                   rows={tree.rows}
                   selectedPath={selectedFilePath}
                   onToggleDir={tree.toggleDir}

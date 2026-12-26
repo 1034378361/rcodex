@@ -102,6 +102,8 @@ extension BotGroupDetailControllers<T extends BotGroupDetailTarget>
               replyToAskId: (replyId != null && replyId.trim().isNotEmpty)
                   ? replyId.trim()
                   : null,
+              replyToSeq: item.quote?.seq,
+              quote: item.quote,
             );
       },
     );

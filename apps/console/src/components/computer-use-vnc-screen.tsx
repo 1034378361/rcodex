@@ -19,7 +19,7 @@ function nextVncConnectionId(): string {
 }
 
 function createRelayVncChannel(socket: RelayE2eeWebSocketLike): RfbChannel {
-  let binaryType: BinaryType = "arraybuffer"
+  let binaryType: BinaryType = socket.binaryType ?? "arraybuffer"
   return {
     get readyState() {
       return socket.readyState
@@ -29,9 +29,10 @@ function createRelayVncChannel(socket: RelayE2eeWebSocketLike): RfbChannel {
     },
     set binaryType(value: BinaryType) {
       binaryType = value
+      socket.binaryType = value
     },
     get protocol() {
-      return "binary"
+      return socket.protocol || "binary"
     },
     get onopen() {
       return socket.onopen
@@ -173,7 +174,9 @@ export function ComputerUseVncScreen({
         if (cancelled || !hostRef.current) return
         const RfbCtor = mod.default
         const channelOrUrl = isRelayE2eeActiveForCurrentLocation()
-          ? createRelayVncChannel(createRelayAwareWebSocket(wsUrlString))
+          ? createRelayVncChannel(
+              createRelayAwareWebSocket(wsUrlString, ["binary"])
+            )
           : wsUrlString
         rfb = new RfbCtor(hostRef.current, channelOrUrl, {
           shared: true,

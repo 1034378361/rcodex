@@ -20,6 +20,9 @@ export function publicNotificationChannel(
     ...(channel.type === "feishu" && channel.feishu
       ? { feishu: publicFeishuChannelConfig(channel.feishu) }
       : {}),
+    ...(channel.type === "wecom_webhook" && channel.wecom
+      ? { wecom: { keyMasked: channel.wecom.keyMasked } }
+      : {}),
     lastConnectedAt: channel.lastConnectedAt,
     lastErrorCode: channel.lastErrorCode,
     lastDeliveryAt: channel.lastDeliveryAt,

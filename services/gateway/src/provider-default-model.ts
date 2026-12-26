@@ -3,7 +3,11 @@ import type { ProviderConfigInput, StoredProviderConfig } from "./provider-confi
 export function allowsEmptyDefaultModel(
   provider: Pick<StoredProviderConfig, "type">,
 ): boolean {
-  return provider.type === "antigravity" || provider.type === "deveco-code";
+  return (
+    provider.type === "antigravity"
+    || provider.type === "deveco-code"
+    || provider.type === "voice-service"
+  );
 }
 
 /** 默认值只在配置初始化/编辑时确定；会话启动不能再次按名单顺序猜测。 */

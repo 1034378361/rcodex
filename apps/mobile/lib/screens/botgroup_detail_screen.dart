@@ -220,8 +220,8 @@ class _BotGroupDetailPresentation
   void limit(int slots) => AppToast.show(
     context,
     slots == 0
-        ? context.tr('单条消息最多附带 5 个附件')
-        : context.tr('最多附带 5 个附件，已保留前 N 个').replaceFirst('N', '$slots'),
+        ? context.tr('单条消息最多附带 20 个附件')
+        : context.tr('最多附带 20 个附件，已保留前 N 个').replaceFirst('N', '$slots'),
   );
   @override
   void onScroll() => _handleTimelineScroll();

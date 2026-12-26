@@ -395,6 +395,8 @@ export function ComputerUseSidePanel({
                   persistentProfileSupported={
                     capabilities.persistentProfile !== false
                   }
+                  sharedLeaseBusy={launch.sharedLeaseBusy}
+                  onDismissSharedLeaseBusy={launch.clearSharedLeaseBusy}
                   onSubmit={(input) => void launch.launch(input)}
                   onClearBrowserState={clearBrowserState}
                 />

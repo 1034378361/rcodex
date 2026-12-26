@@ -5,7 +5,10 @@ import '../../../models/workspace_file_reference.dart';
 enum ReferenceResult { added, duplicate, full }
 
 class SessionComposerAttachmentController extends ChangeNotifier {
-  static const limit = 5;
+  static const maxAttachments = kMaxSessionAttachments;
+  static const maxWorkspaceRefs = kMaxWorkspaceFileRefs;
+  static const maxSingleFileBytes = kMaxSingleAttachmentBytes;
+  static const maxTotalBytes = kMaxTotalTurnAttachmentBytes;
   bool _disposed = false;
   bool _picking = false;
   bool get picking => _picking;
@@ -19,14 +22,18 @@ class SessionComposerAttachmentController extends ChangeNotifier {
   List<WorkspaceFileReferenceModel> _refs = const [];
   List<PendingSessionAttachmentModel> get pendingAttachments => _files;
   List<WorkspaceFileReferenceModel> get pendingWorkspaceFileRefs => _refs;
-  int get remaining => limit - _files.length;
+  int get remaining => maxAttachments - _files.length;
+  int get totalAttachmentBytes =>
+      _files.fold<int>(0, (sum, item) => sum + item.size);
+  int get remainingBytes =>
+      (maxTotalBytes - totalAttachmentBytes).clamp(0, maxTotalBytes);
   ReferenceResult acceptWorkspaceFileReference(
     WorkspaceFileReferenceModel item,
   ) {
     if (_disposed || _refs.any((r) => r.path == item.path)) {
       return ReferenceResult.duplicate;
     }
-    if (_refs.length >= limit) return ReferenceResult.full;
+    if (_refs.length >= maxWorkspaceRefs) return ReferenceResult.full;
     replaceReferences([..._refs, item]);
     return ReferenceResult.added;
   }
@@ -34,13 +41,24 @@ class SessionComposerAttachmentController extends ChangeNotifier {
   void replaceReferences(List<WorkspaceFileReferenceModel> items) {
     if (_disposed) return;
     final seen = <String>{};
-    _refs = List.unmodifiable(items.where((r) => seen.add(r.path)).take(limit));
+    _refs = List.unmodifiable(
+      items.where((r) => seen.add(r.path)).take(maxWorkspaceRefs),
+    );
     notifyListeners();
   }
 
   void addAttachments(Iterable<PendingSessionAttachmentModel> items) {
     if (_disposed) return;
-    _files = List.unmodifiable([..._files, ...items.take(remaining)]);
+    final next = [..._files];
+    var totalBytes = totalAttachmentBytes;
+    for (final item in items) {
+      if (next.length >= maxAttachments) break;
+      if (item.size > maxSingleFileBytes) continue;
+      if (totalBytes + item.size > maxTotalBytes) continue;
+      next.add(item);
+      totalBytes += item.size;
+    }
+    _files = List.unmodifiable(next);
     notifyListeners();
   }
 

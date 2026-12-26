@@ -80,7 +80,7 @@ test("rcodex_schedule 暴露十个有界结构化操作", () => {
     maximum?: number;
   }>;
   assert.equal(createProperties.maxHeartbeatWaitSeconds?.minimum, 30);
-  assert.equal(createProperties.maxHeartbeatWaitSeconds?.maximum, 3_600);
+  assert.equal(createProperties.maxHeartbeatWaitSeconds?.maximum, 28_800);
   assert.equal(createProperties.maxConsecutiveFailures?.minimum, 1);
   assert.equal(createProperties.maxConsecutiveFailures?.maximum, 10);
   assert.deepEqual(

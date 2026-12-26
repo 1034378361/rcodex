@@ -8,6 +8,7 @@ import { handleBotGroupRoute } from "./botgroup/botgroup-route.js";
 import {
   computeCacheHitRate,
   extractTurnCacheTrend,
+  mergeTurnMetrics,
   redactAndBoundAuditEvent,
   sanitizeProgressText,
   summarizeSessionEventsAudit,
@@ -392,6 +393,147 @@ test("群会话集合与事件审计接口：防越权 404、审计摘要统计�
     assert.equal(await service.deleteGroup(groupA.id), true);
     const remaining = JSON.parse(await fs.readFile(path.join(dataDir,"sessions.json"),"utf8")) as RemoteSession[];
     assert.deepEqual(remaining.map(row=>row.id).sort(), ["ordinary","sess-b-other"]);
+  } finally {
+    service.dispose();
+    await fs.rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("mergeTurnMetrics 按首请求输入量加权累计并透出至会话列表与详情审计，且首轮冷启动不被后续工具步缓存掩盖", async () => {
+  // 1. 纯函数边界校验
+  assert.deepEqual(mergeTurnMetrics(undefined, undefined), {});
+  assert.deepEqual(mergeTurnMetrics({ firstRequestInputTokens: 1000 }), {});
+  assert.deepEqual(
+    mergeTurnMetrics(
+      { firstRequestInputTokens: 1000, firstRequestCachedTokens: 0 },
+      { firstRequestInputTokens: 3000, firstRequestCachedTokens: 2700 },
+    ),
+    {
+      firstRequestInputTokens: 4000,
+      firstRequestCachedTokens: 2700,
+      firstRequestCacheHitRate: 67.5,
+    },
+  );
+  // cached > input 时钳制
+  assert.deepEqual(
+    mergeTurnMetrics({ firstRequestInputTokens: 500, firstRequestCachedTokens: 900 }),
+    {
+      firstRequestInputTokens: 500,
+      firstRequestCachedTokens: 500,
+      firstRequestCacheHitRate: 100,
+    },
+  );
+
+  // 2. 存储与接口透出校验
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-bg-first-req-"));
+  const taskBotStore = new TaskBotStore(dataDir);
+  await taskBotStore.ensureRoot();
+  await taskBotStore.createBot({ id: "codex-1", name: "后端", provider: "codex", model: "gpt-5.4" });
+  const store = new BotGroupStore(dataDir);
+  await store.ensureRoot();
+  const group = await store.createGroup({
+    name: "首请求缓存测试群",
+    members: [{ botId: "codex-1", role: "lead", handle: "backend" }],
+  });
+
+  const makeUsageEvent = (seq: number, turnId: string, totalIn: number, totalCached: number): SessionTimelineEntry => ({
+    message: {
+      type: "session-output",
+      sessionId: "sess-cold-turn",
+      timestamp: `2026-12-24T12:00:0${seq}.000Z`,
+      payload: {
+        sessionId: "sess-cold-turn",
+        stream: "event",
+        chunk: "",
+        eventType: "thread/tokenUsage/updated",
+        jsonPayload: {
+          turnId,
+          tokenUsage: {
+            total: { inputTokens: totalIn, cachedInputTokens: totalCached, outputTokens: 100, totalTokens: totalIn + 100 },
+            last: { inputTokens: totalIn, cachedInputTokens: totalCached, outputTokens: 100, totalTokens: totalIn + 100 },
+          },
+        },
+      },
+    } as unknown as ServerMessage,
+  });
+
+  const events: SessionTimelineEntry[] = [
+    makeUsageEvent(1, "t-1", 10000, 0),
+    makeUsageEvent(2, "t-1", 30000, 18000),
+    {
+      message: {
+        type: "session-output",
+        sessionId: "sess-cold-turn",
+        timestamp: "2026-12-24T12:00:03.000Z",
+        payload: {
+          sessionId: "sess-cold-turn",
+          stream: "event",
+          chunk: "",
+          eventType: "item/completed",
+          jsonPayload: {
+            item: { type: "agentMessage", phase: "final_answer", text: "冷启动首轮完成" },
+          },
+        },
+      } as unknown as ServerMessage,
+    },
+  ];
+
+  const service = new BotGroupService({
+    store,
+    taskBotStore,
+    sessions: {
+      startSession: async () => ({
+        id: "sess-cold-turn",
+        sessionType: "development",
+        title: "cold",
+        provider: "codex",
+        workspacePath: dataDir,
+        status: "running",
+        createdAt: "2026-12-24T12:00:00.000Z",
+        updatedAt: "2026-12-24T12:00:00.000Z",
+        events: [],
+        approvals: [],
+      }),
+      waitForSessionTerminal: async () => ({
+        id: "sess-cold-turn",
+        sessionType: "development",
+        title: "cold",
+        provider: "codex",
+        workspacePath: dataDir,
+        status: "completed",
+        createdAt: "2026-12-24T12:00:00.000Z",
+        updatedAt: "2026-12-24T12:00:03.000Z",
+        events: [],
+        approvals: [],
+      }),
+      interruptSession: async () => undefined,
+      onSessionEvent: () => () => {},
+      getSessionById: () => undefined,
+      listRecentSessionEvents: () => events,
+    } as unknown as TaskBotSessionManager,
+  });
+
+  try {
+    const sent = await service.sendGroupMessage(group.id, { content: "@backend 执行冷启动首轮" });
+    await service.waitForIdle();
+    const msgs = (await store.queryMessages(group.id, { limit: 10 })).messages;
+    const botMsg = msgs.find((m) => m.senderType === "bot" && m.seq > sent.userMessage.seq);
+    assert.ok(botMsg, "应产出机器人回复");
+    assert.equal(botMsg.meta?.firstRequestInputTokens, 10000);
+    assert.equal(botMsg.meta?.firstRequestCachedTokens, 0);
+    assert.equal(botMsg.meta?.firstRequestCacheHitRate, 0);
+
+    const listed = await service.listGroupSessions(group.id);
+    const cold = listed.sessions.find((s) => s.sessionId === "sess-cold-turn");
+    assert.equal(cold?.cacheHitRate, 60);
+    assert.equal(cold?.firstRequestInputTokens, 10000);
+    assert.equal(cold?.firstRequestCachedTokens, 0);
+    assert.equal(cold?.firstRequestCacheHitRate, 0);
+
+    const detail = await service.getGroupSessionEvents(group.id, "sess-cold-turn");
+    assert.equal(detail.auditSummary.firstRequestInputTokens, 10000);
+    assert.equal(detail.auditSummary.firstRequestCachedTokens, 0);
+    assert.equal(detail.auditSummary.firstRequestCacheHitRate, 0);
   } finally {
     service.dispose();
     await fs.rm(dataDir, { recursive: true, force: true });

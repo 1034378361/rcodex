@@ -169,9 +169,7 @@ class _MemberDetailState extends State<_MemberDetail> {
                                     key: ValueKey(
                                       'botgroup-member-write-switch-${m.bot.id}',
                                     ),
-                                    value:
-                                        !m.isLead &&
-                                        isWritableMemberRole(m.role),
+                                    value: !m.isLead && m.canWriteFiles,
                                     onChanged: m.isLead
                                         ? null
                                         : (v) {

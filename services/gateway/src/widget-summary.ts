@@ -44,6 +44,8 @@ export interface WidgetOverlaySessionSummary {
   status: SessionStatus;
   lastActivityAt: string;
   resultMarker?: string;
+  runningWorkerCount?: number;
+  queuedWorkerCount?: number;
   kind?: WidgetFocusKind;
   summary?: string;
 }
@@ -114,6 +116,10 @@ export interface WidgetGroupSnapshot {
   name: string;
   enabled: boolean;
   activeWorkerCount: number;
+  runningWorkerCount?: number;
+  queuedWorkerCount?: number;
+  resultAt?: string;
+  taskStatus?: "running" | "waiting" | "completed" | "failed" | "idle";
   activeWorkerSummary?: string;
   waitingApprovalCount: number;
   waitingApprovalSummary?: string;
@@ -365,7 +371,9 @@ function buildOverlaySessions(input: {
     if (!group.enabled) continue;
     const activityAtMs = parseTimestampMs(group.lastActivityAt);
     const isUrgent = group.waitingApprovalCount > 0 || group.pendingAsk;
-    const isRunning = !isUrgent && group.activeWorkerCount > 0;
+    const isRunning = !isUrgent && (group.taskStatus === "running" || group.activeWorkerCount > 0 || (group.queuedWorkerCount ?? 0) > 0);
+    // 群配置更新时间不代表新的工作结果。
+    const resultAt = group.resultAt ?? group.lastActivityAt;
     const isRecent =
       !isUrgent
       && !isRunning
@@ -377,7 +385,7 @@ function buildOverlaySessions(input: {
       ? "waiting-approval"
       : isRunning
         ? "running"
-        : "completed";
+        : group.taskStatus === "failed" ? "failed" : "completed";
     const lastAt = group.lastActivityAt || nowIso;
     const summary = truncate(formatGroupBriefSummary(group, OVERLAY_SUMMARY_MAX_CHARS), OVERLAY_SUMMARY_MAX_CHARS);
     candidates.push({
@@ -388,7 +396,11 @@ function buildOverlaySessions(input: {
         title: truncate(group.name, 18),
         status,
         lastActivityAt: lastAt,
-        ...(!isUrgent && !isRunning ? { resultMarker: `botgroup:${lastAt}` } : {}),
+        ...(isRunning ? {
+          runningWorkerCount: group.runningWorkerCount || (group.queuedWorkerCount ? 0 : Math.max(1, group.activeWorkerCount)),
+          queuedWorkerCount: group.queuedWorkerCount ?? 0,
+        } : {}),
+        ...(!isUrgent && !isRunning && resultAt ? { resultMarker: `botgroup:${resultAt}` } : {}),
         kind: "botgroup",
         ...(summary ? { summary } : {}),
       },

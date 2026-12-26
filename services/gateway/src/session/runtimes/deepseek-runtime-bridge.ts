@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
+import { sanitizeSessionError } from "../../session-store.js";
+import {
+  applyOfficePlanModePrompt,
+  beginOfficePlanTurn,
+  endOfficePlanTurn,
+  isOfficePlanTurnActive,
+  OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+} from "../../office/office-plan-mode.js";
 import { evaluateDelegatedApproval } from "../../approval-delegation-policy.js";
 import { appendAttachmentPrompt } from "../../attachment.js";
+import { prependQuoteContextToPrompt } from "../../message-quote.js";
 import { buildDeepSeekHarnessPromptContent } from "../../deepseek-harness-prompt.js";
 import type { DeepSeekHarnessRuntimeEvent } from "../../deepseek-harness-runtime-client.js";
 import {
@@ -103,7 +112,14 @@ export class DeepSeekRuntimeBridge {
 
     this.ctx.sessionStore.saveSession(session);
     this.ctx.events.emitSessionStarted(session);
-    this.ctx.events.emitSessionUserInput(sessionId, input.prompt, input.attachments, input.workspaceFileRefs);
+    this.ctx.events.emitSessionUserInput(
+      sessionId,
+      input.prompt,
+      input.attachments,
+      input.workspaceFileRefs,
+      undefined,
+      input.officePlanMode === true,
+    );
 
     const memoryContext = memoryTurnContext(session, input.prompt, "deepseek-harness");
     memoryContext.learningDisabled ||= Boolean(input.forkedFromSessionId);
@@ -111,8 +127,14 @@ export class DeepSeekRuntimeBridge {
     const hiddenPrefix = input.hiddenInstructions?.trim();
     const baseDeepSeekPrompt = appendGatewayMemory(await appendWorkspaceFileReferencePrompt(
       appendAttachmentPrompt(input.prompt, input.attachments ?? []), executionWorkspace, input.workspaceFileRefs ?? []), preparedMemory);
-    const providerPrompt = hiddenPrefix ? `${hiddenPrefix}\n\n${baseDeepSeekPrompt}` : baseDeepSeekPrompt;
+    const providerPrompt = applyOfficePlanModePrompt(
+      hiddenPrefix ? `${hiddenPrefix}\n\n${baseDeepSeekPrompt}` : baseDeepSeekPrompt,
+      input.officePlanMode,
+    );
     const content = await buildDeepSeekHarnessPromptContent(providerPrompt, input.attachments ?? []);
+    if (input.officePlanMode === true) {
+      beginOfficePlanTurn(sessionId);
+    }
     const turn = await this.ctx.deepseekHarnessClient
       .startTurn({
         sessionId,
@@ -121,7 +143,7 @@ export class DeepSeekRuntimeBridge {
         model: runtimeConfig.model,
         reasoningEffort: runtimeConfig.reasoningEffort,
         agentPreset: input.agentPreset,
-        permissionMode,
+        permissionMode: input.officePlanMode === true ? "ask" : permissionMode,
         skillName: input.skillName,
         content,
         providerConfig:
@@ -130,11 +152,13 @@ export class DeepSeekRuntimeBridge {
             : undefined,
       })
       .catch((error: unknown) => {
+        endOfficePlanTurn(sessionId);
         const failedSession = this.ctx.sessionStore.updateSession(
           sessionId,
           (s) => ({
             ...s,
             status: "failed" as const,
+            ...sanitizeSessionError(error, "deepseek_start_failed"),
             finishedAt: nowIso(),
             lastUpdatedAt: nowIso(),
           }),
@@ -194,7 +218,10 @@ export class DeepSeekRuntimeBridge {
     );
     const attachments = input.attachments ?? [];
     const workspaceFileRefs = input.workspaceFileRefs ?? [];
-    let providerPrompt = appendAttachmentPrompt(input.prompt, attachments);
+    let providerPrompt = appendAttachmentPrompt(
+      prependQuoteContextToPrompt(input.prompt, input.quote),
+      attachments,
+    );
     const executionWorkspace = sessionTypeOf(session) === "assistant"
       ? await this.ctx.assistantSessionRuntime.ensureWorkspace(
           session.id,
@@ -216,7 +243,11 @@ export class DeepSeekRuntimeBridge {
       input.clientUserMessageId,
     );
     const preparedMemory = await prepareGatewayMemory(this.ctx.gatewayMemory, memoryContext);
-    providerPrompt = appendGatewayMemory(providerPrompt, preparedMemory);
+    const isPlanMode = input.officePlanMode === true || isOfficePlanTurnActive(session.id);
+    providerPrompt = applyOfficePlanModePrompt(
+      appendGatewayMemory(providerPrompt, preparedMemory),
+      isPlanMode,
+    );
     const previousProviderSessionId = getProviderSessionId(session);
     const content = await buildDeepSeekHarnessPromptContent(
       providerPrompt,
@@ -229,7 +260,7 @@ export class DeepSeekRuntimeBridge {
       model: runtimeConfig.model,
       reasoningEffort: runtimeConfig.reasoningEffort,
       providerSessionId: previousProviderSessionId,
-      permissionMode: runtimeConfig.permissionMode ?? "ask",
+      permissionMode: isPlanMode ? "ask" : (runtimeConfig.permissionMode ?? "ask"),
       skillName: input.skillName,
       content,
       providerConfig,
@@ -241,6 +272,9 @@ export class DeepSeekRuntimeBridge {
       input.prompt,
       attachments,
       workspaceFileRefs,
+      undefined,
+      isPlanMode,
+      input.quote,
     );
 
     const runningSession = this.ctx.sessionStore.updateSession(
@@ -264,7 +298,7 @@ export class DeepSeekRuntimeBridge {
         modelLabel: runtimeConfig.model ?? existingSession.modelLabel,
         reasoningEffort: runtimeConfig.reasoningEffort,
         serviceTier: runtimeConfig.serviceTier ?? undefined,
-        permissionMode: runtimeConfig.permissionMode,
+        permissionMode: isPlanMode ? existingSession.permissionMode : runtimeConfig.permissionMode,
         finishedAt: undefined,
         lastTurnStartedAt: nowIso(),
         lastUpdatedAt: nowIso(),
@@ -325,6 +359,26 @@ export class DeepSeekRuntimeBridge {
         });
         break;
       case "approval-requested": {
+        if (isOfficePlanTurnActive(session.id)) {
+          void Promise.resolve(
+            this.ctx.deepseekHarnessClient?.resolvePermission(
+              event.backendRequestId,
+              "rejected",
+            ),
+          ).catch(() => undefined);
+          this.ctx.events.emitSessionOutput({
+            sessionId: session.id,
+            stream: "event",
+            eventType: "office/plan-mode-blocked",
+            chunk: OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+            jsonPayload: {
+              officePlanMode: true,
+              blocked: true,
+              reason: OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+            },
+          });
+          break;
+        }
         const requestMethod = `deepseek-harness/${event.toolName}`;
         const isAssistant = sessionTypeOf(session) === "assistant";
         const priorApproved = isAssistant
@@ -462,6 +516,9 @@ export class DeepSeekRuntimeBridge {
             ...s,
             providerSessionId: event.providerSessionId,
             status: finalStatus as RemoteSession["status"],
+            ...(finalStatus === "failed"
+              ? sanitizeSessionError(event.errorMessage ?? "DeepSeek Harness 执行失败", "deepseek_turn_failed")
+              : { errorCode: undefined, errorSummary: undefined }),
             activeTurnId: undefined,
             finishedAt: nowIso(),
             lastTurnFinishedAt: nowIso(),

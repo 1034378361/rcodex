@@ -35,7 +35,7 @@ export interface InteractionFlowNode {
   botId?: string
   name: string
   role?: string
-  memberRole?: string
+  isLead?: boolean
   avatar?: TaskBotAvatar
   status: InteractionFlowNodeStatus
   seq?: number
@@ -116,7 +116,7 @@ interface OpenDispatch {
   targetBotId?: string
   targetName: string
   targetRole?: string
-  targetMemberRole?: string
+  targetIsLead?: boolean
   targetAvatar?: TaskBotAvatar
   task: string
   timeLabel: string
@@ -128,21 +128,13 @@ interface DispatchTargetSpec {
   targetBotId?: string
   targetName: string
   targetRole?: string
-  targetMemberRole?: string
+  targetIsLead?: boolean
   targetAvatar?: TaskBotAvatar
   task: string
 }
 
-const ROLE_DISPLAY_LABEL: Record<string, string> = {
-  lead: "负责人",
-  dev: "研发",
-  specialist: "专家",
-  ops: "运维",
-  reviewer: "评审",
-}
-
-function formatRoleLabel(role?: string, focus?: string): string {
-  const mapped = role ? ROLE_DISPLAY_LABEL[role] || role : ""
+function formatRoleLabel(isLead?: boolean, focus?: string): string {
+  const mapped = isLead ? "负责人" : ""
   if (mapped && focus) return `${mapped} · ${focus}`
   return mapped || focus || "群成员"
 }
@@ -249,8 +241,8 @@ function extractDispatchTargets(
           targetBotId: member?.botId ?? claimBotId,
           targetName:
             member?.name || (typeof claim.name === "string" && claim.name.trim()) || token,
-          targetRole: formatRoleLabel(member?.role, member?.focus),
-          targetMemberRole: member?.role,
+          targetRole: formatRoleLabel(member?.isLead, member?.focus),
+          targetIsLead: member?.isLead,
           targetAvatar: member?.avatar,
           task: typeof claim.note === "string" ? claim.note.trim() : "",
         })
@@ -269,8 +261,8 @@ function extractDispatchTargets(
         targets.push({
           targetBotId: member.botId,
           targetName: member.name,
-          targetRole: formatRoleLabel(member.role, member.focus),
-          targetMemberRole: member.role,
+          targetRole: formatRoleLabel(member.isLead, member.focus),
+          targetIsLead: member.isLead,
           targetAvatar: member.avatar,
           task: "",
         })
@@ -296,8 +288,8 @@ function extractDispatchTargets(
     targets.push({
       targetBotId: botId,
       targetName: member?.name || rawToken,
-      targetRole: formatRoleLabel(member?.role, member?.focus),
-      targetMemberRole: member?.role,
+      targetRole: formatRoleLabel(member?.isLead, member?.focus),
+      targetIsLead: member?.isLead,
       targetAvatar: member?.avatar,
       task: typeof handoff.task === "string" ? handoff.task.trim() : "",
     })
@@ -676,7 +668,7 @@ function buildSingleRound(params: {
         targetBotId: t.targetBotId,
         targetName: t.targetName,
         targetRole: t.targetRole,
-        targetMemberRole: t.targetMemberRole,
+        targetIsLead: t.targetIsLead,
         targetAvatar: t.targetAvatar,
         task: t.task,
         timeLabel: formatClockLabel(msg.createdAt),
@@ -774,7 +766,7 @@ function buildSingleRound(params: {
           botId,
           name: msg.senderName || matched.targetName,
           role: matched.targetRole,
-          memberRole: matched.targetMemberRole,
+          isLead: matched.targetIsLead,
           avatar: msg.senderAvatar ?? matched.targetAvatar,
           status: "skipped",
           seq: msg.seq,
@@ -905,8 +897,8 @@ function buildSingleRound(params: {
       col,
       botId,
       name: displayName,
-      role: formatRoleLabel(msg.senderRole ?? resolvedMember?.role, resolvedMember?.focus),
-      memberRole: msg.senderRole ?? resolvedMember?.role,
+      role: formatRoleLabel(msg.senderIsLead ?? resolvedMember?.isLead, resolvedMember?.focus),
+      isLead: msg.senderIsLead ?? resolvedMember?.isLead,
       avatar: msg.senderAvatar ?? resolvedMember?.avatar,
       status,
       seq: msg.seq,
@@ -999,7 +991,7 @@ function buildSingleRound(params: {
       botId: d.targetBotId,
       name: d.targetName,
       role: d.targetRole,
-      memberRole: d.targetMemberRole,
+      isLead: d.targetIsLead,
       avatar: d.targetAvatar,
       status,
       dispatchSeq: d.dispatchSeq,
@@ -1039,8 +1031,8 @@ function buildSingleRound(params: {
       col,
       botId: act.botId,
       name: member?.name || act.botName,
-      role: formatRoleLabel(act.role ?? member?.role, member?.focus),
-      memberRole: act.role ?? member?.role,
+      role: formatRoleLabel(act.isLead ?? member?.isLead, member?.focus),
+      isLead: act.isLead ?? member?.isLead,
       avatar: act.avatar ?? member?.avatar,
       status,
       dispatchSeq: actSeqs[0] ?? rootMsg.seq,

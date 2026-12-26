@@ -1,4 +1,5 @@
 import { QuickMentionAvatar } from "@/components/quick-mention-avatar"
+import { BotGroupMemberMentionPill } from "@/components/botgroup-member-mention-pill"
 import * as React from "react"
 import {
   ArrowRightIcon,
@@ -58,7 +59,12 @@ import type {
   TaskBotAvatar,
 } from "@/lib/gateway-api"
 
-export { findDelegationReply, isAllMentionToken, resolveGroupMemberByToken }
+export {
+  BotGroupMemberMentionPill,
+  findDelegationReply,
+  isAllMentionToken,
+  resolveGroupMemberByToken,
+}
 
 /** 从用户输入草稿中提取对应的成员 handle 列表（供发送给后端 mentions 路由字段），与正文胶囊渲染共用同一最长前缀匹配。 */
 export function extractExplicitMentionsFromText(
@@ -93,54 +99,6 @@ export function extractExplicitMentionsFromText(
   }
 
   return { handles, botIds, hasAll }
-}
-
-/** 内联 @头像 + 昵称 胶囊（严控 19px 行高盒模型 + 基线微调，不撑高正文行距）。 */
-export function BotGroupMemberMentionPill({
-  member,
-  isAll = false,
-  fallbackLabel,
-  className,
-}: {
-  member?: BotGroupMember
-  isAll?: boolean
-  fallbackLabel?: string
-  className?: string
-}) {
-  if (isAll) {
-    return (
-      <span
-        className={cn(
-          "mx-0.5 inline-flex h-[19px] items-center gap-1 rounded-[5px] bg-primary/10 px-1.5 align-[-0.2em] text-xs leading-none font-medium text-primary ring-1 ring-inset ring-primary/15",
-          className
-        )}
-      >
-        <UsersIcon className="size-3 shrink-0" />
-        <span>@全体成员</span>
-      </span>
-    )
-  }
-
-  const label = member?.name || fallbackLabel || "协作者"
-  return (
-    <span
-      className={cn(
-        "mx-0.5 inline-flex h-[19px] items-center gap-1 rounded-[5px] bg-primary/10 pr-1.5 pl-[3px] align-[-0.2em] text-xs leading-none font-medium text-primary ring-1 ring-inset ring-primary/15",
-        className
-      )}
-    >
-      {member && (
-        <BotAvatar
-          avatar={member.avatar}
-          seed={member.botId}
-          size="xs"
-          preferStatic
-          className="size-3.5 rounded-[3px]"
-        />
-      )}
-      <span>@{label}</span>
-    </span>
-  )
 }
 
 function renderPlainSegmentWithUrls(segment: string, keyPrefix: string): React.ReactNode {
@@ -442,10 +400,7 @@ export function BotGroupClaimMessages({
           resolveGroupMemberByToken(claim.handle || claim.name || claim.botId, members)
         const targetBotId = member?.botId || claim.botId
         const displayName = member?.name || claim.name || claim.handle || "协作者"
-        const roleLabel =
-          member?.role && Object.prototype.hasOwnProperty.call(roleLabels, member.role)
-            ? roleLabels[member.role]
-            : ""
+        const roleLabel = member?.isLead ? (roleLabels.lead || "负责人") : ""
         const rawNote = (claim.note || "").trim()
         const liveAct = targetBotId && isLatestUserTurn ? liveByBotId.get(targetBotId) : undefined
         const { status } = resolveClaimTurnStatus({

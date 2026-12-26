@@ -171,7 +171,8 @@ class BotGroupCreateController extends ChangeNotifier {
           (bot) => BotGroupManualMemberDraftItem(
             bot: bot,
             selected: false,
-            role: 'specialist',
+            isLead: false,
+            canWriteFiles: false,
             handle: bot.id,
             focus: bot.description.trim().length > 300
                 ? bot.description.trim().substring(0, 300)

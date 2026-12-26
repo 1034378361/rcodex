@@ -96,11 +96,21 @@ extension _SessionsDrawerShell on _SessionsScreenState {
                 child: TokenUsageDrawerSummary(
                   data: _shell.catalog.usage.value,
                   loading: _shell.catalog.loadingUsage,
+                  leaderboardRank: _shell.catalog.leaderboardTodayRank,
+                  showLeaderboardEntry: !_shell.catalog.hideLeaderboardEntry,
                   onTap: () => unawaited(
                     _shell.catalog.usage.value == null
                         ? _shell.catalog.loadUsage(forceRefresh: true)
                         : _openTokenUsageDashboard(),
                   ),
+                  onLeaderboardTap: () {
+                    AppHaptics.tick();
+                    unawaited(
+                      _openTokenUsageDashboard(
+                        initialTab: TokenUsageDashboardTab.leaderboard,
+                      ),
+                    );
+                  },
                 ),
               ),
             Padding(

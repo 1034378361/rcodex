@@ -152,3 +152,38 @@ test("传输途中截断文件会中止响应，不能产生伪成功文件", as
   assert.equal(errors.length, 1);
   assert.equal(errors[0]!.message, "session_file_changed");
 }));
+
+test("HTML/SVG/XML 下载强制附加 sandbox CSP、nosniff 与 attachment", async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-download-xss-"));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  for (const name of ["evil.html", "page.HTM", "doc.xhtml", "icon.svg", "icon.svgz", "feed.xml"]) {
+    const absolutePath = path.join(directory, name);
+    await fs.writeFile(absolutePath, "<script>alert(1)</script>");
+    const stats = await fs.stat(absolutePath);
+    const file = {
+      absolutePath,
+      relativePath: name,
+      displayName: name,
+      size: stats.size,
+      modifiedAt: stats.mtime.toISOString(),
+      etag: sessionFileETag(stats),
+    };
+    const server = http.createServer((req, res) => {
+      void streamSessionFileDownload(req, res, file, { inlineMimeType: "text/html" });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    try {
+      const response = await fetch(`http://127.0.0.1:${address.port}/download`);
+      assert.equal(response.status, 200, name);
+      assert.equal(response.headers.get("x-content-type-options"), "nosniff", name);
+      assert.equal(response.headers.get("content-security-policy"), "sandbox", name);
+      assert.equal(response.headers.get("content-type"), "application/octet-stream", name);
+      assert.match(response.headers.get("content-disposition") ?? "", /^attachment;/, name);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }
+});

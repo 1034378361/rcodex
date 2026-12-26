@@ -179,6 +179,13 @@ export interface PluginWidgetPetStateView extends PluginWidgetPetStateDef {
 }
 
 export interface PluginWidgetDef {
+  defaultCharacter?: string
+  characters?: Record<string, {
+    label: string
+    aspectRatio?: "square" | "landscape" | "portrait"
+    custom?: boolean
+    states: Record<string, PluginWidgetPetStateView>
+  }>
   id: string
   title: string
   kind: "pet"
@@ -713,7 +720,7 @@ export const pluginsApi = {
     )
   },
 
-  getAssetBlob(pluginId: string, relativePath: string, signal?: AbortSignal): Promise<Blob> {
+  getAssetBlob(pluginId: string, relativePath: string, signal?: AbortSignal, version?: string): Promise<Blob> {
     const normalizedPath = relativePath.replace(/^\.\//, "").replace(/^\/+/, "")
     const encodedPath = normalizedPath
       .split("/")
@@ -721,7 +728,7 @@ export const pluginsApi = {
       .map((segment) => encodeURIComponent(segment))
       .join("/")
     return requestBlob(
-      `/user-plugins/${encodeURIComponent(pluginId)}/assets/${encodedPath}`,
+      `/user-plugins/${encodeURIComponent(pluginId)}/assets/${encodedPath}${version ? `?v=${encodeURIComponent(version)}` : ""}`,
       "image/webp,image/png,image/gif,image/svg+xml",
       signal
     )

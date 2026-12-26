@@ -475,3 +475,67 @@ test("BOT 群 deliverables 下 .html/.htm 识别为 text 预览，兼容 workspa
   );
   assert.equal(contentEscapeResp.status, 403);
 });
+
+test("BOT 群精准放行 .rcodex/generated-images/*.png|*.gif 预览与下载，同时继续 403 拦截 .rcodex/config.json", async (t) => {
+  const { baseUrl, allowedRoot } = await createTestHarness(t);
+  const repoDir = path.join(allowedRoot, "demo-repo");
+  const genDir = path.join(repoDir, ".rcodex", "generated-images", "session-1");
+  await fs.mkdir(genDir, { recursive: true });
+  const pngBytes = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const gifBytes = Buffer.from(
+    "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+    "base64",
+  );
+  await fs.writeFile(path.join(genDir, "result.png"), pngBytes);
+  await fs.writeFile(path.join(genDir, "anim.gif"), gifBytes);
+  await fs.writeFile(path.join(repoDir, ".rcodex", "config.json"), '{"secret":"demo"}', "utf8");
+
+  const auth = { Authorization: "Bearer test-token" };
+
+  // 1. .rcodex/generated-images 下的 PNG 与 GIF 可通过 /files/resolve 与 /files/download?inline=1 正常访问
+  for (const [relPath, expectedMime, expectedBytes] of [
+    [".rcodex/generated-images/session-1/result.png", "image/png", pngBytes],
+    [".rcodex/generated-images/session-1/anim.gif", "image/gif", gifBytes],
+  ] as const) {
+    const resolveResp = await fetch(
+      `${baseUrl}/botgroups/repo-group/files/resolve?href=${encodeURIComponent(relPath)}`,
+      { headers: auth },
+    );
+    assert.equal(resolveResp.status, 200, `resolve 应放行: ${relPath}`);
+    const resolveJson = (await resolveResp.json()) as { file: { entryType: string; relativePath: string } };
+    assert.equal(resolveJson.file.entryType, "file");
+    assert.equal(resolveJson.file.relativePath, relPath);
+
+    const downloadResp = await fetch(
+      `${baseUrl}/botgroups/repo-group/files/download?scope=workspace&path=${encodeURIComponent(relPath)}&inline=1`,
+      { headers: auth },
+    );
+    assert.equal(downloadResp.status, 200, `inline download 应放行: ${relPath}`);
+    assert.equal(downloadResp.headers.get("content-type"), expectedMime);
+    assert.deepEqual(Buffer.from(await downloadResp.arrayBuffer()), expectedBytes);
+  }
+
+  // 2. .rcodex/generated-images/session-1/result.png 缩略图变体接口正常返回 200
+  const thumbResp = await fetch(
+    `${baseUrl}/botgroups/repo-group/files/download?scope=workspace&path=${encodeURIComponent(".rcodex/generated-images/session-1/result.png")}&inline=1&variant=thumb&w=240`,
+    { headers: auth },
+  );
+  assert.equal(thumbResp.status, 200);
+
+  // 3. .rcodex/config.json 与 .rcodex/generated-images 目录仍被严格 403 拦截
+  for (const blockedPath of [".rcodex/config.json", ".rcodex/generated-images"]) {
+    const blockedResolve = await fetch(
+      `${baseUrl}/botgroups/repo-group/files/resolve?href=${encodeURIComponent(blockedPath)}`,
+      { headers: auth },
+    );
+    assert.equal(blockedResolve.status, 403, `resolve 必须 403 拦截: ${blockedPath}`);
+    const blockedDownload = await fetch(
+      `${baseUrl}/botgroups/repo-group/files/download?scope=workspace&path=${encodeURIComponent(blockedPath)}`,
+      { headers: auth },
+    );
+    assert.equal(blockedDownload.status, 403, `download 必须 403 拦截: ${blockedPath}`);
+  }
+});

@@ -85,6 +85,103 @@ function readJsonFile<T>(filePath: string, fallback: T): T {
 
 /** 用量快照最小写盘间隔：异常退出时最多丢失这段时间内的增量。 */
 const USAGE_SNAPSHOT_WRITE_INTERVAL_MS = 2_000;
+/** sessions.json 合并节流间隔：降低高频状态变更的整文件写放大。 */
+const SESSIONS_WRITE_INTERVAL_MS = 2_000;
+const ARCHIVABLE_SESSION_STATUSES = new Set<RemoteSession["status"]>([
+  "completed",
+  "failed",
+  "cancelled",
+]);
+
+export const HOT_SESSION_COMPACT_AGE_DAYS = 7;
+export const HOT_SESSION_PROMPT_MAX_CHARS = 500;
+export const HOT_SESSION_TITLE_MAX_CHARS = 120;
+
+function truncateHotField(value: string | undefined, maxChars: number): string | undefined {
+  if (typeof value !== "string" || value.length <= maxChars) return value;
+  return `${value.slice(0, maxChars - 1)}…`;
+}
+
+/** 对超过 7 天的非受保护终态热会话截断超长 prompt/latestPrompt/title，降低 sessions.json 体积。 */
+export function compactHotSessionSummary(
+  session: RemoteSession,
+  options: {
+    protectedSessionIds: ReadonlySet<string>;
+    compactAgeDays?: number;
+    nowMs?: number;
+  },
+): RemoteSession | undefined {
+  if (!ARCHIVABLE_SESSION_STATUSES.has(session.status)) return undefined;
+  if (options.protectedSessionIds.has(session.id)) return undefined;
+  const updatedMs = Date.parse(session.lastUpdatedAt || session.finishedAt || session.createdAt || "");
+  const compactAgeDays = Math.max(1, options.compactAgeDays ?? HOT_SESSION_COMPACT_AGE_DAYS);
+  const compactCutoffMs = (options.nowMs ?? Date.now()) - compactAgeDays * 24 * 60 * 60 * 1_000;
+  if (!Number.isFinite(updatedMs) || updatedMs >= compactCutoffMs) return undefined;
+
+  const nextPrompt = truncateHotField(session.prompt, HOT_SESSION_PROMPT_MAX_CHARS);
+  const nextLatestPrompt = truncateHotField(session.latestPrompt, HOT_SESSION_PROMPT_MAX_CHARS);
+  const nextTitle = truncateHotField(session.title, HOT_SESSION_TITLE_MAX_CHARS);
+  if (
+    nextPrompt === session.prompt
+    && nextLatestPrompt === session.latestPrompt
+    && nextTitle === session.title
+  ) {
+    return undefined;
+  }
+  return {
+    ...session,
+    ...(nextPrompt !== undefined ? { prompt: nextPrompt } : {}),
+    ...(nextLatestPrompt !== undefined ? { latestPrompt: nextLatestPrompt } : {}),
+    ...(nextTitle !== undefined ? { title: nextTitle } : {}),
+  };
+}
+
+function collectSessionIdsFromJson(value: unknown, target: Set<string>, depth = 0): void {
+  if (depth > 4 || !value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const item of value) collectSessionIdsFromJson(item, target, depth + 1);
+    return;
+  }
+  const record = value as Record<string, unknown>;
+  if (typeof record.sessionId === "string" && record.sessionId.trim()) {
+    target.add(record.sessionId.trim());
+  }
+  for (const child of Object.values(record)) {
+    if (child && typeof child === "object") {
+      collectSessionIdsFromJson(child, target, depth + 1);
+    }
+  }
+}
+
+/** 扫描全部协作群 member-sessions.json 与 TaskBot chat 索引，收集必须受冷归档保护的会话 ID。 */
+export function collectProtectedSessionIds(dataDirectoryPath: string): Set<string> {
+  const protectedIds = new Set<string>();
+  const botgroupsDir = path.join(dataDirectoryPath, "botgroups");
+  if (fs.existsSync(botgroupsDir)) {
+    for (const entry of fs.readdirSync(botgroupsDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith("_")) continue;
+      const memberSessionsPath = path.join(botgroupsDir, entry.name, "member-sessions.json");
+      if (!fs.existsSync(memberSessionsPath)) continue;
+      collectSessionIdsFromJson(readJsonFile<unknown>(memberSessionsPath, {}), protectedIds);
+    }
+  }
+  const taskbotsDir = path.join(dataDirectoryPath, "taskbots");
+  if (fs.existsSync(taskbotsDir)) {
+    for (const entry of fs.readdirSync(taskbotsDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith("_")) continue;
+      const chatDir = path.join(taskbotsDir, entry.name, "chat");
+      if (!fs.existsSync(chatDir)) continue;
+      for (const chatFile of fs.readdirSync(chatDir, { withFileTypes: true })) {
+        if (!chatFile.isFile() || !chatFile.name.endsWith(".json")) continue;
+        collectSessionIdsFromJson(
+          readJsonFile<unknown>(path.join(chatDir, chatFile.name), {}),
+          protectedIds,
+        );
+      }
+    }
+  }
+  return protectedIds;
+}
 
 function writeSecureJsonFile(filePath: string, payload: unknown): void {
   ensureDirectory(path.dirname(filePath));
@@ -146,7 +243,13 @@ export class GatewayPersistence {
   private readonly sessionHistoryMigrator: SessionHistoryMigrator;
   private readonly eventHistoryRetentionDryRun: boolean;
   private readonly eventHistoryRetentionScanIntervalMs: number;
-  private readonly sessionsWriter: CoalescedJsonWriter<RemoteSession[]>;
+  private readonly sessionsWriter: ThrottledSnapshotWriter<RemoteSession[]>;
+  private sessionsArchiveInFlight?: Promise<{
+    archivedCount: number;
+    compactedCount: number;
+    remainingCount: number;
+    archiveFiles: string[];
+  }>;
   // 用量快照在每条 token 事件上都会变化，节流后异步写盘，避免同步全量重写阻塞主线程。
   private readonly usageLedgerWriter: ThrottledSnapshotWriter<UsageLedgerSnapshot>;
   private readonly sessionTokenUsageWriter: ThrottledSnapshotWriter<SessionTokenUsageStoreSnapshot>;
@@ -156,6 +259,7 @@ export class GatewayPersistence {
   constructor(
     private readonly dataDirectoryPath: string,
     options: {
+      sessionsWriteIntervalMs?: number;
       eventHistoryRetention?: Partial<EventHistoryRetentionPolicy> & {
         scanIntervalMs?: number;
         dryRun?: boolean;
@@ -259,15 +363,14 @@ export class GatewayPersistence {
       this.dataDirectoryPath,
       this.segmentedEventHistory,
     );
-    this.sessionsWriter = new CoalescedJsonWriter<RemoteSession[]>({
+    this.sessionsWriter = new ThrottledSnapshotWriter<RemoteSession[]>({
       filePath: this.sessionsFilePath,
+      intervalMs: Math.max(
+        0,
+        Math.floor(options.sessionsWriteIntervalMs ?? SESSIONS_WRITE_INTERVAL_MS),
+      ),
       serialize: (sessions) => JSON.stringify(sessions),
-      onError: (error) => {
-        console.error(
-          "[gateway] sessions.json 异步写入失败:",
-          error instanceof Error ? error.message : String(error),
-        );
-      },
+      label: "sessions",
     });
 
     this.usageLedgerWriter = new ThrottledSnapshotWriter<UsageLedgerSnapshot>({
@@ -294,11 +397,153 @@ export class GatewayPersistence {
   }
 
   saveSessions(sessions: RemoteSession[]): void {
-    this.sessionsWriter.enqueue(sessions);
+    this.sessionsWriter.markDirty(() => sessions);
   }
 
   flushSessions(): Promise<void> {
     return this.sessionsWriter.flush();
+  }
+
+  /**
+   * 带引用保护的冷会话归档与 7 天终态热摘要瘦身（单飞防并发写冲突）：
+   * - 仅归档终态（completed/failed/cancelled）、lastUpdatedAt 早于 maxAgeDays 且不在 protectedSessionIds 的会话；
+   * - 同步对留存热列表中终态且超过 7 天、不在 protectedSessionIds 的会话截断 prompt/latestPrompt（≤500）与 title（≤120）；
+   * - 严禁触碰活跃会话、7 天内会话或任何受保护引用会话。
+   */
+  archiveStaleSessions(input: {
+    maxAgeDays?: number;
+    compactAgeDays?: number;
+    protectedSessionIds: ReadonlySet<string>;
+    nowMs?: number;
+    getCurrentSessions?: () => RemoteSession[];
+    onPruned?: (
+      archivedIds: ReadonlySet<string>,
+      isStillEligible: (session: RemoteSession) => boolean,
+    ) => number | void;
+    onCompacted?: (
+      compactor: (session: RemoteSession) => RemoteSession | undefined,
+    ) => number | void;
+  }): Promise<{ archivedCount: number; compactedCount: number; remainingCount: number; archiveFiles: string[] }> {
+    if (this.sessionsArchiveInFlight) {
+      return this.sessionsArchiveInFlight;
+    }
+    const task = this.runArchiveStaleSessions(input).finally(() => {
+      if (this.sessionsArchiveInFlight === task) {
+        this.sessionsArchiveInFlight = undefined;
+      }
+    });
+    this.sessionsArchiveInFlight = task;
+    return task;
+  }
+
+  private async runArchiveStaleSessions(input: {
+    maxAgeDays?: number;
+    compactAgeDays?: number;
+    protectedSessionIds: ReadonlySet<string>;
+    nowMs?: number;
+    getCurrentSessions?: () => RemoteSession[];
+    onPruned?: (
+      archivedIds: ReadonlySet<string>,
+      isStillEligible: (session: RemoteSession) => boolean,
+    ) => number | void;
+    onCompacted?: (
+      compactor: (session: RemoteSession) => RemoteSession | undefined,
+    ) => number | void;
+  }): Promise<{ archivedCount: number; compactedCount: number; remainingCount: number; archiveFiles: string[] }> {
+    await this.sessionsWriter.flush();
+    // 以下命令从读取实时快照到 markDirty 回写之间不得插入 await，确保零竞态窗口。
+    const sessions = input.getCurrentSessions ? input.getCurrentSessions() : this.loadSessions();
+    const nowMs = input.nowMs ?? Date.now();
+    const maxAgeDays = Math.max(1, input.maxAgeDays ?? 30);
+    const cutoffMs = nowMs - maxAgeDays * 24 * 60 * 60 * 1_000;
+    const isStillEligible = (session: RemoteSession): boolean => {
+      const updatedMs = Date.parse(session.lastUpdatedAt || session.finishedAt || session.createdAt || "");
+      return (
+        ARCHIVABLE_SESSION_STATUSES.has(session.status)
+        && !input.protectedSessionIds.has(session.id)
+        && Number.isFinite(updatedMs)
+        && updatedMs < cutoffMs
+      );
+    };
+
+    const toArchive: RemoteSession[] = [];
+    for (const session of sessions) {
+      if (isStillEligible(session)) {
+        toArchive.push(session);
+      }
+    }
+
+    const archiveFiles: string[] = [];
+    let archivedCount = 0;
+    const archivedIds = new Set<string>();
+    if (toArchive.length > 0) {
+      const byMonth = new Map<string, RemoteSession[]>();
+      for (const session of toArchive) {
+        const updatedMs = Date.parse(session.lastUpdatedAt || session.finishedAt || session.createdAt || "");
+        const ym = new Date(updatedMs).toISOString().slice(0, 7).replace("-", "");
+        const bucket = byMonth.get(ym);
+        if (bucket) bucket.push(session);
+        else byMonth.set(ym, [session]);
+      }
+
+      for (const [ym, items] of byMonth.entries()) {
+        const archivePath = path.join(this.dataDirectoryPath, `sessions-archive-${ym}.json`);
+        const existing = readJsonFile<RemoteSession[]>(archivePath, []);
+        const mergedById = new Map<string, RemoteSession>();
+        for (const row of existing) {
+          if (row?.id) mergedById.set(row.id, row);
+        }
+        for (const row of items) {
+          const prev = mergedById.get(row.id);
+          if (!prev || Date.parse(row.lastUpdatedAt || "") >= Date.parse(prev.lastUpdatedAt || "")) {
+            mergedById.set(row.id, row);
+          }
+        }
+        writeSecureJsonFile(archivePath, [...mergedById.values()]);
+        archiveFiles.push(archivePath);
+      }
+
+      for (const session of toArchive) archivedIds.add(session.id);
+      const prunedCount = input.onPruned?.(archivedIds, isStillEligible);
+      archivedCount = typeof prunedCount === "number" ? prunedCount : toArchive.length;
+    }
+
+    const compactor = (session: RemoteSession) =>
+      compactHotSessionSummary(session, {
+        protectedSessionIds: input.protectedSessionIds,
+        compactAgeDays: input.compactAgeDays,
+        nowMs,
+      });
+
+    let compactedCount = 0;
+    let latestRemaining: RemoteSession[];
+    if (input.onCompacted) {
+      const count = input.onCompacted(compactor);
+      compactedCount = typeof count === "number" ? count : 0;
+      latestRemaining = input.getCurrentSessions
+        ? input.getCurrentSessions()
+        : sessions.filter((session) => !archivedIds.has(session.id));
+    } else {
+      const baseRemaining = input.getCurrentSessions
+        ? input.getCurrentSessions()
+        : sessions.filter((session) => !archivedIds.has(session.id));
+      latestRemaining = baseRemaining.map((session) => {
+        const compacted = compactor(session);
+        if (compacted) {
+          compactedCount += 1;
+          return compacted;
+        }
+        return session;
+      });
+    }
+
+    if (archivedCount === 0 && compactedCount === 0) {
+      return { archivedCount: 0, compactedCount: 0, remainingCount: latestRemaining.length, archiveFiles: [] };
+    }
+
+    this.sessionsWriter.markDirty(() => latestRemaining);
+    await this.sessionsWriter.flush();
+    return { archivedCount, compactedCount, remainingCount: latestRemaining.length, archiveFiles };
   }
 
   loadSessionCockpit(sessionId: string): SessionCockpitSnapshot | undefined {

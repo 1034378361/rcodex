@@ -46,13 +46,19 @@ class TaskBotProcessSummary {
     );
   }
 
-  String buildHeaderTitle({String? fallbackTitle, Duration? elapsed}) {
+  /// 拆分为「动作与步数前缀」与「可选耗时段」，便于将 `含失败` 轻柔融入标题中点流。
+  (String, String?) buildHeaderParts({
+    String? fallbackTitle,
+    Duration? elapsed,
+  }) {
+    final elapsedText = elapsed != null
+        ? BotMemoryText.taskBotProcessElapsed(elapsed)
+        : null;
     if (stepCount <= 0) {
       final base = (fallbackTitle != null && fallbackTitle.trim().isNotEmpty)
           ? fallbackTitle.trim()
           : BotMemoryText.taskBotProcessActionLabel('');
-      if (elapsed == null) return base;
-      return '$base · ${BotMemoryText.taskBotProcessElapsed(elapsed)}';
+      return (base, elapsedText);
     }
 
     final action = kinds.isEmpty
@@ -61,12 +67,17 @@ class TaskBotProcessSummary {
               .map(BotMemoryText.taskBotProcessActionLabel)
               .join(AppText.isCurrentEnglish ? ', ' : '、');
 
-    final parts = <String>[
-      action,
-      BotMemoryText.taskBotProcessStepCount(stepCount),
-      if (elapsed != null) BotMemoryText.taskBotProcessElapsed(elapsed),
-    ];
-    return parts.join(' · ');
+    final prefix = '$action · ${BotMemoryText.taskBotProcessStepCount(stepCount)}';
+    return (prefix, elapsedText);
+  }
+
+  String buildHeaderTitle({String? fallbackTitle, Duration? elapsed}) {
+    final (prefix, elapsedText) = buildHeaderParts(
+      fallbackTitle: fallbackTitle,
+      elapsed: elapsed,
+    );
+    if (elapsedText == null) return prefix;
+    return '$prefix · $elapsedText';
   }
 }
 
@@ -80,8 +91,10 @@ class TaskBotProcessHeader extends StatefulWidget {
     required this.expanded,
     required this.hasError,
     required this.titleBuilder,
+    this.titlePartsBuilder,
     this.collapsible = true,
     this.startedAt,
+    this.archivedElapsed,
     this.nowProvider,
     this.onToggle,
     this.onDetails,
@@ -93,8 +106,10 @@ class TaskBotProcessHeader extends StatefulWidget {
   final bool expanded;
   final bool hasError;
   final String Function(Duration? elapsed) titleBuilder;
+  final (String, String?) Function(Duration? elapsed)? titlePartsBuilder;
   final bool collapsible;
   final DateTime? startedAt;
+  final Duration? archivedElapsed;
   final DateTime Function()? nowProvider;
   final VoidCallback? onToggle;
   final VoidCallback? onDetails;
@@ -170,21 +185,66 @@ class _TaskBotProcessHeaderState extends State<TaskBotProcessHeader> {
     );
   }
 
-  Widget _buildRow(BuildContext context, Duration? elapsed) {
+  Widget _buildRow(BuildContext context, Duration? liveElapsed) {
     final tokens = context.appThemeTokens;
-    final title = widget.titleBuilder(elapsed);
+    final effectiveElapsed = widget.live ? liveElapsed : widget.archivedElapsed;
     final reduced = AppMotion.isReduced(context);
-    final semanticsLabel = widget.hasError
-        ? '$title · ${context.tr('含失败')}'
-        : title;
+    final errorLabel = context.tr('含失败');
+    final (String prefix, String? elapsedText) = widget.titlePartsBuilder != null
+        ? widget.titlePartsBuilder!(effectiveElapsed)
+        : (widget.titleBuilder(effectiveElapsed), null);
+
+    final fullSegments = <String>[
+      prefix,
+      if (widget.hasError) errorLabel,
+      if (elapsedText != null) elapsedText,
+    ];
+    final fullTitle = fullSegments.join(' · ');
 
     final titleStyle = Theme.of(context).textTheme.bodySmall?.copyWith(
       fontSize: 12.5,
       height: 1.25,
-      fontWeight: FontWeight.w600,
+      fontWeight: FontWeight.w700,
       color: tokens.primary,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
+
+    final Widget titleWidget;
+    if (widget.live && !reduced) {
+      titleWidget = NeonShimmerText(
+        text: fullTitle,
+        active: true,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: titleStyle,
+      );
+    } else if (widget.hasError) {
+      titleWidget = Text.rich(
+        TextSpan(
+          style: titleStyle,
+          children: [
+            TextSpan(text: '$prefix · '),
+            TextSpan(
+              text: errorLabel,
+              style: titleStyle?.copyWith(
+                color: tokens.danger,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (elapsedText != null) TextSpan(text: ' · $elapsedText'),
+          ],
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    } else {
+      titleWidget = Text(
+        fullTitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: titleStyle,
+      );
+    }
 
     return SelectionContainer.disabled(
       child: Padding(
@@ -195,7 +255,7 @@ class _TaskBotProcessHeaderState extends State<TaskBotProcessHeader> {
               child: Semantics(
                 button: widget.collapsible,
                 expanded: widget.collapsible ? widget.expanded : null,
-                label: semanticsLabel,
+                label: fullTitle,
                 child: Material(
                   color: Colors.transparent,
                   child: InkWell(
@@ -217,39 +277,9 @@ class _TaskBotProcessHeaderState extends State<TaskBotProcessHeader> {
                             Expanded(
                               child: Semantics(
                                 header: true,
-                                child: NeonShimmerText(
-                                  text: title,
-                                  active: widget.live && !reduced,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: titleStyle,
-                                ),
+                                child: titleWidget,
                               ),
                             ),
-                            if (widget.hasError)
-                              Container(
-                                margin: const EdgeInsets.only(left: 6),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: tokens.dangerSoft,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Text(
-                                  context.tr('含失败'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.labelSmall
-                                      ?.copyWith(
-                                        fontSize: 10.5,
-                                        height: 1.2,
-                                        fontWeight: FontWeight.w700,
-                                        color: tokens.danger,
-                                      ),
-                                ),
-                              ),
                             if (widget.collapsible) ...[
                               const SizedBox(width: 4),
                               AnimatedRotation(

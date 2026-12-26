@@ -396,6 +396,8 @@ export class SkillMarketplaceService {
     const preCategoryItems = catalog.doc.items.filter((item) => {
       if (query.sourceId && query.sourceId !== "all" && item.sourceId !== query.sourceId) return false;
       if (trustFilter && item.trustLevel !== trustFilter) return false;
+      if (query.domain === "office" && !item.categories.includes("office")) return false;
+      if (query.domain === "dev" && !item.categories.some((c) => c !== "office")) return false;
       if (query.role && !item.roles.includes(query.role)) return false;
       if (q) {
         const hay = `${item.id} ${item.name} ${item.summary} ${item.summaryEn ?? ""} ${item.keywords.join(" ")}`.toLowerCase();

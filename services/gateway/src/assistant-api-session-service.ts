@@ -6,7 +6,7 @@ import type { ServerMessage, SessionOutputPayload, SessionUserInputPayload } fro
 import type { OpenAiCompatibleProviderConfig } from "./provider-config.js";
 import type { AssistantTurnResult, RemoteSession, SessionAttachment } from "./session.js";
 import { SessionBusyError } from "./session-turn-lock.js";
-import type { SessionStore } from "./session-store.js";
+import { sanitizeSessionError, type SessionStore } from "./session-store.js";
 import type { SessionHistoryStore } from "./session-history.js";
 import type { AssistantSessionRuntime } from "./assistant-session-runtime.js";
 import { runAssistantHarness } from "./assistant-api-harness.js";
@@ -207,7 +207,11 @@ export class AssistantApiSessionService {
       this.active.delete(session.id);
       const finishedAt = now();
       const finished = this.options.sessions.updateSession(session.id, (current) => ({ ...current,
-        status, assistantTurnResult: diagnostics, activeTurnId: undefined, lastCompletedTurnId: session.activeTurnId, exitCode: status === "completed" ? 0 : 1,
+        status,
+        ...(status === "failed"
+          ? sanitizeSessionError(errorMessage ?? "助手会话执行失败", "assistant_turn_failed")
+          : { errorCode: undefined, errorSummary: undefined }),
+        assistantTurnResult: diagnostics, activeTurnId: undefined, lastCompletedTurnId: session.activeTurnId, exitCode: status === "completed" ? 0 : 1,
         finishedAt, lastTurnFinishedAt: finishedAt, lastUpdatedAt: finishedAt,
       }));
       if (finished) {

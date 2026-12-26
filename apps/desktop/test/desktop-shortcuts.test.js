@@ -64,10 +64,20 @@ test("命中快捷键才阻止默认行为并调用固定动作", () => {
   assert.equal(contents.listenerCount("before-input-event"), 0);
 });
 
-test("macOS Command 键可复用同一窗口快捷键映射", () => {
+test("macOS Command 键可复用窗口快捷键映射，Cmd+, 让位原生应用菜单不双触发", () => {
   assert.equal(resolveDesktopShortcut({
     type: "keyDown",
     key: "r",
     meta: true,
-  }), "reload");
+  }, { platform: "darwin" }), "reload");
+  assert.equal(resolveDesktopShortcut({
+    type: "keyDown",
+    key: ",",
+    meta: true,
+  }, { platform: "darwin" }), null);
+  assert.equal(resolveDesktopShortcut({
+    type: "keyDown",
+    key: ",",
+    control: true,
+  }, { platform: "win32" }), "manage");
 });

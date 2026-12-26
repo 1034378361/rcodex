@@ -1,3 +1,4 @@
+import type { MessageQuoteRef } from "../message-quote.js";
 import type { ApprovalStore } from "../approval-store.js";
 import type { AntigravitySessionImportService } from "../antigravity-session-import.js";
 import type { AssistantApiSessionService } from "../assistant-api-session-service.js";
@@ -40,6 +41,7 @@ import type { SessionTurnLock } from "../session-turn-lock.js";
 import type { WorkspaceFileReference } from "../workspace-file.js";
 import type { RuntimeAdapterRegistry } from "./runtime-adapter-registry.js";
 import type { SessionEventPublisher } from "./session-event-publisher.js";
+import type { SessionFollowUpQueue } from "./session-followup-queue.js";
 import type { SessionExternalSyncController } from "./session-external-sync.js";
 import type {
   SessionAccountFailoverBridge,
@@ -103,6 +105,8 @@ export interface SessionManagerContext {
   accountFailover?: SessionAccountFailoverBridge;
   sessionFailover?: SessionFailoverController;
   runtimeAdapters: RuntimeAdapterRegistry;
+  authorizeWorkspacePath?: (workspacePath: string) => Promise<void>;
+  importSourceTimeoutMs?: number;
 
   // 共享运行态索引表与控制器
   threadToSessionId: Map<string, string>;
@@ -112,6 +116,7 @@ export interface SessionManagerContext {
   providerPolicyServices: Map<string, AssistantSessionPolicyService>;
   providerPolicyFactory?: (providerId: string) => AssistantSessionPolicyService;
   events: SessionEventPublisher;
+  followUpQueue: SessionFollowUpQueue;
   subagents: SessionSubagentController;
   generatedImages: SessionGeneratedImageController;
   externalSync: SessionExternalSyncController;
@@ -191,6 +196,7 @@ export interface SessionManagerContext {
     workspaceFileRefs: WorkspaceFileReference[],
     inputRuntimeConfig?: SessionRuntimeConfigInput,
     providerConfig?: Extract<StoredProviderConfig, { type: "claude-code" }>,
+    quote?: MessageQuoteRef,
   ) => Promise<RemoteSession | undefined>;
   steerClaudeSession: (
     session: RemoteSession,
@@ -198,6 +204,7 @@ export interface SessionManagerContext {
     providerPrompt: string,
     attachments: SessionAttachment[],
     workspaceFileRefs: WorkspaceFileReference[],
+    quote?: MessageQuoteRef,
   ) => Promise<RemoteSession | undefined>;
   startPiAgentSession: (input: StartSessionRequest) => Promise<RemoteSession>;
   continuePiAgentSession: (

@@ -3,7 +3,11 @@
   "name": "运维与发布工程师",
   "description": "负责构建产物核对、运行进程与日志排查、发布门禁检查及安全回滚方案把关。",
   "category": "engineering",
-  "tags": ["运维发布", "产物核对", "故障排查"],
+  "tags": [
+    "运维发布",
+    "产物核对",
+    "故障排查"
+  ],
   "avatar": {
     "presetId": "ops",
     "mediaUrl": "/taskbots/avatars/preset-ops.webp",
@@ -12,7 +16,8 @@
     "accessory": "antenna",
     "palette": "moss"
   },
-  "recommendedRole": "ops",
+  "defaultIsLead": false,
+  "defaultCanWriteFiles": true,
   "defaultHandle": "ops",
   "defaultFocus": "运维与发布核对：检查构建产物、依赖与打包完整性、日志健康状态，并在高危变更前请管理员确认",
   "executionMode": "plan-then-execute",

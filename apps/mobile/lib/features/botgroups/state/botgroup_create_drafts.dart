@@ -10,25 +10,6 @@ enum BotGroupCreateMode { ai, template, manual }
 
 enum BotGroupAiPhase { idle, generating, preview, creating, commitFailed }
 
-String normalizeBotGroupDraftRole(String? rawRole) {
-  final role = (rawRole ?? '').trim().toLowerCase();
-  if (role == 'developer') return 'dev';
-  if (role == 'lead' || role == 'dev' || role == 'ops' || role == 'reviewer') {
-    return role;
-  }
-  return 'specialist';
-}
-
-bool isWritableBotGroupRole(String? role) =>
-    role == 'dev' || role == 'developer' || role == 'ops';
-
-String? preservedWritableBotGroupRoleFor(String? role, [String? existing]) {
-  final normalized = normalizeBotGroupDraftRole(role);
-  if (normalized == 'ops') return 'ops';
-  if (normalized == 'dev') return 'dev';
-  return existing == 'ops' || existing == 'dev' ? existing : null;
-}
-
 /// 路径过长时保留末两级目录，便于选择器单行展示。
 String formatShortWorkspacePath(String rawPath) {
   final trimmed = rawPath.trim();
@@ -50,11 +31,11 @@ class BotGroupAiMemberDraftItem {
     this.existingBotId,
     required this.name,
     required this.avatar,
-    required this.role,
+    this.isLead = false,
+    this.canWriteFiles = false,
     required this.handle,
     required String focus,
     this.selected = true,
-    this.preservedWritableRole,
     this.newBotDraft,
   }) : focusController = TextEditingController(text: focus);
 
@@ -63,15 +44,14 @@ class BotGroupAiMemberDraftItem {
   final String? existingBotId;
   final String name;
   final TaskBotAvatarConfig avatar;
-  String role;
+  bool isLead;
+  bool canWriteFiles;
   final String handle;
   final TextEditingController focusController;
   bool selected;
-  String? preservedWritableRole;
   final TaskBotAiDraftModel? newBotDraft;
 
   bool get isReuse => mode == 'reuse' && (existingBotId?.isNotEmpty ?? false);
-  bool get isLead => role == 'lead';
 
   void dispose() => focusController.dispose();
 }
@@ -81,20 +61,18 @@ class BotGroupManualMemberDraftItem {
   BotGroupManualMemberDraftItem({
     required this.bot,
     this.selected = false,
-    this.role = 'specialist',
+    this.isLead = false,
+    this.canWriteFiles = false,
     required this.handle,
     required String focus,
-    this.preservedWritableRole,
   }) : focusController = TextEditingController(text: focus);
 
   final TaskBotModel bot;
   bool selected;
-  String role;
+  bool isLead;
+  bool canWriteFiles;
   String handle;
-  String? preservedWritableRole;
   final TextEditingController focusController;
-
-  bool get isLead => role == 'lead';
 
   void dispose() => focusController.dispose();
 }
@@ -121,15 +99,18 @@ List<BotGroupAiMemberDraftItem> buildAiPreviewMemberItems(
     final avatar = isReuse
         ? reusedBot.avatar
         : (m.newBotDraft?.avatar ?? const TaskBotAvatarConfig());
-    var role = normalizeBotGroupDraftRole(m.role);
-    if (role == 'lead') {
+    var isLead = m.isLead;
+    var canWriteFiles = m.canWriteFiles;
+    if (isLead) {
       if (leadAssigned) {
-        role = hasWorkspace ? 'dev' : 'specialist';
+        isLead = false;
+        canWriteFiles = hasWorkspace && canWriteFiles;
       } else {
         leadAssigned = true;
+        canWriteFiles = false;
       }
-    } else if (!hasWorkspace && isWritableBotGroupRole(role)) {
-      role = 'specialist';
+    } else if (!hasWorkspace) {
+      canWriteFiles = false;
     }
     items.add(
       BotGroupAiMemberDraftItem(
@@ -138,7 +119,8 @@ List<BotGroupAiMemberDraftItem> buildAiPreviewMemberItems(
         existingBotId: isReuse ? reusedBot.id : null,
         name: name,
         avatar: avatar,
-        role: role,
+        isLead: isLead,
+        canWriteFiles: canWriteFiles,
         handle: m.handle.isNotEmpty
             ? m.handle
             : (isReuse ? reusedBot.id : 'member-${i + 1}'),
@@ -148,14 +130,14 @@ List<BotGroupAiMemberDraftItem> buildAiPreviewMemberItems(
                   ? reusedBot.description
                   : (m.newBotDraft?.description ?? '')),
         selected: true,
-        preservedWritableRole: preservedWritableBotGroupRoleFor(role),
         newBotDraft: isReuse ? null : m.newBotDraft,
       ),
     );
   }
 
   if (!leadAssigned && items.isNotEmpty) {
-    items.first.role = 'lead';
+    items.first.isLead = true;
+    items.first.canWriteFiles = false;
   }
   return items;
 }

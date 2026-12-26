@@ -2,17 +2,18 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart' show sha256;
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 import 'package:rcodex_protocol/models/account_profile.dart';
 import 'package:rcodex_protocol/models/auth_config.dart';
 import 'package:rcodex_protocol/models/leaderboard_board.dart';
-import 'package:rcodex_protocol/services/gateway_api.dart';
+import 'package:rcodex_protocol/services/gateway_api.dart' as protocol;
 
 import '../../../../l10n/app_text.dart';
+import '../../../../services/gateway_api.dart';
 
 typedef LeaderboardThumbnailEncoder =
     Future<({Uint8List bytes, String contentType})?> Function(
@@ -25,7 +26,7 @@ typedef LeaderboardAvatarFetcher =
 /// 排行榜自定义头像缓存与缩略图同步服务（独立命名空间，不放开任意媒体路径）。
 class LeaderboardAvatarService {
   LeaderboardAvatarService({
-    GatewayApi? gatewayApi,
+    protocol.GatewayApi? gatewayApi,
     Future<Directory> Function()? cacheDirectoryProvider,
     LeaderboardThumbnailEncoder? thumbnailEncoder,
     this.avatarFetcher,
@@ -46,7 +47,10 @@ class LeaderboardAvatarService {
   static const int maxThumbnailBytes = 32768;
   static const int maxDecodeEdgePx = 4096;
 
-  final GatewayApi _gatewayApi;
+  final protocol.GatewayApi _gatewayApi;
+
+  @visibleForTesting
+  protocol.GatewayApi get gatewayApiForTest => _gatewayApi;
   final Future<Directory> Function()? cacheDirectoryProvider;
   final LeaderboardThumbnailEncoder _thumbnailEncoder;
   final LeaderboardAvatarFetcher? avatarFetcher;

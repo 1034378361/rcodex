@@ -2,7 +2,23 @@ import type { CodexProviderRuntimeClient } from "./codex-provider-runtime-client
 import fs from "node:fs";
 import path from "node:path";
 import type http from "node:http";
-import type { ResolvedCodexCommand } from "./codex-command.js";
+import {
+  invalidateCodexCommandDiscoveryCache,
+  type ResolvedCodexCommand,
+} from "./codex-command.js";
+import {
+  discoverLocalCli as defaultDiscoverLocalCli,
+  invalidateCliDiscoveryCache,
+  type CliDiscoverySource,
+  type DiscoverCliOptions,
+  type DiscoverableCliId,
+} from "./cli-discovery.js";
+import {
+  isAutoProvisionCliId,
+  type AutoProvisionCliId,
+  type CliAutoProvisionService,
+  type NewlyProvisionedCli,
+} from "./cli-auto-provision.js";
 import {
   CODEX_PLATFORM_UNSUPPORTED_MESSAGE,
   CODEX_RECOMMENDED_VERSION,
@@ -13,12 +29,22 @@ import {
 import {
   CLAUDE_SDK_RECOMMENDED_VERSION,
   type ClaudeRuntimeInstaller,
+  type RuntimeInstallJobStatus,
 } from "./claude-runtime-installer.js";
 import type { AntigravityRuntimeInstaller } from "./antigravity-runtime-installer.js";
 import type { DevecoCodeRuntimeInstaller } from "./deveco-code-runtime-installer.js";
 import type { PiAgentSdkInstaller } from "./pi-agent-sdk-installer.js";
+import type { UnifiedProviderConfigService } from "./unified-provider-config-service.js";
 
 export type ManagedRuntimeId = "codex" | "claude-code" | "pi-agent" | "antigravity" | "deveco-code";
+
+export type CliDiscoveryReadiness =
+  | "ready_managed"
+  | "ready_local"
+  | "needs_sdk"
+  | "not_found";
+
+export type { RuntimeInstallJobStatus };
 
 export interface RuntimeStatusItem {
   id: ManagedRuntimeId;
@@ -35,6 +61,14 @@ export interface RuntimeStatusItem {
   canUpdate: boolean;
   canRemove: boolean;
   note?: string;
+  readiness?: CliDiscoveryReadiness;
+  detectedCliPath?: string;
+  detectedCliSource?: CliDiscoverySource;
+  sdkInstalled?: boolean;
+  installJob?: RuntimeInstallJobStatus;
+  linkedProviderId?: string;
+  autoProvisionStatus?: "provisioned" | "dismissed" | "pending" | "not_applicable";
+  canProvisionProvider?: boolean;
 }
 
 export interface RuntimeManagerDependencies {
@@ -48,12 +82,49 @@ export interface RuntimeManagerDependencies {
   refreshCodexConfig: () => ResolvedCodexCommand;
   /** Claude SDK 安装或更新成功后触发。 */
   onClaudeRuntimeReady?: () => void;
+  cliAutoProvisionService?: CliAutoProvisionService;
+  unifiedProviderService?: UnifiedProviderConfigService;
+  onProvidersChanged?: () => void;
+  discoverLocalCli?: (id: DiscoverableCliId, options?: DiscoverCliOptions) => ReturnType<typeof defaultDiscoverLocalCli>;
   stopCodexRuntimes: (action: "update" | "remove") => Promise<void>;
   readJsonBody: (req: http.IncomingMessage) => Promise<unknown>;
   writeJson: (res: http.ServerResponse, statusCode: number, payload: unknown) => void;
 }
 
 const VALID_RUNTIME_IDS = new Set<ManagedRuntimeId>(["codex", "claude-code", "pi-agent", "antigravity", "deveco-code"]);
+const RESCAN_DEBOUNCE_MS = 1_000;
+
+interface RescanPayload {
+  ok: true;
+  scannedAt: string;
+  durationMs: number;
+  runtimes: RuntimeStatusItem[];
+  newlyProvisioned: NewlyProvisionedCli[];
+}
+
+const rescanStateByInstaller = new WeakMap<
+  ClaudeRuntimeInstaller,
+  { inFlight?: Promise<RescanPayload>; lastResult?: RescanPayload; lastCompletedAt: number }
+>();
+
+function resolveProvisionMeta(
+  id: AutoProvisionCliId,
+  ready: boolean,
+  deps: RuntimeManagerDependencies,
+): Pick<RuntimeStatusItem, "linkedProviderId" | "autoProvisionStatus" | "canProvisionProvider"> {
+  const existingProvider = deps.unifiedProviderService?.findFirstByType(id);
+  const linkedProviderId = existingProvider?.id;
+  const autoProvisionStatus = deps.cliAutoProvisionService
+    ? deps.cliAutoProvisionService.getAutoProvisionStatus(id)
+    : linkedProviderId
+      ? "provisioned"
+      : "not_applicable";
+  return {
+    ...(linkedProviderId ? { linkedProviderId } : {}),
+    autoProvisionStatus,
+    canProvisionProvider: ready && !linkedProviderId,
+  };
+}
 
 function readPiInstalledVersionSync(runtimeDir: string): string | undefined {
   try {
@@ -80,6 +151,14 @@ export async function inspectRuntimeStatus(
     const latestVersion = options.checkUpdate && !platformUnsupported
       ? await deps.codexInstaller.checkLatestVersion(true)
       : undefined;
+    const readiness: CliDiscoveryReadiness = !resolved.available
+      ? "not_found"
+      : resolved.source === "managed" || resolved.source === "bundled"
+        ? "ready_managed"
+        : "ready_local";
+    const detectedCliPath = resolved.available
+      ? (resolved.argumentPrefix[0] ?? resolved.executable)
+      : undefined;
     return {
       id: "codex",
       label: "Codex CLI",
@@ -99,26 +178,49 @@ export async function inspectRuntimeStatus(
       note: platformUnsupported
         ? "当前系统使用社区适配版 Codex，请在系统包管理器中更新。"
         : undefined,
+      readiness,
+      ...(detectedCliPath ? { detectedCliPath } : {}),
+      detectedCliSource: resolved.source,
+      ...resolveProvisionMeta("codex", resolved.available, deps),
     };
   }
 
   if (id === "claude-code") {
     const entry = deps.claudeInstaller.findInstalledSync();
+    const discover = deps.discoverLocalCli ?? defaultDiscoverLocalCli;
+    const localCli = discover("claude-code");
+    const sdkInstalled = Boolean(entry);
+    const readiness: CliDiscoveryReadiness = sdkInstalled
+      ? (entry!.source === "managed" || entry!.source === "bundled" ? "ready_managed" : "ready_local")
+      : localCli.executable
+        ? "needs_sdk"
+        : "not_found";
     const latestVersion = options.checkUpdate ? await deps.claudeInstaller.checkLatestVersion(true) : undefined;
+    const installJob = deps.claudeInstaller.getInstallJobStatus();
     return {
       id: "claude-code",
       label: "Claude Code SDK",
-      installed: Boolean(entry),
+      installed: sdkInstalled,
       source: entry?.source ?? "none",
       ...(entry?.version ? { version: entry.version } : {}),
       ...(latestVersion ? { latestVersion } : {}),
-      displayCommand: entry ? `${entry.source} @anthropic-ai/claude-agent-sdk@${entry.version}` : "claude-agent-sdk (未安装)",
+      displayCommand: entry
+        ? `${entry.source} @anthropic-ai/claude-agent-sdk@${entry.version}`
+        : localCli.executable
+          ? `本机 claude (${localCli.executable})，缺托管 SDK`
+          : "claude-agent-sdk (未安装)",
       runtimeDir: deps.claudeInstaller.runtimeDir,
       recommendedVersion: CLAUDE_SDK_RECOMMENDED_VERSION,
       installing: deps.claudeInstaller.installing,
       canInstall: true,
       canUpdate: true,
       canRemove: entry?.source === "managed",
+      readiness,
+      ...(localCli.executable ? { detectedCliPath: localCli.executable } : {}),
+      detectedCliSource: localCli.source,
+      sdkInstalled,
+      installJob,
+      ...resolveProvisionMeta("claude-code", sdkInstalled, deps),
     };
   }
 
@@ -158,6 +260,10 @@ export async function inspectRuntimeStatus(
       canUpdate: agy.installed,
       canRemove: false,
       note: agy.installed ? undefined : "安装后需在宿主机终端运行 agy 完成一次登录。",
+      readiness: agy.installed ? "ready_local" : "not_found",
+      ...(agy.executable ? { detectedCliPath: agy.executable } : {}),
+      detectedCliSource: agy.source,
+      ...resolveProvisionMeta("antigravity", agy.installed, deps),
     };
   }
 
@@ -200,10 +306,74 @@ export async function handleRuntimeManagerRoute(
     return true;
   }
 
-  const match = pathname.match(/^\/runtimes\/([a-z-]+)(?:\/(install|update))?$/);
+  if (method === "POST" && pathname === "/runtimes/rescan") {
+    let bucket = rescanStateByInstaller.get(deps.claudeInstaller);
+    if (!bucket) {
+      bucket = { lastCompletedAt: 0 };
+      rescanStateByInstaller.set(deps.claudeInstaller, bucket);
+    }
+    const now = Date.now();
+    if (bucket.inFlight) {
+      deps.writeJson(res, 200, await bucket.inFlight);
+      return true;
+    }
+    if (bucket.lastResult && now - bucket.lastCompletedAt < RESCAN_DEBOUNCE_MS) {
+      deps.writeJson(res, 200, bucket.lastResult);
+      return true;
+    }
+
+    const runRescan = async (): Promise<RescanPayload> => {
+      const startedAt = Date.now();
+      invalidateCodexCommandDiscoveryCache();
+      invalidateCliDiscoveryCache();
+      deps.refreshCodexConfig();
+
+      const discover = deps.discoverLocalCli ?? defaultDiscoverLocalCli;
+      const codexResolved = deps.resolveCodexCommand();
+      const claudeSdkInstalled = Boolean(deps.claudeInstaller.findInstalledSync());
+      const agyFound = discover("antigravity", { bypassCache: true });
+
+      const newlyProvisioned = deps.cliAutoProvisionService
+        ? deps.cliAutoProvisionService.provisionAvailableClis({
+            codex: codexResolved.available,
+            "claude-code": claudeSdkInstalled,
+            antigravity: Boolean(agyFound.executable),
+          })
+        : [];
+      if (newlyProvisioned.length > 0) {
+        deps.onProvidersChanged?.();
+      }
+      const runtimes = await Promise.all(
+        (["codex", "claude-code", "pi-agent", "antigravity", "deveco-code"] as const).map((runtimeId) =>
+          inspectRuntimeStatus(runtimeId, deps, { checkUpdate: false }),
+        ),
+      );
+      return {
+        ok: true,
+        scannedAt: new Date().toISOString(),
+        durationMs: Math.max(0, Date.now() - startedAt),
+        runtimes,
+        newlyProvisioned,
+      };
+    };
+
+    const promise = runRescan();
+    bucket.inFlight = promise;
+    try {
+      const payload = await promise;
+      bucket.lastResult = payload;
+      bucket.lastCompletedAt = Date.now();
+      deps.writeJson(res, 200, payload);
+    } finally {
+      if (bucket.inFlight === promise) bucket.inFlight = undefined;
+    }
+    return true;
+  }
+
+  const match = pathname.match(/^\/runtimes\/([a-z-]+)(?:\/(install|update|provision))?$/);
   if (!match) return false;
   const id = match[1] as ManagedRuntimeId;
-  const action = match[2] as "install" | "update" | undefined;
+  const action = match[2] as "install" | "update" | "provision" | undefined;
   if (!VALID_RUNTIME_IDS.has(id)) return false;
 
   if (method === "GET" && !action) {
@@ -212,16 +382,74 @@ export async function handleRuntimeManagerRoute(
     return true;
   }
 
+  if (method === "POST" && action === "provision") {
+    if (!isAutoProvisionCliId(id) || !deps.cliAutoProvisionService) {
+      deps.writeJson(res, 400, {
+        error: "runtime_provision_unsupported",
+        message: `${id} 不支持自动接入模型源。`,
+      });
+      return true;
+    }
+    const status = await inspectRuntimeStatus(id, deps, { checkUpdate: false });
+    const isReady = id === "claude-code" ? Boolean(status.sdkInstalled) : Boolean(status.installed);
+    if (!isReady) {
+      deps.writeJson(res, 409, {
+        error: "runtime_not_ready",
+        message: id === "claude-code" && status.readiness === "needs_sdk"
+          ? "已检测到本机 Claude CLI，但尚未安装 Claude Code SDK，请先补齐 SDK。"
+          : `${status.label} 尚未就绪，请先安装或配置后再接入模型源。`,
+      });
+      return true;
+    }
+    try {
+      const { created, provider } = deps.cliAutoProvisionService.provisionExplicit(id, true);
+      if (created) deps.onProvidersChanged?.();
+      const runtime = await inspectRuntimeStatus(id, deps, { checkUpdate: false });
+      deps.writeJson(res, 200, { ok: true, created, provider, runtime });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "runtime_provision_failed";
+      deps.writeJson(res, code === "runtime_not_ready" ? 409 : 500, {
+        error: code,
+        message: code === "runtime_not_ready" ? "运行时尚未就绪。" : `接入 ${id} 模型源失败。`,
+      });
+    }
+    return true;
+  }
+
   if (method === "POST" && (action === "install" || action === "update")) {
     let requestedVersion: string | undefined;
+    let asyncMode = false;
     try {
       const body = await deps.readJsonBody(req);
       if (body && typeof body === "object" && !Array.isArray(body)) {
         const raw = (body as Record<string, unknown>).version;
         if (typeof raw === "string" && raw.trim()) requestedVersion = raw.trim();
+        asyncMode = (body as Record<string, unknown>).async === true;
       }
     } catch {
       // 允许空请求体触发默认安装或更新。
+    }
+
+    if (asyncMode && action === "install" && id === "claude-code") {
+      const version = requestedVersion ?? CLAUDE_SDK_RECOMMENDED_VERSION;
+      if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) {
+        deps.writeJson(res, 400, {
+          error: "claude_runtime_install_invalid_version",
+          message: "安装 claude-code 失败：版本号格式无效。",
+        });
+        return true;
+      }
+      deps.claudeInstaller.startInstallAsync(version, () => {
+        invalidateCliDiscoveryCache();
+        if (deps.cliAutoProvisionService) {
+          const added = deps.cliAutoProvisionService.provisionAvailableClis({ "claude-code": true });
+          if (added.length > 0) deps.onProvidersChanged?.();
+        }
+        deps.onClaudeRuntimeReady?.();
+      });
+      const runtime = await inspectRuntimeStatus("claude-code", deps, { checkUpdate: false });
+      deps.writeJson(res, 202, { ok: true, accepted: true, runtime });
+      return true;
     }
 
     try {
@@ -236,12 +464,18 @@ export async function handleRuntimeManagerRoute(
       } else if (id === "claude-code") {
         if (action === "update") await deps.claudeInstaller.updateToLatest();
         else await deps.claudeInstaller.ensureInstalled(requestedVersion ?? CLAUDE_SDK_RECOMMENDED_VERSION);
+        invalidateCliDiscoveryCache();
+        if (deps.cliAutoProvisionService) {
+          const added = deps.cliAutoProvisionService.provisionAvailableClis({ "claude-code": true });
+          if (added.length > 0) deps.onProvidersChanged?.();
+        }
         deps.onClaudeRuntimeReady?.();
       } else if (id === "pi-agent") {
         await deps.piInstaller.load();
       } else if (id === "antigravity") {
         if (action === "update") await deps.antigravityInstaller.update();
         else await deps.antigravityInstaller.install();
+        invalidateCliDiscoveryCache();
       } else if (id === "deveco-code") {
         // DevEco Code CLI 随 HAP 分发，安装与更新不在 Gateway 内提供。
         deps.writeJson(res, 400, { error: "deveco_code_install_unsupported", message: "DevEco Code 请通过 DevEco Code 自身渠道安装或更新。" });

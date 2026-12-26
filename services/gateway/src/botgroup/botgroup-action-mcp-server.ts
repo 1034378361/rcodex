@@ -22,6 +22,17 @@ const tools = [
             additionalProperties: false,
           },
         },
+        onAllSettled: {
+          type: "object",
+          description: "可选（仅当 handoffs >= 2 路并行派发时生效）：声明全部并行分支均成功后自动确定性直推的下一跳目标与任务，省去收口人二次空转；任一分支失败、跳过或含待拍板建议时自动回退收口人处理。",
+          properties: {
+            to: { type: "string", description: "下游目标成员 handle/昵称/botId（不能为自己或本轮 handoffs 目标）" },
+            task: { type: "string", maxLength: 2000, description: "全部并行分支完成后自动直推给下游的任务指令" },
+            onlyIfAllSucceeded: { type: "boolean", description: "是否仅在全部并行分支均成功时直推（默认 true）" },
+          },
+          required: ["to", "task"],
+          additionalProperties: false,
+        },
       },
       required: ["turnId", "handoffs"],
       additionalProperties: false,

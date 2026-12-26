@@ -10,6 +10,8 @@ const elements = {
   zoomValue: document.querySelector("#zoomValue"),
   menuVersion: document.querySelector("#menuVersion"),
   reloadKbd: document.querySelector("#reloadKbd"),
+  preferencesConflictDot: document.querySelector("#preferencesConflictDot"),
+  preferencesKbd: document.querySelector("#preferencesKbd"),
 };
 
 let busy = false;
@@ -170,6 +172,13 @@ function render(state) {
   renderConnectionSection(state, dotState);
   elements.zoomValue.textContent = `${Number(state?.zoomPercent) || 100}%`;
   elements.menuVersion.textContent = state?.appVersion ? `v${state.appVersion}` : "";
+  if (elements.preferencesConflictDot && elements.preferencesKbd) {
+    const conflict = Boolean(state?.desktopShortcutConflict);
+    const enabled = Boolean(state?.desktopShortcutEnabled);
+    const display = typeof state?.desktopShortcutDisplay === "string" ? state.desktopShortcutDisplay : "";
+    elements.preferencesConflictDot.hidden = !conflict;
+    elements.preferencesKbd.textContent = !conflict && enabled ? display : "";
+  }
   syncMenuHeight();
 }
 

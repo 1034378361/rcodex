@@ -34,12 +34,11 @@ test("真实 Console 入口最多 8 个预加载、12 个静态请求，懒加�
   assert.ok(preload.length <= 8)
   assert.ok(preload.length + css.length + entry.length <= 12)
   const resources = [...preload, ...entry, ...css].join("\n")
-  assert.doesNotMatch(resources, /novnc|rfb-|shiki|[-/]view-/i)
+  assert.doesNotMatch(resources, /novnc|rfb-|shiki|[-/]view-|sessions-view|dev-shell|precision-focus-modal/i)
   for (const name of [
     "vendor-react",
     "vendor-ui",
     "vendor-icons",
-    "vendor-markdown",
     "app-shared",
   ]) {
     assert.ok(resources.includes("/" + name + "-"), name)

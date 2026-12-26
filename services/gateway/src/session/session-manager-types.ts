@@ -18,7 +18,7 @@ import type { CodexReplayParseState } from "../codex-session-import.js";
 import type { DevecoCodeRuntimeClient } from "../deveco-code-runtime-client.js";
 import type { GatewayMemoryRuntime } from "../gateway-memory-types.js";
 import type { ModelReasoningCapabilities } from "../model-reasoning-capabilities.js";
-import type { ServerMessage } from "../protocol.js";
+import type { MessageQuoteRef, ServerMessage } from "../protocol.js";
 import {
   providerCapabilitiesForSessionProvider,
   type ProviderActionCapabilities,
@@ -122,6 +122,8 @@ export interface StartSessionRequest {
   approvalDelegationPolicy?: SessionApprovalDelegationPolicy;
   /** 仅 Gateway 内部透传给模型运行器的隐藏系统指令，绝不持久化到会话正文或展示给用户。 */
   hiddenInstructions?: string;
+  /** 办公模式单轮瞬态「先出方案」开关（默认 false，绝不持久化到会话长期配置）。 */
+  officePlanMode?: boolean;
   /** 显式禁用动态 Skill 提示词注入（用于一次性只读 AI 草稿等防污染场景）。 */
   disableDynamicSkills?: boolean;
   /** Gateway 内部 Skill 运行时上下文，用于按 botId/groupId/projectId 精准解析 Scoped Skill。 */
@@ -138,6 +140,7 @@ export interface ContinueSessionRequest {
   prompt: string;
   attachments?: SessionAttachment[];
   workspaceFileRefs?: WorkspaceFileReference[];
+  quote?: MessageQuoteRef;
   runtimeConfig?: SessionRuntimeConfigInput;
   skillName?: string;
   scheduleToolsEnabled?: boolean;
@@ -148,6 +151,8 @@ export interface ContinueSessionRequest {
   internalOrigin?: SessionInternalOrigin;
   /** 允许 Bot 复用旧会话时同步补齐/更新托管审批策略。 */
   approvalDelegationPolicy?: SessionApprovalDelegationPolicy;
+  /** 办公模式单轮瞬态「先出方案」开关（默认 false，绝不持久化到会话长期配置）。 */
+  officePlanMode?: boolean;
 }
 
 export interface CodexSkillResolver {
@@ -159,12 +164,24 @@ export interface CodexMemorySettingsReader {
 }
 
 export interface SteerSessionRequest {
-  deliveryMode?: "steer" | "followUp";
+  deliveryMode?: "steer" | "followUp" | "interrupt_and_send";
   clientUserMessageId?: string;
   sessionId: string;
   prompt: string;
   attachments?: SessionAttachment[];
   workspaceFileRefs?: WorkspaceFileReference[];
+  quote?: MessageQuoteRef;
+}
+
+export interface SteerQueuedInputReceipt {
+  queueId: string;
+  position: number;
+  createdAt: string;
+}
+
+export interface SteerSessionResult {
+  session: RemoteSession;
+  queuedInput?: SteerQueuedInputReceipt;
 }
 
 export interface ForkSessionRequest {
@@ -203,6 +220,10 @@ export interface CodexSessionManagerOptions {
   flushDevecoCodeBinding?: () => Promise<void>;
   /** 可选：额外注册的统一运行时适配器（用于通用 ACP 扩展或测试注入）。 */
   runtimeAdapters?: readonly AgentRuntimeAdapter[];
+  /** 可选：导入历史会话时按需一键授权工作区目录（通常绑定 filesystemRootsStore.add）。 */
+  authorizeWorkspacePath?: (workspacePath: string) => Promise<void>;
+  /** 可选：历史会话三源并行扫描的单源超时（默认 5000ms，供测试注入短超时）。 */
+  importSourceTimeoutMs?: number;
 }
 
 export interface CodexExecutionContext {
@@ -242,7 +263,7 @@ export class SessionActionUnavailableError extends Error {
   }
 }
 
-export type ProviderSessionAction = keyof ProviderActionCapabilities;
+export type ProviderSessionAction = Exclude<keyof ProviderActionCapabilities, "midTurnInputMode">;
 
 export function sessionProviderDisplayName(session: RemoteSession): string {
   const configured = session.providerDisplayName?.trim();

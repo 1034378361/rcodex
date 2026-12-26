@@ -21,6 +21,8 @@ const RENDERER_FORBIDDEN_PATTERNS = [
 
 const RESTRICTED_RENDERERS = new Set([
   path.join("src", "setup", "setup.js"),
+  path.join("src", "preferences-modal", "preferences-modal.js"),
+  path.join("src", "alert-modal", "alert-modal.js"),
   path.join("src", "menu", "menu.js"),
   path.join("src", "titlebar", "titlebar.js"),
 ]);

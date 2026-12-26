@@ -66,7 +66,10 @@ export interface ComputerUseSessionPanelProps {
   onNewTask?(): void
   onExitFullscreen?(): void
   onClearBrowserState?(): Promise<void>
-  onSessionChange?(session: ComputerUseSession | null): void
+  onSessionChange?(
+    session: ComputerUseSession | null,
+    staleSessionId?: string
+  ): void
   api?: ComputerUseApi
   streamFactory?: ComputerUseStreamFactory
 }
@@ -270,6 +273,7 @@ function SessionPanel({
   const [floatingInputCollapsed, setFloatingInputCollapsed] =
     React.useState(false)
 
+  const wantsVnc = capabilities.vncAvailable === true && !vncFallback
   const onFrame = React.useCallback(
     (frame: ComputerUseScreenFrame | null) => screen.current?.showFrame(frame),
     []
@@ -277,6 +281,7 @@ function SessionPanel({
   const state = useComputerUseSession({
     sessionId,
     active: visible,
+    framesEnabled: !wantsVnc,
     api,
     streamFactory,
     onFrame,
@@ -284,8 +289,6 @@ function SessionPanel({
   })
   const { takeoverFromApproval, requestDirectTakeover, setVncConnectionId } =
     state
-
-  const wantsVnc = capabilities.vncAvailable === true && !vncFallback
   const { session } = state
   const terminal = Boolean(session && isTerminalComputerUseStatus(session.status))
   const enabled =

@@ -3,7 +3,13 @@ import { QuickMentionAvatar } from "@/components/quick-mention-avatar"
 import { CallbackActions } from "@/components/botgroup-callback-dialog"
 import type { BotGroupBoardTask } from "@/lib/gateway-api"
 import * as React from "react"
-import { ArrowUpRightIcon, BookmarkPlusIcon, MessageSquareTextIcon } from "lucide-react"
+import { ArrowUpRightIcon, BookmarkPlusIcon, MessageSquareTextIcon, QuoteIcon } from "lucide-react"
+import { MessageQuoteBubbleBlock } from "@/components/message-quote-widgets"
+import {
+  normalizeQuoteExcerpt,
+  parseMessageQuoteRef,
+  type MessageQuoteRef,
+} from "@/lib/message-quote"
 import { AccountUserAvatar } from "@/components/account-user-avatar"
 import { BotAvatar } from "@/components/bot-avatar"
 import { BotGroupAskUserCard } from "@/components/botgroup-ask-user-card"
@@ -203,6 +209,7 @@ export interface BotGroupMessageRowProps {
   onDismissAskUser: (target: { seq: number; id?: string }) => void
   onPreviewImage: (url: string, name: string) => void
   onOpenAttachmentViewer: (source: FileViewerSource, action: FileOpenActionRequest) => void
+  onOpenOfficeAttachment?: (attachment: import("@/lib/gateway-api").BotGroupAttachment) => void
   onLocateAttachment: (att: BotGroupAttachment) => void
   createGroupHrefSource: (groupId: string, href: string, label: string) => BotGroupFileLink
   onOpenGroupFile: (source: BotGroupFileLink, action?: FileOpenActionRequest) => void
@@ -212,6 +219,7 @@ export interface BotGroupMessageRowProps {
   onJumpToMessage: (seq: number) => void
   onOpenGitSheet: (selection: BotGroupGitInitialSelection) => void
   onRememberConclusion: (rawText: string, messageId?: string, botId?: string) => void
+  onQuoteMessage?: (quote: MessageQuoteRef) => void
 }
 
 function areAskCardStatesEqual(
@@ -255,6 +263,7 @@ function areBotGroupMessageRowPropsEqual(
     prev.onDismissAskUser === next.onDismissAskUser &&
     prev.onPreviewImage === next.onPreviewImage &&
     prev.onOpenAttachmentViewer === next.onOpenAttachmentViewer &&
+    prev.onOpenOfficeAttachment === next.onOpenOfficeAttachment &&
     prev.onLocateAttachment === next.onLocateAttachment &&
     prev.createGroupHrefSource === next.createGroupHrefSource &&
     prev.onOpenGroupFile === next.onOpenGroupFile &&
@@ -263,7 +272,8 @@ function areBotGroupMessageRowPropsEqual(
     prev.onSelectLiveBot === next.onSelectLiveBot &&
     prev.onJumpToMessage === next.onJumpToMessage &&
     prev.onOpenGitSheet === next.onOpenGitSheet &&
-    prev.onRememberConclusion === next.onRememberConclusion
+    prev.onRememberConclusion === next.onRememberConclusion &&
+    prev.onQuoteMessage === next.onQuoteMessage
   )
 }
 
@@ -299,6 +309,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
   onDismissAskUser,
   onPreviewImage,
   onOpenAttachmentViewer,
+  onOpenOfficeAttachment,
   onLocateAttachment,
   createGroupHrefSource,
   onOpenGroupFile,
@@ -308,6 +319,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
   onJumpToMessage,
   onOpenGitSheet,
   onRememberConclusion,
+  onQuoteMessage,
 }: BotGroupMessageRowProps) {
   const { t } = useI18n()
 
@@ -493,7 +505,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                 <span className="font-medium text-foreground">
                   {isUser ? accountDisplayName : msg.senderName}
                 </span>
-                {msg.senderRole === "lead" && !isUser && (
+                {msg.senderIsLead === true && !isUser && (
                   <Badge variant="secondary" className="h-4.5 px-1.5 text-[10px] font-medium">
                     负责人
                   </Badge>
@@ -593,7 +605,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                 msg.meta?.plan &&
                 msg.meta.plan.steps.length > 0 && <MessagePlanArchiveBar plan={msg.meta.plan} />}
 
-              {msg.content.trim().length > 0 && (
+              {(msg.content.trim().length > 0 || parseMessageQuoteRef(msg.meta?.quote)) && (
                 <Bubble
                   variant={isUser ? "secondary" : "ghost"}
                   align={isUser ? "end" : "start"}
@@ -608,23 +620,40 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                       "rounded-l-none border-l-[3px] border-l-warning bg-warning-soft/50 px-3.5 py-2.5"
                   )}
                 >
-                  <BubbleContent className={cn((!isUser || dispatched) && "w-full min-w-0")}>
-                    {isUser && !dispatched ? (
-                      <BotGroupUserMessageContent content={msg.content} members={members} />
-                    ) : (
-                      <Body><MarkdownContent
-                        content={msg.content}
-                        imageGroupId={groupId}
-                        imageSessionId={
-                          msg.senderType === "bot" && typeof msg.meta?.sessionId === "string"
-                            ? msg.meta.sessionId
-                            : ""
-                        }
-                        onOpenFileLink={onOpenGroupFileLink}
-                        renderFileLink={renderGroupFileLink}
-                        renderMentionToken={renderGroupMentionToken}
-                        mentionMatcher={mentionMatcher}
-                      /></Body>
+                  <BubbleContent className={cn((!isUser || dispatched) && "w-full min-w-0", "flex flex-col gap-2")}>
+                    {(() => {
+                      const parsedQuote = parseMessageQuoteRef(msg.meta?.quote)
+                      if (!parsedQuote) return null
+                      return (
+                        <MessageQuoteBubbleBlock
+                          quote={parsedQuote}
+                          onPrimaryBubble={isUser && !dispatched}
+                          onClick={(q) => {
+                            if (typeof q.seq === "number" && q.seq > 0) {
+                              onJumpToMessage(q.seq)
+                            }
+                          }}
+                        />
+                      )
+                    })()}
+                    {msg.content.trim().length > 0 && (
+                      isUser && !dispatched ? (
+                        <BotGroupUserMessageContent content={msg.content} members={members} />
+                      ) : (
+                        <Body><MarkdownContent
+                          content={msg.content}
+                          imageGroupId={groupId}
+                          imageSessionId={
+                            msg.senderType === "bot" && typeof msg.meta?.sessionId === "string"
+                              ? msg.meta.sessionId
+                              : ""
+                          }
+                          onOpenFileLink={onOpenGroupFileLink}
+                          renderFileLink={renderGroupFileLink}
+                          renderMentionToken={renderGroupMentionToken}
+                          mentionMatcher={mentionMatcher}
+                        /></Body>
+                      )
                     )}
                   </BubbleContent>
                 </Bubble>
@@ -667,6 +696,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                   downloadAttachment={gatewayApi.downloadBotGroupAttachment}
                   onPreviewImage={onPreviewImage}
                   onOpenFile={onOpenAttachmentViewer}
+                  onOpenOfficeAttachment={onOpenOfficeAttachment}
                   onLocateAttachment={onLocateAttachment}
                 />
               )}
@@ -734,23 +764,53 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
               {callbackTask && !isProgress && msg.senderType === "bot" && (
                 <CallbackActions task={callbackTask} messageSeq={msg.seq} content={msg.content} />
               )}
-              {!isProgress && msg.content.trim().length > 0 && (
+              {!isProgress && (msg.content.trim().length > 0 || (Array.isArray(msg.attachments) && msg.attachments.length > 0)) && (
                 <div
                   data-slot="message-actions"
                   className="flex items-center gap-1 pt-0.5 opacity-80 transition-opacity focus-within:opacity-100 sm:opacity-50 sm:group-hover/message:opacity-100 sm:hover:opacity-100"
                 >
-                  <CopyMessageAction text={msg.content} />
-                  {isUser && <EditMessageAction text={msg.content} />}
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="ghost"
-                    className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
-                    onClick={() => onRememberConclusion(msg.content, msg.id, msg.senderBotId)}
-                  >
-                    <BookmarkPlusIcon className="size-3" />
-                    记住此结论
-                  </Button>
+                  {onQuoteMessage && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                      onClick={() => {
+                        const hasImage = Array.isArray(msg.attachments)
+                          ? msg.attachments.some((att) => isBotImageAttachment(att))
+                          : false
+                        const hasFile = Array.isArray(msg.attachments)
+                          ? msg.attachments.some((att) => !isBotImageAttachment(att))
+                          : false
+                        const excerpt = normalizeQuoteExcerpt(msg.content, { hasImage, hasFile })
+                        if (!excerpt) return
+                        onQuoteMessage({
+                          messageId: msg.id || `seq-${msg.seq}`,
+                          seq: msg.seq,
+                          senderRole: isUser ? "user" : "bot",
+                          senderName: isUser ? accountDisplayName || "我" : msg.senderName,
+                          excerpt,
+                        })
+                      }}
+                    >
+                      <QuoteIcon className="size-3" />
+                      引用
+                    </Button>
+                  )}
+                  {msg.content.trim().length > 0 && <CopyMessageAction text={msg.content} />}
+                  {isUser && msg.content.trim().length > 0 && <EditMessageAction text={msg.content} />}
+                  {msg.content.trim().length > 0 && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                      onClick={() => onRememberConclusion(msg.content, msg.id, msg.senderBotId)}
+                    >
+                      <BookmarkPlusIcon className="size-3" />
+                      记住此结论
+                    </Button>
+                  )}
                   <MessagePluginActions
                     scope="botgroup"
                     targetId={groupId}

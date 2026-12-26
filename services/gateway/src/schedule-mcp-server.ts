@@ -158,12 +158,12 @@ const scheduleInputSchema = {
     maxRuntimeSeconds: {
       type: "integer" as const,
       minimum: 60,
-      maximum: 3_600,
+      maximum: 28_800,
     },
     maxHeartbeatWaitSeconds: {
       type: "integer" as const,
       minimum: 30,
-      maximum: 3_600,
+      maximum: 28_800,
     },
     maxConsecutiveFailures: {
       type: "integer" as const,

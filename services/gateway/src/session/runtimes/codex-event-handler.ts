@@ -1,4 +1,8 @@
 import { closeMcpApproval, MCP_REQUEST, receiveMcpApproval } from "./codex-mcp-approval.js";
+import {
+  isOfficePlanTurnActive,
+  OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+} from "../../office/office-plan-mode.js";
 import { webCapabilities } from "../../provider-web-search-probe.js";
 import { evaluateDelegatedApproval } from "../../approval-delegation-policy.js";
 import {
@@ -12,6 +16,7 @@ import {
 } from "../../codex-turn-lifecycle.js";
 import { attachInlineVisualizationBlocks } from "../../inline-visualization.js";
 import { sessionTypeOf, isSessionReasoningEffort } from "../../session.js";
+import { sanitizeSessionError } from "../../session-store.js";
 import { normalizeSessionMemoryCitation } from "../../session-memory-citation.js";
 import { isTerminalSubagentStatus } from "../../session-subagent-state.js";
 import type { SessionManagerContext } from "../session-manager-context.js";
@@ -142,6 +147,21 @@ export class CodexEventHandler {
     }
 
     if (isApprovalRequestMethod(message.method)) {
+      if (isOfficePlanTurnActive(session.id)) {
+        await this.ctx.appServerClient.respond(message.id, { decision: "decline" });
+        this.ctx.events.emitSessionOutput({
+          sessionId: session.id,
+          stream: "event",
+          eventType: "office/plan-mode-blocked",
+          chunk: OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+          jsonPayload: {
+            officePlanMode: true,
+            blocked: true,
+            reason: OFFICE_PLAN_MODE_BLOCK_FEEDBACK,
+          },
+        });
+        return;
+      }
       if (sessionTypeOf(session) === "assistant") {
         await this.ctx.appServerClient.respond(message.id, { decision: "decline" });
         console.warn(
@@ -456,6 +476,11 @@ export class CodexEventHandler {
           lastUpdatedAt: finishedAt ?? nowIso(),
           exitCode:
             status === "systemError" ? 1 : (existingSession.exitCode ?? undefined),
+          ...(nextStatus === "failed"
+            ? sanitizeSessionError("Codex 运行时报告 systemError", "codex_system_error")
+            : nextStatus === "completed"
+              ? { errorCode: undefined, errorSummary: undefined }
+              : {}),
         }),
       );
 
@@ -616,7 +641,7 @@ export class CodexEventHandler {
   private finalizeCodexTurnCompleted(
     session: import("../../session.js").RemoteSession,
     params: Record<string, unknown>,
-    turn: { status?: string } | undefined,
+    turn: { status?: string; error?: { message?: string; codexErrorInfo?: unknown } } | undefined,
     recovery?: { timestamp: string; skipOutput: boolean },
   ): void {
     const wasActive = isActiveSessionStatus(session.status);
@@ -649,6 +674,11 @@ export class CodexEventHandler {
         // 完成时间属于原生轮次，快照版本时间属于本次修复，避免客户端丢弃较旧快照。
         lastUpdatedAt: recovery ? nowIso() : finishedAt ?? existingSession.lastUpdatedAt,
         ...(recovery ? { exitCode: turn?.status === "failed" ? 1 : 0 } : {}),
+        ...(reconcileTerminal && mapTurnStatusToSessionStatus(turn?.status) === "failed"
+          ? sanitizeSessionError(turn?.error?.message ?? "Codex 轮次执行失败", "codex_turn_failed")
+          : reconcileTerminal && mapTurnStatusToSessionStatus(turn?.status) === "completed"
+            ? { errorCode: undefined, errorSummary: undefined }
+            : {}),
       }),
     );
 

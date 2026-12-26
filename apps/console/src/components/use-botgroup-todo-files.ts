@@ -90,7 +90,7 @@ export function useTodoFiles(
         .slice(0, 5)
         .map(({ name, reason }) =>
           reason === "limit"
-            ? t("单条待办最多 5 个附件，已忽略超出文件")
+            ? t("单条待办最多 20 个附件，已忽略超出文件")
             : name +
               " · " +
               t(

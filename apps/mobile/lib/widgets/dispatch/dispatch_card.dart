@@ -1,5 +1,4 @@
 import 'dispatch_preview.dart';
-import 'callback_views.dart';
 import 'package:flutter/material.dart';
 import '../../features/botgroups/state/group_access.dart';
 import '../../models/taskbot.dart';
@@ -16,12 +15,14 @@ class DispatchCard extends StatefulWidget {
     required this.proposal,
     required this.open,
     required this.refresh,
+    this.dispatchedLeftInset = 30,
   });
   final DispatchSession session;
   final TaskBotChatMessage message;
   final TaskBotGroupDispatchProposal proposal;
   final void Function(String, int) open;
   final VoidCallback refresh;
+  final double dispatchedLeftInset;
   @override
   State<DispatchCard> createState() => _DispatchCardState();
 }
@@ -60,45 +61,127 @@ class _DispatchCardState extends State<DispatchCard> {
       final count = p.attachmentCount > 0
           ? p.attachmentCount
           : p.attachments.length;
-      return Material(
-        color: tokens.successSoft,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          onTap: () => widget.open(
-            p.dispatchedGroupId.isEmpty ? p.groupId : p.dispatchedGroupId,
-            p.dispatchedMessageSeq,
-          ),
-          child: Container(
+      final groupName = p.dispatchedGroupName.isEmpty
+          ? p.groupName
+          : p.dispatchedGroupName;
+      final dispatchLabel =
+          '${context.tr(p.autoDispatched ? '已自动投放至' : '已投放至')} $groupName';
+      final callbackText = switch (p.callbackStatus) {
+        'failed' => context.tr('回传失败'),
+        'delivered' => context.tr('已回传') + dispatchTime(p.callbackAt),
+        _ => context.tr('等待群完成'),
+      };
+      final callbackColor = p.callbackStatus == 'failed'
+          ? tokens.danger
+          : p.callbackStatus == 'delivered'
+          ? tokens.success
+          : tokens.textMuted;
+
+      return Padding(
+        padding: EdgeInsets.only(
+          left: widget.dispatchedLeftInset,
+          top: 6,
+          bottom: 2,
+        ),
+        child: Semantics(
+          button: true,
+          label: dispatchLabel,
+          child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.all(10),
-            child: Wrap(
-              spacing: 6,
-              children: [
-                if (p.autoDispatched) const Icon(Icons.bolt, size: 18),
-                Text(
-                  '${context.tr(p.autoDispatched ? '已自动投放至' : '已投放至')} ${p.dispatchedGroupName.isEmpty ? p.groupName : p.dispatchedGroupName}',
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (p.callbackStatus.isNotEmpty)
-                  StatusLabel(
-                    switch (p.callbackStatus) {
-                      'failed' => context.tr('回传失败'),
-                      'delivered' =>
-                        context.tr('已回传') + dispatchTime(p.callbackAt),
-                      _ => context.tr('等待群完成'),
-                    },
-                    p.callbackStatus == 'failed'
-                        ? tokens.danger
-                        : p.callbackStatus == 'delivered'
-                        ? tokens.success
-                        : tokens.textMuted,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Material(
+                key: ValueKey('dispatch-dispatched-pill-${p.id}'),
+                color: tokens.successSoft,
+                borderRadius: BorderRadius.circular(12),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => widget.open(
+                    p.dispatchedGroupId.isEmpty
+                        ? p.groupId
+                        : p.dispatchedGroupId,
+                    p.dispatchedMessageSeq,
                   ),
-                if (count > 0) ...[
-                  const Icon(Icons.attach_file, size: 18),
-                  Text('$count'),
-                ],
-                const Icon(Icons.chevron_right, size: 18),
-              ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Icon(
+                          p.autoDispatched
+                              ? Icons.bolt_rounded
+                              : Icons.check_circle_outline_rounded,
+                          size: 14.5,
+                          color: tokens.success,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            dispatchLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  fontSize: 12.5,
+                                  height: 1.2,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.textPrimary,
+                                ),
+                          ),
+                        ),
+                        if (p.callbackStatus.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            '· $callbackText',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: callbackColor,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                          ),
+                        ],
+                        if (count > 0) ...[
+                          const SizedBox(width: 6),
+                          Icon(
+                            Icons.attach_file_rounded,
+                            size: 13,
+                            color: tokens.textSecondary,
+                          ),
+                          const SizedBox(width: 2),
+                          Text(
+                            '$count',
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.textSecondary,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                          ),
+                        ],
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 15,
+                          color: tokens.textMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -107,13 +190,14 @@ class _DispatchCardState extends State<DispatchCard> {
     final empty = p.content.trim().isEmpty;
     final count = p.attachments.length;
     final exact = p.groupId.isNotEmpty;
-    Future<void> edit([String? group]) async {
+    Future<void> edit([String? group, bool expandAdjust = false]) async {
       await session.edit(
         context,
         msg,
         proposal: p,
         preset: group,
         auto: auto,
+        initialExpandAdjust: expandAdjust,
         onSuccess: (v) => result = v,
       );
       if (mounted && result != null) {
@@ -146,7 +230,7 @@ class _DispatchCardState extends State<DispatchCard> {
                   ),
                   if (exact)
                     TextButton(
-                      onPressed: busy ? null : () => edit(),
+                      onPressed: busy ? null : () => edit(p.groupId, true),
                       child: Text(context.tr('调整')),
                     ),
                 ],
@@ -191,7 +275,9 @@ class _DispatchCardState extends State<DispatchCard> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              onPressed: busy ? null : () => edit(g.groupId),
+                              onPressed: busy
+                                  ? null
+                                  : () => edit(g.groupId, true),
                             ),
                         for (final handle in p.mentions)
                           if (members[handle] != null)
@@ -205,7 +291,7 @@ class _DispatchCardState extends State<DispatchCard> {
                 borderRadius: BorderRadius.circular(10),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
-                  onTap: busy ? null : () => edit(),
+                  onTap: busy ? null : () => edit(p.groupId.isEmpty ? null : p.groupId, true),
                   child: Container(
                     width: double.infinity,
                     constraints: const BoxConstraints(minHeight: 44),

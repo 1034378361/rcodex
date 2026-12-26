@@ -1,4 +1,6 @@
+import fsp from "node:fs/promises";
 import path from "node:path";
+import { isSensitiveReferencedFilePath } from "../botgroup/botgroup-referenced-file-path.js";
 import { handleWorkspaceUpload } from "../workspace-upload.js";
 import { UploadError } from "../workspace-upload-path.js";
 import {
@@ -9,7 +11,9 @@ import { readJsonBody } from "../http-json-body.js";
 import { handleLocalFileOpenRoute } from "../local-file-open.js";
 import { streamSessionFileDownload } from "../session-file-download.js";
 import {
+  DEFAULT_WORKSPACE_LIST_LIMIT,
   listWorkspaceDirectory,
+  MAX_WORKSPACE_LIST_LIMIT,
   readWorkspaceFile,
   resolveWorkspaceDownloadFile,
   searchWorkspaceFiles,
@@ -30,6 +34,8 @@ export async function handleFilesystemRoutes(
 ): Promise<boolean> {
   const { req, res, url, requestUrl, pathname, method, authorizedAsUser } = ctx;
   const { allowedFilesystemRoots } = deps;
+  const builtinReadonlyRoots = deps.getBuiltinReadonlyRoots?.() ?? deps.builtinReadonlyRoots;
+  const dataDir = deps.config.dataDir;
 
   if (method === "POST" && pathname === "/filesystem/workspace/upload") {
     if (!authorizedAsUser) {
@@ -54,6 +60,7 @@ export async function handleFilesystemRoutes(
     allowLocalAppOpen: deps.config.allowLocalAppOpen,
     service: deps.botGroupService,
     allowedFilesystemRoots,
+    builtinReadonlyRoots,
   })) return true;
 
   const workspaceGitBrowserRoute = await handleWorkspaceGitBrowserRoute(
@@ -100,6 +107,10 @@ export async function handleFilesystemRoutes(
   }
 
   if (method === "GET" && url.startsWith("/filesystem/workspace/list")) {
+    if (!authorizedAsUser) {
+      writeJson(res, 401, { error: "unauthorized", message: "缺少有效认证信息" });
+      return true;
+    }
     try {
       const parsedUrl = new URL(url, `http://${req.headers.host ?? "127.0.0.1"}`);
       const workspacePath = parsedUrl.searchParams.get("workspacePath") ?? "";
@@ -112,10 +123,26 @@ export async function handleFilesystemRoutes(
         return true;
       }
 
+      const rawSort = parsedUrl.searchParams.get("sort");
+      const sort = rawSort === "name" ? "name" : "mtime";
+      const rawOffset = Number.parseInt(parsedUrl.searchParams.get("offset") ?? "", 10);
+      const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+      const rawLimit = Number.parseInt(parsedUrl.searchParams.get("limit") ?? "", 10);
+      const limit = Number.isInteger(rawLimit) && rawLimit > 0
+        ? Math.min(MAX_WORKSPACE_LIST_LIMIT, rawLimit)
+        : DEFAULT_WORKSPACE_LIST_LIMIT;
+      const bypassCache = parsedUrl.searchParams.get("refresh") === "1";
+
       const listing = await listWorkspaceDirectory({
         workspacePath,
         relativePath,
         allowedFilesystemRoots,
+        builtinReadonlyRoots,
+        dataDir,
+        sort,
+        offset,
+        limit,
+        bypassCache,
       });
       writeJson(res, 200, listing);
     } catch (error) {
@@ -138,6 +165,10 @@ export async function handleFilesystemRoutes(
   }
 
   if (method === "GET" && url.startsWith("/filesystem/workspace/search")) {
+    if (!authorizedAsUser) {
+      writeJson(res, 401, { error: "unauthorized", message: "缺少有效认证信息" });
+      return true;
+    }
     try {
       const parsedUrl = new URL(url, `http://${req.headers.host ?? "127.0.0.1"}`);
       const workspacePath = parsedUrl.searchParams.get("workspacePath") ?? "";
@@ -154,12 +185,17 @@ export async function handleFilesystemRoutes(
         workspacePath,
         query,
         allowedFilesystemRoots,
+        builtinReadonlyRoots,
+        dataDir,
       });
       writeJson(res, 200, { results });
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "workspace_search_failed";
-      const status = message === "workspace_not_allowed" ? 403 : 400;
+      const status =
+        message === "workspace_not_allowed" || message === "document_path_escape"
+          ? 403
+          : 400;
       writeJson(res, status, {
         error: message,
         message:
@@ -172,6 +208,10 @@ export async function handleFilesystemRoutes(
   }
 
   if (method === "GET" && url.startsWith("/filesystem/read")) {
+    if (!authorizedAsUser) {
+      writeJson(res, 401, { error: "unauthorized", message: "缺少有效认证信息" });
+      return true;
+    }
     try {
       const parsedUrl = new URL(url, `http://${req.headers.host ?? "127.0.0.1"}`);
       const workspacePath = parsedUrl.searchParams.get("workspacePath") ?? "";
@@ -188,6 +228,8 @@ export async function handleFilesystemRoutes(
         workspacePath,
         relativePath,
         allowedFilesystemRoots,
+        builtinReadonlyRoots,
+        dataDir,
       });
       writeJson(res, 200, { document });
     } catch (error) {
@@ -199,7 +241,9 @@ export async function handleFilesystemRoutes(
           ? 403
           : message === "document_not_found"
             ? 404
-            : 400;
+            : message === "document_too_large"
+              ? 413
+              : 400;
       writeJson(res, status, {
         error: message,
         message:
@@ -207,13 +251,24 @@ export async function handleFilesystemRoutes(
             ? "该会话工作区不在允许访问范围内，或文件路径试图离开当前工作区。"
             : status === 404
               ? "没有找到可读取的文件。"
-              : "无法读取该文件，请确认它位于当前工作区内且没有超过大小限制。",
+              : status === 413
+                ? "文件体积超过在线预览上限（2 MB），请直接下载查看。"
+                : "无法读取该文件，请确认它位于当前工作区内且没有超过大小限制。",
       });
     }
     return true;
   }
 
   if ((method === "GET" || method === "HEAD") && pathname === "/filesystem/download") {
+    if (!authorizedAsUser) {
+      if (method === "HEAD") {
+        res.writeHead(401, { "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
+        res.end();
+        return true;
+      }
+      writeJson(res, 401, { error: "unauthorized", message: "缺少有效认证信息" });
+      return true;
+    }
     try {
       const workspacePath = requestUrl.searchParams.get("workspacePath") ?? "";
       const relativePath = requestUrl.searchParams.get("path") ?? "";
@@ -229,6 +284,8 @@ export async function handleFilesystemRoutes(
         workspacePath,
         relativePath,
         allowedFilesystemRoots,
+        builtinReadonlyRoots,
+        dataDir,
       });
       res.setHeader("X-Content-Type-Options", "nosniff");
       await streamSessionFileDownload(req, res, file);
@@ -265,13 +322,13 @@ export async function handleFilesystemRoutes(
   }
 
   if (method === "GET" && url.startsWith("/filesystem/list")) {
-    const rawPath = requestUrl.searchParams.get("path") ?? "/";
-    const directoriesOnly = requestUrl.searchParams.get("directoriesOnly") === "1";
-    const allowOutsideRoots = pathname === "/filesystem/list" && requestUrl.searchParams.get("allowOutsideRoots") === "1";
-    if (allowOutsideRoots && !authorizedAsUser) {
+    if (!authorizedAsUser) {
       writeJson(res, 401, { error: "unauthorized", message: "缺少有效认证信息" });
       return true;
     }
+    const rawPath = requestUrl.searchParams.get("path") ?? "/";
+    const directoriesOnly = requestUrl.searchParams.get("directoriesOnly") === "1";
+    const allowOutsideRoots = pathname === "/filesystem/list" && requestUrl.searchParams.get("allowOutsideRoots") === "1";
     if (allowOutsideRoots && !directoriesOnly) {
       writeJson(res, 400, { error: "invalid_request", message: "仅支持在只列目录模式下浏览授权工作区以外的目录。" });
       return true;
@@ -281,6 +338,18 @@ export async function handleFilesystemRoutes(
         writeJson(res, 400, {
           error: "invalid_request",
           message: "目录查询只支持绝对路径，例如 /home/user/project",
+        });
+        return true;
+      }
+
+      const resolvedForPolicy = await fsp.realpath(rawPath).catch(() => path.resolve(rawPath));
+      const dataDirs = dataDir ? [dataDir] : undefined;
+      if (isSensitiveReferencedFilePath(rawPath, dataDirs)
+        || isSensitiveReferencedFilePath(resolvedForPolicy, dataDirs)) {
+        writeJson(res, 403, {
+          error: "forbidden",
+          code: "filesystem_path_sensitive",
+          message: "出于安全保护，该路径不支持访问。",
         });
         return true;
       }

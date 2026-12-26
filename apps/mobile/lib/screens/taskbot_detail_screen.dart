@@ -14,6 +14,8 @@ import 'botgroup_detail_screen.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rcodex_protocol/models/taskbot_worklog.dart';
+import '../widgets/gateway_file_actions.dart';
 import '../widgets/media_picker_actions.dart';
 import '../widgets/message_reedit.dart';
 
@@ -227,8 +229,8 @@ class _TaskBotDetailPresentation
   void limit(int slots) => AppToast.show(
     context,
     slots == 0
-        ? context.tr('单条消息最多附带 5 个附件')
-        : context.tr('最多附带 5 个附件，已保留前 N 个').replaceFirst('N', '$slots'),
+        ? context.tr('单条消息最多附带 20 个附件')
+        : context.tr('最多附带 20 个附件，已保留前 N 个').replaceFirst('N', '$slots'),
   );
   @override
   void onScroll() => _handleChatScroll();

@@ -59,12 +59,25 @@ export interface BotGroupDirectoryListing {
 }
 
 export interface ResolvedBotGroupFile extends SessionDownloadFile {
+  entryType: "file";
   scope: BotGroupFileScope;
   previewKind: BotGroupFilePreviewKind;
   mimeType: string;
   line?: number;
   column?: number;
 }
+
+export interface ResolvedBotGroupDirectory {
+  entryType: "directory";
+  scope: BotGroupFileScope;
+  absolutePath: string;
+  relativePath: string;
+  displayName: string;
+  modifiedAt: string;
+  readonly: boolean;
+}
+
+export type ResolvedBotGroupLinkTarget = ResolvedBotGroupFile | ResolvedBotGroupDirectory;
 
 export interface BotGroupTextFile extends ResolvedBotGroupFile {
   content: string;
@@ -104,18 +117,18 @@ export function parseBotGroupFileScope(raw: string | null): BotGroupFileScope {
 }
 
 /** 还原群附件落盘文件名的原始展示名（剥离 `att_<hex>-` 前缀）。 */
-function formatDisplayName(scope: BotGroupFileScope, baseName: string): string {
+export function formatDisplayName(scope: BotGroupFileScope, baseName: string): string {
   if (scope !== "attachments") return baseName;
   const match = baseName.match(/^att_[a-zA-Z0-9_-]{8,64}-(.+)$/);
   return match?.[1] ? match[1] : baseName;
 }
 
-function isHiddenInternalAttachmentFile(scope: BotGroupFileScope, entryName: string): boolean {
+export function isHiddenInternalAttachmentFile(scope: BotGroupFileScope, entryName: string): boolean {
   if (scope !== "attachments") return false;
   return entryName.endsWith(".meta.json") || entryName.endsWith(".extracted.txt");
 }
 
-async function resolveScopeRoot(input: {
+export async function resolveScopeRoot(input: {
   service: BotGroupService;
   groupId: string;
   scope: BotGroupFileScope;
@@ -205,8 +218,8 @@ async function resolveSafeGroupPath(input: {
     }
     if (stats.isSymbolicLink()) {
       throw new BotGroupValidationError(
-        "安全策略禁止访问符号链接目标",
-        "botgroup_file_symlink_not_allowed",
+        "无法打开符号链接指向的目标",
+        "botgroup_symlink_not_allowed",
         403,
       );
     }
@@ -330,10 +343,19 @@ export async function resolveRegularGroupFile(input: {
     throw new BotGroupValidationError("无法访问内部元数据文件", "botgroup_file_not_found", 404);
   }
   if (isSensitiveReferencedFilePath(resolved.relativePath)) {
-    throw new BotGroupValidationError("文件不在允许访问范围内", "botgroup_external_forbidden", 403);
+    throw new BotGroupValidationError("受安全策略保护，无法打开此类敏感文件或目录", "botgroup_sensitive_path_forbidden", 403);
   }
   const stats = await fs.lstat(resolved.absolutePath).catch(() => undefined);
-  if (!stats?.isFile() || stats.isSymbolicLink()) {
+  if (!stats) {
+    throw new BotGroupValidationError("找不到指定的文件", "botgroup_file_not_found", 404);
+  }
+  if (stats.isSymbolicLink()) {
+    throw new BotGroupValidationError("无法打开符号链接指向的目标", "botgroup_symlink_not_allowed", 403);
+  }
+  if (stats.isDirectory()) {
+    throw new BotGroupValidationError("这是文件夹，请在目录列表中打开查看", "botgroup_file_is_directory", 400);
+  }
+  if (!stats.isFile()) {
     throw new BotGroupValidationError("找不到指定的文件", "botgroup_file_not_found", 404);
   }
   if (input.maxBytes !== undefined && stats.size > input.maxBytes) {
@@ -346,6 +368,73 @@ export async function resolveRegularGroupFile(input: {
   const displayName = formatDisplayName(input.scope, path.posix.basename(resolved.relativePath));
   const { previewKind, mimeType } = classifyBotGroupFile(displayName);
   return {
+    entryType: "file",
+    scope: input.scope,
+    absolutePath: resolved.absolutePath,
+    relativePath: resolved.relativePath,
+    displayName,
+    size: stats.size,
+    modifiedAt: stats.mtime.toISOString(),
+    etag: sessionFileETag(stats),
+    previewKind,
+    mimeType,
+  };
+}
+
+/** 解析群目录内的真实文件或真实目录（供 /files/resolve 专用，严禁用于读内容/下载）。 */
+async function resolveGroupLinkTargetInScope(input: {
+  service: BotGroupService;
+  groupId: string;
+  scope: BotGroupFileScope;
+  relativePath: string;
+  allowedFilesystemRoots: string[];
+}): Promise<ResolvedBotGroupLinkTarget> {
+  const { rootDir } = await resolveScopeRoot(input);
+  const resolved = await resolveSafeGroupPath({
+    rootDir,
+    relativePath: input.relativePath,
+    allowRoot: true,
+    notFoundCode: "botgroup_file_not_found",
+  });
+  if (resolved.relativePath && isHiddenInternalAttachmentFile(input.scope, path.posix.basename(resolved.relativePath))) {
+    throw new BotGroupValidationError("无法访问内部元数据文件", "botgroup_file_not_found", 404);
+  }
+  if (resolved.relativePath && isSensitiveReferencedFilePath(resolved.relativePath)) {
+    throw new BotGroupValidationError("受安全策略保护，无法打开此类敏感文件或目录", "botgroup_sensitive_path_forbidden", 403);
+  }
+  const stats = await fs.lstat(resolved.absolutePath).catch(() => undefined);
+  if (!stats) {
+    throw new BotGroupValidationError("找不到该文件或文件夹，可能已移动或删除", "botgroup_file_not_found", 404);
+  }
+  if (stats.isSymbolicLink()) {
+    throw new BotGroupValidationError("无法打开符号链接指向的目标", "botgroup_symlink_not_allowed", 403);
+  }
+  const [realRoot, realTarget] = await Promise.all([
+    fs.realpath(rootDir).catch(() => undefined),
+    fs.realpath(resolved.absolutePath).catch(() => undefined),
+  ]);
+  if (!realRoot || !realTarget || !isPathWithinAllowedRoots(realTarget, [realRoot])) {
+    throw new BotGroupValidationError("无法打开符号链接指向的目标", "botgroup_symlink_not_allowed", 403);
+  }
+  if (stats.isDirectory()) {
+    const baseName = resolved.relativePath ? path.posix.basename(resolved.relativePath) : path.basename(rootDir) || input.scope;
+    return {
+      entryType: "directory",
+      scope: input.scope,
+      absolutePath: resolved.absolutePath,
+      relativePath: resolved.relativePath,
+      displayName: baseName,
+      modifiedAt: stats.mtime.toISOString(),
+      readonly: false,
+    };
+  }
+  if (!stats.isFile()) {
+    throw new BotGroupValidationError("找不到该文件或文件夹，可能已移动或删除", "botgroup_file_not_found", 404);
+  }
+  const displayName = formatDisplayName(input.scope, path.posix.basename(resolved.relativePath));
+  const { previewKind, mimeType } = classifyBotGroupFile(displayName);
+  return {
+    entryType: "file",
     scope: input.scope,
     absolutePath: resolved.absolutePath,
     relativePath: resolved.relativePath,
@@ -395,7 +484,7 @@ export async function resolveBotGroupFileLink(input: {
   groupId: string;
   href: string;
   allowedFilesystemRoots: string[];
-}): Promise<ResolvedBotGroupFile> {
+}): Promise<ResolvedBotGroupLinkTarget> {
   const trimmedHref = input.href.trim();
   if (!trimmedHref) {
     throw new BotGroupValidationError("文件链接为空", "botgroup_file_link_invalid", 400);
@@ -472,15 +561,18 @@ export async function resolveBotGroupFileLink(input: {
 
     for (const candidate of expandedCandidates) {
       try {
-        const file = await resolveRegularGroupFile({
+        const target = await resolveGroupLinkTargetInScope({
           service: input.service,
           groupId: input.groupId,
           scope,
           relativePath: candidate.relativePath,
           allowedFilesystemRoots: input.allowedFilesystemRoots,
         });
+        if (target.entryType === "directory") {
+          return target;
+        }
         return {
-          ...file,
+          ...target,
           ...(candidate.line ? { line: candidate.line } : {}),
           ...(candidate.column ? { column: candidate.column } : {}),
         };
@@ -521,6 +613,7 @@ export async function handleBotGroupFileRoute(input: {
   res: http.ServerResponse;
   service: BotGroupService;
   allowedFilesystemRoots: string[];
+  builtinReadonlyRoots?: readonly string[];
 }): Promise<boolean> {
   const normalized = normalizeBotGroupPath(input.pathname);
   if (!normalized) return false;
@@ -552,7 +645,12 @@ export async function handleBotGroupFileRoute(input: {
   try {
     const groupId = assertValidGroupId(decodeURIComponent(fileMatch[1]));
     const scope = parseBotGroupFileScope(input.searchParams.get("scope"));
-    const fileAccess = { store: input.service.store, groupId, allowedFilesystemRoots: input.allowedFilesystemRoots };
+    const fileAccess = {
+      store: input.service.store,
+      groupId,
+      allowedFilesystemRoots: input.allowedFilesystemRoots,
+      builtinReadonlyRoots: input.builtinReadonlyRoots,
+    };
 
     if (uploadMatch) {
       const store = input.service.store;
@@ -590,16 +688,26 @@ export async function handleBotGroupFileRoute(input: {
     if (resolveMatch) {
       const href = input.searchParams.get("href") ?? "";
       try {
-        const { absolutePath: _hidden, ...file } = await resolveBotGroupFileLink({
+        const resolved = await resolveBotGroupFileLink({
           service: input.service,
           groupId,
           href,
           allowedFilesystemRoots: input.allowedFilesystemRoots,
         });
-        writeJsonResponse(input.res, 200, { ok: true, file: { ...file, ...await imageMetadata(_hidden, undefined, file.etag), readonly: false } });
+        if (resolved.entryType === "directory") {
+          const { absolutePath: _hidden, ...dirInfo } = resolved;
+          writeJsonResponse(input.res, 200, { ok: true, file: { ...dirInfo, readonly: false } });
+        } else {
+          const { absolutePath: _hidden, ...file } = resolved;
+          writeJsonResponse(input.res, 200, {
+            ok: true,
+            file: { ...file, entryType: "file", ...await imageMetadata(_hidden, undefined, file.etag), readonly: false },
+          });
+        }
       } catch (error) {
-        if (!(error instanceof BotGroupValidationError)
-          || (error.code !== "botgroup_file_path_escape" && error.code !== "botgroup_file_not_found")) throw error;
+        // 路径已落入本群合法 scope 但不存在（404）时直接透传，严禁回退群外引用把 404 污染为 403；
+        // 仅当路径明确超出群目录（botgroup_file_path_escape）时才回退群外引用解析。
+        if (!(error instanceof BotGroupValidationError) || error.code !== "botgroup_file_path_escape") throw error;
         const file = await resolveReferencedBotGroupFile({ ...fileAccess, href });
         if (!file) throw error;
         writeJsonResponse(input.res, 200, { ok: true, file });

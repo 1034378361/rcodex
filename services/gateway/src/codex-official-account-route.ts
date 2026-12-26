@@ -75,7 +75,7 @@ const OFFICIAL_CODEX_ERRORS: Array<{
     pattern: /codex_account_limit_reached/,
     statusCode: 409,
     error: "codex_account_limit_reached",
-    message: "Codex 官方账号槽位已达上限（最多 12 个），请先移除闲置账号后再试。",
+    message: "Codex 官方账号槽位已达上限（最多 64 个），请先移除闲置账号后再试。",
   },
   {
     pattern: /codex_account_not_found/,

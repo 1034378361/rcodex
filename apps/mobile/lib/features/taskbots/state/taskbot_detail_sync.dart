@@ -160,8 +160,15 @@ extension TaskBotDetailSync<T extends TaskBotDetailTarget>
           detailView != null &&
           !resetHistory &&
           _listActiveCount(detailView!) != nextActiveCount;
+      final initialActiveMismatch =
+          previous == null &&
+          (nextActiveCount != detailBot.stats.activeTasks ||
+              (view.thread.isBusy ? 1 : 0) != detailBot.runningChatCount ||
+              (view.liveActivity?.label ?? '') !=
+                  (detailBot.activeSummary ?? ''));
       if (automationChanged ||
           countChanged ||
+          initialActiveMismatch ||
           touched ||
           cleared ||
           (!shouldReset && wasInterruptible != nowInterruptible)) {
@@ -243,12 +250,44 @@ extension TaskBotDetailSync<T extends TaskBotDetailTarget>
           view.thread.isBusy ||
           view.liveActivity != null ||
           view.activeTasks.any((t) => t.isRunning);
+      final normalizedThreadStatus = view.thread.status.trim().toLowerCase();
+      final isTerminalErrorOrInterrupted = const {
+        'error',
+        'failed',
+        'interrupted',
+        'cancelled',
+        'canceled',
+        'stopped',
+        'aborted',
+      }.contains(normalizedThreadStatus);
+      final tailMessage = nextMessages.lastOrNull;
+      final hasAssistantResultTail =
+          tailMessage != null &&
+          !tailMessage.isUser &&
+          (tailMessage.content.trim().isNotEmpty ||
+              tailMessage.attachments.isNotEmpty);
       if (wasActiveRun &&
           !nowActiveRun &&
-          view.thread.status != 'error' &&
+          !isTerminalErrorOrInterrupted &&
+          hasAssistantResultTail &&
           !resetHistory) {
         _lastCompletedAt = nowLocal;
         _scheduleAvatarStateExpiry(const Duration(milliseconds: 6100));
+      } else if (isTerminalErrorOrInterrupted) {
+        _lastCompletedAt = null;
+      }
+      // 若任务已结束为非错误/非中断态，但本地消息尾部仍停留在用户消息（尚缺最新结果），自动触发一次受限强制增量同步。
+      if (!nowActiveRun &&
+          !isTerminalErrorOrInterrupted &&
+          !hasAssistantResultTail &&
+          tailMessage != null &&
+          tailMessage.isUser &&
+          (wasActiveRun || normalizedThreadStatus == 'completed')) {
+        final syncKey = '${widget.bot.id}:${tailMessage.id}';
+        if (_forcedResultSyncKey != syncKey) {
+          _forcedResultSyncKey = syncKey;
+          unawaited(loadChat(silent: true));
+        }
       }
       final tailCreatedAt = DateTime.tryParse(
         nextMessages.lastOrNull?.createdAt ?? '',

@@ -1,4 +1,5 @@
 import '../l10n/protocol_text.dart';
+import 'session_followup_queue.dart';
 import 'session_permission_mode.dart';
 import 'session_provider_capabilities.dart';
 import 'session_type.dart';
@@ -78,6 +79,7 @@ class RemoteSessionModel {
     this.pinnedAt,
     this.pid,
     this.exitCode,
+    this.midTurnInputMode,
   });
 
   final String id;
@@ -131,6 +133,11 @@ class RemoteSessionModel {
   final String? pinnedAt;
   final int? pid;
   final int? exitCode;
+  final String? midTurnInputMode;
+
+  /// 是否为不支持中途热插话、运行中默认进入排队追问的引擎（如 ACP/agy）。
+  bool get isQueueDefaultMidTurn =>
+      midTurnInputMode == SessionMidTurnInputMode.queueDefault;
 
   bool get isBranch => forkedFromTurnId?.isNotEmpty == true;
   bool get isResumable => canResume ?? false;
@@ -341,6 +348,9 @@ class RemoteSessionModel {
       pinnedAt: json['pinnedAt'] as String?,
       pid: json['pid'] as int?,
       exitCode: json['exitCode'] as int?,
+      midTurnInputMode: SessionMidTurnInputMode.parse(
+        json['midTurnInputMode'],
+      ),
     );
   }
 
@@ -403,6 +413,7 @@ class RemoteSessionModel {
       if (pinnedAt != null) 'pinnedAt': pinnedAt,
       if (pid != null) 'pid': pid,
       if (exitCode != null) 'exitCode': exitCode,
+      if (midTurnInputMode != null) 'midTurnInputMode': midTurnInputMode,
     };
   }
 }

@@ -1,9 +1,15 @@
 import { webCapabilities } from "../provider-web-search-probe.js";
 import {
+  applyOfficePlanModePrompt,
+  beginOfficePlanTurn,
+  endOfficePlanTurn,
+} from "../office/office-plan-mode.js";
+import {
   buildFailoverContextSummary,
   MAX_FAILOVER_RETRIES_PER_TURN,
 } from "../account-failover-coordinator.js";
 import { appendAttachmentPrompt } from "../attachment.js";
+import { prependQuoteContextToPrompt } from "../message-quote.js";
 import {
   CodexAppServerTransientError,
   type CodexThreadOptions,
@@ -77,6 +83,7 @@ export class SessionContinueController {
           provider: session.provider, providerConfigId: session.providerConfigId, agentPreset: session.agentPreset,
           title: session.title, prompt: input.prompt, attachments: input.attachments, workspaceFileRefs: input.workspaceFileRefs,
           skillName: input.skillName ?? session.draftSkillName,
+          ...(input.officePlanMode === true ? { officePlanMode: true } : {}),
           runtimeConfig: {
             model: override?.model ?? session.modelOverride,
             permissionMode: override?.permissionMode ?? session.permissionMode,
@@ -186,6 +193,9 @@ export class SessionContinueController {
       );
       return operation ? await operation.wait(continuation) : await continuation;
     } catch (error) {
+      if (input.officePlanMode === true) {
+        endOfficePlanTurn(session.id);
+      }
       this.restoreSessionAfterContinueFailure(session);
       throw error;
     } finally {
@@ -242,6 +252,11 @@ export class SessionContinueController {
       }
     }
 
+    if (input.officePlanMode === true) {
+      beginOfficePlanTurn(session.id);
+    } else {
+      endOfficePlanTurn(session.id);
+    }
     if (input.memoryContext && this.ctx.memoryToolPolicy) {
       this.ctx.memoryToolPolicy.registerSessionContext(session.id, input.memoryContext);
     }
@@ -379,6 +394,7 @@ export class SessionContinueController {
         input.workspaceFileRefs ?? [],
         input.runtimeConfig,
         providerConfig?.type === "claude-code" ? providerConfig : undefined,
+        input.quote,
       );
     }
 
@@ -434,7 +450,7 @@ export class SessionContinueController {
       providerConfigId: session.providerConfigId,
       sessionId: session.id,
       workspacePath: session.workspacePath,
-      permissionMode: runtimeConfig.permissionMode,
+      permissionMode: input.officePlanMode === true ? "ask" : runtimeConfig.permissionMode,
       prompt: input.prompt,
       scheduleToolsEnabled: session.scheduleToolsEnabled !== false
         && input.scheduleToolsEnabled !== false,
@@ -652,7 +668,10 @@ export class SessionContinueController {
     const attachments = input.attachments ?? [];
     const workspaceFileRefs = input.workspaceFileRefs ?? [];
     const latestPrompt = normalizeLatestPrompt(input.prompt);
-    let providerPrompt = appendAttachmentPrompt(input.prompt, attachments);
+    let providerPrompt = appendAttachmentPrompt(
+      prependQuoteContextToPrompt(input.prompt, input.quote),
+      attachments,
+    );
     if (targetAccount && !session.handoffPending) {
       const summary = buildFailoverContextSummary(this.ctx.historyStore.listRecentEntries(session.id, 120), 4_000);
       if (summary) providerPrompt = summary + "\n\n本轮用户指令：\n" + providerPrompt;
@@ -668,6 +687,7 @@ export class SessionContinueController {
     if (bridgeReplay && providerSessionId !== previousProviderSessionId) {
       providerPrompt = buildBridgePrompt(bridgeReplay, providerPrompt);
     }
+    providerPrompt = applyOfficePlanModePrompt(providerPrompt, input.officePlanMode);
     operation?.assertActive();
     // 清除继承设置仍属于准备阶段，失败或取消不能误判成已发送 turn/start。
     if (!runtimeConfig.reasoningEffort && this.ctx.appServerClient.updateThreadSettings) {
@@ -761,6 +781,8 @@ export class SessionContinueController {
             attachments,
             workspaceFileRefs,
             input.clientUserMessageId,
+            input.officePlanMode === true,
+            input.quote,
           );
           const summary = buildFailoverContextSummary(
             this.ctx.historyStore.listRecentEntries(session.id, 120),
@@ -788,6 +810,8 @@ export class SessionContinueController {
       attachments,
       workspaceFileRefs,
       input.clientUserMessageId,
+      input.officePlanMode === true,
+      input.quote,
     );
     if (operation?.cancellationRequested) {
       await this.ctx.recordMemoryDelivery(memoryContext, preparedMemory, activeTurnId);
@@ -832,7 +856,9 @@ export class SessionContinueController {
           ?? existingSession.modelProvider,
         reasoningEffort: runtimeConfig.reasoningEffort,
         serviceTier: runtimeConfig.serviceTier ?? undefined,
-        permissionMode: executionContext.permissionMode,
+        permissionMode: input.officePlanMode === true
+          ? existingSession.permissionMode
+          : executionContext.permissionMode,
         scheduleToolsEnabled: existingSession.scheduleToolsEnabled !== false
           && input.scheduleToolsEnabled !== false,
         memoryMode,

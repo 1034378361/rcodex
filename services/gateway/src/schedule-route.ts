@@ -217,6 +217,11 @@ export class ScheduleRouteService {
     this.ilinkClient = client;
   }
 
+  /** 共享同一扫码会话状态表，供办公壳 /office/channels/wechat/qr* 复用。 */
+  getIlinkBindingService(): IlinkBindingService {
+    return this.ilinkBindings;
+  }
+
   async handleInternal(input: {
     remoteAddress?: string;
     authorization?: string;
@@ -531,8 +536,9 @@ export class ScheduleRouteService {
       const updated = this.options.store.saveChannel({
         ...channel,
         enabled,
+        // 企业微信群机器人为无状态 HTTPS Webhook，启用后立即进入已连接态，避免卡在 pending。
         status: enabled
-          ? "pending"
+          ? (channel.type === "wecom_webhook" ? "connected" : "pending")
           : "disabled",
         updatedAt: now,
       });

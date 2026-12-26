@@ -6,7 +6,14 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { handleBotGroupFileRoute } from "./botgroup/botgroup-files.js";
-import { createReferencedFilePolicy, isPathInsideDirectory, isSensitiveReferencedFilePath } from "./botgroup/botgroup-referenced-file-path.js";
+import {
+  collectAgyBrainRootsSync,
+  collectClaudeReadonlyRootsSync,
+  collectCodexReadonlyRootsSync,
+  createReferencedFilePolicy,
+  isPathInsideDirectory,
+  isSensitiveReferencedFilePath,
+} from "./botgroup/botgroup-referenced-file-path.js";
 import { MAX_REFERENCED_COPY_BYTES } from "./botgroup/botgroup-referenced-file-transfers.js";
 import type { BotGroupService } from "./botgroup/botgroup-service.js";
 import { BotGroupStore } from "./botgroup/botgroup-store.js";
@@ -24,7 +31,7 @@ async function setup(context: test.TestContext, maxSegmentLines = 100, managed =
   const userInfo = os.userInfo();
   context.mock.method(os, "homedir", () => allowedRoot);
   context.mock.method(os, "userInfo", () => ({ ...userInfo, homedir: allowedRoot }));
-  const data = managed ? path.join(allowedRoot, ".rcodex", "gateway", "data") : root;
+  const data = managed ? path.join(allowedRoot, ".rcodex", "gateway", "data") : path.join(root, "data");
   const custom = path.join(allowedRoot, ".rcodex", "managed");
   const store = new BotGroupStore(data, { maxSegmentLines, getManagedWorkspaceRoot: () => managed ? custom : undefined });
   for (const id of [FIRST, SECOND]) {
@@ -196,7 +203,7 @@ test("群外门禁阻断全部敏感目录、凭据和数据库文件，以及�
   }
   const alias = path.join(fx.allowedRoot, "not-sensitive.md");
   await fs.symlink(absolute[0], alias);
-  const outside = path.join(fx.root, "outside.md");
+  const outside = path.join(path.dirname(fx.store.rootDir), "outside.md");
   await fs.writeFile(outside, "test fixture");
   const outsideAlias = path.join(fx.allowedRoot, "outside-alias.md");
   await fs.symlink(outside, outsideAlias);
@@ -205,11 +212,26 @@ test("群外门禁阻断全部敏感目录、凭据和数据库文件，以及�
   await fs.symlink(publicFile, sensitiveAlias);
   const directory = path.join(fx.allowedRoot, "nested");
   await fx.postMessage([...absolute, alias, sensitiveAlias, outsideAlias, outside, directory, publicFile].map((name) => `[文件](${pathToFileURL(name).href})`).join("\n"));
-  for (const target of [...absolute, alias, sensitiveAlias, outsideAlias, outside, directory]) {
+  for (const target of [...absolute, sensitiveAlias, outside]) {
     const response = await fx.resolveFile(pathToFileURL(target).href);
     assert.equal(response.status, 403, target);
-    assert.equal((await response.json()).error, "botgroup_external_forbidden");
+    const errCode = (await response.json()).error;
+    assert.ok(
+      errCode === "botgroup_sensitive_path_forbidden" || errCode === "botgroup_symlink_not_allowed",
+      `unexpected error code ${errCode} for ${target}`,
+    );
   }
+  for (const target of [alias, outsideAlias]) {
+    const response = await fx.resolveFile(pathToFileURL(target).href);
+    assert.equal(response.status, 403, target);
+    assert.equal((await response.json()).error, "botgroup_symlink_not_allowed", target);
+  }
+  // 已授权且已引用的合法普通目录现支持返回 entryType: "directory"（只读目录定位）
+  const dirRes = await fx.resolveFile(pathToFileURL(directory).href);
+  assert.equal(dirRes.status, 200);
+  const dirBody = await dirRes.json();
+  assert.equal(dirBody.file.entryType, "directory");
+  assert.equal(dirBody.file.readonly, true);
   assert.equal((await fx.resolveFile(publicFile)).status, 200);
 });
 
@@ -369,7 +391,7 @@ test("仅放行托管交付和工作树，跨群引用支持行号范围及本�
     const response = await fx.resolveFile(file);
     const data = await response.json();
     assert.equal(response.status, 403, name);
-    assert.equal(data.error, "botgroup_external_forbidden", name);
+    assert.equal(data.error, "botgroup_sensitive_path_forbidden", name);
     assert.equal(data.suggestedRoot, undefined);
   }
 });
@@ -474,4 +496,162 @@ test("浏览器动作仅打开本群不可执行 HTML 的只读副本，附件�
     assert.notEqual(launch.filePath, absolutePath);
     assert.equal((await fs.stat(launch.filePath)).mode & 0o777, 0o444);
   }
+});
+
+test("分级放开 AGY brain 与 /tmp 只读，死守 .gemini 外层、~/.ssh、~/.rcodex 与 .env 黑名单", async (context) => {
+  const fx = await setup(context);
+  const dataRoot = path.dirname(fx.store.rootDir);
+  const fakeSlot = path.join(dataRoot, "antigravity-profiles", "acct-test", ".gemini", "antigravity-cli");
+  const brainDir = path.join(fakeSlot, "brain", "conv-1");
+  await fs.mkdir(brainDir, { recursive: true });
+  const brainDoc = path.join(brainDir, "report.md");
+  const brainEnv = path.join(brainDir, ".env");
+  const brainNestedGemini = path.join(brainDir, ".gemini", "oauth.json");
+  const outerGemini = path.join(fakeSlot, "settings.json");
+  await fs.writeFile(brainDoc, "# AGY 产物");
+  await fs.writeFile(brainEnv, "SECRET=1");
+  await fs.mkdir(path.dirname(brainNestedGemini), { recursive: true });
+  await fs.writeFile(brainNestedGemini, "{}");
+  await fs.writeFile(outerGemini, "{}");
+
+  const home = process.env.HOME ?? fx.root;
+  const sshKey = path.join(home, ".ssh", "id_rsa");
+  const masterKey = path.join(home, ".rcodex", ".master.key");
+  const tmpSafe = path.join(os.tmpdir(), `rcodex-safe-${Date.now()}-${Math.random().toString(16).slice(2)}.md`);
+  const tmpEnv = path.join(os.tmpdir(), `rcodex-env-${Date.now()}-${Math.random().toString(16).slice(2)}`, ".env");
+  await fs.mkdir(path.dirname(tmpEnv), { recursive: true });
+  await fs.writeFile(tmpSafe, "tmp ok");
+  await fs.writeFile(tmpEnv, "TOKEN=1");
+  context.after(async () => {
+    await fs.rm(tmpSafe, { force: true });
+    await fs.rm(path.dirname(tmpEnv), { recursive: true, force: true });
+  });
+
+  const policy = await createReferencedFilePolicy([home, dataRoot], fx.store.rootDir, [], [os.tmpdir(), path.join(fakeSlot, "brain")]);
+  assert.equal(policy.permits(brainDoc), true);
+  assert.equal(policy.permits(brainEnv), false);
+  assert.equal(policy.permits(brainNestedGemini), false);
+  assert.equal(policy.permits(outerGemini), false);
+  assert.equal(policy.permits(tmpSafe), true);
+  assert.equal(policy.permits(tmpEnv), false);
+  // 即使将 $HOME 添加为根目录，~/.ssh 与 ~/.rcodex/.master.key 仍强制拦截。
+  assert.equal(policy.permits(sshKey), false);
+  assert.equal(policy.permits(masterKey), false);
+
+  // 非 ~/.rcodex 数据目录与 /tmp 下的核心凭据文件均强制拦截，仅精确豁免 workspace / _worktrees / brain。
+  const dataCreds = [
+    "providers.json",
+    "gateway.env",
+    "codex-provider-config.json",
+    "claude-code-config.json",
+    "notification-channels.json",
+    "channel-plugins.json",
+    "relay-identity.json",
+    "codex-official-accounts.json",
+    "antigravity-account-meta.json",
+    "feishu-approval-secret.json",
+    "secrets.json",
+    "arbitrary-data-file.txt",
+  ];
+  for (const name of dataCreds) {
+    assert.equal(policy.permits(path.join(dataRoot, name)), false, name);
+  }
+  const tmpCredDir = path.join(os.tmpdir(), `rcodex-cred-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+  await fs.mkdir(tmpCredDir, { recursive: true });
+  context.after(() => fs.rm(tmpCredDir, { recursive: true, force: true }));
+  for (const name of ["providers.json", "gateway.env", "my-secret-backup.json"]) {
+    const file = path.join(tmpCredDir, name);
+    await fs.writeFile(file, "{}");
+    assert.equal(policy.permits(file), false, name);
+  }
+  // 豁免子目录内的正常文件放行，但敏感凭据仍拦截。
+  const wsDoc = path.join(dataRoot, "botgroups", FIRST, "workspace", "notes.md");
+  const wsCred = path.join(dataRoot, "botgroups", FIRST, "workspace", "providers.json");
+  const wtDoc = path.join(dataRoot, "botgroups", "_worktrees", "demo", "index.ts");
+  assert.equal(policy.permits(wsDoc), true);
+  assert.equal(policy.permits(wsCred), false);
+  assert.equal(policy.permits(wtDoc), true);
+
+  // Codex / Claude 精准豁免产物子目录放行，外层配置、密钥辅助脚本与 SQLite 强制拦截（使用 mock HOME）。
+  const mockHome = fx.allowedRoot;
+  const codexImg = path.join(mockHome, ".codex", "generated_images", "chart.png");
+  const codexMem = path.join(mockHome, ".codex", "memories", "note.md");
+  const codexTmp = path.join(mockHome, ".codex", "tmp", "out.txt");
+  const codexAuth = path.join(mockHome, ".codex", "auth.json");
+  const codexConfig = path.join(mockHome, ".codex", "config.toml");
+  const codexDb = path.join(mockHome, ".codex", "thread_history_1.sqlite");
+  const codexMemEnv = path.join(mockHome, ".codex", "memories", ".env");
+  const claudePlan = path.join(mockHome, ".claude", "plans", "roadmap.md");
+  const claudeJson = path.join(mockHome, ".claude", ".claude.json");
+  const claudeEnv = path.join(mockHome, ".claude", "rcodex-provider.env");
+  const claudeKeyHelper = path.join(mockHome, ".claude", "rcodex-api-key-helper.sh");
+  const claudeKeyCjs = path.join(mockHome, ".claude", "rcodex-provider-key.cjs");
+  const claudeSettings = path.join(mockHome, ".claude", "settings.json");
+  const claudePlanEnv = path.join(mockHome, ".claude", "plans", ".env");
+  const claudeNestedCodex = path.join(mockHome, ".claude", "plans", ".codex", "auth.json");
+  const codexCreds = path.join(mockHome, ".codex", ".credentials.json");
+  for (const file of [codexImg, codexMem, codexTmp, claudePlan]) {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, "ok");
+  }
+  const cliPolicy = await createReferencedFilePolicy(
+    [mockHome],
+    fx.store.rootDir,
+    [],
+    [
+      path.join(mockHome, ".codex", "generated_images"),
+      path.join(mockHome, ".codex", "memories"),
+      path.join(mockHome, ".codex", "tmp"),
+      path.join(mockHome, ".claude", "plans"),
+    ],
+  );
+  for (const allowed of [codexImg, codexMem, codexTmp, claudePlan]) {
+    assert.equal(cliPolicy.permits(allowed), true, allowed);
+  }
+  for (const blocked of [
+    codexAuth, codexConfig, codexDb, codexMemEnv, codexCreds,
+    claudeJson, claudeEnv, claudeKeyHelper, claudeKeyCjs, claudeSettings, claudePlanEnv, claudeNestedCodex,
+    path.join(mockHome, ".codex", "memories-evil", "leak.md"),
+    path.join(mockHome, ".claude", "plans-evil", "leak.md"),
+  ]) {
+    assert.equal(cliPolicy.permits(blocked), false, blocked);
+  }
+});
+
+test("严禁将指向 ~/.ssh / ~/.codex / ~/.rcodex 的符号链接提升为 Codex/Claude/AGY 豁免根", async (context) => {
+  const fx = await setup(context);
+  const mockHome = fx.allowedRoot;
+  const sshDir = path.join(mockHome, ".ssh");
+  const sshConfig = path.join(sshDir, "config");
+  const rcodexDir = path.join(mockHome, ".rcodex");
+  const rcodexNote = path.join(rcodexDir, "internal.json");
+  await fs.mkdir(sshDir, { recursive: true });
+  await fs.mkdir(rcodexDir, { recursive: true });
+  await fs.writeFile(sshConfig, "Host secret");
+  await fs.writeFile(rcodexNote, "{}");
+
+  // 1) 子目录软链：~/.claude/plans -> ~/.ssh，~/.codex/memories -> ~/.codex，~/.gemini/antigravity-cli/brain -> ~/.rcodex
+  await fs.mkdir(path.join(mockHome, ".claude"), { recursive: true });
+  await fs.mkdir(path.join(mockHome, ".codex"), { recursive: true });
+  await fs.writeFile(path.join(mockHome, ".codex", "config.toml"), "token = 'secret'");
+  await fs.mkdir(path.join(mockHome, ".gemini", "antigravity-cli"), { recursive: true });
+  await fs.symlink(sshDir, path.join(mockHome, ".claude", "plans"), "dir");
+  await fs.symlink(path.join(mockHome, ".codex"), path.join(mockHome, ".codex", "memories"), "dir");
+  await fs.symlink(rcodexDir, path.join(mockHome, ".gemini", "antigravity-cli", "brain"), "dir");
+
+  assert.deepEqual(collectClaudeReadonlyRootsSync(), []);
+  assert.deepEqual(collectCodexReadonlyRootsSync(), []);
+  assert.deepEqual(collectAgyBrainRootsSync(), []);
+  const policy = await createReferencedFilePolicy([mockHome], fx.store.rootDir);
+  assert.equal(policy.permits(sshConfig), false);
+  assert.equal(policy.permits(path.join(mockHome, ".codex", "config.toml")), false);
+  assert.equal(policy.permits(rcodexNote), false);
+  assert.equal(policy.permits(path.join(mockHome, ".claude", "plans", "config")), false);
+  assert.equal(policy.permits(path.join(mockHome, ".codex", "memories", "config.toml")), false);
+
+  // 2) 父目录软链：将 ~/.claude 本身替换为指向 ~/.ssh 的软链
+  await fs.rm(path.join(mockHome, ".claude"), { recursive: true, force: true });
+  await fs.symlink(sshDir, path.join(mockHome, ".claude"), "dir");
+  assert.deepEqual(collectClaudeReadonlyRootsSync(), []);
+  assert.equal((await createReferencedFilePolicy([mockHome], fx.store.rootDir)).permits(sshConfig), false);
 });

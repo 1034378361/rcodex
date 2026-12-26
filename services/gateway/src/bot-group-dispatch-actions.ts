@@ -22,7 +22,7 @@ const MAX_ATTACHMENT_ID_CHARS = 128;
 export interface BotGroupDispatchTargetMember {
   handle: string;
   name: string;
-  role?: string;
+  isLead?: boolean;
 }
 
 export interface BotGroupDispatchTargetSummary {

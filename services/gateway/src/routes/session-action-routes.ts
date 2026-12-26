@@ -2,7 +2,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { holdAttachmentUpload } from "../attachment-chunked-upload.js";
 import { parseCodexSkillSelection } from "../codex-extension-route.js";
-import { SessionActionUnavailableError } from "../codex-session-manager.js";
+import {
+  MessageQuoteError,
+  SessionActionUnavailableError,
+  SessionFollowUpQueueError,
+} from "../codex-session-manager.js";
 import { readJsonBody } from "../http-json-body.js";
 import { SESSION_MODEL_REQUIRED_ERROR } from "../provider-model-resolution.js";
 import {
@@ -25,6 +29,8 @@ import {
   matchSessionForkRoute,
   matchSessionImportRoute,
   matchSessionInterruptRoute,
+  matchSessionQueuedInputDeleteRoute,
+  matchSessionQueuedInputSendNowRoute,
   matchSessionSteerRoute,
   matchSessionTurnCreateRoute,
   parseRuntimeConfig,
@@ -48,10 +54,6 @@ export async function handleSessionActionRoutes(
   deps: GatewayRouteDeps,
 ): Promise<boolean> {
   const { req, res, url, method } = ctx;
-  if (method !== "POST") {
-    return false;
-  }
-
   const {
     sessionManager,
     allowedFilesystemRoots,
@@ -60,7 +62,51 @@ export async function handleSessionActionRoutes(
     persistence,
   } = deps;
 
-  const guarded = /^\/sessions\/([^/]+)\/(?:branch|fork|interrupt|steer)$/.exec(url);
+  if (method === "DELETE") {
+    const queuedDeleteRoute = matchSessionQueuedInputDeleteRoute(url);
+    if (!queuedDeleteRoute) {
+      return false;
+    }
+    const existingSession = sessionManager.getSessionById(queuedDeleteRoute.sessionId);
+    if (!existingSession) {
+      writeJson(res, 404, {
+        error: "session_not_found",
+        sessionId: queuedDeleteRoute.sessionId,
+      });
+      return true;
+    }
+    try {
+      const queue = sessionManager.cancelQueuedInput(
+        queuedDeleteRoute.sessionId,
+        queuedDeleteRoute.queueId,
+      );
+      writeJson(res, 200, { cancelled: true, queue });
+    } catch (error) {
+      if (error instanceof MessageQuoteError) {
+        writeJson(res, error.statusCode, { error: error.code, message: error.message });
+        return true;
+      }
+      if (error instanceof SessionFollowUpQueueError) {
+        writeJson(res, error.statusCode, {
+          error: error.code,
+          message: error.message,
+          sessionId: error.sessionId,
+        });
+        return true;
+      }
+      writeJson(res, 500, {
+        error: "internal_error",
+        message: error instanceof Error ? error.message : "取消排队失败",
+      });
+    }
+    return true;
+  }
+
+  if (method !== "POST") {
+    return false;
+  }
+
+  const guarded = /^\/sessions\/([^/]+)\/(?:branch|fork|interrupt|steer|queued-inputs\/[^/]+\/send-now)$/.exec(url);
   if (guarded && sessionManager.getSessionById(decodeURIComponent(guarded[1]))?.pendingFirstTurn) {
     writeJson(res, 409, {error: "session_pending_first_turn"});
     return true;
@@ -146,11 +192,15 @@ export async function handleSessionActionRoutes(
       }
 
       const provider = parseSessionProvider(body.provider) ?? "codex";
+      const accountId = hasString(body.accountId) ? body.accountId.trim() || undefined : undefined;
+      const authorizeWorkspace = body.authorizeWorkspace === true;
       if (body.async === true) {
         const job = sessionImportJobService.create({
           threadId,
           title: hasString(body.title) ? body.title : undefined,
           provider,
+          ...(accountId ? { accountId } : {}),
+          ...(authorizeWorkspace ? { authorizeWorkspace: true } : {}),
         });
         res.setHeader("Cache-Control", "private, no-store");
         writeJson(res, 202, { job });
@@ -161,6 +211,8 @@ export async function handleSessionActionRoutes(
         threadId,
         title: hasString(body.title) ? body.title : undefined,
         provider,
+        ...(accountId ? { accountId } : {}),
+        ...(authorizeWorkspace ? { authorizeWorkspace: true } : {}),
       });
       if (!session) {
         writeJson(res, 404, {
@@ -283,13 +335,18 @@ export async function handleSessionActionRoutes(
         if (sessionManager.getSessionById(existingSession.id) !== existingSession)
           throw new SessionBusyError(existingSession.id, "turn_lock");
       }
+      const quote = body.quote != null
+        ? sessionManager.resolveSessionQuote(sessionTurnCreateRoute.sessionId, body.quote)
+        : undefined;
       const session = await sessionManager.continueSession({
         sessionId: sessionTurnCreateRoute.sessionId,
         prompt: body.prompt ?? "",
         attachments,
         workspaceFileRefs,
+        ...(quote ? { quote } : {}),
         runtimeConfig: parseRuntimeConfig(body),
         skillName: parseCodexSkillSelection(body.skill)?.name,
+        ...(body.officePlanMode === true ? { officePlanMode: true } : {}),
       });
 
       if (!session) {
@@ -311,6 +368,10 @@ export async function handleSessionActionRoutes(
 
       writeJson(res, 200, { session });
     } catch (error) {
+      if (error instanceof MessageQuoteError) {
+        writeJson(res, error.statusCode, { error: error.code, message: error.message });
+        return true;
+      }
       if (error instanceof TurnFileUndoError) {
         writeJson(res, error.status, { error: error.code, message: error.message });
         return true;
@@ -368,6 +429,46 @@ export async function handleSessionActionRoutes(
     return true;
   }
 
+  const sessionQueuedSendNowRoute = matchSessionQueuedInputSendNowRoute(url);
+  if (sessionQueuedSendNowRoute) {
+    try {
+      const result = await sessionManager.sendQueuedInputNow(
+        sessionQueuedSendNowRoute.sessionId,
+        sessionQueuedSendNowRoute.queueId,
+      );
+      if (!result) {
+        writeJson(res, 404, {
+          error: "session_not_found",
+          sessionId: sessionQueuedSendNowRoute.sessionId,
+        });
+        return true;
+      }
+      writeJson(res, 200, result);
+    } catch (error) {
+      if (error instanceof MessageQuoteError) {
+        writeJson(res, error.statusCode, { error: error.code, message: error.message });
+        return true;
+      }
+      if (error instanceof SessionFollowUpQueueError) {
+        writeJson(res, error.statusCode, {
+          error: error.code,
+          message: error.message,
+          sessionId: error.sessionId,
+        });
+        return true;
+      }
+      if (error instanceof SessionActionUnavailableError) {
+        writeSessionActionUnavailable(res, error);
+        return true;
+      }
+      writeJson(res, 409, {
+        error: "session_send_now_failed",
+        message: error instanceof Error ? error.message : "立即发送排队消息失败",
+      });
+    }
+    return true;
+  }
+
   const sessionSteerRoute = matchSessionSteerRoute(url);
   if (sessionSteerRoute) {
     const observation = observeSessionSteerResponse(res, sessionSteerRoute.sessionId);
@@ -410,7 +511,10 @@ export async function handleSessionActionRoutes(
         allowedFilesystemRoots,
       );
 
-      if (body.deliveryMode != null && !["steer", "followUp"].includes(String(body.deliveryMode))) {
+      if (
+        body.deliveryMode != null
+        && !["steer", "followUp", "interrupt_and_send"].includes(String(body.deliveryMode))
+      ) {
         writeJson(res, 400, { error: "invalid_request", message: "输入发送方式不正确" });
         return true;
       }
@@ -422,16 +526,20 @@ export async function handleSessionActionRoutes(
         writeJson(res, 400, { error: "invalid_request", message: "输入标识不正确" });
         return true;
       }
-      const session = await sessionManager.steerSession({
+      const quote = body.quote != null
+        ? sessionManager.resolveSessionQuote(sessionSteerRoute.sessionId, body.quote)
+        : undefined;
+      const steerResult = await sessionManager.steerSessionWithResult({
         sessionId: sessionSteerRoute.sessionId,
-        deliveryMode: body.deliveryMode as "steer" | "followUp" | undefined,
+        deliveryMode: body.deliveryMode as "steer" | "followUp" | "interrupt_and_send" | undefined,
         clientUserMessageId: body.clientUserMessageId as string | undefined,
         prompt: body.prompt,
         attachments,
         workspaceFileRefs,
+        ...(quote ? { quote } : {}),
       });
 
-      if (!session) {
+      if (!steerResult) {
         writeJson(res, 404, {
           error: "session_not_found",
           sessionId: sessionSteerRoute.sessionId,
@@ -440,8 +548,23 @@ export async function handleSessionActionRoutes(
       }
 
       observation.markAccepted();
-      writeJson(res, 200, { session });
+      writeJson(res, 200, {
+        session: steerResult.session,
+        ...(steerResult.queuedInput ? { queuedInput: steerResult.queuedInput } : {}),
+      });
     } catch (error) {
+      if (error instanceof MessageQuoteError) {
+        writeJson(res, error.statusCode, { error: error.code, message: error.message });
+        return true;
+      }
+      if (error instanceof SessionFollowUpQueueError) {
+        writeJson(res, error.statusCode, {
+          error: error.code,
+          message: error.message,
+          sessionId: error.sessionId,
+        });
+        return true;
+      }
       if (error instanceof SessionActionUnavailableError) {
         writeSessionActionUnavailable(res, error);
         return true;

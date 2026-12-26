@@ -198,12 +198,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 仅存在单一主标题栏，无双层叠加
+    // 仅存在单一主标题栏，无双层叠加；「含失败」融入标题流不再使用胶囊贴片
     expect(find.byType(TaskBotProcessHeader), findsOneWidget);
-    expect(find.text('执行命令、处理文件 · 3 步 · 14s'), findsOneWidget);
-    expect(find.text('含失败'), findsOneWidget);
+    expect(find.text('执行命令、处理文件 · 3 步 · 含失败 · 14s'), findsOneWidget);
     expect(find.text('我先检查脚本并跑一组测试。'), findsOneWidget);
     expect(find.text('flutter test'), findsOneWidget);
+    expect(find.text('命令'), findsOneWidget);
+    expect(find.text('执行失败'), findsOneWidget);
     expect(find.text('taskbot_process_view.dart'), findsOneWidget);
 
     // 点右侧详情按钮只打开详情，不折叠流水
@@ -376,18 +377,232 @@ void main() {
 
     expect(find.text('部分步骤加载失败'), findsOneWidget);
     expect(find.textContaining('scripts/build_android_apk.sh'), findsOneWidget);
-    // 1.35x 大字号自动放开行数，避免截断挤压
+    // 1.35x 大字号放宽至最多 2 行防过度截断，同时避免无限制拉高
     expect(
       tester
           .widget<Text>(find.textContaining('scripts/build_android_apk.sh'))
           .maxLines,
-      isNull,
+      2,
     );
 
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
     expect(find.text('部分步骤加载失败'), findsNothing);
     expect(find.text('deploy/version/version.json'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('TaskBotProcess 解析 at/detail（兼容旧事件）、标题清洗与归档总耗时计算', () async {
+    final turn = TaskBotProcess('turn-meta', (id, after) async {
+      return {
+        'turnId': id,
+        'nextCursor': 4,
+        'hasMore': false,
+        'events': [
+          {
+            'seq': 1,
+            'kind': 'tool',
+            'itemId': 't1',
+            'title': 'Tool "\\"rakazo\\"   search\nquery"',
+            'status': 'running',
+            'at': '2026-12-26T02:00:00.000Z',
+            'detail': '{"q":"\\"rakazo\\""}',
+          },
+          {
+            // 后续状态更新不带 detail 时保留原 detail，更新 at
+            'seq': 2,
+            'kind': 'tool',
+            'itemId': 't1',
+            'title': 'Tool "\\"rakazo\\"   search\nquery"',
+            'status': 'completed',
+            'at': '2026-12-26T02:00:18.000Z',
+          },
+          {
+            // 旧事件缺省 at 与 detail
+            'seq': 3,
+            'kind': 'command',
+            'itemId': 'c1',
+            'title': 'flutter test',
+            'status': 'failed',
+          },
+          {
+            'seq': 4,
+            'kind': 'file',
+            'itemId': 'f1',
+            'title': 'lib/main.dart',
+            'status': 'completed',
+            'at': '2026-12-26T02:01:05.000Z',
+          },
+        ],
+      };
+    });
+    addTearDown(turn.dispose);
+    await turn.refresh();
+
+    final rows = turn.rows();
+    expect(rows.length, 3);
+    expect(rows[0].at, '2026-12-26T02:00:18.000Z');
+    expect(rows[0].detail, '{"q":"\\"rakazo\\""}');
+    expect(
+      TaskBotProcessItem.compactDisplayTitle(rows[0].kind, rows[0].text),
+      '""rakazo" search query"',
+    );
+    // command 类型不误剥离 Tool 前缀
+    expect(
+      TaskBotProcessItem.compactDisplayTitle('command', 'Tool --version'),
+      'Tool --version',
+    );
+    expect(rows[1].at, isNull);
+    expect(rows[1].detail, isNull);
+
+    // 归档总耗时：02:00:18 -> 02:01:05 = 47s
+    expect(
+      TaskBotProcessItem.computeArchivedDuration(rows),
+      const Duration(seconds: 47),
+    );
+    // 差值 < 1s 或无有效 at 返回 null
+    expect(
+      TaskBotProcessItem.computeArchivedDuration(const [
+        TaskBotProcessItem(
+          'a',
+          'command',
+          'ls',
+          'completed',
+          at: '2026-12-26T02:00:00.000Z',
+        ),
+        TaskBotProcessItem(
+          'b',
+          'command',
+          'pwd',
+          'completed',
+          at: '2026-12-26T02:00:00.500Z',
+        ),
+      ]),
+      isNull,
+    );
+    expect(
+      TaskBotProcessItem.computeArchivedDuration(const [
+        TaskBotProcessItem('a', 'command', 'ls', 'completed'),
+      ]),
+      isNull,
+    );
+  });
+
+  testWidgets('单行密度、去灰勾改时间、失败行透明融合、点击原地展开详情与实时追加保活展开态', (
+    tester,
+  ) async {
+    final longDetail = List.generate(25, (i) => 'line ${i + 1}: output').join('\n');
+    final nowLocal = DateTime.now();
+    final t1 = DateTime(nowLocal.year, nowLocal.month, nowLocal.day, 10, 12, 0);
+    final t2 = DateTime(nowLocal.year, nowLocal.month, nowLocal.day, 10, 12, 22);
+    final events = <Map<String, dynamic>>[
+      {
+        'seq': 1,
+        'kind': 'tool',
+        'itemId': 'tool-1',
+        'title': 'Tool "search \\"flutter\\""',
+        'status': 'completed',
+        'at': t1.toIso8601String(),
+        'detail': longDetail,
+      },
+      {
+        'seq': 2,
+        'kind': 'command',
+        'itemId': 'cmd-fail',
+        'title': 'dart test test/unit.dart',
+        'status': 'failed',
+        'at': t2.toIso8601String(),
+        'detail': 'Exit code 1\nAssertionError: expected true',
+      },
+      {
+        'seq': 3,
+        'kind': 'file',
+        'itemId': 'file-legacy',
+        'title': 'README.md',
+        'status': 'completed',
+      },
+    ];
+    final turn = TaskBotProcess('turn-align', (id, after) async {
+      return {
+        'turnId': id,
+        'nextCursor': events.length,
+        'hasMore': false,
+        'events': events.skip(after).toList(),
+      };
+    });
+    addTearDown(turn.dispose);
+    await turn.refresh();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeFactory.warmPaper(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: TaskBotProcessView(turn: turn, bot: bot, live: false),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 归档折叠头：含失败以富文本轻柔融入且展示归档总耗时 22s
+    expect(
+      find.textContaining('调用工具、执行命令 · 3 步 · 含失败 · 22s'),
+      findsOneWidget,
+    );
+
+    // 展开归档时间轴
+    await tester.tap(
+      find.byKey(const ValueKey('taskbot-process-toggle-turn-align')),
+    );
+    await tester.pumpAndSettle();
+
+    // 1) tool 标题已剥离冗余 Tool 前缀并还原转义引号，常规字号严格单行
+    final cleanedTitleFinder = find.text('"search "flutter""');
+    expect(cleanedTitleFinder, findsOneWidget);
+    expect(tester.widget<Text>(cleanedTitleFinder).maxLines, 1);
+
+    // 2) 告别灰勾 ✓，右侧展示紧凑时间 10:12
+    expect(find.byIcon(Icons.check_rounded), findsNothing);
+    expect(find.text('10:12'), findsNWidgets(2));
+
+    // 3) 失败行保留原始「命令」微标 + 下方「执行失败」副行 + 整行背景透明
+    expect(find.text('命令'), findsOneWidget);
+    expect(find.text('执行失败'), findsOneWidget);
+    final failRowFinder = find.ancestor(
+      of: find.text('dart test test/unit.dart'),
+      matching: find.byType(Material),
+    );
+    expect(tester.widget<Material>(failRowFinder.first).color, Colors.transparent);
+
+    // 4) 点击失败行原地展开详情（SelectableText）
+    expect(find.textContaining('Exit code 1'), findsNothing);
+    await tester.tap(find.text('dart test test/unit.dart'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Exit code 1'), findsOneWidget);
+
+    // 5) 点击超 20 行 detail 的工具行，展开并启用 280dp 限高滚动容器
+    await tester.tap(cleanedTitleFinder);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('line 1: output'), findsOneWidget);
+    final bounded = find.byWidgetPredicate(
+      (w) => w is ConstrainedBox && w.constraints.maxHeight == 280,
+    );
+    expect(bounded, findsOneWidget);
+
+    // 6) 追加新步骤后，已展开的旧步骤仍保持展开不合拢
+    events.add({
+      'seq': 4,
+      'kind': 'file',
+      'itemId': 'file-new',
+      'title': 'CHANGELOG.md',
+      'status': 'completed',
+      'at': t2.toIso8601String(),
+    });
+    await turn.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('CHANGELOG.md'), findsOneWidget);
+    expect(find.textContaining('Exit code 1'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

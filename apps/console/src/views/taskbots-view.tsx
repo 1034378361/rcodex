@@ -1,4 +1,10 @@
 import { ConsoleErrorBoundary } from "@/components/console-error-boundary"
+import { ModelSwitchBanner } from "@/components/model-switch-banner"
+import {
+  deriveTaskBotModelSwitchNotice,
+  formatModelSavedToastTitle,
+} from "@/lib/model-switch-notice"
+import { appendQuotedPath, recordRecentChatTarget, usePendingChatQuote } from "@/lib/pending-chat-quote"
 import { hasRunningAutomation, taskBotSubtitle } from "@/lib/taskbot-subtitle"
 import { DispatchPolicyEditor, policyDraft } from "@/components/taskbot-dispatch-policy"
 import {
@@ -7,6 +13,24 @@ import {
   useMessageReedit,
   EditMessageAction,
 } from "@/components/message-reedit"
+import {
+  MessageQuoteBubbleBlock,
+  MessageQuoteDraftBar,
+} from "@/components/message-quote-widgets"
+import { SessionReturnedAttachmentsCard } from "@/components/session-returned-attachments-card"
+import {
+  parseSessionReturnedAttachments,
+  type SessionReturnedAttachment,
+} from "@/lib/session-returned-attachments"
+import {
+  clearQuoteDraftForTarget,
+  getQuoteDraftForTarget,
+  normalizeQuoteExcerpt,
+  parseMessageQuoteRef,
+  setQuoteDraftForTarget,
+  type MessageQuoteDraftMap,
+  type MessageQuoteRef,
+} from "@/lib/message-quote"
 import { MetaText, StatusDot } from "@/components/ui/tag-meta"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import {
@@ -21,6 +45,7 @@ import * as React from "react"
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
+  ArrowRightIcon,
   ArrowUpIcon,
   BookmarkPlusIcon,
   BotIcon,
@@ -29,12 +54,14 @@ import {
   ChevronRightIcon,
   DownloadIcon,
   EyeIcon,
+  MessageSquareIcon,
   FolderGit2Icon,
   FolderOpenIcon,
   LayersIcon,
   ListIcon,
   PaperclipIcon,
   PencilIcon,
+  QuoteIcon,
   PinIcon,
   PinOffIcon,
   EllipsisIcon,
@@ -78,7 +105,13 @@ import {
   triggerTaskBotFileDownload,
   type TaskBotSelectedFileTarget,
 } from "@/components/botgroup-files-sheet"
-import { type FileViewerSource } from "@/lib/file-content-source"
+import { useExternalFileAccess } from "@/components/botgroup-file-access"
+import { createWorkspaceFileSource, type FileViewerSource } from "@/lib/file-content-source"
+import {
+  classifyResolvedDirectoryTarget,
+  formatFileAccessErrorToast,
+  requestNavigateToLocalFiles,
+} from "@/lib/file-access-errors"
 import {
   matchFileViewers,
   resolvePreferredViewer,
@@ -141,6 +174,16 @@ import {
   type ModelPickerValue,
 } from "@/components/model-picker-popover"
 import { taskBotModelConfigEqual } from "@/lib/taskbot-model-config"
+import {
+  inferBotAttachmentScope,
+  isOfficeTaskBotPreviewable,
+  type OfficeTaskBotFilePreviewRequest,
+} from "@/lib/office-taskbot-preview-helpers"
+import {
+  DevOfficePreviewHost,
+  useBuiltinCapabilityEnabled,
+  type DevOfficePreviewRequest,
+} from "@/components/plugins/builtin-tool-slots"
 
 function toTaskBotModelPickerValue(bot: {
   provider: string
@@ -294,7 +337,7 @@ import {
   type TaskBotGroupDispatchProposal,
   type TaskBotPresetAvatar,
 } from "@/lib/gateway-api"
-import { appendSessionPendingFiles } from "@/lib/session-attachment-input"
+import { appendSessionPendingFiles, MAX_SESSION_ATTACHMENTS } from "@/lib/session-attachment-input"
 
 type TaskBotPermissionMode = "ask" | "auto" | "full"
 
@@ -415,6 +458,9 @@ export function TaskBotsView({
   onConsumePendingSelectBot,
   workspaceModeRequest,
   onConsumeWorkspaceModeRequest,
+  onOpenOfficeFilePreview,
+  officeProfileOnly = false,
+  onOpenExternalChat,
 }: {
   active?: boolean
   bots: TaskBot[]
@@ -437,11 +483,43 @@ export function TaskBotsView({
   pendingSelectBot?: {
     botId: string
     missingSkills?: string[]
+    initialFiles?: File[]
+    initialQuote?: { title: string; content: string }
   } | null
   onConsumePendingSelectBot?: () => void
   workspaceModeRequest?: { mode: "bots" | "model-groups"; nonce: number } | null
   onConsumeWorkspaceModeRequest?: () => void
+  /** 仅办公模式传入：拦截办公格式文件链接与消息附件并交由高清预览舞台打开；研发模式不传、零改动。 */
+  onOpenOfficeFilePreview?: (req: OfficeTaskBotFilePreviewRequest) => void
+  /** 仅办公模式传入：隐藏研发 1v1 聊天流，专注员工档案配置并露出「去对话」跳转。 */
+  officeProfileOnly?: boolean
+  onOpenExternalChat?: (botId: string) => void
 }) {
+  const devOfficePreviewEnabled = useBuiltinCapabilityEnabled("builtin.office-preview", "dev")
+  const [devPreviewReq, setDevPreviewReq] = React.useState<DevOfficePreviewRequest | null>(null)
+  const openDevTaskBotOfficePreview = React.useCallback((req: OfficeTaskBotFilePreviewRequest) => {
+    setDevPreviewReq({
+      fileName: req.displayName || req.relativePath || "附件",
+      sizeBytes: req.sizeBytes,
+      sourceKind: "taskbot",
+      sourceId: req.botId,
+      taskBotFile: req.relativePath
+        ? { botId: req.botId, scope: req.scope, relativePath: req.relativePath }
+        : undefined,
+      downloadBlob: () =>
+        req.attachmentId
+          ? gatewayApi.downloadTaskBotAttachment(req.botId, req.attachmentId)
+          : gatewayApi.downloadTaskBotFile(req.botId, req.scope, req.relativePath),
+      onApplyPrecisionEdit: ({ prompt }) => {
+        setDraft((prev) => (prev.trim() ? `${prev.trim()}\n${prompt}` : prompt))
+        toast.add({ title: "已将标记修改意见填入输入框", type: "success" })
+      },
+    })
+  }, [])
+  const effectiveOfficeFilePreview =
+    onOpenOfficeFilePreview ?? (devOfficePreviewEnabled ? openDevTaskBotOfficePreview : undefined)
+  const onOpenOfficeFilePreviewRef = React.useRef(effectiveOfficeFilePreview)
+  onOpenOfficeFilePreviewRef.current = effectiveOfficeFilePreview
   const { t, isEnglish } = useI18n()
   const { catalog, loaded: catalogLoaded } = useModelCatalogState()
   const hasEnabledProvider = React.useMemo(
@@ -465,7 +543,7 @@ export function TaskBotsView({
     setWorkspaceMode(workspaceModeRequest.mode)
     onConsumeWorkspaceModeRequest?.()
   }, [workspaceModeRequest, onConsumeWorkspaceModeRequest])
-  const [subTab, setSubTab] = React.useState<SubTab>("chat")
+  const [subTab, setSubTab] = React.useState<SubTab>(officeProfileOnly ? "settings" : "chat")
   const [draft, setDraft] = React.useState("")
   const draftRef = React.useRef(draft)
   React.useLayoutEffect(() => {
@@ -484,6 +562,7 @@ export function TaskBotsView({
   const [sending, setSending] = React.useState(false)
   const [sendingBotId, setSendingBotId] = React.useState("")
   const [interrupting, setInterrupting] = React.useState(false)
+  const [dismissedModelNoticeByBot, setDismissedModelNoticeByBot] = React.useState<Record<string, string>>({})
   const [replayingTaskId, setReplayingTaskId] = React.useState<string | null>(null)
   const [deliveryReceipt, setDeliveryReceipt] = React.useState<TaskBotDeliveryReceipt | null>(null)
   const [rememberTarget, setRememberTarget] = React.useState<{
@@ -594,6 +673,7 @@ export function TaskBotsView({
   const [missingSkillsByBot, setMissingSkillsByBot] = React.useState<Record<string, string[]>>({})
   const [filesSheetOpen, setFilesSheetOpen] = React.useState(false)
   const [browserOpen, setBrowserOpen] = React.useState(false)
+  const [pendingQuote, setPendingQuote] = React.useState<{ title: string; content: string } | null>(null)
 
   React.useEffect(() => {
     if (!pendingSelectBot) return
@@ -606,11 +686,31 @@ export function TaskBotsView({
         [pendingSelectBot.botId]: missing,
       }))
     }
+    if (pendingSelectBot.initialFiles && pendingSelectBot.initialFiles.length > 0) {
+      const incoming = pendingSelectBot.initialFiles
+      setPendingFiles((prev) => appendSessionPendingFiles(prev, incoming).nextFiles)
+    }
+    if (pendingSelectBot.initialQuote) {
+      setPendingQuote(pendingSelectBot.initialQuote)
+    }
     onConsumePendingSelectBot?.()
   }, [pendingSelectBot, onConsumePendingSelectBot])
+
+  React.useEffect(() => {
+    if (!active || !selectedBotId) return
+    const matched = bots.find((b) => b.id === selectedBotId)
+    recordRecentChatTarget({ kind: "taskbot", id: selectedBotId, title: matched?.name || selectedBotId })
+  }, [active, selectedBotId, bots])
+
+  usePendingChatQuote(["taskbot"], active, (quote) => {
+    if (!quote.targetId) return
+    setSelectedBotId(quote.targetId)
+    setMobileShowDetail(true)
+    setDraft((prev) => appendQuotedPath(prev, quote.text))
+    window.setTimeout(() => composerTextareaRef.current?.focus(), 60)
+  })
   const [filesInitialTarget, setFilesInitialTarget] =
     React.useState<TaskBotSelectedFileTarget | null>(null)
-  const inflightFileLinkRef = React.useRef<Set<string>>(new Set())
 
   React.useEffect(() => {
     setFilesSheetOpen(false)
@@ -835,6 +935,48 @@ export function TaskBotsView({
     mode: ViewerSurfaceMode
   } | null>(null)
   const activeBotIdRef = React.useRef("")
+  const [quoteDrafts, setQuoteDrafts] = React.useState<MessageQuoteDraftMap>({})
+  const [highlightedQuoteMessageId, setHighlightedQuoteMessageId] = React.useState<string | null>(
+    null
+  )
+  const quoteHighlightTimerRef = React.useRef<number | null>(null)
+  const activeBotQuote = activeBot
+    ? getQuoteDraftForTarget(quoteDrafts, "taskbot", activeBot.id)
+    : null
+
+  React.useEffect(() => {
+    return () => {
+      if (quoteHighlightTimerRef.current !== null) {
+        window.clearTimeout(quoteHighlightTimerRef.current)
+      }
+    }
+  }, [])
+
+  const handleJumpToTaskBotQuote = React.useCallback(
+    (quote: MessageQuoteRef) => {
+      const targetId = quote.messageId.trim()
+      if (!targetId) return
+      const targetEl = document.querySelector<HTMLElement>(
+        `[data-message-id="${CSS.escape(targetId)}"]`
+      )
+      if (!targetEl) {
+        toast.add({
+          title: "未找到原消息",
+          description: "原消息可能不在当前已加载对话中",
+        })
+        return
+      }
+      targetEl.scrollIntoView({ behavior: "smooth", block: "center" })
+      setHighlightedQuoteMessageId(targetId)
+      if (quoteHighlightTimerRef.current !== null) {
+        window.clearTimeout(quoteHighlightTimerRef.current)
+      }
+      quoteHighlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedQuoteMessageId((curr) => (curr === targetId ? null : curr))
+      }, 1800)
+    },
+    [toast]
+  )
   React.useLayoutEffect(() => {
     activeBotIdRef.current = activeBot?.id ?? ""
     return () => {
@@ -877,32 +1019,62 @@ export function TaskBotsView({
             .then((resp) => {
               const file = resp.file
               if (!file) throw new Error("未定位到智能体目录内的对应文件")
+              const dirRoute = classifyResolvedDirectoryTarget(file)
+              if (dirRoute?.route === "local-files") {
+                requestNavigateToLocalFiles({
+                  rootPath: dirRoute.rootPath,
+                  relativePath: dirRoute.relativePath,
+                  displayName: dirRoute.displayName,
+                  returnHash: window.location.hash || "#taskbots",
+                  returnLabel: "返回智能体",
+                })
+                return
+              }
+              if (file.scope === "external" && file.rootPath) {
+                requestNavigateToLocalFiles({
+                  rootPath: file.rootPath,
+                  relativePath: file.relativePath.includes("/")
+                    ? file.relativePath.slice(0, file.relativePath.lastIndexOf("/"))
+                    : "",
+                  displayName: file.displayName,
+                  returnHash: window.location.hash || "#taskbots",
+                  returnLabel: "返回智能体",
+                })
+                return
+              }
               setFilesInitialTarget({
-                scope: file.scope,
+                scope: file.scope === "external" ? "workspace" : file.scope,
                 path: file.relativePath,
                 displayName: file.displayName,
                 previewKind: file.previewKind,
                 size: file.size,
                 modifiedAt: file.modifiedAt,
+                entryType: file.entryType,
               })
               setFilesSheetOpen(true)
             })
             .catch((err) => {
-              toast.add({
-                title: `无法定位「${fileName}」`,
-                description: err instanceof Error ? err.message : "请确认该文件仍位于智能体目录内",
-                type: "error",
-              })
+              toast.add(formatFileAccessErrorToast(err, fileName))
             })
         },
         readContent: async (format, signal) => {
           const resp = await ensureResolved()
           const file = resp.file
           if (!file) throw new Error("未定位到智能体目录内的对应文件")
-          if (format === "text") {
-            return gatewayApi.readTaskBotFileContent(botId, file.scope, file.relativePath, signal)
+          if (file.accessMode === "referenced-readonly" && file.rootPath) {
+            const wsSource = createWorkspaceFileSource({
+              workspacePath: file.rootPath,
+              relativePath: file.relativePath,
+              fileName: file.displayName || fileName,
+              sizeBytes: file.size,
+            })
+            return wsSource.readContent(format, signal)
           }
-          const blob = await gatewayApi.downloadTaskBotFile(botId, file.scope, file.relativePath, {
+          const scope = file.scope === "external" ? "workspace" : file.scope
+          if (format === "text") {
+            return gatewayApi.readTaskBotFileContent(botId, scope, file.relativePath, signal)
+          }
+          const blob = await gatewayApi.downloadTaskBotFile(botId, scope, file.relativePath, {
             signal,
           })
           const buf = await blob.arrayBuffer()
@@ -917,9 +1089,20 @@ export function TaskBotsView({
           const resp = await ensureResolved()
           const file = resp.file
           if (!file) throw new Error("未定位到智能体目录内的对应文件")
+          if (file.accessMode === "referenced-readonly" && file.rootPath) {
+            const wsSource = createWorkspaceFileSource({
+              workspacePath: file.rootPath,
+              relativePath: file.relativePath,
+              fileName: file.displayName || fileName,
+              sizeBytes: file.size,
+            })
+            await wsSource.downloadOriginal()
+            return
+          }
+          const scope = file.scope === "external" ? "workspace" : file.scope
           await triggerTaskBotFileDownload(
             botId,
-            file.scope,
+            scope,
             file.relativePath,
             file.displayName || fileName
           )
@@ -943,23 +1126,93 @@ export function TaskBotsView({
     [createBotHrefSource, openPluginViewerModal]
   )
 
+  const { runAccess: runBotFileAccess, accessDialog: botFileAccessDialog } =
+    useExternalFileAccess(active ? activeBot?.id : undefined)
+
   /** 拦截单个小助手对话与档案 Markdown 中的本地/file:// 文件链接：引用恒定，避免破坏 MarkdownContent 的 memo 缓存。 */
   const handleOpenBotFileLink = React.useCallback((href: string, label: string) => {
     const botId = activeBotIdRef.current
     if (!botId) return
-    const dedupKey = `${botId}:${href}`
-    if (inflightFileLinkRef.current.has(dedupKey)) return
-    inflightFileLinkRef.current.add(dedupKey)
-    void (async () => {
-      try {
-        const resp = await gatewayApi.resolveTaskBotFileLink(botId, href)
+    const cleanPath = href
+      .replace(/^file:\/\//i, "")
+      .replace(/#L\d+(?:C\d+)?$/i, "")
+      .replace(/:\d+(?::\d+)?$/, "")
+    const displayFileName = label || cleanPath.split(/[/\\]/).pop() || "文件"
+
+    runBotFileAccess({
+      fileName: displayFileName,
+      resolve: (signal) => gatewayApi.resolveTaskBotFileLink(botId, href, signal),
+      onResolved: async (resp) => {
+        if (activeBotIdRef.current !== botId) return
         const file = resp.file
-        if (!file) {
-          throw new Error("未定位到智能体目录内的对应文件")
+        if (!file) throw new Error("未定位到智能体目录内的对应文件")
+
+        const dirRoute = classifyResolvedDirectoryTarget(file)
+        if (dirRoute) {
+          if (dirRoute.route === "local-files") {
+            requestNavigateToLocalFiles({
+              rootPath: dirRoute.rootPath,
+              relativePath: dirRoute.relativePath,
+              displayName: dirRoute.displayName,
+              returnHash: window.location.hash || "#taskbots",
+              returnLabel: "返回智能体",
+            })
+            return
+          }
+          const scope = dirRoute.scope === "home" ? "home" : "workspace"
+          setFilesInitialTarget({
+            scope,
+            path: dirRoute.relativePath,
+            displayName: dirRoute.displayName,
+            entryType: "directory",
+          })
+          setFilesSheetOpen(true)
+          return
         }
+
         const resolvedName = file.displayName || file.relativePath || href
+        if (
+          onOpenOfficeFilePreviewRef.current &&
+          file.scope !== "external" &&
+          isOfficeTaskBotPreviewable(resolvedName)
+        ) {
+          onOpenOfficeFilePreviewRef.current({
+            botId,
+            scope: file.scope,
+            relativePath: file.relativePath,
+            displayName: file.displayName || label || resolvedName,
+            sizeBytes: file.size,
+          })
+          return
+        }
         const matched = matchFileViewers(resolvedName, userPluginsRef.current)
         const preferred = resolvePreferredViewer(resolvedName, matched.enabledMatches)
+
+        // 跨目录已授权/内置只读文件直接走 /filesystem/download & /read 只读预览或下载
+        if (file.accessMode === "referenced-readonly" && file.rootPath) {
+          const wsSource: FileViewerSource = {
+            ...createWorkspaceFileSource({
+              workspacePath: file.rootPath,
+              relativePath: file.relativePath,
+              fileName: resolvedName,
+              sizeBytes: file.size,
+            }),
+            accessMode: "referenced-readonly",
+            allowWorkspaceWriteback: false,
+          }
+          if (file.previewKind === "binary" && !preferred) {
+            await wsSource.downloadOriginal()
+            toast.add({ title: `已开始下载「${resolvedName}」`, type: "success" })
+            return
+          }
+          setPluginViewerModal({
+            source: wsSource,
+            viewerKey: preferred?.key,
+            mode: preferred ? "canvas" : "source",
+          })
+          return
+        }
+
         if (preferred) {
           const src = createBotHrefSource(botId, href, label)
           setPluginViewerModal({
@@ -969,10 +1222,11 @@ export function TaskBotsView({
           })
           return
         }
+        const ownedScope = file.scope === "external" ? "workspace" : file.scope
         if (file.previewKind === "binary") {
           await triggerTaskBotFileDownload(
             botId,
-            file.scope,
+            ownedScope,
             file.relativePath,
             file.displayName || label
           )
@@ -983,7 +1237,7 @@ export function TaskBotsView({
           return
         }
         setFilesInitialTarget({
-          scope: file.scope,
+          scope: ownedScope,
           path: file.relativePath,
           displayName: file.displayName,
           previewKind: file.previewKind,
@@ -991,17 +1245,9 @@ export function TaskBotsView({
           modifiedAt: file.modifiedAt,
         })
         setFilesSheetOpen(true)
-      } catch (err) {
-        toast.add({
-          title: `无法打开「${label || "文件"}」`,
-          description: err instanceof Error ? err.message : "请确认该文件仍位于智能体目录内",
-          type: "error",
-        })
-      } finally {
-        inflightFileLinkRef.current.delete(dedupKey)
-      }
-    })()
-  }, [createBotHrefSource])
+      },
+    })
+  }, [createBotHrefSource, runBotFileAccess])
 
   // 置顶和消息刷新都会替换对象，仅配置值变动才重填编辑草稿。
   const policyKey = JSON.stringify(policyDraft(activeBot?.groupDispatchPolicy))
@@ -1293,11 +1539,11 @@ export function TaskBotsView({
       toast.add({ title: "部分附件超过 20 MB，已跳过", type: "error" })
     }
     if (result.capacityFull) {
-      toast.add({ title: "每条消息最多添加 5 个附件", type: "info" })
+      toast.add({ title: `每条消息最多添加 ${MAX_SESSION_ATTACHMENTS} 个附件`, type: "info" })
       return
     }
     if (result.truncatedCount > 0) {
-      toast.add({ title: "每条消息最多添加 5 个附件，超出部分已忽略", type: "info" })
+      toast.add({ title: `每条消息最多添加 ${MAX_SESSION_ATTACHMENTS} 个附件，超出部分已忽略`, type: "info" })
     }
     if (result.addedCount > 0) {
       setPendingFiles(result.nextFiles)
@@ -1314,8 +1560,12 @@ export function TaskBotsView({
   }
 
   async function handleSend(options?: { interrupt?: boolean }) {
-    if (!activeBot || (!draft.trim() && pendingFiles.length === 0) || sending || interrupting) return
-    const text = draft.trim()
+    if (!activeBot || (!draft.trim() && pendingFiles.length === 0 && !pendingQuote) || sending || interrupting) return
+    const rawDraft = draft.trim()
+    const activeQuote = pendingQuote
+    const text = activeQuote
+      ? `【引用汇报：《${activeQuote.title}》】\n${activeQuote.content.slice(0, 1800)}\n\n${rawDraft}`
+      : rawDraft
     const rememberMatch = text.match(/^\/remember(?:\s+([\s\S]+))?$/i)
     if (rememberMatch && pendingFiles.length === 0) {
       setDraft("")
@@ -1342,6 +1592,12 @@ export function TaskBotsView({
     const filesToSend = pendingFiles.slice()
     const forceInterrupt = options?.interrupt === true
     setDraft("")
+    setPendingQuote(null)
+    const activeQuoteForSend =
+      getQuoteDraftForTarget(quoteDrafts, "taskbot", activeBot.id) ?? undefined
+    if (activeQuoteForSend) {
+      setQuoteDrafts((prev) => clearQuoteDraftForTarget(prev, "taskbot", activeBot.id))
+    }
     setPendingFiles([])
     setPreviewImage((prev) => (prev?.pendingFile ? null : prev))
     setSending(true)
@@ -1362,7 +1618,13 @@ export function TaskBotsView({
           ? effectiveModelRef.current.value
           : null
       const sendRuntime = resolveTaskBotSendRuntime(syncedSelection, activeBot)
-      const resp = await gatewayApi.sendTaskBotChat(activeBot.id, text, sendRuntime, uploaded)
+      const resp = await gatewayApi.sendTaskBotChat(
+        activeBot.id,
+        text,
+        sendRuntime,
+        uploaded,
+        activeQuoteForSend ? { quote: activeQuoteForSend } : undefined
+      )
       if (activeBotIdRef.current !== activeBot.id) return
       const hasPendingApproval =
         chatData?.thread?.status === "waiting_approval" ||
@@ -1379,6 +1641,11 @@ export function TaskBotsView({
       // 发送失败或触发队列上限时完整保留用户输入草稿与待发附件，不清空输入框。
       setDraft(text)
       setPendingFiles(filesToSend)
+      if (activeQuoteForSend) {
+        setQuoteDrafts((prev) =>
+          setQuoteDraftForTarget(prev, "taskbot", activeBot.id, activeQuoteForSend)
+        )
+      }
       if (isTaskBotQueueFullError(err)) {
         toast.add({
           title: "排队已满，请稍候再试",
@@ -1644,7 +1911,22 @@ export function TaskBotsView({
       if (effectiveModelRef.current?.botId === bot.id) effectiveModelRef.current = { botId: bot.id, value: confirmedValue }
       if (activeBotIdRef.current === bot.id) setEditModelVal(confirmedValue)
       await onRefreshBots()
-      toast.add({ title: "智能体模型已切换", type: "success" })
+      setDismissedModelNoticeByBot((prev) => {
+        if (!prev[bot.id]) return prev
+        const nextMap = { ...prev }
+        delete nextMap[bot.id]
+        return nextMap
+      })
+      toast.add({
+        title: t(
+          formatModelSavedToastTitle({
+            scope: "taskbot",
+            pendingNewSession: bot.modelPendingNewSession === true,
+            defaultTitle: "智能体模型已切换",
+          })
+        ),
+        type: "success",
+      })
     } catch (err) {
       if (effectiveModelRef.current?.botId === targetBotId) effectiveModelRef.current = prevEffective
       if (err instanceof GatewayApiError && err.status === 409) {
@@ -1782,7 +2064,24 @@ export function TaskBotsView({
       }
       await onRefreshBots()
       setProjectCacheVersion((v) => v + 1)
-      toast.add({ title: "配置已保存", type: "success" })
+      if (modelChanged) {
+        setDismissedModelNoticeByBot((prev) => {
+          if (!prev[bot.id]) return prev
+          const nextMap = { ...prev }
+          delete nextMap[bot.id]
+          return nextMap
+        })
+      }
+      toast.add({
+        title: t(
+          formatModelSavedToastTitle({
+            scope: "taskbot",
+            pendingNewSession: modelChanged && bot.modelPendingNewSession === true,
+            defaultTitle: "配置已保存",
+          })
+        ),
+        type: "success",
+      })
     } catch (err) {
       if (err instanceof GatewayApiError && err.status === 409) {
         void defaultModelGroupStore.fetchGroups(true)
@@ -2090,6 +2389,46 @@ export function TaskBotsView({
   })
   const isBusyForProjectSwitch =
     isCurrentlyBusy || (chatData?.thread?.queuedCount ?? 0) > 0
+
+  const modelSwitchNotice = React.useMemo(
+    () => deriveTaskBotModelSwitchNotice(activeBot),
+    [activeBot]
+  )
+  const isModelNoticeDismissed = Boolean(
+    activeBot &&
+      modelSwitchNotice &&
+      dismissedModelNoticeByBot[activeBot.id] === modelSwitchNotice.fingerprint
+  )
+  const isModelResetBusy = Boolean(
+    isCurrentlyBusy ||
+      sending ||
+      interrupting ||
+      waitingApprovals.length > 0 ||
+      waitingInputs.length > 0
+  )
+
+  const handleApplyModelNewChat = React.useCallback(async () => {
+    if (!activeBot) return
+    const targetId = activeBot.id
+    try {
+      await gatewayApi.interruptTaskBotChat(targetId, { resetSession: true })
+      setDismissedModelNoticeByBot((prev) => {
+        if (!prev[targetId]) return prev
+        const nextMap = { ...prev }
+        delete nextMap[targetId]
+        return nextMap
+      })
+      await Promise.all([onRefreshBots(), loadChat(targetId, true)])
+      toast.add({ title: t("已开启新对话，新模型已生效"), type: "success" })
+    } catch (err) {
+      toast.add({
+        title: t("操作失败"),
+        description: err instanceof Error ? err.message : t("请稍后重试"),
+        type: "error",
+      })
+      throw err
+    }
+  }, [activeBot, loadChat, onRefreshBots, t])
 
   const executeProjectSwitch = React.useCallback(
     async (
@@ -2441,8 +2780,8 @@ export function TaskBotsView({
             <SidebarTrigger className="-ml-1 md:hidden" />
             <h1 className="sr-only">智能体</h1>
             <div role="tablist" aria-label="智能体管理视图" className="inline-flex items-center gap-0.5 rounded-lg bg-muted/55 p-0.5">
-              <button type="button" role="tab" aria-selected="true" className="rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs">智能体</button>
-              <button type="button" role="tab" aria-selected="false" onClick={() => setWorkspaceMode("model-groups")} className="rounded-md px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground">模型分组</button>
+              <button type="button" role="tab" aria-selected="true" className="rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs max-sm:min-h-[44px]">{officeProfileOnly ? "员工" : "智能体"}</button>
+              <button type="button" role="tab" aria-selected="false" onClick={() => setWorkspaceMode("model-groups")} className="rounded-md px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-[44px]">模型分组</button>
             </div>
           </div>
           <div className="flex items-center gap-1">
@@ -2450,6 +2789,7 @@ export function TaskBotsView({
               <Button
                 size="icon-sm"
                 variant="ghost"
+                className="max-sm:size-11"
                 onClick={handleToggleSidebarViewMode}
                 aria-label={sidebarViewMode === "grouped" ? "按活跃排序" : "按分组显示"}
                 title={sidebarViewMode === "grouped" ? "切换为按活跃" : "切换为按分组"}
@@ -2457,10 +2797,11 @@ export function TaskBotsView({
                 {sidebarViewMode === "grouped" ? <ListIcon /> : <LayersIcon />}
               </Button>
             )}
-            {onOpenTemplatesView && (
+            {!officeProfileOnly && onOpenTemplatesView && (
               <Button
                 size="icon-sm"
                 variant="ghost"
+                className="max-sm:size-11"
                 onClick={() => onOpenTemplatesView({ tab: "roles" })}
                 aria-label="人才市场"
                 title="逛人才市场"
@@ -2471,6 +2812,7 @@ export function TaskBotsView({
             <Button
               size="icon-sm"
               variant="ghost"
+              className="max-sm:size-11"
               onClick={() => {
                 if (createOpen) {
                   requestCloseCreateDrawer()
@@ -2481,7 +2823,7 @@ export function TaskBotsView({
                   setCreateOpen(true)
                 }
               }}
-              aria-label="新建智能体"
+              aria-label={officeProfileOnly ? "新增员工" : "新建智能体"}
             >
               <PlusIcon />
             </Button>
@@ -2522,7 +2864,7 @@ export function TaskBotsView({
                   type="button"
                   onClick={() => setActiveTagFilter("")}
                   className={cn(
-                    "shrink-0 rounded-full px-2 py-0.5 text-[11px] transition-colors",
+                    "shrink-0 rounded-full px-2 py-0.5 text-[11px] transition-colors max-sm:min-h-[44px] max-sm:px-3",
                     !effectiveTagFilter
                       ? "bg-primary text-primary-foreground font-medium"
                       : "bg-muted/55 text-muted-foreground hover:text-foreground"
@@ -2695,6 +3037,25 @@ export function TaskBotsView({
                         )}
                       </div>
                     </button>
+                    {officeProfileOnly && onOpenExternalChat && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label="去和该员工对话"
+                        title="去和该员工对话"
+                        className={cn(
+                          "absolute top-1.5 right-8 opacity-0 transition-opacity duration-150 pointer-coarse:hidden",
+                          "group-hover/pin:opacity-100 group-focus-within/pin:opacity-100"
+                        )}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onOpenExternalChat(bot.id)
+                        }}
+                      >
+                        <MessageSquareIcon className="size-3.5" />
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant="ghost"
@@ -2894,13 +3255,27 @@ export function TaskBotsView({
                       onUpdateTags={(id, nextTags) => void handleQuickUpdateTags(id, nextTags)}
                     />
                   </div>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {activeBot.workspacePath || activeBot.id}
-                  </p>
+                  {!officeProfileOnly && (
+                    <p className="truncate text-xs text-muted-foreground">
+                      {activeBot.workspacePath || activeBot.id}
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+                {officeProfileOnly && onOpenExternalChat && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="shrink-0 rounded-full px-4 max-sm:min-h-[44px]"
+                    onClick={() => onOpenExternalChat(activeBot.id)}
+                  >
+                    去对话
+                    <ArrowRightIcon data-icon="inline-end" />
+                  </Button>
+                )}
+                {!officeProfileOnly && (
                 <ComputerUseTriggerButton
                   capabilityStatus={computerUse.capabilityStatus}
                   open={browserOpen}
@@ -2915,6 +3290,7 @@ export function TaskBotsView({
                     }
                   }}
                 />
+                )}
                 <Button
                   type="button"
                   variant="ghost"
@@ -2965,6 +3341,7 @@ export function TaskBotsView({
                   className="min-w-0 max-w-full"
                 >
                   <TabsList className="max-w-full justify-start overflow-x-auto overflow-y-hidden no-scrollbar">
+                    {!officeProfileOnly && (
                     <TabsTrigger value="chat" className="shrink-0">
                       对话
                       {(pendingTasks.length > 0 ||
@@ -2977,6 +3354,7 @@ export function TaskBotsView({
                         )
                       )}
                     </TabsTrigger>
+                    )}
                     <TabsTrigger value="worklog" className="shrink-0 gap-1">
                       工作流水
                       {(activeSummary?.todayFailed ?? 0) > 0 && (
@@ -3014,7 +3392,7 @@ export function TaskBotsView({
               }
             />
 
-            {subTab === "chat" && (
+            {!officeProfileOnly && subTab === "chat" && (
               <>
                 <TargetScheduleStatusStrip
                   summary={currentScheduleSummary}
@@ -3023,6 +3401,19 @@ export function TaskBotsView({
                   onOpenManage={() => setSubTab("automation")}
                   onRunHeartbeatNow={() => void handleQuickRunHeartbeat()}
                   runningHeartbeatNow={runningHeartbeatQuick}
+                />
+                <ModelSwitchBanner
+                  notice={modelSwitchNotice}
+                  dismissed={isModelNoticeDismissed}
+                  isBusy={isModelResetBusy}
+                  onDismiss={() => {
+                    if (!activeBot || !modelSwitchNotice) return
+                    setDismissedModelNoticeByBot((prev) => ({
+                      ...prev,
+                      [activeBot.id]: modelSwitchNotice.fingerprint,
+                    }))
+                  }}
+                  onConfirmReset={handleApplyModelNewChat}
                 />
                 <div className="relative min-h-0 flex-1">
                   <TaskBotCompanionCard
@@ -3199,19 +3590,36 @@ export function TaskBotsView({
                                       {!isUser && msg.plan && msg.plan.steps.length > 0 && (
                                         <MessagePlanArchiveBar plan={msg.plan} />
                                       )}
-                                      {msg.content.trim().length > 0 && (
+                                      {(msg.content.trim().length > 0 || parseMessageQuoteRef(msg.quote)) && (
                                         <Bubble
                                           variant={isUser ? "secondary" : "ghost"}
                                           align={isUser ? "end" : "start"}
-                                          className={cn(!isUser && "max-w-full")}
+                                          className={cn(
+                                            !isUser && "max-w-full",
+                                            highlightedQuoteMessageId === msg.id &&
+                                              "ring-2 ring-primary/40 transition-shadow"
+                                          )}
                                         >
-                                          <BubbleContent className={cn(!isUser && "w-full")}>
-                                            <MarkdownContent
-                                              imageBotId={activeBot?.id}
-                                              content={msg.content}
-                                              onOpenFileLink={handleOpenBotFileLink}
-                                              renderFileLink={renderBotFileLink}
-                                            />
+                                          <BubbleContent className={cn(!isUser && "w-full", "flex flex-col gap-2")}>
+                                            {(() => {
+                                              const parsedQuote = parseMessageQuoteRef(msg.quote)
+                                              if (!parsedQuote) return null
+                                              return (
+                                                <MessageQuoteBubbleBlock
+                                                  quote={parsedQuote}
+                                                  onPrimaryBubble={isUser}
+                                                  onClick={handleJumpToTaskBotQuote}
+                                                />
+                                              )
+                                            })()}
+                                            {msg.content.trim().length > 0 && (
+                                              <MarkdownContent
+                                                imageBotId={activeBot?.id}
+                                                content={msg.content}
+                                                onOpenFileLink={handleOpenBotFileLink}
+                                                renderFileLink={renderBotFileLink}
+                                              />
+                                            )}
                                           </BubbleContent>
                                         </Bubble>
                                       )}
@@ -3229,8 +3637,73 @@ export function TaskBotsView({
                                               setPreviewImage({ url, name })
                                             }
                                             onOpenFile={openPluginViewerModal}
+                                            onOpenOfficeAttachment={
+                                              effectiveOfficeFilePreview
+                                                ? (att) =>
+                                                    effectiveOfficeFilePreview({
+                                                      botId: activeBot.id,
+                                                      scope: inferBotAttachmentScope(att.relativePath),
+                                                      relativePath: att.relativePath ?? "",
+                                                      displayName: att.originalName,
+                                                      attachmentId: att.id,
+                                                      sizeBytes: att.size,
+                                                    })
+                                                : undefined
+                                            }
                                           />
                                         )}
+                                      {!isUser &&
+                                        (() => {
+                                          const retList = parseSessionReturnedAttachments(
+                                            msg.returnedAttachments
+                                          )
+                                          if (retList.length === 0) return null
+                                          return (
+                                            <SessionReturnedAttachmentsCard
+                                              attachments={retList}
+                                              truncatedCount={msg.returnedAttachmentsTruncatedCount}
+                                              onPreview={(att) =>
+                                                handleOpenBotFileLink(att.relativePath, att.name)
+                                              }
+                                              onDownload={(att: SessionReturnedAttachment) => {
+                                                const scope =
+                                                  att.scope === "taskbot_output"
+                                                    ? "home"
+                                                    : "workspace"
+                                                const downloadPath =
+                                                  att.scope === "taskbot_output" &&
+                                                  !att.relativePath.startsWith("outputs/")
+                                                    ? `outputs/${att.relativePath}`
+                                                    : att.relativePath
+                                                void gatewayApi
+                                                  .downloadTaskBotFile(
+                                                    activeBot.id,
+                                                    scope,
+                                                    downloadPath
+                                                  )
+                                                  .then((blob) => {
+                                                    const url = URL.createObjectURL(blob)
+                                                    const a = document.createElement("a")
+                                                    a.href = url
+                                                    a.download = att.name
+                                                    document.body.appendChild(a)
+                                                    a.click()
+                                                    a.remove()
+                                                    window.setTimeout(
+                                                      () => URL.revokeObjectURL(url),
+                                                      1000
+                                                    )
+                                                  })
+                                                  .catch(() => {
+                                                    handleOpenBotFileLink(
+                                                      att.relativePath,
+                                                      att.name
+                                                    )
+                                                  })
+                                              }}
+                                            />
+                                          )
+                                        })()}
                                       {!isUser && Array.isArray(msg.groupDispatches) && msg.groupDispatches.length > 0 && (
                                         <TaskBotGroupDispatchCards
                                           botId={activeBot.id}
@@ -3255,6 +3728,47 @@ export function TaskBotsView({
                                           data-slot="message-actions"
                                           className="flex flex-wrap items-center gap-1 pt-0.5 opacity-80 transition-opacity focus-within:opacity-100 sm:opacity-50 sm:group-hover/message:opacity-100 sm:hover:opacity-100"
                                         >
+                                          <Button
+                                            type="button"
+                                            size="xs"
+                                            variant="ghost"
+                                            className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                                            onClick={() => {
+                                              const hasImage = Array.isArray(msg.attachments)
+                                                ? msg.attachments.some(
+                                                    (att) =>
+                                                      att.kind === "image" ||
+                                                      (att.mimeType ?? "").startsWith("image/")
+                                                  )
+                                                : false
+                                              const hasFile = Array.isArray(msg.attachments)
+                                                ? msg.attachments.some(
+                                                    (att) =>
+                                                      att.kind !== "image" &&
+                                                      !(att.mimeType ?? "").startsWith("image/")
+                                                  )
+                                                : false
+                                              const excerpt = normalizeQuoteExcerpt(msg.content, {
+                                                hasImage,
+                                                hasFile,
+                                              })
+                                              if (!excerpt) return
+                                              setQuoteDrafts((prev) =>
+                                                setQuoteDraftForTarget(prev, "taskbot", activeBot.id, {
+                                                  messageId: msg.id,
+                                                  senderRole: isUser ? "user" : "bot",
+                                                  senderName: isUser ? "我" : activeBot.name,
+                                                  excerpt,
+                                                })
+                                              )
+                                              window.requestAnimationFrame(() => {
+                                                composerTextareaRef.current?.focus()
+                                              })
+                                            }}
+                                          >
+                                            <QuoteIcon className="size-3" />
+                                            引用
+                                          </Button>
                                           <CopyMessageAction text={msg.content} />
                                           {isUser && <EditMessageAction text={msg.content} />}
                                           {msg.content.trim().length > 0 && (
@@ -3560,6 +4074,22 @@ export function TaskBotsView({
                       </div>
                     </Alert>
                   )}
+                  {pendingQuote && (
+                    <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-info/10 px-3 py-1.5 text-xs text-info">
+                      <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+                        <PaperclipIcon className="size-3.5 shrink-0" />
+                        <span className="truncate">引用汇报：《{pendingQuote.title}》</span>
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="取消引用汇报"
+                        onClick={() => setPendingQuote(null)}
+                        className="inline-flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-black/10 dark:hover:bg-white/10 max-sm:min-h-[44px] max-sm:min-w-[44px]"
+                      >
+                        <XIcon className="size-3.5" />
+                      </button>
+                    </div>
+                  )}
                   <PendingAttachmentsStrip
                     files={pendingFiles}
                     onRemove={(idx, removedFile) => {
@@ -3627,6 +4157,18 @@ export function TaskBotsView({
                     )}
                   >
                     {reedit.bar}
+                    {activeBotQuote && (
+                      <div className="px-3 pt-2">
+                        <MessageQuoteDraftBar
+                          quote={activeBotQuote}
+                          onCancel={() =>
+                            setQuoteDrafts((prev) =>
+                              clearQuoteDraftForTarget(prev, "taskbot", activeBot.id)
+                            )
+                          }
+                        />
+                      </div>
+                    )}
                     <InputGroupTextarea
                       ref={composerTextareaRef}
                       rows={1}
@@ -3634,6 +4176,13 @@ export function TaskBotsView({
                       onChange={(e) => setDraft(e.target.value)}
                       onPaste={handlePaste}
                       onKeyDown={(e) => {
+                        if (e.key === "Escape" && activeBotQuote) {
+                          e.preventDefault()
+                          setQuoteDrafts((prev) =>
+                            clearQuoteDraftForTarget(prev, "taskbot", activeBot.id)
+                          )
+                          return
+                        }
                         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                           e.preventDefault()
                           void handleSend()
@@ -3668,7 +4217,7 @@ export function TaskBotsView({
                           >
                             <PaperclipIcon />
                           </TooltipTrigger>
-                          <TooltipContent side="top">添加附件（最多 5 个）</TooltipContent>
+                          <TooltipContent side="top">添加附件（最多 20 个）</TooltipContent>
                         </Tooltip>
                         <ModelPickerPopover
                           catalog={catalog}
@@ -3941,9 +4490,9 @@ export function TaskBotsView({
 
                         <label
                           htmlFor="tb-enabled"
-                          className="flex cursor-pointer items-center gap-2.5 rounded-full bg-muted/75 px-3 py-1.5 text-xs font-medium text-foreground select-none"
+                          className="flex cursor-pointer items-center gap-2.5 rounded-full bg-muted/75 px-3 py-1.5 text-xs font-medium text-foreground select-none max-sm:min-h-[44px]"
                         >
-                          <span>启用智能体</span>
+                          <span>{officeProfileOnly ? "启用员工" : "启用智能体"}</span>
                           <Switch
                             id="tb-enabled"
                             checked={editEnabled}
@@ -3957,17 +4506,21 @@ export function TaskBotsView({
                       <section className="overflow-hidden rounded-xl border border-border bg-card shadow-2xs">
                         <div className="border-b border-border px-5 py-3.5">
                           <h2 className="text-sm font-semibold text-foreground">核心配置</h2>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            配置智能体的驱动模型、授权工作目录与职责定位。
-                          </p>
+                          {!officeProfileOnly && (
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              配置智能体的驱动模型、授权工作目录与职责定位。
+                            </p>
+                          )}
                         </div>
                         <div className="flex flex-col gap-4 p-5">
                           <Field className="gap-1.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <FieldLabel>模型与推理强度</FieldLabel>
-                              <span className="text-[11px] text-muted-foreground">
-                                点击上方切换模型，下方可直接调节推理强度
-                              </span>
+                              {!officeProfileOnly && (
+                                <span className="text-[11px] text-muted-foreground">
+                                  点击上方切换模型，下方可直接调节推理强度
+                                </span>
+                              )}
                             </div>
                             <ModelPickerPopover
                               catalog={catalog}
@@ -3980,29 +4533,31 @@ export function TaskBotsView({
                             />
                           </Field>
 
-                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div className={cn("grid grid-cols-1 gap-4", !officeProfileOnly && "sm:grid-cols-2")}>
                             <Field className="gap-1.5">
                               <FieldLabel htmlFor="tb-name">名称</FieldLabel>
                               <Input
                                 id="tb-name"
                                 value={editName}
                                 onChange={(e) => setEditName(e.target.value)}
-                                placeholder="输入智能体名称"
+                                placeholder={officeProfileOnly ? "输入员工名称" : "输入智能体名称"}
                                 required
-                                className="h-9 bg-background"
+                                className="h-9 bg-background max-sm:min-h-[44px]"
                               />
                             </Field>
-                            <Field className="gap-1.5">
-                              <FieldLabel htmlFor="tb-workspace">绑定项目目录（可选）</FieldLabel>
-                              <WorkspacePathField
-                                key={activeBot.id}
-                                inputId="tb-workspace"
-                                value={editWorkspace}
-                                onChange={setEditWorkspace}
-                                recentWorkspaces={recentBotWorkspaces}
-                                placeholder="留空为通用对话；可选授权项目目录"
-                              />
-                            </Field>
+                            {!officeProfileOnly && (
+                              <Field className="gap-1.5">
+                                <FieldLabel htmlFor="tb-workspace">绑定项目目录（可选）</FieldLabel>
+                                <WorkspacePathField
+                                  key={activeBot.id}
+                                  inputId="tb-workspace"
+                                  value={editWorkspace}
+                                  onChange={setEditWorkspace}
+                                  recentWorkspaces={recentBotWorkspaces}
+                                  placeholder="留空为通用对话；可选授权项目目录"
+                                />
+                              </Field>
+                            )}
                           </div>
 
                           <Field className="gap-1.5">
@@ -4017,7 +4572,7 @@ export function TaskBotsView({
                               rows={3}
                               value={editDesc}
                               onChange={(e) => setEditDesc(e.target.value)}
-                              placeholder="描述该智能体的专长领域与协作边界…"
+                              placeholder={officeProfileOnly ? "描述该员工的专长领域与协作边界…" : "描述该智能体的专长领域与协作边界…"}
                               className="bg-background leading-relaxed"
                             />
                           </Field>
@@ -4380,6 +4935,7 @@ export function TaskBotsView({
           onOpenFileLink={handleOpenBotFileLink}
         />
       )}
+      {botFileAccessDialog}
       <AlertDialog
         open={Boolean(pendingProjectSwitch)}
         onOpenChange={(next) => {
@@ -4545,6 +5101,17 @@ export function TaskBotsView({
         source={pluginViewerModal?.source ?? null}
         initialViewerKey={pluginViewerModal?.viewerKey}
         initialMode={pluginViewerModal?.mode ?? "canvas"}
+      />
+
+      <DevOfficePreviewHost
+        request={devPreviewReq}
+        onClose={() => setDevPreviewReq(null)}
+        sourceKind="taskbot"
+        sourceId={activeBot?.id}
+        onApplyPrecisionEdit={({ prompt }) => {
+          setDraft((prev) => (prev.trim() ? `${prev.trim()}\n${prompt}` : prompt))
+          toast.add({ title: "已将标记修改意见填入输入框", type: "success" })
+        }}
       />
     </div>
   )

@@ -46,6 +46,8 @@ extension _SessionBars on _SessionDetailScaffoldState {
                   inputRequestCount: 0,
                   onTap: widget.onOpenPendingActions,
                 ),
+              ?widget.followUpQueueBar,
+              ?widget.quoteDraftBar,
               ListenableBuilder(
                 listenable: widget.attachments ?? widget.inputController,
                 builder: (context, _) => SessionInputBar(

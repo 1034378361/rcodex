@@ -45,10 +45,10 @@ test("BotGroupStore CRUD、成员角色/Lead 强约束校验及旧配置向后�
 
     assert.equal(created.members.length, 3);
     assert.equal(created.orchestration.autonomousEnabled, true);
-    assert.equal(created.orchestration.maxAutonomousHops, 20);
-    assert.equal(created.orchestration.maxPingPongRounds, 5);
+    assert.equal(created.orchestration.maxAutonomousHops, 50);
+    assert.equal(created.orchestration.maxPingPongRounds, 10);
 
-    // 模拟历史上含 deployProfile 与旧编排字段的 group.json（缺 maxPingPongRounds 应平滑回落至默认 5）
+    // 模拟历史上含 deployProfile 与旧编排字段的 group.json（缺 maxPingPongRounds 应平滑回落至默认 10）
     const legacyPath = path.join(store.groupDir(created.id), "group.json");
     const rawLegacy = JSON.parse(await fs.readFile(legacyPath, "utf8")) as Record<string, unknown>;
     rawLegacy.deployProfile = { targetBranch: "main", requireApprovalBeforeDeploy: true };
@@ -60,7 +60,7 @@ test("BotGroupStore CRUD、成员角色/Lead 强约束校验及旧配置向后�
     assert.ok(fetched);
     assert.equal(fetched.name, "核心研发群");
     assert.equal("deployProfile" in fetched, false);
-    assert.equal(fetched.orchestration.maxPingPongRounds, 5);
+    assert.equal(fetched.orchestration.maxPingPongRounds, 10);
 
     const updated = await store.updateGroup(created.id, {
       name: "核心研发一组",
@@ -74,7 +74,7 @@ test("BotGroupStore CRUD、成员角色/Lead 强约束校验及旧配置向后�
     const clampedHigh = await store.updateGroup(created.id, {
       orchestration: { maxPingPongRounds: 99 },
     });
-    assert.equal(clampedHigh.orchestration.maxPingPongRounds, 20);
+    assert.equal(clampedHigh.orchestration.maxPingPongRounds, 50);
 
     const clampedLow = await store.updateGroup(created.id, {
       orchestration: { maxPingPongRounds: 0 },
@@ -110,7 +110,7 @@ test("BotGroupStore 消息分段归档、beforeSeq/afterSeq 游标分页与超�
       senderType: "bot",
       senderName: "Lead",
       kind: "chat",
-      content: "中文内容测试".repeat(3_000),
+      content: "中文内容测试".repeat(9_000),
     });
     assert.equal(huge.seq, 26);
     assert.equal(huge.truncated, true);
@@ -333,7 +333,7 @@ test("BotGroupStore 增量维护与回溯补齐 pendingAsk 状态（抗中间消
   }
 });
 
-test("BotGroupStore 多卡 pendingAsks 有界上限(20)、原子结算幂等、clearPendingAsks 与老卡防复活回填", async () => {
+test("BotGroupStore 多卡 pendingAsks 有界上限(100)、原子结算幂等、clearPendingAsks 与老卡防复活回填", async () => {
   const { dir, store, cleanup } = await createTempStore({ maxSegmentLines: 6 });
   try {
     const group = await store.createGroup({
@@ -344,9 +344,9 @@ test("BotGroupStore 多卡 pendingAsks 有界上限(20)、原子结算幂等、c
       ],
     });
 
-    // 1. 连续写入 22 张 ask_user 卡，验证 pendingAsks 上限 20（淘汰最早 2 张）且每张默认 askUserStatus=pending
+    // 1. 连续写入 102 张 ask_user 卡，验证 pendingAsks 上限 100（淘汰最早 2 张）且每张默认 askUserStatus=pending
     const asks = [];
-    for (let i = 1; i <= 22; i += 1) {
+    for (let i = 1; i <= 102; i += 1) {
       const msg = await store.appendMessage(group.id, {
         senderType: "bot",
         senderBotId: i % 2 === 0 ? "dev-bot" : "pm-bot",
@@ -365,9 +365,9 @@ test("BotGroupStore 多卡 pendingAsks 有界上限(20)、原子结算幂等、c
 
     let idx = await store.getMessageIndex(group.id);
     assert.equal(idx.pendingAsk, true);
-    assert.equal(idx.pendingAsks?.length, 20);
+    assert.equal(idx.pendingAsks?.length, 100);
     assert.equal(idx.pendingAsks?.[0]?.seq, asks[2]!.seq);
-    assert.equal(idx.pendingAsks?.at(-1)?.seq, asks[21]!.seq);
+    assert.equal(idx.pendingAsks?.at(-1)?.seq, asks[101]!.seq);
 
     // 2. 写入普通 user 消息不清空任何待拍板卡
     await store.appendMessage(group.id, {
@@ -377,7 +377,7 @@ test("BotGroupStore 多卡 pendingAsks 有界上限(20)、原子结算幂等、c
       content: "先看下你们的进度",
     });
     idx = await store.getMessageIndex(group.id);
-    assert.equal(idx.pendingAsks?.length, 20);
+    assert.equal(idx.pendingAsks?.length, 100);
 
     // 3. 归档段中的卡片（asks[2]）可通过 settlePendingAsk 定向核销，且重复核销保持幂等不覆写
     const settleFirst = await store.settlePendingAsk(
@@ -389,7 +389,7 @@ test("BotGroupStore 多卡 pendingAsks 有界上限(20)、原子结算幂等、c
     assert.equal(settleFirst.settled, true);
     assert.equal(settleFirst.alreadySettled, false);
     assert.equal(settleFirst.currentStatus, "resolved");
-    assert.equal(settleFirst.pendingAsks.length, 19);
+    assert.equal(settleFirst.pendingAsks.length, 99);
 
     const settleRepeat = await store.settlePendingAsk(
       group.id,
@@ -404,7 +404,7 @@ test("BotGroupStore 多卡 pendingAsks 有界上限(20)、原子结算幂等、c
 
     // 4. clearPendingAsks 一次性忽略清空剩余全部待拍板卡
     const cleared = await store.clearPendingAsks(group.id, "context_reset");
-    assert.equal(cleared.changes.length, 19);
+    assert.equal(cleared.changes.length, 99);
     assert.equal(cleared.pendingAsks.length, 0);
     idx = await store.getMessageIndex(group.id);
     assert.equal(idx.pendingAsk, false);

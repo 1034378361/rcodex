@@ -68,6 +68,72 @@ export interface AntigravityListOptions {
   limit?: number;
 }
 
+export interface AntigravitySessionImportOptions {
+  /** Gateway 数据目录；设置后同步扫描 `dataDir/antigravity-profiles/<slot>/.gemini/antigravity-cli` 多账号槽位。 */
+  dataDir?: string;
+}
+
+interface AntigravityHomeSlot {
+  accountId: string;
+  homePath: string;
+  brainRootPath: string;
+  annotationsRootPath: string;
+  summariesDbPath: string;
+  historyFilePath: string;
+}
+
+function createHomeSlot(accountId: string, homePath: string): AntigravityHomeSlot {
+  return {
+    accountId,
+    homePath,
+    brainRootPath: path.join(homePath, "brain"),
+    annotationsRootPath: path.join(homePath, "annotations"),
+    summariesDbPath: path.join(homePath, "conversation_summaries.db"),
+    historyFilePath: path.join(homePath, "history.jsonl"),
+  };
+}
+
+function isWithinRealDir(targetRealPath: string, baseRealDir: string): boolean {
+  const normalizedBase = baseRealDir.endsWith(path.sep) ? baseRealDir : `${baseRealDir}${path.sep}`;
+  return targetRealPath === baseRealDir || targetRealPath.startsWith(normalizedBase);
+}
+
+/**
+ * 逐段 lstat 拒绝任意中间目录与目标路径符号链接，并复核 realpath 严格落在 baseRealDir 内，
+ * 防止恶意软链借多账号槽位或产物目录越界读取宿主机文件。
+ */
+async function resolveSafeDescendantPath(
+  baseDir: string,
+  baseRealDir: string,
+  segments: readonly string[],
+  expectedKind: "file" | "dir",
+): Promise<{ fullPath: string; realPath: string; mtimeMs: number; size: number; mtimeIso: string } | undefined> {
+  let current = baseDir;
+  let lastStats: Awaited<ReturnType<typeof fs.lstat>> | undefined;
+  for (const segment of segments) {
+    current = path.join(current, segment);
+    const stats = await fs.lstat(current).catch(() => undefined);
+    if (!stats || stats.isSymbolicLink()) {
+      return undefined;
+    }
+    lastStats = stats;
+  }
+  if (!lastStats) return undefined;
+  if (expectedKind === "file" && !lastStats.isFile()) return undefined;
+  if (expectedKind === "dir" && !lastStats.isDirectory()) return undefined;
+  const realPath = await fs.realpath(current).catch(() => undefined);
+  if (!realPath || !isWithinRealDir(realPath, baseRealDir)) {
+    return undefined;
+  }
+  return {
+    fullPath: current,
+    realPath,
+    mtimeMs: Number(lastStats.mtimeMs),
+    size: Number(lastStats.size),
+    mtimeIso: lastStats.mtime.toISOString(),
+  };
+}
+
 export function defaultAntigravityHomePath(): string {
   return path.join(resolveRealHostHome(), ".gemini", "antigravity-cli");
 }
@@ -335,120 +401,162 @@ async function readTranscriptHead(filePath: string): Promise<AntigravitySummaryH
 }
 
 /**
- * 扫描并解析宿主机默认 Antigravity CLI（`$HOME/.gemini/antigravity-cli`）历史会话。
- * 仅读取宿主机默认目录，不越界扫描隔离账号槽位，且通过头行流式扫描与有界缓存控制列表开销。
+ * 扫描并解析宿主机默认 Antigravity CLI（`$HOME/.gemini/antigravity-cli`，accountId="default"）
+ * 及 Gateway 多账号槽位（`dataDir/antigravity-profiles/<slot>/.gemini/antigravity-cli`，accountId=slot）历史会话，
+ * 通过头行流式扫描与有界缓存控制列表开销。
  */
 export class AntigravitySessionImportService {
   private readonly antigravityHomePath: string;
-  private readonly brainRootPath: string;
-  private readonly annotationsRootPath: string;
-  private readonly summariesDbPath: string;
-  private readonly historyFilePath: string;
+  private readonly dataDir?: string;
   private readonly summaryCache = new Map<string, CachedAntigravitySummary>();
 
-  constructor(antigravityHomePath = defaultAntigravityHomePath()) {
+  constructor(
+    antigravityHomePath = defaultAntigravityHomePath(),
+    options: AntigravitySessionImportOptions = {},
+  ) {
     this.antigravityHomePath = antigravityHomePath;
-    this.brainRootPath = path.join(antigravityHomePath, "brain");
-    this.annotationsRootPath = path.join(antigravityHomePath, "annotations");
-    this.summariesDbPath = path.join(antigravityHomePath, "conversation_summaries.db");
-    this.historyFilePath = path.join(antigravityHomePath, "history.jsonl");
+    this.dataDir = options.dataDir;
+  }
+
+  private async resolveHomeSlots(): Promise<AntigravityHomeSlot[]> {
+    const slots: AntigravityHomeSlot[] = [createHomeSlot("default", this.antigravityHomePath)];
+    const seenCanonical = new Set<string>();
+    const defaultCanonical = await fs.realpath(this.antigravityHomePath).catch(() => path.resolve(this.antigravityHomePath));
+    seenCanonical.add(defaultCanonical);
+
+    if (this.dataDir) {
+      const profilesRoot = path.join(this.dataDir, "antigravity-profiles");
+      const profilesStat = await fs.lstat(profilesRoot).catch(() => undefined);
+      const realProfilesRoot = profilesStat?.isDirectory() && !profilesStat.isSymbolicLink()
+        ? await fs.realpath(profilesRoot).catch(() => undefined)
+        : undefined;
+      if (realProfilesRoot) {
+        const entries = await fs.readdir(profilesRoot, { withFileTypes: true }).catch(() => []);
+        for (const entry of entries) {
+          if (entry.isSymbolicLink() || !entry.isDirectory() || !isValidConversationId(entry.name)) continue;
+          const safeSlotHome = await resolveSafeDescendantPath(
+            profilesRoot,
+            realProfilesRoot,
+            [entry.name, ".gemini", "antigravity-cli"],
+            "dir",
+          );
+          if (!safeSlotHome) continue;
+          if (seenCanonical.has(safeSlotHome.realPath)) continue;
+          seenCanonical.add(safeSlotHome.realPath);
+          slots.push(createHomeSlot(entry.name, safeSlotHome.fullPath));
+        }
+      }
+    }
+    return slots;
+  }
+
+  private async resolveSlotRealHome(slot: AntigravityHomeSlot): Promise<string | undefined> {
+    const stat = await fs.lstat(slot.homePath).catch(() => undefined);
+    if (!stat?.isDirectory() || stat.isSymbolicLink()) return undefined;
+    return fs.realpath(slot.homePath).catch(() => undefined);
   }
 
   async listImportableThreads(
     existingSessionIds: Set<string>,
     options: AntigravityListOptions = {},
   ): Promise<ImportableThreadSummary[]> {
-    const brainEntries = await fs
-      .readdir(this.brainRootPath, { withFileTypes: true })
-      .catch(() => []);
-    if (brainEntries.length === 0) {
-      return [];
-    }
-
-    const dbIndex = await this.loadSummaryIndex();
-    let historyWorkspaces: Map<string, string> | undefined;
+    const slots = await this.resolveHomeSlots();
     const summaries: ImportableThreadSummary[] = [];
 
-    for (const entry of brainEntries) {
-      if (!entry.isDirectory() || !isValidConversationId(entry.name)) {
-        continue;
-      }
-      const conversationId = entry.name;
-      if (existingSessionIds.has(conversationId)) {
-        continue;
-      }
-      const dbEntry = dbIndex.get(conversationId);
-      if (dbEntry?.isSubagent) {
+    for (const slot of slots) {
+      const brainEntries = await fs
+        .readdir(slot.brainRootPath, { withFileTypes: true })
+        .catch(() => []);
+      if (brainEntries.length === 0) {
         continue;
       }
 
-      const transcript = await this.resolveTranscriptFile(conversationId, true);
-      if (!transcript) {
-        continue;
+      const dbIndex = await this.loadSummaryIndex(slot);
+      let historyWorkspaces: Map<string, string> | undefined;
+
+      for (const entry of brainEntries) {
+        if (!entry.isDirectory() || !isValidConversationId(entry.name)) {
+          continue;
+        }
+        const conversationId = entry.name;
+        if (existingSessionIds.has(conversationId)) {
+          continue;
+        }
+        const dbEntry = dbIndex.get(conversationId);
+        if (dbEntry?.isSubagent) {
+          continue;
+        }
+
+        const transcript = await this.resolveTranscriptFile(slot, conversationId, true);
+        if (!transcript) {
+          continue;
+        }
+
+        const annotation = await this.readAnnotationMeta(slot, conversationId);
+        const dbSignature = dbEntry
+          ? `${dbEntry.updatedAt}\u0000${dbEntry.title}\u0000${dbEntry.preview}\u0000${dbEntry.workspacePath}`
+          : "";
+        const cacheKey = `${slot.accountId}\u0000${conversationId}`;
+        const cached = this.summaryCache.get(cacheKey);
+        if (
+          cached
+          && cached.mtimeMs === transcript.mtimeMs
+          && cached.size === transcript.size
+          && cached.dbSignature === dbSignature
+          && cached.annotationMtimeMs === annotation.mtimeMs
+        ) {
+          summaries.push(cached.summary);
+          continue;
+        }
+
+        const head = await readTranscriptHead(transcript.filePath).catch(() => undefined);
+        if (!head || !head.hasConversationEvents) {
+          continue;
+        }
+
+        let workspacePath = dbEntry?.workspacePath ?? "";
+        if (!workspacePath) {
+          historyWorkspaces ??= await this.loadHistoryWorkspaces(slot);
+          workspacePath = historyWorkspaces.get(conversationId) ?? "";
+        }
+
+        const title =
+          dbEntry?.title
+          || annotation.title
+          || head.firstUserText.slice(0, 48)
+          || conversationId;
+        const preview =
+          dbEntry?.preview
+          || head.firstUserText.slice(0, 200)
+          || title;
+        const updatedAt =
+          dbEntry?.updatedAt
+          || head.updatedAt
+          || head.createdAt
+          || transcript.mtimeIso
+          || new Date(0).toISOString();
+        const createdAt = head.createdAt || updatedAt;
+
+        const summary: ImportableThreadSummary = {
+          id: conversationId,
+          provider: "antigravity",
+          accountId: slot.accountId,
+          title,
+          preview,
+          workspacePath,
+          createdAt,
+          updatedAt,
+          hasReplayableHistory: true,
+        };
+        this.rememberSummaryCache(cacheKey, {
+          mtimeMs: transcript.mtimeMs,
+          size: transcript.size,
+          dbSignature,
+          annotationMtimeMs: annotation.mtimeMs,
+          summary,
+        });
+        summaries.push(summary);
       }
-
-      const annotation = await this.readAnnotationMeta(conversationId);
-      const dbSignature = dbEntry
-        ? `${dbEntry.updatedAt}\u0000${dbEntry.title}\u0000${dbEntry.preview}\u0000${dbEntry.workspacePath}`
-        : "";
-      const cached = this.summaryCache.get(conversationId);
-      if (
-        cached
-        && cached.mtimeMs === transcript.mtimeMs
-        && cached.size === transcript.size
-        && cached.dbSignature === dbSignature
-        && cached.annotationMtimeMs === annotation.mtimeMs
-      ) {
-        summaries.push(cached.summary);
-        continue;
-      }
-
-      const head = await readTranscriptHead(transcript.filePath).catch(() => undefined);
-      if (!head || !head.hasConversationEvents) {
-        continue;
-      }
-
-      let workspacePath = dbEntry?.workspacePath ?? "";
-      if (!workspacePath) {
-        historyWorkspaces ??= await this.loadHistoryWorkspaces();
-        workspacePath = historyWorkspaces.get(conversationId) ?? "";
-      }
-
-      const title =
-        dbEntry?.title
-        || annotation.title
-        || head.firstUserText.slice(0, 48)
-        || conversationId;
-      const preview =
-        dbEntry?.preview
-        || head.firstUserText.slice(0, 200)
-        || title;
-      const updatedAt =
-        dbEntry?.updatedAt
-        || head.updatedAt
-        || head.createdAt
-        || transcript.mtimeIso
-        || new Date(0).toISOString();
-      const createdAt = head.createdAt || updatedAt;
-
-      const summary: ImportableThreadSummary = {
-        id: conversationId,
-        provider: "antigravity",
-        title,
-        preview,
-        workspacePath,
-        createdAt,
-        updatedAt,
-        hasReplayableHistory: true,
-      };
-      this.rememberSummaryCache(conversationId, {
-        mtimeMs: transcript.mtimeMs,
-        size: transcript.size,
-        dbSignature,
-        annotationMtimeMs: annotation.mtimeMs,
-        summary,
-      });
-      summaries.push(summary);
     }
 
     const sorted = summaries.sort((left, right) => {
@@ -464,25 +572,46 @@ export class AntigravitySessionImportService {
 
   async loadReplayByConversationId(
     conversationId: string,
+    options: { accountId?: string } = {},
   ): Promise<ImportedSessionReplay | undefined> {
     if (!isValidConversationId(conversationId)) {
       return undefined;
     }
 
-    const dbEntry = await this.loadSummaryEntryById(conversationId);
-    if (dbEntry?.isSubagent) {
+    const slots = await this.resolveHomeSlots();
+    const requestedAccountId = options.accountId?.trim();
+    const orderedSlots = requestedAccountId
+      ? [
+          ...slots.filter((slot) => slot.accountId === requestedAccountId),
+          ...slots.filter((slot) => slot.accountId !== requestedAccountId),
+        ]
+      : slots;
+
+    let matchedSlot: AntigravityHomeSlot | undefined;
+    let dbEntry: AntigravitySummaryIndexEntry | undefined;
+    let transcript: { filePath: string; mtimeMs: number; size: number; mtimeIso: string } | undefined;
+
+    for (const slot of orderedSlots) {
+      const candidateTranscript = await this.resolveTranscriptFile(slot, conversationId, false);
+      if (!candidateTranscript) continue;
+      const candidateDbEntry = await this.loadSummaryEntryById(slot, conversationId);
+      if (candidateDbEntry?.isSubagent) {
+        return undefined;
+      }
+      matchedSlot = slot;
+      dbEntry = candidateDbEntry;
+      transcript = candidateTranscript;
+      break;
+    }
+
+    if (!matchedSlot || !transcript) {
       return undefined;
     }
 
-    const transcript = await this.resolveTranscriptFile(conversationId, false);
-    if (!transcript) {
-      return undefined;
-    }
-
-    const annotation = await this.readAnnotationMeta(conversationId);
+    const annotation = await this.readAnnotationMeta(matchedSlot, conversationId);
     let workspacePath = dbEntry?.workspacePath ?? "";
     if (!workspacePath) {
-      const historyWorkspaces = await this.loadHistoryWorkspaces();
+      const historyWorkspaces = await this.loadHistoryWorkspaces(matchedSlot);
       workspacePath = historyWorkspaces.get(conversationId) ?? "";
     }
 
@@ -644,6 +773,7 @@ export class AntigravitySessionImportService {
       title,
       latestPrompt: latestPrompt || prompt || title,
       workspacePath,
+      accountId: matchedSlot.accountId,
       modelLabel: modelLabel || undefined,
       modelProvider: "Antigravity",
       createdAt: baseTime,
@@ -679,22 +809,29 @@ export class AntigravitySessionImportService {
   }
 
   private async resolveTranscriptFile(
+    slot: AntigravityHomeSlot,
     conversationId: string,
     preferCompact: boolean,
   ): Promise<{ filePath: string; mtimeMs: number; size: number; mtimeIso: string } | undefined> {
-    const logsDir = path.join(this.brainRootPath, conversationId, ".system_generated", "logs");
-    const candidates = preferCompact
-      ? [path.join(logsDir, "transcript.jsonl"), path.join(logsDir, "transcript_full.jsonl")]
-      : [path.join(logsDir, "transcript_full.jsonl"), path.join(logsDir, "transcript.jsonl")];
+    const realHome = await this.resolveSlotRealHome(slot);
+    if (!realHome) return undefined;
+    const candidateNames = preferCompact
+      ? ["transcript.jsonl", "transcript_full.jsonl"]
+      : ["transcript_full.jsonl", "transcript.jsonl"];
 
-    for (const candidate of candidates) {
-      const stats = await fs.stat(candidate).catch(() => undefined);
-      if (stats?.isFile() && stats.size > 0) {
+    for (const fileName of candidateNames) {
+      const safe = await resolveSafeDescendantPath(
+        slot.homePath,
+        realHome,
+        ["brain", conversationId, ".system_generated", "logs", fileName],
+        "file",
+      );
+      if (safe && safe.size > 0) {
         return {
-          filePath: candidate,
-          mtimeMs: stats.mtimeMs,
-          size: stats.size,
-          mtimeIso: stats.mtime.toISOString(),
+          filePath: safe.realPath,
+          mtimeMs: safe.mtimeMs,
+          size: safe.size,
+          mtimeIso: safe.mtimeIso,
         };
       }
     }
@@ -702,28 +839,39 @@ export class AntigravitySessionImportService {
   }
 
   private async readAnnotationMeta(
+    slot: AntigravityHomeSlot,
     conversationId: string,
   ): Promise<{ title: string; mtimeMs: number }> {
-    const filePath = path.join(this.annotationsRootPath, `${conversationId}.pbtxt`);
-    const stats = await fs.stat(filePath).catch(() => undefined);
-    if (!stats?.isFile()) {
+    const realHome = await this.resolveSlotRealHome(slot);
+    if (!realHome) {
       return { title: "", mtimeMs: 0 };
     }
-    const content = await fs.readFile(filePath, "utf-8").catch(() => "");
+    const safe = await resolveSafeDescendantPath(
+      slot.homePath,
+      realHome,
+      ["annotations", `${conversationId}.pbtxt`],
+      "file",
+    );
+    if (!safe) {
+      return { title: "", mtimeMs: 0 };
+    }
+    const content = await fs.readFile(safe.realPath, "utf-8").catch(() => "");
     return {
       title: parseAnnotationPbtxtTitle(content),
-      mtimeMs: stats.mtimeMs,
+      mtimeMs: safe.mtimeMs,
     };
   }
 
-  private async loadSummaryIndex(): Promise<Map<string, AntigravitySummaryIndexEntry>> {
+  private async loadSummaryIndex(slot: AntigravityHomeSlot): Promise<Map<string, AntigravitySummaryIndexEntry>> {
     const index = new Map<string, AntigravitySummaryIndexEntry>();
-    const stats = await fs.stat(this.summariesDbPath).catch(() => undefined);
-    if (!stats?.isFile()) return index;
+    const realHome = await this.resolveSlotRealHome(slot);
+    if (!realHome) return index;
+    const safeDb = await resolveSafeDescendantPath(slot.homePath, realHome, ["conversation_summaries.db"], "file");
+    if (!safeDb) return index;
 
     let db: DatabaseSync | undefined;
     try {
-      db = new DatabaseSync(this.summariesDbPath, { readOnly: true });
+      db = new DatabaseSync(safeDb.realPath, { readOnly: true });
       const rows = db.prepare(`
         SELECT conversation_id, title, preview, last_modified_time, workspace_uris,
                parent_conversation_id, nesting_depth
@@ -742,14 +890,17 @@ export class AntigravitySessionImportService {
   }
 
   private async loadSummaryEntryById(
+    slot: AntigravityHomeSlot,
     conversationId: string,
   ): Promise<AntigravitySummaryIndexEntry | undefined> {
-    const stats = await fs.stat(this.summariesDbPath).catch(() => undefined);
-    if (!stats?.isFile()) return undefined;
+    const realHome = await this.resolveSlotRealHome(slot);
+    if (!realHome) return undefined;
+    const safeDb = await resolveSafeDescendantPath(slot.homePath, realHome, ["conversation_summaries.db"], "file");
+    if (!safeDb) return undefined;
 
     let db: DatabaseSync | undefined;
     try {
-      db = new DatabaseSync(this.summariesDbPath, { readOnly: true });
+      db = new DatabaseSync(safeDb.realPath, { readOnly: true });
       const row = db.prepare(`
         SELECT conversation_id, title, preview, last_modified_time, workspace_uris,
                parent_conversation_id, nesting_depth
@@ -782,9 +933,13 @@ export class AntigravitySessionImportService {
     };
   }
 
-  private async loadHistoryWorkspaces(): Promise<Map<string, string>> {
+  private async loadHistoryWorkspaces(slot: AntigravityHomeSlot): Promise<Map<string, string>> {
     const map = new Map<string, string>();
-    const content = await fs.readFile(this.historyFilePath, "utf-8").catch(() => "");
+    const realHome = await this.resolveSlotRealHome(slot);
+    if (!realHome) return map;
+    const safeHistory = await resolveSafeDescendantPath(slot.homePath, realHome, ["history.jsonl"], "file");
+    if (!safeHistory) return map;
+    const content = await fs.readFile(safeHistory.realPath, "utf-8").catch(() => "");
     if (!content) return map;
     for (const rawLine of content.split("\n")) {
       const trimmed = rawLine.trim();

@@ -418,6 +418,18 @@ const sessionsEnglish = <String, String>{
   '可继续追问或审阅改动': 'Continue with a follow-up or review changes',
   '先查看诊断事件，再决定是否继续追问':
       'Review diagnostics first, then decide whether to continue.',
+  '运行中 · 本轮结束后自动发送': 'Running · Sends after this turn',
+  '上一轮未完成，待发消息已暂停': 'Previous turn incomplete, queued messages paused',
+  '当前任务进度将被终止，并立即发送此条追问。':
+      'Current progress will stop and this follow-up will be sent immediately.',
+  '中断并发送': 'Interrupt & send',
+  '继续等待': 'Keep waiting',
+  '引用回复': 'Quote reply',
+  '取消引用': 'Cancel quote',
+  '原消息已删除': 'Original message deleted',
+  '原消息不可访问': 'Original message unavailable',
+  '原消息较早，向上加载历史后可定位':
+      'Original message is earlier; scroll up to load more history.',
   '本轮已取消，可继续追问重启任务':
       'This turn was cancelled. Send a follow-up to restart the task.',
   '会话列表': 'Session list',

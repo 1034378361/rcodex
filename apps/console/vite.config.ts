@@ -51,7 +51,7 @@ export default defineConfig({
           ? deps
               .filter(
                 (path) =>
-                  !/(?:novnc|shiki|rfb-|[-/]view-|[-/]views\/)/i.test(path)
+                  !/(?:novnc|shiki|rfb-|[-/]view-|[-/]views\/|precision-edit)/i.test(path)
               )
               .slice(0, 8)
           : deps
@@ -78,12 +78,6 @@ export default defineConfig({
               name: "vendor-icons",
               tags: ["$initial"],
               test: /node_modules\/lucide-react\//,
-            },
-            {
-              name: "vendor-markdown",
-              includeDependenciesRecursively: true,
-              tags: ["$initial"],
-              test: /node_modules\/(?:react-markdown|remark[^/]*|micromark[^/]*|mdast[^/]*|hast[^/]*|unist[^/]*|vfile[^/]*)\//,
             },
             {
               name: "app-shared",
@@ -117,7 +111,7 @@ export default defineConfig({
           seen.add(file)
           for (const id of chunk.moduleIds) {
             if (
-              /\/(?:@novnc\/novnc|@shikijs|shiki)\/|\/src\/views\/(?!sessions-view\.)/.test(
+              /\/(?:@novnc\/novnc|@shikijs|shiki)\/|\/src\/views\/|\/src\/shells\/dev-shell\.|\/precision-edit\/precision-focus-modal\./.test(
                 id
               )
             ) {

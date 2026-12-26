@@ -42,6 +42,9 @@ esp_err_t wifi_comm_disconnect(void);
 esp_err_t wifi_comm_start_softap(const char *ssid, const char *password);
 esp_err_t wifi_comm_stop_softap(void);
 
+/* 待机期 WiFi 轻功耗切换（非 AP 态切 WIFI_PS_MIN_MODEM / WIFI_PS_NONE，容错降级） */
+void wifi_comm_set_low_power(bool low_power);
+
 /* 当前链路信息查询 */
 const char *wifi_comm_get_ip(void);
 const char *wifi_comm_get_ssid(void);

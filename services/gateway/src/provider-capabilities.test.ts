@@ -38,6 +38,7 @@ test("Provider 能力矩阵明确区分四类会话运行时", () => {
     continue: true,
     interrupt: true,
     steer: true,
+    midTurnInputMode: "steer",
     fork: false,
     rebuild: true,
     updateRuntimeConfig: true,
@@ -67,8 +68,10 @@ test("Provider 能力矩阵明确区分四类会话运行时", () => {
   assert.equal(antigravity.runtimeConfig.reasoningEffort, true);
   assert.equal(antigravity.actions.continue, true);
   assert.equal(antigravity.actions.interrupt, true);
+  assert.equal(antigravity.actions.midTurnInputMode, "queue_default");
   const deveco = providerCapabilitiesForType("deveco-code");
   assert.deepEqual(deveco.sessionTypes, ["development", "assistant"]);
+  assert.equal(deveco.actions.midTurnInputMode, "queue_default");
 });
 
 test("Provider 能力对象彼此隔离且未知值采用保守关闭", () => {

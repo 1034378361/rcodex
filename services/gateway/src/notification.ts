@@ -3,8 +3,16 @@ import type { FeishuChannelConfig } from "./feishu-channel-config.js";
 export const NOTIFICATION_CHANNEL_TYPES = [
   "ilink",
   "feishu",
+  "wecom_webhook",
   "telegram",
 ] as const;
+
+export interface WeComWebhookChannelConfig {
+  /** 规范化后的企业微信机器人 Webhook 地址，仅服务端持久化，严禁出现在公共 DTO 或日志。 */
+  webhookUrl: string;
+  /** 脱敏后的 key 掩码（如 693a****9f2e），供前端回显。 */
+  keyMasked: string;
+}
 
 export type NotificationChannelType =
   (typeof NOTIFICATION_CHANNEL_TYPES)[number];
@@ -28,6 +36,7 @@ export interface NotificationChannel {
   token?: string;
   contextTokens?: Record<string, string>;
   feishu?: FeishuChannelConfig;
+  wecom?: WeComWebhookChannelConfig;
   syncCursor?: string;
   lastConnectedAt?: string;
   lastErrorCode?: string;
