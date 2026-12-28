@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mediaBlocks, limited } from "../src/lib/inline-media.ts"
+import { mediaBlocks, limited, markdownMediaBlocks } from "../src/lib/inline-media.ts"
 test("原位合并、句内底聚、去重和上限", () => {
   assert.deepEqual(
     mediaBlocks(
@@ -95,4 +95,13 @@ test("群外引用只带票据，缩略图与原图隔离，认证与节点变�
     )
   )
   assert.equal(calls.length, 8)
+})
+
+test("禁用图片请求时员工与群聊均保留 Markdown 原文，不生成图库", () => {
+  const text = "![图片](workspace/a.png)\n[图](b.jpg)"
+  for (const owner of [{ imageBotId: "b" }, { imageGroupId: "g" }, { imageBotId: "b", imageGroupId: "g" }]) {
+    assert.deepEqual(markdownMediaBlocks(text, { ...owner, disableImageRequests: true }), [text])
+    assert.deepEqual(markdownMediaBlocks(text, owner), [["workspace/a.png", "b.jpg"]])
+  }
+  assert.deepEqual(markdownMediaBlocks(text, {}), [text])
 })

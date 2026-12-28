@@ -15,7 +15,21 @@ extension on _SettingsScreenState {
     void unavailable() => AppToast.show(context, context.tr('当前服务端暂不支持在线修改资料'));
     return SettingsScaffold(
       scrollBodyBehindAppBar: true,
-      appBar: AppFloatingAppBar(title: Text(context.tr('设置'))),
+      appBar: AppFloatingAppBar(
+        title: Text(context.tr('设置')),
+        actions: [
+          IconButton(
+            key: const ValueKey('settings-scan-qr-button'),
+            tooltip: context.tr('扫一扫'),
+            onPressed: _openScanQr,
+            icon: Icon(
+              Icons.qr_code_scanner_rounded,
+              size: 20,
+              color: tokens.textPrimary,
+            ),
+          ),
+        ],
+      ),
       body: SettingsPageBody(
         children: [
           CompactSettingsWorkspaceCard(

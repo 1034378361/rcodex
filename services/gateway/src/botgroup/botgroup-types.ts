@@ -1,4 +1,5 @@
 import type { InputRequest } from "../input-request.js";
+import type { MessageDeliverableRef } from "../office/office-types.js";
 import type { TaskBotAvatarConfig, TaskBotLiveStep, TaskBotSkillBinding } from "../taskbot-types.js";
 import type { PlanSnapshot } from "../protocol.js";
 import type { SessionAttachment, SessionProvider } from "../session.js";
@@ -61,6 +62,7 @@ export function parseBotGroupAskUserStatus(raw: unknown): BotGroupAskUserStatus 
 }
 
 export interface BotGroupPendingAskItem {
+  review?:BotGroupMessageMeta["review"];
   messageId: string;
   seq: number;
   botId: string;
@@ -775,6 +777,8 @@ export interface BotGroupConfig {
   enabled: boolean;
   /** 若该协作群源自组织蓝图模板库，则记录来源蓝图 ID。 */
   sourceBlueprintId?: string;
+  /** 协作群只读资料袋绑定（仅存 lfd_xxx ID，严禁赋给 Agent 可写 workspacePath）。 */
+  boundLocalFolderId?: string;
   /** 创建该群时快照固化的独立托管数据根目录（为空时回退 Gateway 默认 dataDir）。 */
   managedDataRoot?: string;
   /** 群成员权限策略模式：运行时统一以显式 capabilities 生效（兼容读历史 shadow，新落盘仅存 enforced 或省略）。 */
@@ -877,10 +881,82 @@ export interface BotGroupDispatchedFromMeta {
   sourceThreadId: string;
   sourceMessageId?: string;
   dispatchId: string;
+  /** 投递来源类型（默认 taskbot，兼容历史单聊投群）。 */
+  sourceKind?: "taskbot" | "botgroup";
+  /** 跨群转单时的源协作群 ID。 */
+  sourceGroupId?: string;
+  /** 跨群转单时的源协作群名称快照。 */
+  sourceGroupName?: string;
+  /** 跨群转单时的源消息序号。 */
+  sourceMessageSeq?: number;
+  /** 跨群转单提取的关联文件路径/交付物引用。 */
+  artifactPaths?: string[];
+  /** 跨群回传深度（硬上限 1，严禁链式回传死循环）。 */
+  callbackDepth?: number;
+}
+
+export interface BotGroupCrossGroupCallbackMeta {
+  dispatchId: string;
+  targetGroupId: string;
+  targetGroupName: string;
+  rootMessageSeq: number;
+  finalMessageSeq: number;
+  finalSenderName: string;
+  status: "completed" | "failed";
+  callbackDepth: 1;
+  artifacts?: Array<{ label: string; kind: "artifact" | "attachment"; path?: string; url?: string }>;
+  truncated?: boolean;
+  sourceMessageSeq?: number;
+}
+
+export interface BotGroupTransferRequest {
+  targetGroupId: string;
+  sourceSeq?: number;
+  content: string;
+  mentions?: string[];
+  autoCallback?: boolean;
+  includeArtifacts?: boolean;
+  clientTransferId?: string;
+}
+
+export interface BotGroupTransferResponse {
+  ok: true;
+  dispatchId: string;
+  targetGroupId: string;
+  targetGroupName: string;
+  targetMessageSeq: number;
+  routedBotIds: string[];
+  autoCallback: boolean;
+  idempotent?: boolean;
+}
+
+export interface BotGroupPendingAsksInboxItem {
+  review?:BotGroupMessageMeta["review"];
+  groupId: string;
+  groupName: string;
+  askId: string;
+  seq: number;
+  botId: string;
+  senderName: string;
+  question: string;
+  options: string[];
+  createdAt: string;
+  waitingMs: number;
+}
+
+export interface BotGroupPendingAsksInboxResponse {
+  ok: true;
+  totalCount: number;
+  groupCount: number;
+  fetchedAt: string;
+  items: BotGroupPendingAsksInboxItem[];
 }
 
 export interface BotGroupMessageMeta extends Record<string, unknown>, BotGroupTurnMetrics {
+  review?:{workId:string;revision:number;purpose:"final";enabled:boolean;options:import("./botgroup-work-review.js").ReviewOption[]};
   synthesisRecovery?: { taskId: BotGroupTaskId; waveKey: string; branchSeqs: number[] };
+  /** 跨群转单回传摘要元信息（只写 system 摘要，不唤醒源群 Bot）。 */
+  crossGroupCallback?: BotGroupCrossGroupCallbackMeta;
   /** 汇总或调度失败时保留的结构化原因明细（与 failureReason 错误码分离，便于看板与消息可读展示）。 */
   failureDetail?: string;
   /** 本轮正文已正常发出但自动交棒被降级暂停时的原因码（如 botgroup_ledger_full）。 */
@@ -889,6 +965,9 @@ export interface BotGroupMessageMeta extends Record<string, unknown>, BotGroupTu
   todoId?: string;
   todoMode?: BotGroupTodoAutoMode;
   todoDispatchSource?: "manual" | "auto";
+  /** 本轮助手产出的权威结构化成品卡片引用（单条上限 10 条，零宿主机绝对路径）。 */
+  deliverables?: MessageDeliverableRef[];
+  deliverablesTruncated?: boolean;
   /** 与本轮实时预览配对，旧消息无此字段。 */
   liveTurnId?: string;
   taskId?: BotGroupTaskId;
@@ -1006,6 +1085,7 @@ export interface CreateBotGroupInput {
   workspacePath?: string;
   workspaceMode?: BotGroupWorkspaceMode;
   worktreeMode?: BotGroupWorktreeMode;
+  boundLocalFolderId?: string | null;
   enabled?: boolean;
   /** 若从组织蓝图创建协作群，记录来源蓝图 ID。 */
   sourceBlueprintId?: string;
@@ -1020,6 +1100,7 @@ export interface UpdateBotGroupInput {
   workspacePath?: string | null;
   workspaceMode?: BotGroupWorkspaceMode;
   worktreeMode?: BotGroupWorktreeMode;
+  boundLocalFolderId?: string | null;
   enabled?: boolean;
   capabilityPolicyMode?: BotGroupCapabilityPolicyMode;
   members?: BotGroupMemberInput[];

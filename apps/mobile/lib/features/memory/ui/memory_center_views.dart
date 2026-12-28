@@ -7,9 +7,9 @@ extension on _MemoryCenterScreenState {
       return SettingsLoadingState(label: context.tr('正在加载记忆中心…'));
     }
     if (_c.error != null && status == null && _c.entries.isEmpty) {
-      return SettingsErrorState(
-        title: context.tr('加载记忆中心失败'),
-        message: _c.error!,
+      return InitialLoadErrorCard(
+        error: _c.error,
+        retrying: _c.loading,
         onRetry: () => unawaited(_c.refreshAll()),
       );
     }
@@ -45,15 +45,23 @@ extension on _MemoryCenterScreenState {
         const SettingsSectionGap(),
         _buildFilters(context, status),
         const SettingsSectionGap(),
-        if (_c.error != null) ...[
-          SettingsNotice(
-            title: context.tr('刷新列表失败'),
-            message: _c.error!,
-            tone: SettingsNoticeTone.warning,
+        if (_c.error != null && entries.isNotEmpty) ...[
+          StaleCacheBanner(
+            error: _c.error,
+            retrying: _c.loading,
+            onRetry: () => unawaited(_c.refreshAll()),
           ),
           const SettingsItemGap(),
         ],
-        if (entries.isEmpty && !_c.loading)
+        if (_c.error != null && entries.isEmpty && !_c.loading)
+          InitialLoadErrorCard(
+            error: _c.error,
+            retrying: _c.loading,
+            onRetry: () => unawaited(_c.reloadEntries()),
+            resetLabel: filtered ? context.tr('重置筛选') : null,
+            onReset: filtered ? _resetFilters : null,
+          ),
+        if (entries.isEmpty && !_c.loading && _c.error == null)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 28),
             child: Column(

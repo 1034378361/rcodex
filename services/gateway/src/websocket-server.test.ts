@@ -35,6 +35,11 @@ test("当前 App 与 Console 默认接收时间线且慢连接被释放", { time
   await Promise.all([app, consoleSocket].map((socket) => new Promise<void>((resolve, reject) => {
     socket.once("open", resolve); socket.once("error", reject);
   })));
+  const updatedAt = new Date().toISOString();
+  emit({ type: "needs-input-updated", timestamp: updatedAt, payload: {
+    revision: 1, totalPendingCount: 1, byDomain: { session: 0, taskbot: 0, botgroup: 1 },
+    runningSummary: { total: 0, sessions: 0, taskbots: 0, botgroups: 0 }, updatedAt,
+  } });
   for (const sessionId of ["local:codex:123", "g", "botgroup:0123456789abcdef", "s"]) {
     usage({ sessionId, updatedAt: new Date().toISOString(), currentTps: 0, peakTps: 0, avgTps: 0,
       deltaOutputTokens: 1, usage: { total: 1, input: 0, cachedInput: 0, output: 1, reasoning: 0 } });
@@ -43,6 +48,7 @@ test("当前 App 与 Console 默认接收时间线且慢连接被释放", { time
   emit({ type: "session-timeline", sessionId: "s", timestamp: "2026-09-07T00:00:00Z", payload: { sessionId: "s", sequence: 1, items: [] } });
   await new Promise((resolve) => setTimeout(resolve, 20));
   for (const messages of [appMessages, consoleMessages]) {
+    assert.equal(messages.filter(m => m.type === "needs-input-updated").length, 1);
     assert.deepEqual(messages.filter(m => m.type === "session.usage.updated").map(m => m.sessionId), ["botgroup:0123456789abcdef", "s"]);
   }
   assert.equal(appMessages.filter((m) => m.type === "session-timeline").length, 1);

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../l10n/app_text.dart';
 import '../../../theme/app_theme_tokens.dart';
 import '../../../widgets/drawer_category_tabs.dart';
-import '../../../theme/app_floating_style.dart';
+
 import '../../../widgets/session_drawer_floating_header.dart';
 import '../../../widgets/app_brand_mark.dart';
 import '../../../models/workspace_roots.dart';
@@ -108,7 +108,9 @@ Widget drawerCreateAction(
   final isDark =
       ThemeData.estimateBrightnessForColor(tokens.pageBackground) ==
       Brightness.dark;
-  final foreground = isDark ? tokens.textPrimary : tokens.primary;
+  final foreground = compact
+      ? (isDark ? tokens.textPrimary : tokens.primary)
+      : tokens.onBrandAccent;
 
   final ({
     Key key,
@@ -120,7 +122,7 @@ Widget drawerCreateAction(
   config = switch (tab) {
     DrawerCategoryTab.sessions => (
       key: const ValueKey('session-drawer-create-session'),
-      label: context.tr('新会话'),
+      label: context.tr('新建会话'),
       busy: creating,
       onTap: () => createSession(),
       onLongPress: () => unawaited(quickMenu(context)),
@@ -171,47 +173,63 @@ Widget drawerCreateAction(
     label: config.label,
     child: Material(
       color: Colors.transparent,
-      child: Container(
-        decoration: AppFloatingStyle.surface(
-          tokens,
-          radius: BorderRadius.circular(999),
-        ),
-        child: InkWell(
-          key: config.key,
-          borderRadius: BorderRadius.circular(999),
-          onTap: config.busy ? null : create,
-          onLongPress: longPress,
-          child: SizedBox(
-            height: 44,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (config.busy)
-                    SizedBox.square(
-                      dimension: 15,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: foreground,
-                      ),
-                    )
-                  else
-                    Icon(Icons.add_rounded, size: 18, color: foreground),
-                  const SizedBox(width: 6),
-                  Text(
-                    config.label,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: foreground,
-                    ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(
+            top: 2,
+            bottom: 2,
+            child: Container(
+              decoration: BoxDecoration(
+                color: tokens.fabSolid,
+                borderRadius: BorderRadius.circular(999),
+                boxShadow: [
+                  BoxShadow(
+                    color: tokens.shadow.withValues(alpha: .14),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
                   ),
                 ],
               ),
             ),
           ),
-        ),
+          InkWell(
+            key: config.key,
+            borderRadius: BorderRadius.circular(999),
+            onTap: config.busy ? null : create,
+            onLongPress: longPress,
+            child: SizedBox(
+              height: 44,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (config.busy)
+                      SizedBox.square(
+                        dimension: 15,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: foreground,
+                        ),
+                      )
+                    else
+                      Icon(Icons.add_rounded, size: 18, color: foreground),
+                    const SizedBox(width: 6),
+                    Text(
+                      config.label,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: foreground,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     ),
   );
@@ -229,13 +247,18 @@ Widget drawerHeader(
   required VoidCallback exitDemo,
   required ValueChanged<BuildContext>? switchNamespace,
   required VoidCallback tapStatus,
+  VoidCallback? scanQr,
   required ValueChanged<BuildContext> openQuota,
   required VoidCallback settings,
 }) => SessionDrawerFloatingHeader(
   compact: compact,
   onOpenUsage: openUsage,
   createAction: createAction,
-  brand: const AppBrandMark(size: 24),
+  brand: AppBrandMark(
+    size: 24,
+    borderRadius: 7,
+    accentColorOverride: context.appThemeTokens.brandAccent,
+  ),
   title: demo ? context.tr('演示空间') : name,
   status: demo ? context.tr('本地离线体验') : status,
   statusTone: demo ? DrawerConnectionTone.healthy : tone,
@@ -243,6 +266,7 @@ Widget drawerHeader(
   onExitDemo: demo ? exitDemo : null,
   onSwitchNamespace: switchNamespace,
   onTapStatus: tapStatus,
+  onScanQr: scanQr,
   onOpenQuota: openQuota,
   onOpenSettings: settings,
 );

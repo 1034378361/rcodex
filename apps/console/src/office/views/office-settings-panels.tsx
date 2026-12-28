@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Trash2Icon } from "lucide-react"
+import { BrainCircuitIcon, Trash2Icon } from "lucide-react"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -131,13 +131,17 @@ export function OfficeModelsUsagePanel({
 export function OfficeSkillsPanel({
   onOpenVoiceSettings,
   onOpenLocalFolders,
+  onSummaryChange,
 }: {
   onOpenVoiceSettings?: () => void
   onOpenLocalFolders?: () => void
+  onSummaryChange?: (summary: string) => void
 } = {}) {
   const [skills, setSkills] = React.useState<SkillCenterSkillView[]>([])
   const [plugins, setPlugins] = React.useState<PluginView[]>([])
   const [loading, setLoading] = React.useState(true)
+  const onSummaryChangeRef = React.useRef(onSummaryChange)
+  onSummaryChangeRef.current = onSummaryChange
 
   React.useEffect(() => {
     let alive = true
@@ -157,6 +161,18 @@ export function OfficeSkillsPanel({
       alive = false
     }
   }, [])
+
+  const enabledSkillsCount = React.useMemo(
+    () => skills.filter((s) => s.enabled).length,
+    [skills]
+  )
+
+  React.useEffect(() => {
+    if (loading) return
+    onSummaryChangeRef.current?.(
+      skills.length > 0 ? `已启用 ${enabledSkillsCount} / ${skills.length}` : `已安装 ${plugins.length}`
+    )
+  }, [enabledSkillsCount, loading, plugins.length, skills.length])
 
   const toggleSkill = async (skill: SkillCenterSkillView, checked: boolean) => {
     if (skill.readonly) {
@@ -191,8 +207,13 @@ export function OfficeSkillsPanel({
       <div className="flex flex-col gap-4">
         <h3 className="px-1 text-xs font-medium text-[var(--office-fg-muted)]">扩展与通道</h3>
         <section className="office-card-surface overflow-hidden rounded-2xl">
-          <div className="border-b border-[var(--office-hairline)] px-5 py-4">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--office-hairline)] px-5 py-4">
             <h4 className="text-sm font-semibold text-[var(--office-fg)]">技能</h4>
+            {!loading && skills.length > 0 && (
+              <span className="inline-flex items-center rounded-full bg-[var(--office-muted)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--office-fg-secondary)] tabular-nums">
+                已启用 {enabledSkillsCount} / {skills.length}
+              </span>
+            )}
           </div>
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-10 text-xs text-[var(--office-fg-muted)]">
@@ -230,8 +251,13 @@ export function OfficeSkillsPanel({
         </section>
 
         <section className="office-card-surface overflow-hidden rounded-2xl">
-          <div className="border-b border-[var(--office-hairline)] px-5 py-4">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--office-hairline)] px-5 py-4">
             <h4 className="text-sm font-semibold text-[var(--office-fg)]">扩展插件</h4>
+            {!loading && plugins.length > 0 && (
+              <span className="inline-flex items-center rounded-full bg-[var(--office-muted)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--office-fg-secondary)] tabular-nums">
+                已安装 {plugins.length}
+              </span>
+            )}
           </div>
           {plugins.length === 0 ? (
             <div className="px-5 py-8 text-center text-xs text-[var(--office-fg-muted)]">
@@ -277,13 +303,26 @@ interface OfficeMemoryItem {
   source: string
 }
 
-export function OfficeMemoryPanel() {
+const MEMORY_STARTER_CAPSULES = [
+  "汇报结论尽量控制在 3 点以内",
+  "涉及金额统一保留两位小数",
+  "先列大纲确认后再写全文",
+] as const
+
+export function OfficeMemoryPanel({
+  onSummaryChange,
+}: {
+  onSummaryChange?: (summary: string) => void
+} = {}) {
   const [memories, setMemories] = React.useState<OfficeMemoryItem[]>([])
   const [loading, setLoading] = React.useState(true)
   const [query, setQuery] = React.useState("")
   const [draft, setDraft] = React.useState("")
   const [saving, setSaving] = React.useState(false)
   const [pendingDelete, setPendingDelete] = React.useState<OfficeMemoryItem | null>(null)
+  const draftInputRef = React.useRef<HTMLInputElement>(null)
+  const onSummaryChangeRef = React.useRef(onSummaryChange)
+  onSummaryChangeRef.current = onSummaryChange
 
   const loadMemories = React.useCallback(async () => {
     setLoading(true)
@@ -311,6 +350,13 @@ export function OfficeMemoryPanel() {
   React.useEffect(() => {
     void loadMemories()
   }, [loadMemories])
+
+  React.useEffect(() => {
+    if (loading || query.trim()) return
+    onSummaryChangeRef.current?.(
+      memories.length > 0 ? `已记住 ${memories.length} 条` : "暂未记住偏好"
+    )
+  }, [loading, memories.length, query])
 
   const handleAdd = async () => {
     const clean = draft.trim()
@@ -361,6 +407,7 @@ export function OfficeMemoryPanel() {
         />
         <div className="flex items-center gap-2">
           <input
+            ref={draftInputRef}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -386,8 +433,30 @@ export function OfficeMemoryPanel() {
               <span>正在读取偏好记忆…</span>
             </div>
           ) : memories.length === 0 ? (
-            <div className="px-4 py-6 text-center text-xs text-[var(--office-fg-muted)]">
-              暂无已保存的偏好记录
+            <div className="flex flex-col items-center gap-3 px-4 py-7 text-center">
+              <span className="flex size-10 items-center justify-center rounded-xl bg-[var(--office-card)] text-[var(--office-fg-secondary)]">
+                <BrainCircuitIcon className="size-5" aria-hidden="true" />
+              </span>
+              <span className="text-[13px] font-medium text-[var(--office-fg)]">
+                还没记住任何工作习惯
+              </span>
+              {!query.trim() && (
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+                  {MEMORY_STARTER_CAPSULES.map((sample) => (
+                    <button
+                      key={sample}
+                      type="button"
+                      onClick={() => {
+                        setDraft(sample)
+                        draftInputRef.current?.focus()
+                      }}
+                      className="rounded-full bg-[var(--office-card)] px-3 py-1.5 text-xs text-[var(--office-fg-secondary)] transition-colors hover:bg-[var(--office-hover)] hover:text-[var(--office-fg)] max-sm:min-h-[44px]"
+                    >
+                      {sample}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             memories.map((item) => (

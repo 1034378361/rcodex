@@ -7,7 +7,7 @@ import test from "node:test";
 import { handleBotGroupFileRoute } from "./botgroup/botgroup-route.js";
 import { BotGroupService } from "./botgroup/botgroup-service.js";
 import { BotGroupStore } from "./botgroup/botgroup-store.js";
-import type { TaskBotSessionManager } from "./taskbot-service.js";
+import { TaskBotService, type TaskBotSessionManager } from "./taskbot-service.js";
 import { TaskBotStore } from "./taskbot-store.js";
 
 function createNoSessionManager(): TaskBotSessionManager {
@@ -35,6 +35,7 @@ function createNoSessionManager(): TaskBotSessionManager {
 async function createTestHarness(t: test.TestContext): Promise<{
   baseUrl: string;
   service: BotGroupService;
+  taskBotStore: TaskBotStore;
   store: BotGroupStore;
   allowedRoot: string;
   outsideRoot: string;
@@ -115,6 +116,7 @@ async function createTestHarness(t: test.TestContext): Promise<{
   return {
     baseUrl: `http://127.0.0.1:${address.port}`,
     service,
+    taskBotStore,
     store,
     allowedRoot,
     outsideRoot,
@@ -454,7 +456,7 @@ test("BOT 群 deliverables 下 .html/.htm 识别为 text 预览，兼容 workspa
       `${baseUrl}/botgroups/repo-group/files/resolve?href=${encodeURIComponent(invalidRelativeHref)}`,
       { headers: auth },
     );
-    assert.equal(invalidResp.status, 400, `预期越界相对链接被拒绝: ${invalidRelativeHref}`);
+    assert.equal(invalidResp.status, 403, `预期越界相对链接被拒绝: ${invalidRelativeHref}`);
   }
 
   for (const escapeHref of [
@@ -538,4 +540,102 @@ test("BOT 群精准放行 .rcodex/generated-images/*.png|*.gif 预览与下载�
     );
     assert.equal(blockedDownload.status, 403, `download 必须 403 拦截: ${blockedPath}`);
   }
+});
+
+test("A5–A7 转发后群副本独立，按消息序号打开，超限整批回滚", async (t) => {
+  const { baseUrl, service, store, taskBotStore } = await createTestHarness(t);
+  const groupId = "consulting-group";
+  const botId = "ppt-expert";
+  const bot = new TaskBotService({ store: taskBotStore, sessions: createNoSessionManager() });
+  const outputs = await taskBotStore.checkedOutputsDir(await taskBotStore.requireBot(botId), true);
+  const names = ["page.html", "report.md"];
+  for (const name of names) await fs.writeFile(path.join(outputs, name), "copy-" + name);
+  let seq = 0;
+  bot.attachGroupDispatchContext({
+    listAvailableGroups: async () => [
+      {
+        groupId,
+        name: "设计群",
+        memberHandles: ["ppt"],
+        members: [{ handle: "ppt", name: "PPT" }],
+        busyCount: 0,
+      },
+    ],
+    dispatchToGroup: async (input) => {
+      const { attachments } = await service.ingestLocalFilesAsAttachments(groupId, input.sourceFiles!);
+      const userMessage = await store.appendMessage(groupId, {
+        senderType: "user",
+        senderName: "测试",
+        kind: "chat",
+        content: input.content,
+        attachments,
+      });
+      seq = userMessage.seq;
+      return { groupId, groupName: "设计群", userMessage, routedBotIds: [], steeredBotIds: [] };
+    },
+  });
+  const send = (files: string[]) =>
+    bot.dispatchChatToGroup(botId, {
+      groupId,
+      content: "转发",
+      autoCallback: false,
+      attachments: files.map((name) => ({ source: "home", path: "outputs/" + name })),
+    });
+  const dir = store.attachmentsDir(groupId);
+  await fs.writeFile(path.join(outputs, "large.md"), "");
+  await fs.truncate(path.join(outputs, "large.md"), 50 * 1024 * 1024 + 1);
+  await assert.rejects(send(["page.html", "large.md"]), { statusCode: 413 });
+  assert.deepEqual(await fs.readdir(dir), []);
+  await assert.rejects(send(Array.from({ length: 100 }, (_, i) => i + ".md")), { statusCode: 413 });
+  await fs.symlink(path.join(outputs, "page.html"), path.join(outputs, "link.html"));
+  for (const blocked of ["link.html", "../private.md", ".gemini/key", "secrets.json"]) {
+    await assert.rejects(send([blocked]), { statusCode: 403 });
+  }
+  await send(names);
+  const headers = { Authorization: "Bearer test-token" };
+  const url = baseUrl + "/botgroups/" + groupId + "/files/";
+  for (const name of names) {
+    await fs.unlink(path.join(outputs, name));
+    await fs.writeFile(path.join(await store.ensureGroupWorkspace(groupId), name), "other");
+    const response = await fetch(url + "resolve?href=./" + name + "&messageSeq=" + seq, { headers });
+    assert.equal(response.status, 200);
+    const { file } = (await response.json()) as { file: { scope: string; relativePath: string } };
+    assert.equal(file.scope, "attachments");
+    const foreign = await fetch(
+      baseUrl +
+        "/botgroups/repo-group/files/download?scope=attachments&path=" +
+        encodeURIComponent(file.relativePath),
+      { headers },
+    );
+    assert.notEqual(foreign.status, 200);
+    const abs = path.join(dir, file.relativePath);
+    const escape = await fetch(
+      baseUrl + "/botgroups/repo-group/files/resolve?href=" + encodeURIComponent(abs),
+      { headers },
+    );
+    assert.equal(escape.status, 403);
+    for (const action of ["content", "download"]) {
+      const read = await fetch(
+        url + action + "?scope=attachments&path=" + encodeURIComponent(file.relativePath),
+        { headers },
+      );
+      assert.equal(read.status, 200);
+      assert.equal(await read.text(), "copy-" + name);
+    }
+  }
+});
+
+test("A7 群附件目标目录为软链时禁止投放", async (t) => {
+  const { store, service, outsideRoot } = await createTestHarness(t);
+  const groupId = "consulting-group";
+  const src = path.join(await store.ensureGroupWorkspace(groupId), "report.md");
+  await fs.writeFile(src, "ok");
+  const dir = store.attachmentsDir(groupId);
+  if (await fs.stat(dir).catch(() => undefined)) await fs.rmdir(dir);
+  await fs.symlink(outsideRoot, dir, "dir");
+  await assert.rejects(
+    service.ingestLocalFilesAsAttachments(groupId, [{ absolutePath: src, originalName: "report.md" }]),
+    { statusCode: 403 },
+  );
+  assert.deepEqual(await fs.readdir(outsideRoot), []);
 });

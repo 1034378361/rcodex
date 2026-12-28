@@ -126,7 +126,7 @@
   --danger-solid: #C23B32;
   --danger-solid-fg: #FFFFFF;
   --warning: oklch(0.73 0.15 72);
-  --warning-foreground: #B45309;
+  --warning-foreground: #974508;
   --warning-soft: #FFFBEB;
   --warning-border: #FDE68A;
   --success: #1F7A4D;
@@ -439,9 +439,24 @@
   --sidebar-ring: oklch(0.76 0.15 68);
 }
 
-/* 彩色强调主题下 Logo 跃迁圆点跟随主题主色；默认石墨保持朱砂橘点睛 */
+/* 彩色强调主题下 Logo 跃迁圆点与办公左侧栏/强调色跟随主题主色；默认石墨保持朱砂橘点睛 */
 :root[data-accent] {
   --brand-dot: var(--primary);
+  --office-vermilion: var(--primary);
+  --office-vermilion-text: var(--primary);
+  --office-vermilion-solid: var(--primary);
+  --office-vermilion-on-solid: var(--primary-foreground);
+  --office-vermilion-soft: color-mix(in srgb, var(--primary) 12%, transparent);
+  --office-vermilion-tint: color-mix(in srgb, var(--primary) 6%, transparent);
+  --office-vermilion-border: color-mix(in srgb, var(--primary) 26%, transparent);
+  --office-hotspot-fill: color-mix(in srgb, var(--primary) 10%, transparent);
+  --office-hotspot-stroke: color-mix(in srgb, var(--primary) 68%, transparent);
+  --office-brush-stroke: color-mix(in srgb, var(--primary) 48%, transparent);
+}
+.dark[data-accent] {
+  --office-vermilion-soft: color-mix(in srgb, var(--primary) 18%, transparent);
+  --office-vermilion-tint: color-mix(in srgb, var(--primary) 9%, transparent);
+  --office-vermilion-border: color-mix(in srgb, var(--primary) 32%, transparent);
 }
 
 /* Desktop 外壳顶部已承载品牌栏：展开态隐藏顶部空栏并将折叠钮并入「工作区」行右侧，icon 折叠态顶部居中恢复极简 32px 按钮；Web 端原样保留 */
@@ -537,6 +552,7 @@
   body,
   #root {
     height: 100%;
+    height: 100dvh;
     overscroll-behavior: none;
   }
   body {
@@ -2032,10 +2048,12 @@
   pointer-events: none;
 }
 
-.office-card-surface {
-  background: var(--office-card);
-  border: 1px solid var(--office-hairline);
-  box-shadow: var(--office-shadow-card);
+@layer components {
+  .office-card-surface {
+    background: var(--office-card);
+    border: 1px solid var(--office-hairline);
+    box-shadow: var(--office-shadow-card);
+  }
 }
 
 .office-serif {

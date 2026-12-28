@@ -108,6 +108,7 @@ extension BotGroupDetailSync<T extends BotGroupDetailTarget>
         liveActivities = resp.liveActivities;
         detailLoading = false;
         detailError = null;
+        detailLastSyncedAt = DateTime.now();
         _hasLoadedOnce = true;
         if (detailOutbound.shouldClearDispatchHandoff(
           deduped,
@@ -135,12 +136,11 @@ extension BotGroupDetailSync<T extends BotGroupDetailTarget>
       }
     } catch (error) {
       if (!mounted || epoch != activeGroupEpoch) return;
-      if (!silent) {
-        mutate(() {
-          detailError = error.toString();
-          detailLoading = false;
-        });
-      }
+      // 无论静默还是主动拉取失败，均保留现有消息缓存并标记错态供顶条重试。
+      mutate(() {
+        detailError = error.toString();
+        if (!silent) detailLoading = false;
+      });
     }
   }
 
@@ -217,6 +217,8 @@ extension BotGroupDetailSync<T extends BotGroupDetailTarget>
         if (resp.latestSeq > detailChat.latestSeq) {
           detailChat.latestSeq = resp.latestSeq;
         }
+        detailError = null;
+        detailLastSyncedAt = DateTime.now();
         liveActivities = resp.liveActivities;
         if (detailOutbound.shouldClearDispatchHandoff(
           detailChat.messages,

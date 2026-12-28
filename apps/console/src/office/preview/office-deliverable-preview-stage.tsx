@@ -11,6 +11,10 @@ import {
   type OfficeExcelSliceResponse,
   type OfficePreviewManifest,
 } from "@/office/office-sprint2-api"
+import { isOfficeMarkdown } from "@/office/office-artifact-helpers"
+import { isOfficeHtml, type OfficeHtmlSource } from "@/lib/office-html-preview"
+import { OfficeHtmlPreview } from "./office-html-preview"
+import { OfficeMarkdownPreview } from "./office-markdown-preview"
 import { OfficePreviewBody } from "@/office/preview/office-preview-body"
 import { OfficePreviewControlBar } from "@/office/preview/office-preview-control-bar"
 import { OfficePreviewHeaderBar } from "@/office/preview/office-preview-header-bar"
@@ -153,15 +157,23 @@ export function OfficeDeliverablePreviewStage({
 }: OfficeDeliverablePreviewStageProps) {
   const active = items.find((i) => i.id === activeId) ?? items[0] ?? null
   const activeKey = active?.id ?? ""
-  const activeType = active?.type ?? ""
+  const htmlActive = isOfficeHtml(active)
+  const activeType = htmlActive ? "" : active?.type ?? ""
   const isLocalFile = previewSource === "local_file" || previewAdapter?.source === "local_file"
   const resolvedAdapter = previewAdapter ?? defaultDeliverablePreviewAdapter
+  // 只依赖当前文件和适配器，避免列表静默更新时重载交互稿。
+  const htmlSource = React.useMemo<OfficeHtmlSource | null>(() => activeKey && htmlActive ? {
+    kind: isLocalFile ? "local_file" : "deliverable",
+    id: activeKey, name: active?.title || activeKey, size: active?.sizeBytes, download: resolvedAdapter.downloadBlob,
+  } : null, [activeKey, htmlActive, active?.title, active?.sizeBytes, isLocalFile, resolvedAdapter.downloadBlob])
   const adapterRef = React.useRef<OfficePreviewAdapter>(resolvedAdapter)
   React.useEffect(() => {
     adapterRef.current = resolvedAdapter
   }, [resolvedAdapter])
 
-  const [manifest, setManifest] = React.useState<OfficePreviewManifest | null>(null)
+  // 按请求键绑定结果，本地文件的 artifactId 可能和预览键不同。
+  const [loaded, setManifest] = React.useState<{ key: string; value: OfficePreviewManifest } | null>(null)
+  const manifest = loaded?.key === activeKey ? loaded.value : null
   const [manifestLoading, setManifestLoading] = React.useState(false)
   const [excelSlice, setExcelSlice] = React.useState<OfficeExcelSliceResponse | null>(null)
   const [activeSheet, setActiveSheet] = React.useState("")
@@ -222,7 +234,8 @@ export function OfficeDeliverablePreviewStage({
 
   // 仅依赖稳定主键与类型，避免列表静默刷新闪动与重置页码
   React.useEffect(() => {
-    if (!activeKey) {
+    if (!activeKey || !activeType) {
+      setManifestLoading(false)
       setManifest(null)
       setExcelSlice(null)
       return
@@ -244,7 +257,7 @@ export function OfficeDeliverablePreviewStage({
     void adapterRef.current.fetchManifest(activeKey)
       .then((res) => {
         if (!alive) return
-        setManifest(res)
+        setManifest(res ? { key: activeKey, value: res } : null)
         if (res?.readyPages?.length) setCurrentPage(res.readyPages[0]!)
         // 先确认 manifest 支持预览再拉表格切片，避免 .xls 等不可预览格式触发冗余 HTTP 400
         if (activeType === "sheet" && res?.renderStatus !== "unsupported") {
@@ -428,7 +441,8 @@ export function OfficeDeliverablePreviewStage({
     )
   }
 
-  const effectiveDegraded = (degradedMode || Boolean(manifest?.degradedMode)) && degradeDismissedKey !== activeKey
+  const markdown = isOfficeMarkdown(active) && !isUnsupported ? manifest?.structuredText : undefined
+  const effectiveDegraded = !htmlSource && markdown === undefined && (degradedMode || Boolean(manifest?.degradedMode)) && degradeDismissedKey !== activeKey
   const excelRows = Array.isArray(excelSlice?.rows) ? excelSlice.rows : []
   const excelMode = Boolean(!manifestLoading && active.type === "sheet" && excelRows.length > 0)
   const excelColCount = Math.max(excelSlice?.headers?.length ?? 0, excelRows.reduce((m, r) => Math.max(m, r.length), 0))
@@ -457,7 +471,7 @@ export function OfficeDeliverablePreviewStage({
         onClose={onClose ? () => requestGuardedAction(onClose) : undefined}
       />
 
-      {!manifestLoading && (
+      {!htmlSource && !manifestLoading && markdown === undefined && (
         <OfficePreviewControlBar
           activeType={activeType}
           showMultiPageControls={showMultiPageControls}
@@ -529,6 +543,9 @@ export function OfficeDeliverablePreviewStage({
           </div>
         )}
 
+        {htmlSource ? (
+          <OfficeHtmlPreview key={activeKey} source={htmlSource} />
+        ) : (
         <div ref={scrollContainerRef} className={cn("flex flex-1 flex-col", isImageViewportMode ? "min-h-0 overflow-hidden" : "office-thin-scroll overflow-y-auto")}>
           <div className={cn("flex flex-1 flex-col gap-3", isImageViewportMode ? "min-h-0 gap-0 overflow-hidden p-0" : !manifestLoading && showMultiPageControls && effectivePageMode === "continuous" ? "p-0" : "p-3.5")}>
             {effectiveDegraded && (
@@ -540,7 +557,9 @@ export function OfficeDeliverablePreviewStage({
               </div>
             )}
 
-            {!manifestLoading && showMultiPageControls && effectivePageMode === "continuous" ? (
+            {!manifestLoading && markdown !== undefined ? (
+              <OfficeMarkdownPreview key={activeKey} text={markdown} />
+            ) : !manifestLoading && showMultiPageControls && effectivePageMode === "continuous" ? (
               <OfficeVerticalPageStream
                 artifactId={active.id}
                 title={active.title}
@@ -596,6 +615,7 @@ export function OfficeDeliverablePreviewStage({
             )}
           </div>
         </div>
+        )}
       </div>
 
       {pendingGuardAction && (

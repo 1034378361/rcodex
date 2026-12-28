@@ -32,6 +32,9 @@ import '../services/bot_avatar_cache_service.dart';
 import '../services/account_profile_store.dart';
 import '../services/app_usage_report_service.dart';
 import '../services/app_update_service.dart';
+import '../services/voice/mobile_voice_capability_store.dart';
+import '../services/voice/mobile_voice_coordinator.dart';
+import '../services/voice/mobile_voice_recorder_service.dart';
 import '../services/demo/demo_gateway_engine.dart';
 
 /// 未覆盖的服务延迟访问，避免测试页面初始化无关的平台通道。
@@ -70,6 +73,9 @@ class AppDependencies {
     this._demoGateway,
     this._leaderboardRepository,
     this._leaderboardAvatarService,
+    this._mobileVoiceCoordinator,
+    this._mobileVoiceCapabilityStore,
+    this._mobileVoiceRecorder,
   });
   final GatewayConnectionQuality? _connectionQuality;
   GatewayConnectionQuality get connectionQuality =>
@@ -173,6 +179,15 @@ class AppDependencies {
   final DemoGatewayEngine? _demoGateway;
   DemoGatewayEngine get demoGateway =>
       _demoGateway ?? ServiceRegistry.demoGatewayEngine;
+  final MobileVoiceCoordinator? _mobileVoiceCoordinator;
+  MobileVoiceCoordinator get mobileVoiceCoordinator =>
+      _mobileVoiceCoordinator ?? ServiceRegistry.mobileVoiceCoordinator;
+  final MobileVoiceCapabilityStore? _mobileVoiceCapabilityStore;
+  MobileVoiceCapabilityStore get mobileVoiceCapabilityStore =>
+      _mobileVoiceCapabilityStore ?? ServiceRegistry.mobileVoiceCapabilityStore;
+  final MobileVoiceRecorderService? _mobileVoiceRecorder;
+  MobileVoiceRecorderService get mobileVoiceRecorder =>
+      _mobileVoiceRecorder ?? ServiceRegistry.mobileVoiceRecorder;
 }
 
 class AppScope extends InheritedWidget {

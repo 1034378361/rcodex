@@ -23,7 +23,7 @@ import {
 } from "@/lib/leaderboard-api"
 import { GatewayApiError } from "@/lib/gateway-api"
 import { TelemetrySettingsDialog } from "./telemetry-settings-card"
-import { onLeaderboardChange } from "@/lib/leaderboard-profile"
+import { onLeaderboardChange, repairMissingAvatar } from "@/lib/leaderboard-profile"
 import { BadgesShowcasePanel } from "./badges-showcase-panel"
 import { LeaderboardTable } from "./leaderboard-table"
 
@@ -126,7 +126,7 @@ export function LeaderboardPanel({
   const [collection, setCollection] = useState<Showcase>()
   const [selected, select] = useState<string | null>(null)
   const { t } = useI18n()
-  const [joining, setJoining] = useState(false)
+  const [joining, setJoining] = useState<"disabled" | "private">()
   const [profile, setProfile] = useState(false)
   const [offline, setOffline] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -166,6 +166,7 @@ export function LeaderboardPanel({
         if (!Array.isArray(result.items)) throw new Error()
         stamp(Date.now())
         setBoard(result)
+        void repairMissingAvatar(result).catch(() => {})
         notify(result.lostCrowns)
         const deadline = Date.now() + 1000 * result.syncCooldownRemainingSec
         if (result.syncCooldownRemainingSec > 0)
@@ -298,7 +299,7 @@ export function LeaderboardPanel({
                 )}
               </span>
               <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
-                <Button size="sm" disabled={disabled} onClick={() => setJoining(true)}>
+                <Button size="sm" disabled={disabled} onClick={() => setJoining("disabled")}>
                   {t("开启并加入公开榜")}
                 </Button>
                 <Button
@@ -409,7 +410,7 @@ export function LeaderboardPanel({
               visible={me.publicOptIn}
               disabled={disabled}
               refresh={refresh}
-              onJoinPublic={() => setJoining(true)}
+              onJoinPublic={() => setJoining("private")}
             />
           )}
 
@@ -451,10 +452,11 @@ export function LeaderboardPanel({
         />
       )}
 
-      {joining && (state === "private" || state === "disabled") && (
+      {/* 换头像会短暂清空榜单，刷新期间保留名片草稿和开启统计的授权范围。 */}
+      {joining && (!current || state === joining) && (
         <LeaderboardProfileDialog
           editing={false}
-          enableTelemetry={state === "disabled"}
+          enableTelemetry={joining === "disabled"}
           previewHint={
             me && (me.simulatedRank != null || me.beatPercent != null) ? (
               <RankPreview
@@ -465,7 +467,7 @@ export function LeaderboardPanel({
             ) : null
           }
           close={(saved) => {
-            setJoining(false)
+            setJoining(undefined)
             if (saved) toast.add({ type: "success", title: t("已加入公开榜") })
           }}
         />

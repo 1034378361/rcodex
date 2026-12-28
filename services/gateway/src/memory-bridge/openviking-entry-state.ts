@@ -45,4 +45,10 @@ export class OpenVikingEntryState {
       await fs.rm(tmp, { force: true });
     }
   }
+
+  /** 清除指定 URI 的本地目录覆盖或墓碑状态（例如回收站恢复后同步清理）。 */
+  async clear(uri: string): Promise<void> {
+    const file = path.join(this.directory, sha256Hex(uri) + ".json");
+    await fs.rm(file, { force: true }).catch(() => undefined);
+  }
 }

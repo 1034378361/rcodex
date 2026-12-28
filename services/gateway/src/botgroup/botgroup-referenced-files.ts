@@ -1,3 +1,4 @@
+import { verifyRootPath } from "../file-access/unified-file-resolver.js";
 import { imageMetadata } from "../image-thumbnail-service.js";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Stats } from "node:fs";
@@ -91,22 +92,6 @@ function forbiddenPath(): BotGroupValidationError {
   return new BotGroupValidationError("文件不在允许访问范围内", "botgroup_external_forbidden", 403);
 }
 
-async function hasSymlinkComponent(targetPath: string, baseRoot?: string): Promise<boolean> {
-  const start = baseRoot ? path.resolve(baseRoot) : path.parse(targetPath).root;
-  const rel = path.relative(start, targetPath);
-  if (!rel || rel.startsWith("..")) {
-    const stat = await fs.lstat(targetPath).catch(() => undefined);
-    return Boolean(stat?.isSymbolicLink());
-  }
-  let current = start;
-  for (const seg of rel.split(path.sep).filter(Boolean)) {
-    current = path.join(current, seg);
-    const stat = await fs.lstat(current).catch(() => undefined);
-    if (stat?.isSymbolicLink()) return true;
-  }
-  return false;
-}
-
 export async function openVerifiedGroupFile(realPath: string, etag: string): Promise<OpenedGroupFile> {
   const before = await fs.lstat(realPath).catch(() => undefined);
   if (!before) throw fileNotFound();
@@ -178,8 +163,9 @@ export async function resolveReferencedBotGroupFile(input: GroupFileAccess & { h
     }
     if (!policy.permits(realPath)) throw forbiddenPath();
     const matchedRoot = policy.matchedRoot(realPath);
-    if (matchedRoot && await hasSymlinkComponent(absolutePath, matchedRoot)) {
-      throw symlinkForbidden();
+    if (matchedRoot) {
+      await verifyRootPath(matchedRoot, path.relative(matchedRoot,absolutePath),
+        reason=>reason==="missing" ? fileNotFound() : symlinkForbidden(), policy.sensitive);
     }
     if (!await input.store.hasMessageFileReference({ ...candidate, groupId: input.groupId, realPath, policy })) break;
 

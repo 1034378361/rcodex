@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_zxing/flutter_zxing.dart' as zxing;
 
 import '../l10n/app_text.dart';
+import '../models/console_qr_auth.dart';
 import '../models/gateway_connection_qr.dart';
 import '../theme/app_theme_tokens.dart';
 import '../widgets/app_floating_app_bar.dart';
@@ -17,7 +18,7 @@ import '../features/auth/state/gateway_qr_scan_controller.dart';
 import '../di/app_scope.dart';
 import '../routing/app_router.dart';
 export '../features/auth/state/gateway_qr_scan_controller.dart'
-    show QrInvalidScanDebouncer;
+    show ConsoleQrScanAction, QrInvalidScanDebouncer;
 part '../features/auth/ui/paste_pairing_link_sheet.dart';
 
 const gatewayQrScanResolution = zxing.ResolutionPreset.high;
@@ -31,10 +32,18 @@ class GatewayConnectionQrScanScreen extends StatefulWidget {
     this.tools = const PlatformQrScannerTools(),
     this.now = DateTime.now,
     this.scannerBuilder,
+    this.universalMode = false,
+    this.onConsoleAuth,
   });
 
   final PlatformQrScannerTools tools;
   final DateTime Function() now;
+  final bool universalMode;
+  final Future<ConsoleQrScanAction> Function(
+    BuildContext context,
+    ConsoleQrAuthPayload payload,
+  )?
+  onConsoleAuth;
   final Widget Function(
     BuildContext context,
     PlatformQrScannerController controller,
@@ -51,14 +60,41 @@ class GatewayConnectionQrScanScreen extends StatefulWidget {
 class _GatewayConnectionQrScanScreenState
     extends State<GatewayConnectionQrScanScreen> {
   late GatewayQrScanController _c;
+  bool _handlingConsoleAuth = false;
+
   void _bind() {
     _c = GatewayQrScanController(
       tools: widget.tools,
       now: widget.now,
+      universalMode: widget.universalMode,
       complete: (result) => Navigator.of(context).pop(result),
+      onConsoleAuth: (payload) => unawaited(_handleConsoleAuth(payload)),
       binding: AppScope.read(context).binding,
     );
     _c.start();
+  }
+
+  Future<void> _handleConsoleAuth(ConsoleQrAuthPayload payload) async {
+    if (_handlingConsoleAuth || !mounted) return;
+    _handlingConsoleAuth = true;
+    try {
+      final handler = widget.onConsoleAuth;
+      if (handler == null) {
+        _c.ignoreChallengeTemporarily(payload.challengeId);
+        _c.resumeAfterModal();
+        return;
+      }
+      final action = await handler(context, payload);
+      if (!mounted) return;
+      if (action == ConsoleQrScanAction.rescan) {
+        _c.ignoreChallengeTemporarily(payload.challengeId);
+        _c.resumeAfterModal();
+      } else {
+        Navigator.of(context).pop();
+      }
+    } finally {
+      _handlingConsoleAuth = false;
+    }
   }
 
   @override
@@ -138,7 +174,9 @@ class _GatewayConnectionQrScanScreenState
     return Scaffold(
       backgroundColor: Colors.black,
       extendBodyBehindAppBar: true,
-      appBar: AppFloatingAppBar(title: Text(context.tr('扫码登录'))),
+      appBar: AppFloatingAppBar(
+        title: Text(context.tr(widget.universalMode ? '扫一扫' : '扫码登录')),
+      ),
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -167,11 +205,13 @@ class _GatewayConnectionQrScanScreenState
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.52),
+                        color: Colors.black.withValues(alpha: 0.56),
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
-                        context.tr('对准连接二维码'),
+                        context.tr(
+                          widget.universalMode ? '对准控制台登录码或连接码' : '对准连接二维码',
+                        ),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 13,
@@ -209,9 +249,15 @@ class _GatewayConnectionQrScanScreenState
                         _c.scannerStatus ==
                                 PlatformQrScannerStateStatus.permissionDenied
                             ? context.tr(
-                                '相机权限未开启，请前往系统设置允许使用相机，也可从相册选择二维码或粘贴链接登录。',
+                                widget.universalMode
+                                    ? '相机权限未开启，请前往系统设置允许使用相机，也可从相册选择二维码。'
+                                    : '相机权限未开启，请前往系统设置允许使用相机，也可从相册选择二维码或粘贴链接登录。',
                               )
-                            : context.tr('相机暂不可用，可从相册选择二维码或粘贴链接登录。'),
+                            : context.tr(
+                                widget.universalMode
+                                    ? '相机暂不可用，可从相册选择二维码。'
+                                    : '相机暂不可用，可从相册选择二维码或粘贴链接登录。',
+                              ),
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: tokens.textPrimary,
@@ -236,7 +282,7 @@ class _GatewayConnectionQrScanScreenState
                 ),
               ),
             ),
-          if (_c.handlingScan)
+          if (_c.handlingScan && !widget.universalMode)
             ColoredBox(
               color: Colors.black.withValues(alpha: 0.56),
               child: Center(
@@ -269,16 +315,29 @@ class _GatewayConnectionQrScanScreenState
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: tokens.danger.withValues(alpha: 0.92),
+                          color: Colors.black.withValues(alpha: 0.80),
                           borderRadius: BorderRadius.circular(999),
                         ),
-                        child: Text(
-                          _c.notice!,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.error_outline_rounded,
+                              size: 16,
+                              color: tokens.danger,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                _c.notice!,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -339,21 +398,24 @@ class _GatewayConnectionQrScanScreenState
                                   : () => unawaited(_c.pickFromGallery()),
                               icon: const Icon(Icons.photo_library_outlined),
                             ),
-                            const SizedBox(width: 4),
-                            IconButton(
-                              tooltip: context.tr('粘贴链接'),
-                              constraints: const BoxConstraints(
-                                minWidth: 48,
-                                minHeight: 48,
+                            if (!widget.universalMode) ...[
+                              const SizedBox(width: 4),
+                              IconButton(
+                                tooltip: context.tr('粘贴链接'),
+                                constraints: const BoxConstraints(
+                                  minWidth: 48,
+                                  minHeight: 48,
+                                ),
+                                style: IconButton.styleFrom(
+                                  fixedSize: const Size(48, 48),
+                                  minimumSize: const Size(48, 48),
+                                  tapTargetSize: MaterialTapTargetSize.padded,
+                                ),
+                                onPressed: () =>
+                                    unawaited(_showPasteLinkSheet()),
+                                icon: const Icon(Icons.link_rounded),
                               ),
-                              style: IconButton.styleFrom(
-                                fixedSize: const Size(48, 48),
-                                minimumSize: const Size(48, 48),
-                                tapTargetSize: MaterialTapTargetSize.padded,
-                              ),
-                              onPressed: () => unawaited(_showPasteLinkSheet()),
-                              icon: const Icon(Icons.link_rounded),
-                            ),
+                            ],
                           ],
                         ),
                       ),

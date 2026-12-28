@@ -183,7 +183,7 @@ test("Console taskbots-view 已接入停止按钮、插话/排队回执与队列
   const gatewayApiSrc = fs.readFileSync(path.join(CONSOLE_ROOT, "src/lib/gateway-api.ts"), "utf8")
   const viewSrc = fs.readFileSync(path.join(CONSOLE_ROOT, "src/views/taskbots-view.tsx"), "utf8")
 
-  assert.match(gatewayApiSrc, /interruptTaskBotChat:\s*\(botId:\s*string\)/)
+  assert.match(gatewayApiSrc, /interruptTaskBotChat:\s*\(botId:\s*string,\s*options\?: \{ resetSession\?: boolean \}\)/)
   assert.match(gatewayApiSrc, /\/taskbots\/\$\{encodeURIComponent\(botId\)\}\/chat\/interrupt/)
   assert.match(viewSrc, /gatewayApi\.interruptTaskBotChat\(activeBot\.id\)/)
   assert.match(viewSrc, /isTaskBotInterruptible\(chatData, runningHeartbeatQuick\)/)
@@ -193,7 +193,7 @@ test("Console taskbots-view 已接入停止按钮、插话/排队回执与队列
   assert.match(viewSrc, /aria-label=\{t\("停止当前执行"\)\}/)
   assert.match(viewSrc, /effectiveModelRef/)
   assert.match(viewSrc, /resolveTaskBotSendRuntime\(syncedSelection,\s*activeBot\)/)
-  assert.match(viewSrc, /gatewayApi\.sendTaskBotChat\(activeBot\.id,\s*text,\s*sendRuntime,\s*uploaded\)/)
+  assert.match(viewSrc, /gatewayApi\.sendTaskBotChat\(\s*activeBot\.id,\s*text,\s*sendRuntime,\s*uploaded,\s*activeQuoteForSend \? \{ quote: activeQuoteForSend \} : undefined\s*\)/)
 })
 
 test("resolveTaskBotSendRuntime 优先读取刚切换的生效模型并安全归一化空字段", () => {

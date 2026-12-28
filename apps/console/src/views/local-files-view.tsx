@@ -54,6 +54,12 @@ import {
 } from "@/lib/local-files"
 import { sessionsApi, type WorkspaceDirectoryEntry } from "@/lib/sessions-api"
 import { cn } from "@/lib/utils"
+import {
+  SIDEBAR_ITEM_ACTIVE_CLASS,
+  SIDEBAR_ITEM_BASE_CLASS,
+  SIDEBAR_ITEM_INACTIVE_CLASS,
+  SIDEBAR_RAIL_SURFACE_CLASS,
+} from "@/lib/sidebar-item-style"
 
 type LocalTreeEntry = WorkspaceDirectoryEntry & { path: string }
 type SearchHit = { name: string; path: string; size?: number; modifiedAt?: string }
@@ -431,21 +437,15 @@ export function LocalFilesView({
       <div
         key={item.path}
         className={cn(
-          "group relative flex h-[34px] items-center gap-1.5 rounded-lg px-2 text-[13px] transition-colors",
-          active
-            ? "bg-accent font-medium text-foreground"
-            : "text-foreground/85 hover:bg-accent/55"
+          "group flex h-[34px] items-center gap-1.5 px-2 text-[13px]",
+          SIDEBAR_ITEM_BASE_CLASS,
+          active ? [SIDEBAR_ITEM_ACTIVE_CLASS, "font-medium"] : SIDEBAR_ITEM_INACTIVE_CLASS
         )}
       >
-        {active && (
-          <span
-            aria-hidden="true"
-            className="absolute top-1/2 left-0 h-3.5 w-[2.5px] -translate-y-1/2 rounded-full bg-primary"
-          />
-        )}
         <button
           type="button"
           title={item.path}
+          aria-pressed={active}
           onClick={() => handleSelectRoot(item.path)}
           className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
         >
@@ -493,7 +493,8 @@ export function LocalFilesView({
       {/* 左栏：目录切换 + 搜索 + 懒加载文件树 */}
       <aside
         className={cn(
-          "flex h-full min-h-0 w-full shrink-0 flex-col bg-background md:w-[292px] md:border-r md:border-border/60",
+          SIDEBAR_RAIL_SURFACE_CLASS,
+          "flex h-full min-h-0 w-full shrink-0 flex-col md:w-[292px] md:border-r md:border-border/60",
           mobileShowPreview && "hidden md:flex"
         )}
       >
@@ -720,11 +721,11 @@ export function LocalFilesView({
                       title={hit.path}
                       onClick={() => handleSelectFile(hit)}
                       className={cn(
-                        "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors",
-                        selected
-                          ? "bg-accent font-medium text-foreground"
-                          : "hover:bg-accent/55"
+                        "flex w-full items-center gap-2 px-2 py-1.5 text-left text-xs",
+                        SIDEBAR_ITEM_BASE_CLASS,
+                        selected ? [SIDEBAR_ITEM_ACTIVE_CLASS, "font-medium"] : SIDEBAR_ITEM_INACTIVE_CLASS
                       )}
+                      aria-current={selected ? "true" : undefined}
                     >
                       {renderTreeFileIcon(hit.name)}
                       <div className="flex min-w-0 flex-1 flex-col">
@@ -756,6 +757,7 @@ export function LocalFilesView({
           ) : (
             <div className="flex flex-col gap-1">
               <LazyFileTree
+                sidebar
                 rows={tree.rows}
                 selectedPath={selectedRelPath}
                 highlight={dirHighlight || undefined}

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
+import { MetaText } from "@/components/ui/tag-meta"
 import { toast } from "@/components/ui/toast"
 import { WorkspaceDirectoryPicker } from "@/components/workspace-directory-picker"
 import {
@@ -114,16 +115,22 @@ export function SystemManagedWorkspaceCard({
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl bg-muted/35 p-5">
+    <section>
+      <div className="mb-2 flex items-center justify-between gap-2 px-1">
+        <h3 className="text-xs font-medium text-muted-foreground">默认工作空间根目录</h3>
+        {snapshot && (
+          <Badge variant={snapshot.isDefault ? "secondary" : "info"}>
+            {snapshot.isDefault ? "默认" : "自定义"}
+          </Badge>
+        )}
+      </div>
+      <div className="flex flex-col gap-3 rounded-2xl bg-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <HardDriveIcon className="size-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold">默认工作空间根目录</h3>
-          {snapshot && (
-            <Badge variant={snapshot.isDefault ? "secondary" : "info"}>
-              {snapshot.isDefault ? "默认" : "自定义"}
-            </Badge>
-          )}
+          <p className="text-xs text-muted-foreground">
+            仅对新建协作群、智能体与对话生效，历史数据保持原位。
+          </p>
         </div>
         {snapshot && !snapshot.isDefault && (
           <Button
@@ -139,12 +146,8 @@ export function SystemManagedWorkspaceCard({
         )}
       </div>
 
-      <p className="text-xs text-muted-foreground">
-        仅对新建协作群、智能体与对话生效，历史数据保持原位。
-      </p>
-
       {snapshot && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-background/80 px-3 py-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs">
           <span
             data-i18n-ignore="true"
             className="min-w-0 flex-1 truncate font-mono text-foreground"
@@ -153,9 +156,7 @@ export function SystemManagedWorkspaceCard({
             {snapshot.effectiveRoot}
           </span>
           {diskLabel && (
-            <Badge variant="outline" className="shrink-0 font-mono text-[11px] tabular-nums">
-              {diskLabel}
-            </Badge>
+            <MetaText className="shrink-0 font-mono tabular-nums">{diskLabel}</MetaText>
           )}
         </div>
       )}
@@ -223,6 +224,7 @@ export function SystemManagedWorkspaceCard({
           {errorMsg}
         </p>
       )}
-    </div>
+      </div>
+    </section>
   )
 }

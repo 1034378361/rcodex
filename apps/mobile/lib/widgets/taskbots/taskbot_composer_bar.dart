@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rcodex_protocol/models/auth_config.dart';
 import 'package:rcodex_protocol/models/message_quote_ref.dart';
 
 import '../../l10n/app_text.dart';
@@ -36,6 +37,7 @@ class TaskBotComposerBar extends StatefulWidget {
     this.activeQuote,
     this.onClearActiveQuote,
     this.onDockHeightChanged,
+    this.voiceAuthConfig,
   });
 
   final TextEditingController controller;
@@ -60,6 +62,7 @@ class TaskBotComposerBar extends StatefulWidget {
   final MessageQuoteRef? activeQuote;
   final VoidCallback? onClearActiveQuote;
   final ValueChanged<double>? onDockHeightChanged;
+  final AuthConfig? voiceAuthConfig;
 
   @override
   State<TaskBotComposerBar> createState() => _TaskBotComposerBarState();
@@ -147,6 +150,8 @@ class _TaskBotComposerBarState extends State<TaskBotComposerBar> {
       focusNode: _focusNode,
       hasTextListenable: _hasTextNotifier,
       onDockHeightChanged: widget.onDockHeightChanged,
+      voiceAuthConfig: widget.voiceAuthConfig,
+      voiceContextMode: 'chat_local',
       hintText: widget.hintText,
       enabled: widget.enabled,
       submitting: widget.submitting,

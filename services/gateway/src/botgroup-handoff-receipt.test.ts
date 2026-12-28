@@ -1,0 +1,59 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { BotGroupTaskLedger, beginDelivery, cancelRecord } from "./botgroup/botgroup-task-ledger.js";
+import { reserveReceipt, recordSession } from "./botgroup/botgroup-handoff-receipt.js";
+
+for(const stop of ["cancel","restart","reject","claim","session"]) test("受理与接手断点 "+stop,async t=>{
+  const dir=await mkdtemp(".receipt-");
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  await mkdir(dir+"/g");
+  const ledger=new BotGroupTaskLedger(dir+"/g","g");
+  await ledger.write(()=>{},true);
+  const id="g:1";
+  const task=await ledger.createTask({groupId:"g",taskId:id,origin:"human",rootSeq:1},["b"],"message");
+  const i=task.intents[0]!;
+  await beginDelivery(ledger,id,i.waveKey,"b",i.intentId,false,1);
+  const accept=()=>ledger.update(id,undefined,r=>reserveReceipt(r,i.intentId,"nonce",["c"]));
+  const receipt=await accept();
+  assert.equal(await accept(),receipt);
+  assert.equal((await ledger.getTask(id))!.intents.length,1);
+  if(stop==="cancel") await ledger.update(id,undefined,cancelRecord);
+  if(stop==="reject") await ledger.recordOutcome(id,undefined,{intentId:i.intentId,botId:"b",status:"failed"} as never);
+  if(stop==="claim"||stop==="session"){
+    const next=await ledger.recordDispatchIntentsAtomic(id,"turn",["c"],2,"b",{waveKey:i.waveKey,revision:0},undefined,receipt);
+    const j=next.intents[0]!;
+    await beginDelivery(ledger,id,j.waveKey,"c",j.intentId,false,2);
+    await assert.rejects(beginDelivery(ledger,id,j.waveKey,"c",j.intentId,false,2));
+    if(stop==="session"){
+      await ledger.update(id,undefined,r=>recordSession(r,j.intentId,"session","turn-c"));
+      await ledger.update(id,undefined,cancelRecord);
+    }
+  }
+  await ledger.recoverGroup();
+  const read=await ledger.getTask(id);
+  assert.equal(read!.handoffReceipts![0]!.state,({cancel:"cancelled",restart:"interrupted",reject:"rejected",claim:"committed",session:"committed"})[stop]);
+  assert.equal(read!.intents.length,["session","claim"].includes(stop)?2:1);
+  if(stop==="session") assert.equal(read!.intents[1]!.accepted?.sessionId,"session");
+});
+
+import { actionMcpServers,BotGroupActionToolPolicy } from "./botgroup/botgroup-action-tool-policy.js";
+import { BotGroupActionToolRouteService } from "./botgroup/botgroup-action-tool-route.js";
+test("受理持久化失败返回503，重试并发只写一次",async()=>{
+  const policy=new BotGroupActionToolPolicy({internalUrl:"http://localhost"});
+  const route=new BotGroupActionToolRouteService(policy);
+  let writes=0;
+  const turn=await policy.run({groupId:"g",botId:"b",nameByBotId:new Map(),
+    members:["b","c"].map(botId=>({botId,handle:botId})) as never,allowDelegate:true,allowAskUser:true,
+    reserve:async()=>{if(++writes===1) throw Error();return "receipt";}
+  },undefined,async turnId=>{
+    const token=actionMcpServers("s").rcodex_botgroup!.env.RCODEX_BOTGROUP_ACTION_INTERNAL_TOKEN!;
+    const submit=()=>route.handleDurable({socket:{remoteAddress:"::1"},headers:{authorization:"Bearer "+token}} as never,
+      {operation:"botgroup_delegate",sessionId:"s",arguments:{turnId,handoffs:[{to:"c",task:"校对"}]}});
+    assert.equal((await submit()).statusCode,503);
+    for(const r of await Promise.all([submit(),submit()])) assert.equal(r.body.committed,false);
+    return {sessionId:"s"};
+  });
+  assert.equal(writes,2);
+  assert.equal(turn.toolAction?.action,"delegate");
+});

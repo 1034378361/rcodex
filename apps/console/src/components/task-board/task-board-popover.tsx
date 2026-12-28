@@ -1,6 +1,7 @@
 import { CallbackActions } from "@/components/botgroup-callback-dialog"
 import * as React from "react"
 import {
+  ArchiveXIcon,
   ArrowRightIcon,
   ArrowUpRightIcon,
   CheckIcon,
@@ -95,8 +96,10 @@ export function TaskBoardDetailPopover({
   allTasks,
   hideGroupBadge = false,
   busyTaskId,
+  canManualSettleTask,
   onOpenChange,
   onMutateTask,
+  onSettleTask,
   onMergeTasks,
   onUnmerge,
   onJumpToMessage,
@@ -105,8 +108,10 @@ export function TaskBoardDetailPopover({
   allTasks: readonly BotGroupBoardTask[]
   hideGroupBadge?: boolean
   busyTaskId?: string | null
+  canManualSettleTask?: (task: BotGroupBoardTask) => boolean
   onOpenChange: (open: boolean) => void
   onMutateTask: (task: BotGroupBoardTask, action: TaskBoardMutateAction) => Promise<void>
+  onSettleTask?: (task: BotGroupBoardTask) => Promise<boolean>
   onMergeTasks: (groupId: string, primaryTaskId: string, secondaryTaskId: string) => Promise<void>
   onUnmerge: (groupId: string, mergeId: string, taskId?: string) => Promise<void>
   onJumpToMessage: (groupId: string, seq: number) => void
@@ -114,11 +119,15 @@ export function TaskBoardDetailPopover({
   const [mergePickerOpen, setMergePickerOpen] = React.useState(false)
   const [mergingTargetId, setMergingTargetId] = React.useState<string | null>(null)
   const [unmergingId, setUnmergingId] = React.useState<string | null>(null)
+  const [confirmSettleOpen, setConfirmSettleOpen] = React.useState(false)
+  const [settlingSingle, setSettlingSingle] = React.useState(false)
 
   React.useEffect(() => {
     setMergePickerOpen(false)
     setMergingTargetId(null)
     setUnmergingId(null)
+    setConfirmSettleOpen(false)
+    setSettlingSingle(false)
   }, [target])
 
   if (!target) return null
@@ -138,7 +147,8 @@ export function TaskBoardDetailPopover({
           const { task } = target
           const statusBadge = getStatusBadgeProps(task)
           const mergeCandidates = getMergeablePrimaryTargets(task, allTasks)
-          const busy = busyTaskId === task.id || mergingTargetId !== null
+          const busy = busyTaskId === task.id || mergingTargetId !== null || settlingSingle
+          const settleEligible = Boolean(onSettleTask && canManualSettleTask?.(task))
           const relaySteps = task.steps.slice(0, 6)
           const relTime = formatTaskBoardRelativeTime(getTaskLastExecutedAt(task))
 
@@ -236,80 +246,129 @@ export function TaskBoardDetailPopover({
 
               <Separator />
 
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <div className="flex flex-wrap items-center gap-1">
-                  {task.effectiveStatus !== "done" && task.effectiveStatus !== "ignored" && (
-                    <Button
-                      type="button"
-                      size="xs"
-                      disabled={busy}
-                      onClick={() => {
-                        void onMutateTask(task, "mark_done").then(() => onOpenChange(false))
-                      }}
-                    >
-                      {busyTaskId === task.id ? (
-                        <Spinner className="size-3" />
-                      ) : (
-                        <CheckIcon data-icon="inline-start" className="size-3" />
-                      )}
-                      标为完成
-                    </Button>
-                  )}
-                  {task.effectiveStatus === "done" && (
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => {
-                        void onMutateTask(task, "reopen").then(() => onOpenChange(false))
-                      }}
-                    >
-                      <RotateCcwIcon data-icon="inline-start" className="size-3" />
-                      重新打开
-                    </Button>
-                  )}
-                  {task.effectiveStatus !== "ignored" && (
+              {confirmSettleOpen && settleEligible && onSettleTask ? (
+                <div className="flex flex-col gap-2 rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning-foreground">
+                  <span>清理后移出待关注，原群聊天记录保持不变</span>
+                  <div className="flex items-center justify-end gap-1.5">
                     <Button
                       type="button"
                       size="xs"
                       variant="ghost"
-                      disabled={busy}
-                      onClick={() => {
-                        void onMutateTask(task, "ignore").then(() => onOpenChange(false))
-                      }}
+                      disabled={settlingSingle}
+                      onClick={() => setConfirmSettleOpen(false)}
                     >
-                      <EyeOffIcon data-icon="inline-start" className="size-3" />
-                      忽略
+                      取消
                     </Button>
-                  )}
-                  {mergeCandidates.length > 0 && (
                     <Button
                       type="button"
                       size="xs"
-                      variant={mergePickerOpen ? "secondary" : "ghost"}
-                      disabled={busy}
-                      onClick={() => setMergePickerOpen((prev) => !prev)}
+                      variant="default"
+                      disabled={settlingSingle}
+                      onClick={() => {
+                        setSettlingSingle(true)
+                        void onSettleTask(task)
+                          .then((ok) => {
+                            if (ok) onOpenChange(false)
+                            else setConfirmSettleOpen(false)
+                          })
+                          .finally(() => setSettlingSingle(false))
+                      }}
                     >
-                      <GitMergeIcon data-icon="inline-start" className="size-3" />
-                      合并
+                      {settlingSingle && <Spinner data-icon="inline-start" className="size-3" />}
+                      确认清理
                     </Button>
-                  )}
+                  </div>
                 </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {settleEligible && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => setConfirmSettleOpen(true)}
+                      >
+                        <ArchiveXIcon data-icon="inline-start" className="size-3" />
+                        清理此中断项
+                      </Button>
+                    )}
+                    {!settleEligible &&
+                      task.effectiveStatus !== "done" &&
+                      task.effectiveStatus !== "ignored" && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          disabled={busy}
+                          onClick={() => {
+                            void onMutateTask(task, "mark_done").then(() => onOpenChange(false))
+                          }}
+                        >
+                          {busyTaskId === task.id ? (
+                            <Spinner className="size-3" />
+                          ) : (
+                            <CheckIcon data-icon="inline-start" className="size-3" />
+                          )}
+                          标为完成
+                        </Button>
+                      )}
+                    {task.effectiveStatus === "done" && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => {
+                          void onMutateTask(task, "reopen").then(() => onOpenChange(false))
+                        }}
+                      >
+                        <RotateCcwIcon data-icon="inline-start" className="size-3" />
+                        重新打开
+                      </Button>
+                    )}
+                    {task.effectiveStatus !== "ignored" && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => {
+                          void onMutateTask(task, "ignore").then(() => onOpenChange(false))
+                        }}
+                      >
+                        <EyeOffIcon data-icon="inline-start" className="size-3" />
+                        忽略
+                      </Button>
+                    )}
+                    {mergeCandidates.length > 0 && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant={mergePickerOpen ? "secondary" : "ghost"}
+                        disabled={busy}
+                        onClick={() => setMergePickerOpen((prev) => !prev)}
+                      >
+                        <GitMergeIcon data-icon="inline-start" className="size-3" />
+                        合并
+                      </Button>
+                    )}
+                  </div>
 
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  onClick={() => {
-                    onJumpToMessage(task.groupId, task.rootSeq)
-                    onOpenChange(false)
-                  }}
-                >
-                  跳至原消息
-                  <ArrowUpRightIcon data-icon="inline-end" className="size-3" />
-                </Button>
-              </div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      onJumpToMessage(task.groupId, task.rootSeq)
+                      onOpenChange(false)
+                    }}
+                  >
+                    跳至原消息
+                    <ArrowUpRightIcon data-icon="inline-end" className="size-3" />
+                  </Button>
+                </div>
+              )}
             </>
           )
         })()}

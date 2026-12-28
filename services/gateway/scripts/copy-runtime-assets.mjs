@@ -10,6 +10,12 @@ import { loadBuiltinTemplateCatalog } from "../dist/templates/template-builtin-l
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const gatewayDirectory = path.resolve(scriptDirectory, "..");
+// 只复制安装模板，禁止把本地模型、密钥或虚拟环境打入发行包。
+const voiceTarget = path.join(gatewayDirectory, "dist", "local-voice");
+await mkdir(voiceTarget, { recursive: true });
+for (const name of ["server.py", "tts_service.py", "install-local-voice.sh"]) {
+  await copyFile(path.resolve(gatewayDirectory, "../../scripts/local-voice", name), path.join(voiceTarget, name));
+}
 
 // 与运行时共用纯校验器；缺失或无效规则直接让构建失败，禁止漏打策略资源。
 const policySource = path.join(gatewayDirectory, "src", "model-reasoning-policy.json");

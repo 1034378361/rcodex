@@ -15,6 +15,7 @@ import '../widgets/app_toast.dart';
 import '../widgets/memory/memory_entry_sheets.dart';
 import '../widgets/settings_scaffold.dart';
 import '../widgets/settings_ui.dart';
+import '../widgets/stale_cache_banner.dart';
 import '../features/memory/state/memory_center_controller.dart';
 import '../features/memory/state/memory_entry_controller.dart';
 part '../features/memory/ui/memory_center_views.dart';

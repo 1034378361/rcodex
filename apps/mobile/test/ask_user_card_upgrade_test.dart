@@ -401,13 +401,11 @@ void main() {
           BotGroupMemberModel(
             botId: 'b1',
             name: '前端研发',
-            role: 'specialist',
             handle: 'claude',
           ),
           BotGroupMemberModel(
             botId: 'b2',
             name: '后端研发',
-            role: 'specialist',
             handle: 'backend',
           ),
         ],

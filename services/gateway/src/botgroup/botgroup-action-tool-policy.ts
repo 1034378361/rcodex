@@ -1,3 +1,5 @@
+import {sealOptions} from "./botgroup-review-decision.js";
+import type {ReviewOption} from "./botgroup-work-review.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -18,6 +20,10 @@ import {
 
 export const RCODEX_BOTGROUP_MCP_SERVER_NAME = "rcodex_botgroup";
 export interface BotGroupActionContext {
+  allowDirect?:boolean;
+  reviewReminder?:string;
+  reviewInput?:{workId:string;revision:number};
+  reserve?: (turnId:string,targets:string[],args:Record<string,unknown>)=>Promise<string>;
   groupId: string;
   botId: string;
   members: BotGroupMemberBinding[];
@@ -40,8 +46,8 @@ export interface BotGroupActionContext {
   };
 }
 export type BotGroupAction =
-  | { action: "delegate"; handoffs: Array<{ to: string; task: string }>; onAllSettled?: BotGroupWaveAutoForwardSpec }
-  | { action: "ask_user"; question: string; options: string[] };
+  | { action: "delegate"; receiptId?:string; handoffs: Array<{ to: string; task: string }>; onAllSettled?: BotGroupWaveAutoForwardSpec }
+  | { action: "ask_user"; sealed?:ReviewOption[]; review?:{workId:string;revision:number}; question: string; options: string[] };
 
 /** MCP 动作拒绝原因只保留安全枚举，供同回合补偿与诊断使用。 */
 export type BotGroupActionToolRejection =
@@ -72,6 +78,7 @@ type Turn = BotGroupActionContext & {
   rejectedTargets?: Array<{ botId: string; reason: string }>;
   sessionId?: string;
   closed?: boolean;
+  reservation?: {key:string; pending:Promise<string>};
 };
 
 // 只在本次群调用的异步链内挂载，普通会话和子任务不能凭请求字段自行开启。
@@ -172,6 +179,7 @@ export class BotGroupActionToolPolicy {
     try {
       if (reuseSessionId) this.bind(reuseSessionId, turn);
       const result = await scope.run({ policy: this, turn }, () => execute(turn.turnId));
+      if (turn.reservation) await turn.reservation.pending.catch(()=>undefined);
       // action 只可能来自本次已鉴权的 turn；即使最终 session ID 因 failover 变化，也必须带回动作。
       if (turn.action) return { ...result, toolAction: turn.action };
       return turn.attempted
@@ -375,6 +383,21 @@ export class BotGroupActionToolPolicy {
       delete turn.rejection;
       delete turn.rejectedOperation;
       delete turn.rejectedTargets;
+      if (!turn.reserve && args.handoffs.some(h=>h?.review!==undefined)) return {ok:false,error:"review_disabled"};
+      if (turn.reserve) {
+        const key = JSON.stringify(args);
+        if (turn.reservation && turn.reservation.key!==key) return {ok:false,error:"action_conflict"};
+        if (!turn.reservation) {
+          const pending = turn.reserve(turn.turnId,[...seen],args).then(receiptId=>{
+            if (turn.closed) throw new Error("turn_closed");
+            turn.action = {action:"delegate",handoffs,receiptId,onAllSettled:onAllSettledCheck.spec};
+            return receiptId;
+          });
+          turn.reservation = {key,pending};
+          void pending.catch(()=>{ delete turn.reservation; });
+        }
+        return {ok:false, pending:turn.reservation.pending, resolved:handoffs.map(h=>h.to)};
+      }
       turn.action = {
         action: "delegate",
         handoffs,
@@ -424,7 +447,20 @@ export class BotGroupActionToolPolicy {
     delete turn.rejection;
     delete turn.rejectedOperation;
     delete turn.rejectedTargets;
-    turn.action = { action: "ask_user", question: args.question.trim(), options };
+    if (turn.reservation) return {ok:false,error:"action_conflict"};
+    const ref=args.review as Record<string,unknown>|undefined;
+    if (ref!==undefined || turn.reviewInput) {
+      if (!ref || !turn.reviewInput || ref.workId!==turn.reviewInput.workId || ref.revision!==turn.reviewInput.revision ||
+        ref.purpose!=="final") return {ok:false,error:"invalid_review"};
+    }
+    if (args.nextActions!==undefined && !turn.reviewInput) return {ok:false,error:"invalid_review"};
+    let sealed:ReviewOption[]|undefined;
+    if(turn.reviewInput) {
+      if(JSON.stringify(args.options)!==JSON.stringify(options)) return {ok:false,error:"invalid_options"};
+      try { sealed=sealOptions(turn,options,args.nextActions); }
+      catch { return {ok:false,error:"invalid_next_action"}; }
+    }
+    turn.action = { action: "ask_user", ...(turn.reviewInput?{review:turn.reviewInput,sealed}:{}), question: args.question.trim(), options };
     return { ok: true as const, status: "accepted" as const };
   }
 }

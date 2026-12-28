@@ -134,3 +134,41 @@ export function insertMentionToken(
   const nextText = `${text.slice(0, active.start)}${token}${text.slice(cursorPos)}`
   return { nextText, nextCursor: active.start + token.length }
 }
+
+export interface OfficeGroupMemberPayload {
+  botId: string
+  isLead: boolean
+  handle?: string
+  focus?: string
+}
+
+/**
+ * 构造符合后端 BotGroup 契约的办公群成员载荷：
+ * - 不传已退役的 legacy role（避免中文描述或 "member" 触发 botgroup_invalid_role）；
+ * - 严格保证有且仅有 1 名群负责人（优先保留 preferredLeadBotId，否则取首位成员）。
+ */
+export function buildOfficeGroupMemberPayloads(
+  memberBotIds: readonly string[],
+  bots: ReadonlyArray<{ id: string; name: string; description?: string }>,
+  preferredLeadBotId?: string
+): OfficeGroupMemberPayload[] {
+  const uniqueIds = Array.from(
+    new Set(memberBotIds.map((id) => id.trim()).filter(Boolean))
+  )
+  if (uniqueIds.length === 0) return []
+  const byId = new Map(bots.map((b) => [b.id, b]))
+  const leadId =
+    preferredLeadBotId && uniqueIds.includes(preferredLeadBotId)
+      ? preferredLeadBotId
+      : uniqueIds[0]!
+  return uniqueIds.map((botId) => {
+    const bot = byId.get(botId)
+    const focus = sanitizeOfficeGroupCopy(bot?.description).slice(0, 300)
+    return {
+      botId,
+      isLead: botId === leadId,
+      ...(bot?.name ? { handle: bot.name } : {}),
+      ...(focus ? { focus } : {}),
+    }
+  })
+}

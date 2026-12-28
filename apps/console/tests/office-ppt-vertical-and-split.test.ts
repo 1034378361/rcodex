@@ -42,8 +42,27 @@ test("PPT 竖向连看与可调左右分割条全量接线及零毛玻璃/防内
   const pager = read("src/office/preview/office-preview-pager.tsx")
   const vertical = read("src/office/preview/office-vertical-pages.tsx")
   const resizer = read("src/office/preview/office-split-resizer.tsx")
-  const taskView = read("src/office/views/office-task-view.tsx")
-  const groupsView = read("src/office/views/office-groups-view.tsx")
+  const taskView = [
+    "src/office/views/office-task-view.tsx",
+    "src/office/views/office-task-header.tsx",
+    "src/office/views/office-task-send.ts",
+    "src/office/views/office-task-stream.tsx",
+    "src/office/views/use-office-task-chat.ts",
+    "src/office/views/use-office-task-preview.ts",
+    "src/office/components/office-on-demand-preview-pane.tsx",
+    "src/office/components/office-composer.tsx",
+    "src/office/components/office-artifact-card.tsx",
+  ].map(read).join("\n")
+  const groupsView = [
+    "src/office/views/office-groups-view.tsx",
+    "src/office/views/office-groups-header.tsx",
+    "src/office/views/office-groups-message-list.tsx",
+    "src/office/views/office-groups-composer.tsx",
+    "src/office/views/office-groups-actions.ts",
+    "src/office/views/use-office-groups-data.ts",
+    "src/office/components/office-on-demand-preview-pane.tsx",
+    "src/office/components/office-artifact-card.tsx",
+  ].map(read).join("\n")
   const previewBundle = [stage, headerBar, filePicker, controlBar, excelBar, body, pager].join("\n")
 
   // 默认连看 + 固定 L2 控制条（置于滚动容器外）+ 跳页目录 + 容器查询响应式

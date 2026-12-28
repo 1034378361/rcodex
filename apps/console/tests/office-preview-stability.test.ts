@@ -61,8 +61,27 @@ test("isSameDeliverableSnapshot 准确判定列表等价性以阻断无意义预
 test("右侧预览页防高频闪动静态守卫：稳定依赖、节流轮询、静默刷新", () => {
   const stage = read("src/office/preview/office-deliverable-preview-stage.tsx")
   const vertical = read("src/office/preview/office-vertical-pages.tsx")
-  const taskView = read("src/office/views/office-task-view.tsx")
-  const groupsView = read("src/office/views/office-groups-view.tsx")
+  const taskView = [
+    "src/office/views/office-task-view.tsx",
+    "src/office/views/office-task-header.tsx",
+    "src/office/views/office-task-send.ts",
+    "src/office/views/office-task-stream.tsx",
+    "src/office/views/use-office-task-chat.ts",
+    "src/office/views/use-office-task-preview.ts",
+    "src/office/components/office-on-demand-preview-pane.tsx",
+    "src/office/components/office-composer.tsx",
+    "src/office/components/office-artifact-card.tsx",
+  ].map(read).join("\n")
+  const groupsView = [
+    "src/office/views/office-groups-view.tsx",
+    "src/office/views/office-groups-header.tsx",
+    "src/office/views/office-groups-message-list.tsx",
+    "src/office/views/office-groups-composer.tsx",
+    "src/office/views/office-groups-actions.ts",
+    "src/office/views/use-office-groups-data.ts",
+    "src/office/components/office-on-demand-preview-pane.tsx",
+    "src/office/components/office-artifact-card.tsx",
+  ].map(read).join("\n")
 
   // manifest / mediaUrl effect 依赖稳定主键与类型，而非每次新建的 active 对象引用
   assert.ok(stage.includes("[activeKey, activeType]"))
@@ -76,7 +95,7 @@ test("右侧预览页防高频闪动静态守卫：稳定依赖、节流轮询�
 
   // 对话视图按 botId 过滤实时推送、节流刷列表并做快照去重
   assert.ok(taskView.includes("msg.payload.botId && msg.payload.botId !== targetId"))
-  assert.ok(taskView.includes("scheduleDeliverablesRefresh"))
+  assert.ok(taskView.includes("scheduleRefresh") || taskView.includes("scheduleDeliverablesRefresh"))
   assert.ok(taskView.includes("isSameDeliverableSnapshot"))
 
   // 协作群实时推送必须走静默刷新，不闪现 loading 态

@@ -38,7 +38,7 @@ export function ComputerUseInlineCard({
         className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning-border bg-warning-soft/75 px-3 py-2 text-xs"
       >
         <div className="flex min-w-0 items-center gap-2">
-          <ShieldAlertIcon className="size-4 shrink-0 text-warning" />
+          <ShieldAlertIcon className="size-4 shrink-0 text-warning-foreground" />
           <span className="truncate font-medium text-foreground">
             <span>需要人工处理</span>
             {reason && (

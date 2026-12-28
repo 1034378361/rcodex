@@ -1,3 +1,4 @@
+import 'package:remote_vibecoding_mobile/di/service_registry.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -278,6 +279,20 @@ class _DrawerTestFixture {
 }
 
 void main() {
+  test('抽屉选中项在亮暗主题下均使用独立纸面色', () {
+    for (final theme in [
+      AppThemeFactory.warmPaper(),
+      AppThemeFactory.developerDark(),
+    ]) {
+      final tokens = theme.extension<AppThemeTokens>()!;
+      final active = tokens.drawerTile(true, tokens.drawerEnd);
+      final idle = tokens.drawerTile(false, tokens.drawerEnd);
+      expect(active.color, tokens.paper);
+      expect(active.color, isNot(idle.color));
+      expect(active.boxShadow, tokens.night ? isNull : isNotEmpty);
+    }
+  });
+
   group('抽屉三段 Tab 落位、互斥提醒点与排序纯逻辑', () {
     test('resolveContextDrawerTab 跟随当前主视图自动落位', () {
       expect(resolveContextDrawerTab(), DrawerCategoryTab.sessions);
@@ -424,7 +439,7 @@ void main() {
       final tabBotGroups = tester.getRect(
         find.byKey(const ValueKey('drawer-tab-botgroups')),
       );
-      // 顺序固定：会话 | 智能体 | 协作群，原生悬浮阴影（44dp floatingChip 轨道 / 36dp 纯色柔和内胶囊），触控高度 ≥ 44dp
+      // 顺序固定：会话 | 智能体 | 协作群，40dp 软轨与 34dp 滑块，触控高度 ≥ 44dp
       expect(tabSessions.left, lessThan(tabTaskBots.left));
       expect(tabTaskBots.left, lessThan(tabBotGroups.left));
       expect(tabSessions.height, greaterThanOrEqualTo(44));
@@ -438,19 +453,19 @@ void main() {
         tester
             .getSize(find.byKey(const ValueKey('drawer-category-tab-track')))
             .height,
-        44.0,
+        40.0,
       );
       expect(
         tester
             .getSize(find.byKey(const ValueKey('drawer-category-tab-thumb')))
             .height,
-        36.0,
+        34.0,
       );
       final thumbDeco = thumbContainer.decoration! as BoxDecoration;
       expect(thumbDeco.gradient, isNull);
       expect(
         (trackContainer.decoration! as BoxDecoration).border,
-        isNotNull,
+        isNull,
       );
       expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsOneWidget);
       expect(find.byIcon(Icons.smart_toy_outlined), findsOneWidget);
@@ -598,6 +613,10 @@ void main() {
   group('SessionsScreen 左侧抽屉全链路端到端验证', () {
     testWidgets('双栏与矮屏极简左栏保留三类新建和导航，普通手机抽屉不变', (tester) async {
       SharedPreferences.setMockInitialValues({});
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('com.llfbandit.record/messages'),(call)async=>null);
+      final appearance=ServiceRegistry.appAppearanceSettings;
+      await appearance.saveWideSplitSidebarEnabled(true);
+      addTearDown(()=>appearance.saveWideSplitSidebarEnabled(false));
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       tester.platformDispatcher.textScaleFactorTestValue = 1.15;
@@ -717,6 +736,10 @@ void main() {
           expect(tester.takeException(), isNull);
         }
         await tap('drawer-tab-taskbots');
+        // 分组和放大字号下，第五项可能尚未进入矮屏的懒加载窗口。
+        await _waitFor(tester,()=>find.text('全部 · 7').evaluate().isNotEmpty);
+        await tester.drag(key('drawer-tab-view-taskbots'),const Offset(0,-160));
+        await frame();
         await _waitFor(
           tester,
           () => find.text('智能体 5 号').evaluate().isNotEmpty,
@@ -779,6 +802,7 @@ void main() {
 
     testWidgets('公共区用量跨Tab常驻、全量直出、上下文落位、退出批量删除与左滑关抽屉', (tester) async {
       SharedPreferences.setMockInitialValues({});
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('com.llfbandit.record/messages'),(call)async=>null);
       tester.view.physicalSize = const Size(360, 780);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);

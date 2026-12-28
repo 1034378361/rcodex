@@ -12,8 +12,40 @@ import type { GatewayCodexRateLimit } from "./codex-account-service.js";
 const DEFAULT_ACCOUNT_ID = "default";
 const MAX_ACCOUNT_SLOTS = 64;
 const MAX_ACCOUNT_LABEL_LENGTH = 64;
+const MAX_AUTH_FILE_BYTES = 256 * 1024;
+const MAX_SUBSCRIPTION_CACHE_ENTRIES = 128;
 const LOGIN_SESSION_TTL_MS = 10 * 60_000;
 const ACCOUNT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const OPENAI_AUTH_CLAIM_KEY = "https://api.openai.com/auth";
+
+/**
+ * 纯函数：只读解析 Codex `id_token` JWT payload 中的订阅到期时间。
+ * - 严禁解析 `access_token`（不包含订阅到期时间）；
+ * - 畸形 JWT、缺失字段、非法日期均静默返回 undefined，绝不抛出或泄露 token 原文。
+ */
+export function parseCodexIdTokenSubscriptionActiveUntil(idToken: unknown): string | undefined {
+  if (typeof idToken !== "string") return undefined;
+  const trimmed = idToken.trim();
+  if (!trimmed) return undefined;
+  const parts = trimmed.split(".");
+  if (parts.length !== 3 || !parts[1]) return undefined;
+  try {
+    const rawPayload = Buffer.from(parts[1], "base64url").toString("utf8");
+    const payload = JSON.parse(rawPayload) as Record<string, unknown> | null;
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
+    const authClaim = payload[OPENAI_AUTH_CLAIM_KEY];
+    if (!authClaim || typeof authClaim !== "object" || Array.isArray(authClaim)) return undefined;
+    const rawUntil = (authClaim as Record<string, unknown>).chatgpt_subscription_active_until;
+    if (typeof rawUntil !== "string") return undefined;
+    const trimmedUntil = rawUntil.trim();
+    if (!trimmedUntil) return undefined;
+    const parsedMs = Date.parse(trimmedUntil);
+    if (!Number.isFinite(parsedMs) || parsedMs <= 0) return undefined;
+    return new Date(parsedMs).toISOString();
+  } catch {
+    return undefined;
+  }
+}
 
 export interface CodexOfficialAccountSlot {
   id: string;
@@ -22,6 +54,8 @@ export interface CodexOfficialAccountSlot {
   email?: string;
   planType?: string;
   accountType?: string;
+  /** 仅从 Gateway 受管槽位 auth.json 的 id_token JWT 只读提取的 ISO-8601 UTC 订阅到期时间。 */
+  subscriptionActiveUntil?: string;
   isDefault: boolean;
   isActive: boolean;
   loggedIn: boolean;
@@ -46,6 +80,8 @@ export interface CodexOfficialAccountState {
   email?: string;
   planType?: string;
   accountLabel?: string;
+  /** 当前激活槽位的订阅到期时间（ISO-8601 UTC，缺失时省略该键）。 */
+  subscriptionActiveUntil?: string;
   activeAccountId: string;
   autoFailoverEnabled: boolean;
   accounts: CodexOfficialAccountSlot[];
@@ -119,6 +155,7 @@ export class CodexOfficialAccountService {
   private accounts: CodexOfficialAccountSlotMeta[] = [];
   private activeAccountId = DEFAULT_ACCOUNT_ID;
   private readonly pendingByProvider = new Map<string, PendingCodexLoginSession>();
+  private readonly subscriptionCache = new Map<string, { mtimeMs: number; value?: string }>();
   private readonly unsubscribeNotification?: () => void;
   private failoverCoordinator?: AccountFailoverCoordinator;
   private getCachedSlotRateLimits?: (providerId: string, accountId: string) => readonly GatewayCodexRateLimit[] | undefined;
@@ -150,6 +187,50 @@ export class CodexOfficialAccountService {
       }
       pending.completedByNotification = true;
     });
+  }
+
+  /**
+   * 按 mtimeMs 轻缓存只读读取 Gateway 受管槽位 `auth.json` 中的订阅到期时间（永不读 `~/.codex/auth.json`）。
+   * 仅当 auth_mode 非 apikey 且存在合法 `tokens.id_token` 时返回规范化 ISO-8601 UTC 字符串。
+   */
+  getSlotSubscriptionActiveUntil(
+    providerId: string,
+    accountId?: string,
+    accountType?: string,
+  ): string | undefined {
+    if (accountType && accountType !== "chatgpt") return undefined;
+    const homePath = this.options.runtime.getProviderHomePath?.(providerId, accountId ?? DEFAULT_ACCOUNT_ID);
+    if (!homePath) return undefined;
+    const authPath = path.join(homePath, "auth.json");
+    try {
+      const stat = fs.statSync(authPath);
+      if (!stat.isFile() || stat.size > MAX_AUTH_FILE_BYTES) {
+        this.subscriptionCache.delete(authPath);
+        return undefined;
+      }
+      const cached = this.subscriptionCache.get(authPath);
+      if (cached && cached.mtimeMs === stat.mtimeMs) {
+        return cached.value;
+      }
+      const raw = fs.readFileSync(authPath, "utf8");
+      const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+      let value: string | undefined;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && parsed.auth_mode !== "apikey") {
+        const tokens = parsed.tokens;
+        if (tokens && typeof tokens === "object" && !Array.isArray(tokens)) {
+          value = parseCodexIdTokenSubscriptionActiveUntil((tokens as Record<string, unknown>).id_token);
+        }
+      }
+      if (this.subscriptionCache.size >= MAX_SUBSCRIPTION_CACHE_ENTRIES && !this.subscriptionCache.has(authPath)) {
+        const oldestKey = this.subscriptionCache.keys().next().value;
+        if (oldestKey) this.subscriptionCache.delete(oldestKey);
+      }
+      this.subscriptionCache.set(authPath, { mtimeMs: stat.mtimeMs, ...(value ? { value } : {}) });
+      return value;
+    } catch {
+      this.subscriptionCache.delete(authPath);
+      return undefined;
+    }
   }
 
   getActiveAccountId(): string {
@@ -634,6 +715,9 @@ export class CodexOfficialAccountService {
       const email = isActive ? activeEmail : (loggedIn ? slot.email : undefined);
       const planType = isActive ? activePlan : (loggedIn ? slot.planType : undefined);
       const accountType = isActive ? activeType : (loggedIn ? slot.accountType : undefined);
+      const subscriptionActiveUntil = loggedIn && (!accountType || accountType === "chatgpt")
+        ? this.getSlotSubscriptionActiveUntil(providerId, slot.id, accountType)
+        : undefined;
       const cooldown = this.failoverCoordinator?.getPrimaryAccountCooldown("codex", providerId, slot.id);
       return {
         id: slot.id,
@@ -641,6 +725,7 @@ export class CodexOfficialAccountService {
         ...(email ? { email } : {}),
         ...(planType ? { planType } : {}),
         ...(accountType ? { accountType } : {}),
+        ...(subscriptionActiveUntil ? { subscriptionActiveUntil } : {}),
         isDefault: Boolean(slot.isDefault),
         isActive,
         loggedIn,
@@ -651,6 +736,9 @@ export class CodexOfficialAccountService {
         ...(cooldown ? { cooldown } : {}),
       };
     });
+
+    const activeSlotView = accounts.find((slot) => slot.id === this.activeAccountId);
+    const activeSubscriptionActiveUntil = activeLoggedIn ? activeSlotView?.subscriptionActiveUntil : undefined;
 
     const loggedInCount = accounts.filter((slot) => slot.loggedIn).length;
     const autoFailoverEnabled = this.failoverCoordinator
@@ -666,6 +754,7 @@ export class CodexOfficialAccountService {
       ...(activeEmail ? { email: activeEmail } : {}),
       ...(activePlan ? { planType: activePlan } : {}),
       ...(activeSlot.label ? { accountLabel: activeSlot.label } : {}),
+      ...(activeSubscriptionActiveUntil ? { subscriptionActiveUntil: activeSubscriptionActiveUntil } : {}),
       activeAccountId: this.activeAccountId,
       autoFailoverEnabled,
       accounts,

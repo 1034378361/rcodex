@@ -1,9 +1,12 @@
+import 'botgroup_review.dart';
 import 'input_request.dart';
 import 'message_quote_ref.dart';
 import 'session_attachment.dart';
 import 'session_plan_snapshot.dart';
 import 'taskbot.dart';
 
+export 'botgroup_review.dart';
+export 'botgroup_transfer_and_asks.dart';
 export 'message_usage.dart';
 
 part 'botgroup_memory.dart';
@@ -204,6 +207,7 @@ class BotGroupPendingAskItem {
     this.botId = '',
     this.senderName = '',
     this.question = '',
+    this.review,
     this.options = const [],
     this.createdAt = '',
   });
@@ -213,10 +217,12 @@ class BotGroupPendingAskItem {
   final String botId;
   final String senderName;
   final String question;
+  final BotGroupReview? review;
   final List<String> options;
   final String createdAt;
 
   Map<String, dynamic> toJson() => {
+    if (review != null) 'review': review!.data,
     'messageId': messageId,
     'seq': seq,
     'botId': botId,
@@ -241,6 +247,7 @@ class BotGroupPendingAskItem {
       botId: json['botId']?.toString().trim() ?? '',
       senderName: json['senderName']?.toString().trim() ?? '',
       question: json['question']?.toString().trim() ?? '',
+      review: BotGroupReview.parse(json['review']),
       options: options,
       createdAt: json['createdAt']?.toString().trim() ?? '',
     );
@@ -305,9 +312,8 @@ class BotGroupStatsModel {
         ? (json['pendingAsks'] as List)
               .whereType<Map>()
               .map(
-                (e) => BotGroupPendingAskItem.fromJson(
-                  e.cast<String, dynamic>(),
-                ),
+                (e) =>
+                    BotGroupPendingAskItem.fromJson(e.cast<String, dynamic>()),
               )
               .where((item) => item.seq > 0)
               .toList(growable: false)
@@ -591,6 +597,7 @@ class BotGroupMessageModel {
     this.attachments = const [],
     this.askUser = false,
     this.askUserQuestion,
+    this.review,
     this.askUserOptions = const [],
     this.askUserStatus,
     this.askResolvedBySeq,
@@ -639,6 +646,7 @@ class BotGroupMessageModel {
   final List<SessionAttachmentModel> attachments;
   final bool askUser;
   final String? askUserQuestion;
+  final BotGroupReview? review;
   final List<String> askUserOptions;
   final BotGroupAskUserStatus? askUserStatus;
   final int? askResolvedBySeq;
@@ -718,6 +726,7 @@ class BotGroupMessageModel {
       attachments: attachments,
       askUser: askUser,
       askUserQuestion: askUserQuestion,
+      review: review,
       askUserOptions: askUserOptions,
       askUserStatus: askUserStatus,
       askResolvedBySeq: askResolvedBySeq ?? this.askResolvedBySeq,
@@ -826,6 +835,7 @@ class BotGroupMessageModel {
       askUserQuestion: (rawAskQuestion != null && rawAskQuestion.isNotEmpty)
           ? rawAskQuestion
           : null,
+      review: BotGroupReview.parse(meta?['review']),
       askUserOptions: _parseStringList(meta?['askUserOptions']),
       askUserStatus: BotGroupAskUserStatus.tryParse(
         meta?['askUserStatus']?.toString(),

@@ -4,6 +4,8 @@ import { QuotaItemCooldownRow } from "@/components/account-cooldown-controls"
 import { ModelBrandIcon } from "@/components/model-brand-icon"
 import { QuotaAccountRefresh } from "@/components/quota-account-refresh"
 import { AccountTierBadge } from "@/components/account-tier-badge"
+import { SubscriptionExpiryLabel } from "@/components/subscription-expiry-label"
+import { formatSubscriptionExpiry } from "@/lib/subscription-expiry"
 import { resolveAccountTier } from "@/lib/account-tier"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
@@ -129,6 +131,10 @@ export function QuotaDetails({ quota, selectedProviderId }: {
           const cache = getQuotaCacheState(item)
           const ago = formatQuotaCheckedAgo(cache.checkedAt)
           const failure = quotaItemError(item)
+          const expiry =
+            item.kind === "rate-limits"
+              ? formatSubscriptionExpiry(item.snapshot?.subscriptionActiveUntil, { isEnglish })
+              : null
           return (
             <div key={itemKey} ref={target === item ? selected : null} data-quota-provider={item.providerId}
               className={cn("flex min-w-0 scroll-my-2.5 flex-col gap-2 rounded-lg border p-3 transition-colors",
@@ -144,8 +150,18 @@ export function QuotaDetails({ quota, selectedProviderId }: {
                 </span>}
                 <QuotaAccountRefresh item={item} {...quota} />
               </div>
-              {(accountLabel || isActive) && <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                <span className="truncate" title={accountLabel}>{accountLabel}</span>
+              {(accountLabel || isActive || expiry) && <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-muted-foreground">
+                {accountLabel && <span className="truncate" title={accountLabel}>{accountLabel}</span>}
+                {expiry && (
+                  <>
+                    {accountLabel && expiry.tone === "normal" && <span aria-hidden="true">·</span>}
+                    <SubscriptionExpiryLabel
+                      iso={item.snapshot?.subscriptionActiveUntil}
+                      isEnglish={isEnglish}
+                      className="text-[11px]"
+                    />
+                  </>
+                )}
                 {isActive && <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-success-foreground">
                   <span className="size-1.5 rounded-full bg-success" />当前生效
                 </span>}

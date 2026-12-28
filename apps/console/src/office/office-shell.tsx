@@ -1,29 +1,8 @@
+import { officeJump } from "@/components/needs-entry"
+import { GlobalNeedsInputDrawer } from "@/components/global-needs-input"
 import * as React from "react"
-import {
-  ArrowRightIcon,
-  AtSignIcon,
-  ClockIcon,
-  CoinsIcon,
-  FolderOpenIcon,
-  LayoutGridIcon,
-  MenuIcon,
-  MessageSquareIcon,
-  MessagesSquareIcon,
-  PanelLeftIcon,
-  SettingsIcon,
-  SlidersHorizontalIcon,
-  UsersIcon,
-} from "lucide-react"
-import { AccountUserAvatar } from "@/components/account-user-avatar"
 import { useBuiltinCapabilityEnabled } from "@/components/plugins/builtin-tool-slots"
-import { PreferencesPopover } from "@/components/preferences-popover"
-import { QuotaPopover } from "@/components/quota-popover"
 import { RcLogoAvatar } from "@/components/rc-logo-avatar"
-import { StatusPopover } from "@/components/status-popover"
-import { useAccountProfile } from "@/lib/account-profile-state"
-import { useConsoleSound } from "@/lib/sound"
-import { OfficeHomePromptRow } from "@/office/prompt-templates/office-home-prompt-row"
-import { useOfficePromptLibrary } from "@/office/prompt-templates/use-office-prompt-library"
 import {
   Sheet,
   SheetContent,
@@ -32,133 +11,79 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { toast } from "@/components/ui/toast"
+import { useAccountProfile } from "@/lib/account-profile-state"
 import { consoleRealtime } from "@/lib/console-realtime"
 import { gatewayApi, type TaskBot } from "@/lib/gateway-api"
 import { useModelCatalogState } from "@/lib/provider-catalog-store"
-import { fetchOfficeMonthlyUsage, type OfficeMonthlyUsage } from "@/office/office-api"
-import { OfficeBotPicker } from "@/office/office-bot-picker"
-import { saveLastOfficeBotId } from "@/office/office-quick-hire"
-import { OfficeHomeColdStartBar } from "@/office/views/office-employee-cold-start"
+import { useConsoleSound } from "@/lib/sound"
+import { cn } from "@/lib/utils"
+import { type HomeAssigneeTarget } from "@/office/components/office-home-starter"
+import { OfficeHomeView } from "@/office/components/office-home-view"
+import { OfficeShellHeader } from "@/office/components/office-shell-header"
+import { OfficeSidebarLedger } from "@/office/components/office-sidebar-ledger"
+import { executeOfficeStartTask } from "@/office/components/office-start-task"
+import { useOfficeTasksLedger } from "@/office/components/use-office-tasks-ledger"
 import {
-  formatOfficeTimeGroup,
-  shouldShowDeliverableOwner,
-  type OfficeBriefingQuote,
-  type OfficeDeliverableHandoffPayload,
-  type OfficeLocalFileRef,
+  readOfficeLeftRailPreference,
+  resolveOfficeSidebarCollapsed,
+  writeOfficeLeftRailPreference,
+} from "@/office/lib/office-layout-state"
+import { fetchOfficeLocalFolders } from "@/office/local-folders/office-local-folders-api"
+import {
+  createOfficeBotGroup,
+  fetchOfficeMonthlyUsage,
+  type OfficeMonthlyUsage,
+} from "@/office/office-api"
+import { useOfficeAttachments } from "@/office/office-attachments"
+import {
+  buildOfficeGroupMemberPayloads,
+  extractActiveMentionQuery,
+} from "@/office/office-group-helpers"
+import type {
+  OfficeBriefingQuote,
+  OfficeDeliverableHandoffPayload,
+  OfficeLocalFileRef,
 } from "@/office/office-handoff-types"
-import {
-  LocalAttachBatchError,
-  resolvePendingAttachmentsForSend,
-} from "@/office/local-folders/office-local-folders-api"
 import { OfficeL3ApprovalCard } from "@/office/office-l3-approval-card"
-import {
-  fileToBase64,
-  isIngestableOfficeFile,
-  OfficeAttachButton,
-  OfficeAttachmentTray,
-  useOfficeAttachments,
-} from "@/office/office-attachments"
-import { OfficeDeliverableMentionPanel } from "@/office/office-deliverable-mention-panel"
-import { OfficeEmptyState } from "@/office/office-empty-state"
-import { extractActiveMentionQuery } from "@/office/office-group-helpers"
 import { removeMentionToken } from "@/office/office-mention-helpers"
-import { OfficePlanModeToggle } from "@/office/office-plan-widgets"
-import {
-  attachMentionedDeliverable,
-  invalidateOfficeMentionCache,
-  useOfficeDeliverableMention,
-} from "@/office/use-office-deliverable-mention"
-import {
-  AtelierAstrolabeWatermark,
-  DocThumbSvg,
-  type OfficeDocThumbType,
-} from "@/office/office-artwork"
-import {
-  hasEnabledOfficeModels,
-} from "@/office/office-model-store"
+import { hasEnabledOfficeModels } from "@/office/office-model-store"
+import { saveLastOfficeBotId } from "@/office/office-quick-hire"
 import {
   fetchOfficeDeliverables,
-  ingestOfficeDeliverable,
   type OfficeDeliverableItem,
 } from "@/office/office-sprint2-api"
+import { useOfficePromptLibrary } from "@/office/prompt-templates/use-office-prompt-library"
+import {
+  attachMentionedDeliverable,
+  useOfficeDeliverableMention,
+} from "@/office/use-office-deliverable-mention"
+import { CreateOfficeGroupDialog } from "@/office/views/office-group-dialogs"
 import type { OfficeSettingsSection } from "@/office/views/office-settings-view"
 import {
   OfficeAudioSyncBar,
   type OfficeAudioBriefPayload,
 } from "@/office/voice/office-audio-sync-bar"
-import { OfficeVoiceTrigger } from "@/office/voice/office-voice-trigger"
 import { type OfficeView } from "@/shells/shell-router"
-import { cn } from "@/lib/utils"
 
-// 6 个一级子视图与提示词库按需懒加载，显著压低办公工作台首屏主包体积
-const OfficeTaskView = React.lazy(() =>
-  import("@/office/views/office-task-view").then((m) => ({ default: m.OfficeTaskView }))
-)
-const OfficeGroupsView = React.lazy(() =>
-  import("@/office/views/office-groups-view").then((m) => ({ default: m.OfficeGroupsView }))
-)
-const OfficeTeamView = React.lazy(() =>
-  import("@/office/views/office-team-view").then((m) => ({ default: m.OfficeTeamView }))
-)
-const OfficeAssetsView = React.lazy(() =>
-  import("@/office/views/office-assets-view").then((m) => ({ default: m.OfficeAssetsView }))
-)
-const OfficeBriefingsView = React.lazy(() =>
-  import("@/office/views/office-briefings-view").then((m) => ({ default: m.OfficeBriefingsView }))
-)
-const OfficeSettingsView = React.lazy(() =>
-  import("@/office/views/office-settings-view").then((m) => ({ default: m.OfficeSettingsView }))
-)
-const OfficePromptLibraryModal = React.lazy(() =>
-  import("@/office/prompt-templates/office-prompt-library-modal").then((m) => ({
-    default: m.OfficePromptLibraryModal,
+const LazyLocalFolderDialog = React.lazy(() =>
+  import("@/office/local-folders/office-local-folder-dialog").then((m) => ({
+    default: m.OfficeLocalFolderDialog,
   }))
 )
 
-function OfficeViewSuspenseFallback() {
-  return (
-    <div className="flex flex-1 items-center justify-center py-16 text-xs text-[var(--office-fg-muted)]">
-      正在加载页面…
-    </div>
-  )
-}
-
-const NAV_ITEMS: Array<{
-  id: Exclude<OfficeView, "settings">
-  label: string
-  icon: React.ComponentType<{ className?: string }>
-}> = [
-  { id: "home", label: "工作台", icon: LayoutGridIcon },
-  { id: "workspace", label: "对话", icon: MessageSquareIcon },
-  { id: "groups", label: "协作群", icon: MessagesSquareIcon },
-  { id: "team", label: "数字员工", icon: UsersIcon },
-  { id: "assets", label: "文件", icon: FolderOpenIcon },
-  { id: "briefings", label: "定时任务", icon: ClockIcon },
-]
-
-const VIEW_TITLES: Record<OfficeView, string> = {
-  home: "工作台",
-  workspace: "对话",
-  groups: "协作群",
-  team: "数字员工",
-  assets: "文件",
-  briefings: "定时任务",
-  settings: "设置",
-}
+const OfficeTaskView = React.lazy(() => import("@/office/views/office-task-view").then((m) => ({ default: m.OfficeTaskView })))
+const OfficeGroupsView = React.lazy(() => import("@/office/views/office-groups-view").then((m) => ({ default: m.OfficeGroupsView })))
+const OfficeTeamView = React.lazy(() => import("@/office/views/office-team-view").then((m) => ({ default: m.OfficeTeamView })))
+const OfficeAssetsView = React.lazy(() => import("@/office/views/office-assets-view").then((m) => ({ default: m.OfficeAssetsView })))
+const OfficeBriefingsView = React.lazy(() => import("@/office/views/office-briefings-view").then((m) => ({ default: m.OfficeBriefingsView })))
+const OfficeSettingsView = React.lazy(() => import("@/office/views/office-settings-view").then((m) => ({ default: m.OfficeSettingsView })))
+const OfficePromptLibraryModal = React.lazy(() => import("@/office/prompt-templates/office-prompt-library-modal").then((m) => ({ default: m.OfficePromptLibraryModal })))
 
 function formatTodayDateLabel(): string {
   const now = new Date()
   const weekNames = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"]
   return `${now.getMonth() + 1}月${now.getDate()}日 · ${weekNames[now.getDay()]}`
 }
-
-function mapCategoryToThumb(category: OfficeDeliverableItem["category"]): OfficeDocThumbType {
-  if (category === "sheet" || category === "ppt" || category === "image") return category
-  return "doc"
-}
-
-const OFFICE_POPOVER_SURFACE_CLASS =
-  "rounded-2xl border border-[var(--office-hairline-strong)] bg-[var(--office-card)] text-[var(--office-fg)] shadow-[var(--office-shadow-lift)]"
 
 export interface OfficeShellProps {
   activeView: OfficeView
@@ -173,9 +98,10 @@ export interface OfficeShellProps {
 }
 
 /**
- * `/office` 独立办公壳（方案 A · 静谧编辑室）：
- * 全部列表与操作均对接真实 Gateway API，零假数据兜底；
- * 首页派活台支持真实附件（文件/图片/拖拽/Ctrl+V）与真实会话创建直达我的任务。
+ * `/office` 独立办公壳（PRD-34 Phase 1 · 现代案头工作台）：
+ * - 唯一 248px/60px 单左侧栏（员工群 + 数字员工一等公民常驻直切，彻底消灭双层左栏）；
+ * - 工作台与新任务合一，零下拉派活带 + 0 员工惰性自举办公总助；
+ * - 对话与员工群自带单层 48px 轻顶栏，零双顶栏套娃。
  */
 export function OfficeShell({
   activeView,
@@ -192,15 +118,23 @@ export function OfficeShell({
   const { enabled: soundEnabled, toggle: toggleSound } = useConsoleSound()
   const templatesPluginEnabled = useBuiltinCapabilityEnabled("builtin.office-templates", "office")
   const voicePluginEnabled = useBuiltinCapabilityEnabled("builtin.office-voice", "office")
-  const [collapsed, setCollapsed] = React.useState(false)
+  const ledger = useOfficeTasksLedger()
+
+  const [userCollapsed, setUserCollapsed] = React.useState(() => !readOfficeLeftRailPreference())
+  const [viewportWidth, setViewportWidth] = React.useState(() =>
+    typeof window !== "undefined" ? window.innerWidth : 1440
+  )
+  const [childPreviewOpen, setChildPreviewOpen] = React.useState(false)
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false)
   const [settingsInitialSection, setSettingsInitialSection] =
-    React.useState<OfficeSettingsSection>("general")
+    React.useState<OfficeSettingsSection>("model")
+
   const [selectedGroupId, setSelectedGroupId] = React.useState<string | undefined>(undefined)
-  const [selectedHomeBotId, setSelectedHomeBotId] = React.useState("")
   const [selectedChatBotId, setSelectedChatBotId] = React.useState("")
-  const [homeEnabledBots, setHomeEnabledBots] = React.useState<TaskBot[]>([])
-  const [homeBotsLoaded, setHomeBotsLoaded] = React.useState(false)
+  const [activeTaskSessionId, setActiveTaskSessionId] = React.useState("")
+  const [homeAssignee, setHomeAssignee] = React.useState<HomeAssigneeTarget | null>(null)
+  const [homeBots, setHomeBots] = React.useState<TaskBot[]>([])
+
   const [teamInitialTab, setTeamInitialTab] = React.useState<"mine" | "market">("mine")
   const [pendingTeamBotId, setPendingTeamBotId] = React.useState<string | undefined>(undefined)
   const [pendingTeamHandoff, setPendingTeamHandoff] = React.useState<{
@@ -218,22 +152,32 @@ export function OfficeShell({
     localFileRefs?: OfficeLocalFileRef[]
     quote?: OfficeBriefingQuote | null
   } | null>(null)
-  const [activeTaskSessionId, setActiveTaskSessionId] = React.useState<string>("")
+
   const [audioBrief, setAudioBrief] = React.useState<OfficeAudioBriefPayload | null>(null)
   const [promptDraft, setPromptDraft] = React.useState("")
   const [homeCursorPos, setHomeCursorPos] = React.useState(0)
   const [homeMentionForced, setHomeMentionForced] = React.useState(false)
   const [homeMentionDismissedDraft, setHomeMentionDismissedDraft] = React.useState<string | null>(null)
-  const homeMentionTriggerRef = React.useRef<HTMLButtonElement | null>(null)
   const [homeMentionActiveIdx, setHomeMentionActiveIdx] = React.useState(0)
   const [homePlanMode, setHomePlanMode] = React.useState(false)
+  const [homeLocalFolder, setHomeLocalFolder] = React.useState<{
+    folderId?: string
+    alias?: string
+    status: "available" | "unavailable" | "unbound"
+  }>({ status: "unbound" })
   const [startingTask, setStartingTask] = React.useState(false)
   const [recentDeliverables, setRecentDeliverables] = React.useState<OfficeDeliverableItem[]>([])
   const [approvalsDrawerOpen, setApprovalsDrawerOpen] = React.useState(false)
   const [budgetInfo, setBudgetInfo] = React.useState<OfficeMonthlyUsage | null>(null)
 
+  const [createGroupOpen, setCreateGroupOpen] = React.useState(false)
+  const [creatingGroup, setCreatingGroup] = React.useState(false)
+  const [folderDialogOpen, setFolderDialogOpen] = React.useState(false)
+  const [folderMeta, setFolderMeta] = React.useState({ maxFolders: 24, currentCount: 0 })
+
   const homeAttachments = useOfficeAttachments(10)
   const homeInputRef = React.useRef<HTMLTextAreaElement | null>(null)
+  const homeMentionTriggerRef = React.useRef<HTMLButtonElement | null>(null)
   const homeMentionQueryObj = extractActiveMentionQuery(promptDraft, homeCursorPos)
   const homeMentionOpen =
     homeMentionForced ||
@@ -244,9 +188,153 @@ export function OfficeShell({
     pageSize: 12,
   })
 
+  const dateLabel = displayDateLabel || formatTodayDateLabel()
+  const catalogState = useModelCatalogState()
+  const effectiveModelConfigured = catalogState.loaded
+    ? hasEnabledOfficeModels(catalogState.catalog)
+    : modelConfigured
+
+  const isChatStage = activeView === "workspace" || activeView === "groups"
+  const effectiveSidebarCollapsed = resolveOfficeSidebarCollapsed({
+    viewportWidth,
+    userCollapsed,
+    previewVisible: isChatStage && childPreviewOpen,
+  })
+
+  React.useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth)
+    window.addEventListener("resize", onResize)
+    return () => window.removeEventListener("resize", onResize)
+  }, [])
+
+  React.useEffect(() => {
+    if (!isChatStage) setChildPreviewOpen(false)
+  }, [isChatStage])
+
+  // 全局 Cmd/Ctrl+N 快捷新建任务
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n" && !e.shiftKey && !e.altKey) {
+        const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase()
+        if (tag === "input" || tag === "textarea") return
+        e.preventDefault()
+        setMobileNavOpen(false)
+        onSelectView("home")
+        window.requestAnimationFrame(() => homeInputRef.current?.focus())
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [onSelectView])
+
   React.useEffect(() => {
     setHomeMentionActiveIdx(0)
   }, [homeMentionQueryObj?.query, homeMentionOpen])
+
+  React.useEffect(() => {
+    if (homeAssignee || (ledger.employees.length === 0 && ledger.groups.length === 0)) return
+    if (ledger.employees.length > 0) {
+      const first = ledger.employees[0]!
+      setHomeAssignee({ kind: "employee", botId: first.botId, name: first.name })
+    }
+  }, [homeAssignee, ledger.employees, ledger.groups])
+
+  React.useEffect(() => {
+    if (activeView !== "home") return
+    let alive = true
+    const loadRecent = () => {
+      void fetchOfficeDeliverables({ page: 1, pageSize: 4 }).then((page) => {
+        if (alive) setRecentDeliverables(page?.items ?? [])
+      })
+    }
+    loadRecent()
+    void fetchOfficeMonthlyUsage().then((usage) => {
+      if (alive) setBudgetInfo(usage)
+    })
+    void gatewayApi
+      .listTaskBots()
+      .then((res) => {
+        if (alive) setHomeBots((res.bots ?? []).filter((b) => b.enabled !== false))
+      })
+      .catch(() => {})
+    const unsub = consoleRealtime.subscribe((msg) => {
+      if (msg.type === "console-sessions-update" || msg.type === "botgroup-update") {
+        loadRecent()
+      }
+    })
+    return () => {
+      alive = false
+      unsub()
+    }
+  }, [activeView])
+
+  React.useEffect(() => {
+    if (!createGroupOpen || homeBots.length > 0) return
+    void gatewayApi
+      .listTaskBots()
+      .then((res) => setHomeBots((res.bots ?? []).filter((b) => b.enabled !== false)))
+      .catch(() => {})
+  }, [createGroupOpen, homeBots.length])
+
+  const openAddLocalFolder = React.useCallback(() => {
+    void fetchOfficeLocalFolders()
+      .then((res) => setFolderMeta({ maxFolders: res.maxFolders, currentCount: res.folders.length }))
+      .catch(() => {})
+    setFolderDialogOpen(true)
+  }, [])
+
+  const navigate = React.useCallback(
+    (view: OfficeView, section?: OfficeSettingsSection) => {
+      if (section) setSettingsInitialSection(section)
+      setMobileNavOpen(false)
+      onSelectView(view)
+    },
+    [onSelectView]
+  )
+
+  const handleToggleCollapse = () => {
+    setUserCollapsed((prev) => {
+      const next = !prev
+      writeOfficeLeftRailPreference(!next)
+      return next
+    })
+  }
+
+  const handleOfficeHandoff = React.useCallback(
+    (payload: OfficeDeliverableHandoffPayload) => {
+      const bundle = {
+        files: payload.files,
+        localFileRefs: payload.localFileRefs,
+        quote: payload.quote ?? null,
+      }
+      if (payload.target.kind === "botgroup") {
+        setSelectedGroupId(payload.target.groupId)
+        setPendingGroupHandoff(bundle)
+        setMobileNavOpen(false)
+        onSelectView("groups")
+        return
+      }
+      if (payload.target.kind === "taskbot") {
+        setSelectedChatBotId(payload.target.botId)
+        saveLastOfficeBotId(payload.target.botId)
+      } else if (payload.target.kind === "workspace") {
+        setPendingTeamHandoff(bundle)
+      }
+      setPendingWorkspaceHandoff(bundle)
+      setMobileNavOpen(false)
+      onSelectView("workspace")
+    },
+    [onSelectView]
+  )
+
+  const promptLib = useOfficePromptLibrary({
+    activeView,
+    promptDraft,
+    setPromptDraft,
+    homeEnabledBots: homeBots,
+    navigate,
+    homeInputRef,
+  })
 
   const handleSelectHomeDeliverable = React.useCallback(
     (item: OfficeDeliverableItem) => {
@@ -269,693 +357,251 @@ export function OfficeShell({
     },
     [homeAttachments, homeCursorPos, homeMentionQueryObj, promptDraft]
   )
-  const dateLabel = displayDateLabel || formatTodayDateLabel()
-  const catalogState = useModelCatalogState()
-  const effectiveModelConfigured = catalogState.loaded
-    ? hasEnabledOfficeModels(catalogState.catalog)
-    : modelConfigured
 
-  React.useEffect(() => {
-    if (activeView !== "home") return
-    let alive = true
-    const loadRecent = () => {
-      void fetchOfficeDeliverables({ page: 1, pageSize: 4 }).then((page) => {
-        if (alive) setRecentDeliverables(page?.items ?? [])
-      })
-    }
-    loadRecent()
-    void fetchOfficeMonthlyUsage().then((usage) => {
-      if (alive) setBudgetInfo(usage)
-    })
-    const unsub = consoleRealtime.subscribe((msg) => {
-      if (msg.type === "console-sessions-update" || msg.type === "botgroup-update") {
-        loadRecent()
+  const handleApplyStarter = (payload: {
+    prompt: string
+    target?: HomeAssigneeTarget
+    append?: boolean
+  }) => {
+    const nextDraft =
+      payload.append && promptDraft.trim()
+        ? `${promptDraft.trim()}\n${payload.prompt}`
+        : payload.prompt
+    setPromptDraft(nextDraft)
+    if (payload.target) setHomeAssignee(payload.target)
+    window.requestAnimationFrame(() => {
+      const el = homeInputRef.current
+      if (!el) return
+      el.focus()
+      const start = nextDraft.indexOf("[")
+      const end = start >= 0 ? nextDraft.indexOf("]", start) : -1
+      if (start >= 0 && end > start) {
+        el.setSelectionRange(start, end + 1)
       }
     })
-    return () => {
-      alive = false
-      unsub()
-    }
-  }, [activeView])
-
-  const navigate = (view: OfficeView, section?: OfficeSettingsSection) => {
-    if (view === "settings") {
-      setSettingsInitialSection(section ?? "general")
-    } else if (section) {
-      setSettingsInitialSection(section)
-    }
-    setMobileNavOpen(false)
-    onSelectView(view)
   }
 
-  // 统一承接转发附件与引用条，全站员工化统一落入纯净办公版「对话」或「协作群」，严禁自动发送
-  const handleOfficeHandoff = React.useCallback((payload: OfficeDeliverableHandoffPayload) => {
-    const bundle = {
-      files: payload.files,
-      localFileRefs: payload.localFileRefs,
-      quote: payload.quote ?? null,
+  const handleCreateGroupSubmit = async (payload: {
+    name: string
+    goal: string
+    memberBotIds: string[]
+  }) => {
+    if (creatingGroup) return
+    setCreatingGroup(true)
+    try {
+      const members = buildOfficeGroupMemberPayloads(payload.memberBotIds, homeBots)
+      const created = await createOfficeBotGroup({
+        name: payload.name,
+        description: payload.goal,
+        members,
+      })
+      if (!created) throw new Error("创建失败")
+      setCreateGroupOpen(false)
+      setSelectedGroupId(created.id)
+      void ledger.refresh()
+      navigate("groups")
+    } catch {
+      toast.add({ title: "创建员工群失败，请稍后重试", type: "error" })
+    } finally {
+      setCreatingGroup(false)
     }
-    if (payload.target.kind === "botgroup") {
-      setSelectedGroupId(payload.target.groupId)
-      setPendingGroupHandoff(bundle)
-      setMobileNavOpen(false)
-      onSelectView("groups")
-      return
-    }
-    if (payload.target.kind === "taskbot") {
-      setSelectedChatBotId(payload.target.botId)
-      saveLastOfficeBotId(payload.target.botId)
-    } else if (payload.target.kind === "workspace") {
-      setPendingTeamHandoff(bundle)
-    }
-    setPendingWorkspaceHandoff(bundle)
-    setMobileNavOpen(false)
-    onSelectView("workspace")
-  }, [onSelectView])
-
-  const promptLib = useOfficePromptLibrary({
-    activeView,
-    promptDraft,
-    setPromptDraft,
-    homeEnabledBots,
-    navigate,
-    homeInputRef,
-  })
+  }
 
   const handleStartTask = async (overrideText?: string) => {
     if (startingTask) return
-    const clean = (overrideText ?? promptDraft).trim()
-    const pendingItems = homeAttachments.items
-    if (!clean && pendingItems.length === 0) return
-
-    const promptText = clean || "请查看并处理我上传的附件"
-    if (!selectedHomeBotId) {
-      toast.add({
-        title: "请先选一位数字员工，已为您保留草稿与附件",
-        type: "info",
-      })
-      return
-    }
     setStartingTask(true)
     try {
-      const targetBotId = selectedHomeBotId
-      const targetBotName =
-        homeEnabledBots.find((b) => b.id === targetBotId)?.name?.trim() || "数字员工"
-      const { uploaded, filesToIngest } = await resolvePendingAttachmentsForSend({
-        items: pendingItems,
-        targetScope: "taskbot",
-        botId: targetBotId,
-        uploadFiles: (files) => gatewayApi.uploadTaskBotAttachments(targetBotId, files),
-      })
-      await gatewayApi.sendTaskBotChat(
-        targetBotId,
-        promptText,
-        undefined,
-        uploaded,
-        homePlanMode ? { officePlanMode: true } : undefined
-      )
-      if (filesToIngest.length > 0) {
-        for (const file of filesToIngest) {
-          if (!isIngestableOfficeFile(file)) continue
-          void fileToBase64(file)
-            .then((contentBase64) =>
-              ingestOfficeDeliverable({
-                fileName: file.name,
-                contentBase64,
-                sessionId: `taskbot:${targetBotId}`,
-                sourceBotName: targetBotName,
-              })
-            )
-            .then(() => invalidateOfficeMentionCache())
-            .catch(() => {})
-        }
-      }
-      setPromptDraft("")
-      promptLib.clearLastAutoPrompt()
-      setHomeCursorPos(0)
-      setHomeMentionForced(false)
-      setHomePlanMode(false)
-      homeAttachments.clearAll()
-      saveLastOfficeBotId(targetBotId)
-      setSelectedChatBotId(targetBotId)
-      navigate("workspace")
-    } catch (err) {
-      if (err instanceof LocalAttachBatchError && err.failedItems.length > 0) {
-        homeAttachments.setLocalFileErrors(err.failedItems)
-      }
-      const msg =
-        err instanceof LocalAttachBatchError
-          ? `${err.message}，已为您保留草稿与其余附件`
-          : err instanceof Error && err.message.startsWith("「")
-            ? `${err.message}，已为您保留草稿与其余附件`
-            : "该数字员工的模型配置暂不可用，已为您保留草稿与附件"
-      toast.add({
-        title: msg,
-        type: "warning",
+      await executeOfficeStartTask({
+        overrideText,
+        promptDraft,
+        homeAssignee,
+        homePlanMode,
+        homeLocalFolderId: homeLocalFolder.folderId,
+        attachments: homeAttachments,
+        onClearDraft: () => {
+          setPromptDraft("")
+          promptLib.clearLastAutoPrompt()
+          setHomeCursorPos(0)
+          setHomeMentionForced(false)
+          setHomePlanMode(false)
+          setHomeLocalFolder({ status: "unbound" })
+          homeAttachments.clearAll()
+        },
+        onSelectGroup: setSelectedGroupId,
+        onSelectBot: setSelectedChatBotId,
+        onNavigate: navigate,
+        onRefreshLedger: () => void ledger.refresh(),
       })
     } finally {
       setStartingTask(false)
     }
   }
 
+  const sidebarProps = {
+    activeView,
+    activeBotId: selectedChatBotId,
+    activeGroupId: selectedGroupId,
+    groups: ledger.groups,
+    employees: ledger.employees,
+    accountDisplayName,
+    soundEnabled,
+    onToggleSound: toggleSound,
+    onToggleCollapse: handleToggleCollapse,
+    onNewTask: () => {
+      setMobileNavOpen(false)
+      onSelectView("home")
+      window.requestAnimationFrame(() => homeInputRef.current?.focus())
+    },
+    onSelectGroup: (groupId: string) => {
+      setSelectedGroupId(groupId)
+      navigate("groups")
+    },
+    onSelectEmployee: (botId: string) => {
+      setSelectedChatBotId(botId)
+      saveLastOfficeBotId(botId)
+      navigate("workspace")
+    },
+    onQuickTaskForEmployee: (botId: string) => {
+      const emp = ledger.employees.find((e) => e.botId === botId)
+      setHomeAssignee({ kind: "employee", botId, name: emp?.name || "数字员工" })
+      navigate("home")
+      window.requestAnimationFrame(() => homeInputRef.current?.focus())
+    },
+    onCreateGroup: () => {
+      setMobileNavOpen(false)
+      setCreateGroupOpen(true)
+    },
+    onHireEmployee: () => {
+      setTeamInitialTab("market")
+      navigate("team")
+    },
+    onNavigateShelf: (
+      view: Exclude<OfficeView, "home" | "workspace" | "groups">,
+      section?: "account" | "appearance"
+    ) => navigate(view, section),
+  }
+
+  const homePlaceholder = homeAssignee?.kind === "group"
+    ? `在「${homeAssignee.name}」发消息，输入 @ 点名专家…`
+    : homePlanMode
+      ? "描述目标，先列执行步骤与大纲，确认后再动手…"
+      : `交代给「${homeAssignee?.name || "办公总助"}」，输入 @ 可引用文件…`
+
   return (
-    <div className="office-shell-root flex h-full min-h-screen w-full bg-[var(--office-bg)] text-[var(--office-fg)]">
-      {/* 桌面端精装书脊侧栏（严禁 transition: width） */}
-      <nav
-        aria-label="办公导航"
-        className={cn(
-          "hidden shrink-0 flex-col border-r border-[var(--office-hairline)] bg-[var(--office-sidebar)] pt-4 pb-3.5 sm:flex",
-          collapsed ? "w-[60px] px-2" : "w-[224px] px-3"
+    <GlobalNeedsInputDrawer office={item=>{
+      setMobileNavOpen(false)
+      return officeJump(item, id => { setSelectedGroupId(id); navigate("groups") },
+        id => { setSelectedChatBotId(id); navigate("workspace") },
+        () => setApprovalsDrawerOpen(true), onSwitchToDev)
+    }}>
+    <div className="office-shell-root flex h-full min-h-0 w-full overflow-hidden bg-[var(--office-bg)] text-[var(--office-fg)]">
+      <OfficeSidebarLedger {...sidebarProps} collapsed={effectiveSidebarCollapsed} />
+      {/* 主舞台（L1 通栏画布，无外包套娃盒） */}
+      <div className="office-atelier-canvas relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {!isChatStage && (
+          <OfficeShellHeader
+            activeView={activeView}
+            dateLabel={dateLabel}
+            pendingApprovalsCount={pendingApprovalsCount}
+            gatewayVersion={gatewayVersion}
+            onOpenMobileNav={() => setMobileNavOpen(true)}
+            onOpenApprovals={() => setApprovalsDrawerOpen(true)}
+          />
         )}
-      >
-        <div className="mb-1 flex items-center justify-between gap-2 px-1.5 pb-5">
-          <div className="flex min-w-0 items-center gap-2">
-            <RcLogoAvatar size="md" title="rCodex 办公" />
-            {!collapsed && (
-              <>
-                <span className="truncate text-[15px] font-semibold tracking-[-0.02em]">
-                  rCodex
-                </span>
-                <span className="shrink-0 rounded bg-[var(--office-muted)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--office-fg-muted)]">
-                  办公
-                </span>
-              </>
-            )}
-          </div>
-          {!collapsed && (
-            <button
-              type="button"
-              aria-label="收折导航栏"
-              onClick={() => setCollapsed(true)}
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[var(--office-fg-secondary)] hover:bg-[var(--office-secondary)] hover:text-[var(--office-fg)]"
-            >
-              <PanelLeftIcon className="size-3.5" />
-            </button>
-          )}
-        </div>
-
-        {collapsed && (
-          <button
-            type="button"
-            aria-label="展开导航栏"
-            onClick={() => setCollapsed(false)}
-            className="mx-auto mb-2 inline-flex size-9 items-center justify-center rounded-lg text-[var(--office-fg-secondary)] hover:bg-[var(--office-secondary)]"
-          >
-            <PanelLeftIcon className="size-4" />
-          </button>
-        )}
-
-        <div className="flex flex-1 flex-col gap-[3px]">
-          {NAV_ITEMS.map((item, idx) => {
-            const Icon = item.icon
-            const active = activeView === item.id
-            return (
-              <React.Fragment key={item.id}>
-                {idx === 3 && (
-                  <div
-                    aria-hidden="true"
-                    className="mx-2.5 my-2.5 h-px bg-[var(--office-hairline)]"
-                  />
-                )}
-                <button
-                  type="button"
-                  title={collapsed ? item.label : undefined}
-                  onClick={() => navigate(item.id)}
-                  className={cn(
-                    "relative flex h-[38px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[14px] transition-colors",
-                    collapsed && "justify-center px-0",
-                    active
-                      ? "bg-[var(--office-card)] font-semibold text-[var(--office-fg)] shadow-[var(--office-shadow-card)]"
-                      : "font-medium text-[var(--office-fg-secondary)] hover:bg-[var(--office-muted)]/80 hover:text-[var(--office-fg)]"
-                  )}
-                >
-                  {active && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-[10px] bottom-[10px] left-0 w-[2.5px] rounded-sm bg-[var(--office-vermilion)]"
-                    />
-                  )}
-                  <Icon className="size-4 shrink-0" />
-                  {!collapsed && <span className="truncate">{item.label}</span>}
-                </button>
-              </React.Fragment>
-            )
-          })}
-        </div>
-
-        <div className="mt-2 border-t border-[var(--office-hairline)] pt-2.5">
-          <button
-            type="button"
-            title={collapsed ? "设置" : undefined}
-            onClick={() => navigate("settings")}
-            className={cn(
-              "relative flex h-[38px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[14px] transition-colors",
-              collapsed && "justify-center px-0",
-              activeView === "settings"
-                ? "bg-[var(--office-card)] font-semibold text-[var(--office-fg)] shadow-[var(--office-shadow-card)]"
-                : "font-medium text-[var(--office-fg-secondary)] hover:bg-[var(--office-muted)]/80 hover:text-[var(--office-fg)]"
-            )}
-          >
-            {activeView === "settings" && (
-              <span
-                aria-hidden="true"
-                className="absolute top-[10px] bottom-[10px] left-0 w-[2.5px] rounded-sm bg-[var(--office-vermilion)]"
-              />
-            )}
-            <SettingsIcon className="size-4 shrink-0" />
-            {!collapsed && <span className="truncate">设置</span>}
-          </button>
-
-          <div
-            className={cn(
-              "mt-1.5 flex items-center gap-1",
-              collapsed && "flex-col"
-            )}
-          >
-            <button
-              type="button"
-              title={accountDisplayName}
-              aria-label={`个人资料：${accountDisplayName}`}
-              onClick={() => navigate("settings", "account")}
-              className={cn(
-                "flex h-[40px] min-w-0 flex-1 items-center gap-2 rounded-[10px] px-2 text-left transition-colors hover:bg-[var(--office-muted)]/80",
-                collapsed && "size-9 flex-none justify-center px-0"
-              )}
-            >
-              <AccountUserAvatar size="sm" />
-              {!collapsed && (
-                <span className="truncate text-[13px] font-medium text-[var(--office-fg)]">
-                  {accountDisplayName}
-                </span>
-              )}
-            </button>
-            <PreferencesPopover
-              soundEnabled={soundEnabled}
-              onToggleSound={toggleSound}
-              onOpenAppearance={() => navigate("settings", "appearance")}
-              side="right"
-              align="end"
-              sideOffset={10}
-              contentClassName={OFFICE_POPOVER_SURFACE_CLASS}
-              trigger={
-                <button
-                  type="button"
-                  aria-label="外观偏好"
-                  title="外观偏好"
-                  className="inline-flex size-9 shrink-0 items-center justify-center rounded-[10px] text-[var(--office-fg-secondary)] transition-colors hover:bg-[var(--office-muted)] hover:text-[var(--office-fg)] data-[popup-open]:bg-[var(--office-muted)] data-[popup-open]:text-[var(--office-fg)]"
-                >
-                  <SlidersHorizontalIcon className="size-4" />
-                </button>
-              }
-            />
-          </div>
-        </div>
-      </nav>
-
-      {/* 主舞台 */}
-      <div className="office-atelier-canvas relative flex min-w-0 flex-1 flex-col">
-        <header
-          className={cn(
-            "relative z-10 flex h-[54px] shrink-0 items-center justify-between gap-3 px-3 sm:px-7",
-            activeView !== "home" && "border-b border-[var(--office-hairline)]"
-          )}
-        >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <button
-              type="button"
-              aria-label="打开办公菜单"
-              onClick={() => setMobileNavOpen(true)}
-              className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-[var(--office-fg-secondary)] hover:bg-[var(--office-secondary)] sm:hidden"
-            >
-              <MenuIcon className="size-5" />
-            </button>
-            <h1 className="truncate text-[14px] font-semibold tracking-[-0.015em]">
-              {VIEW_TITLES[activeView]}
-            </h1>
-            {activeView === "home" && (
-              <span className="hidden items-center gap-2 border-l border-[var(--office-hairline-strong)] pl-2.5 text-xs text-[var(--office-fg-muted)] sm:inline-flex">
-                <span
-                  aria-hidden="true"
-                  className="rc-office-pulse size-1.5 shrink-0 rounded-full bg-[var(--office-vermilion)]"
-                />
-                <span>{dateLabel}</span>
-              </span>
-            )}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-            {pendingApprovalsCount > 0 && (
-              <button
-                type="button"
-                onClick={() => setApprovalsDrawerOpen(true)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-full bg-[var(--warning-soft)] px-2.5 text-xs font-medium text-[var(--warning-foreground)] tabular-nums transition-opacity hover:opacity-90 max-sm:min-h-[44px]"
-              >
-                <span>待确认 {pendingApprovalsCount}</span>
-              </button>
-            )}
-            <QuotaPopover
-              side="bottom"
-              align="end"
-              sideOffset={8}
-              contentClassName={OFFICE_POPOVER_SURFACE_CLASS}
-              trigger={
-                <button
-                  type="button"
-                  aria-label="模型额度"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-medium text-[var(--office-fg-secondary)] transition-colors hover:bg-[var(--office-muted)] hover:text-[var(--office-fg)] data-[popup-open]:bg-[var(--office-muted)] data-[popup-open]:text-[var(--office-fg)] max-sm:size-11 max-sm:justify-center max-sm:px-0"
-                >
-                  <CoinsIcon className="size-3.5 shrink-0 max-sm:size-4" />
-                  <span className="hidden sm:inline">额度</span>
-                </button>
-              }
-            />
-            <StatusPopover
-              gatewayVersion={gatewayVersion}
-              side="bottom"
-              align="end"
-              sideOffset={8}
-              contentClassName={OFFICE_POPOVER_SURFACE_CLASS}
-              trigger={
-                <button
-                  type="button"
-                  aria-label="系统状态：已连接"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-medium text-[var(--office-fg-secondary)] transition-colors hover:bg-[var(--office-muted)] hover:text-[var(--office-fg)] data-[popup-open]:bg-[var(--office-muted)] data-[popup-open]:text-[var(--office-fg)] max-sm:size-11 max-sm:justify-center max-sm:px-0"
-                >
-                  <span className="size-1.5 rounded-full bg-[var(--success)] max-sm:size-2" />
-                  <span className="hidden sm:inline">已连接</span>
-                </button>
-              }
-            />
-          </div>
-        </header>
 
         <main
           className={cn(
-            "relative flex-1 overflow-x-clip",
-            activeView === "team"
-              ? "flex min-h-0 flex-col overflow-hidden p-0"
-              : activeView === "workspace" || activeView === "groups"
-                ? "flex min-h-0 flex-col overflow-hidden px-3 pt-4 pb-3 sm:px-7 sm:pt-5 sm:pb-4"
-                : "overflow-y-auto px-3 pt-4 pb-20 sm:px-7 sm:pt-5"
+            "relative min-h-0 flex-1 overflow-x-clip",
+            activeView === "team" || isChatStage
+              ? "flex flex-col overflow-hidden p-0"
+              : "overflow-y-auto px-3 pt-4 pb-16 sm:px-7 sm:pt-5"
           )}
         >
           {activeView === "home" && (
-            <div className="relative mx-auto flex w-full max-w-[740px] flex-col gap-7 pt-6 sm:pt-12">
-              <AtelierAstrolabeWatermark className="absolute -top-[72px] -right-[72px] h-[260px] w-[260px] opacity-[0.22] sm:-top-[108px] sm:-right-[96px] sm:h-[450px] sm:w-[450px] sm:opacity-[0.28] dark:opacity-[0.22]" />
-
-              {budgetInfo &&
-                budgetInfo.softBudgetCny &&
-                budgetInfo.softBudgetCny > 0 &&
-                budgetInfo.totalCostCny / budgetInfo.softBudgetCny >= 0.8 && (
-                  <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--warning-soft)] px-3.5 py-2 text-xs text-[var(--warning-foreground)]">
-                    <span className="tabular-nums">
-                      本月已用 ¥{budgetInfo.totalCostCny.toFixed(2)} / 提醒线 ¥{budgetInfo.softBudgetCny.toFixed(0)}（不影响继续使用）
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => navigate("settings", "usage")}
-                      className="font-semibold underline underline-offset-2 max-sm:min-h-[44px]"
-                    >
-                      查看用量
-                    </button>
-                  </div>
-                )}
-
-              <section className="relative z-10">
-                <h2 className="office-serif mb-5 text-[26px] leading-[1.28] font-semibold tracking-[-0.022em] text-[var(--office-fg)] sm:text-[30px]">
-                  今天想先处理什么？
-                </h2>
-
-                {!effectiveModelConfigured && (
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--warning-soft)] px-3.5 py-2.5 text-xs text-[var(--warning-foreground)]">
-                    <span>使用前请先配置一个模型服务</span>
-                    <button
-                      type="button"
-                      onClick={() => navigate("settings", "model")}
-                      className="font-semibold underline underline-offset-2 max-sm:min-h-[44px]"
-                    >
-                      去配置
-                    </button>
-                  </div>
-                )}
-
-                {homeBotsLoaded && homeEnabledBots.length === 0 && (
-                  <OfficeHomeColdStartBar
-                    recommendedRoleId={promptLib.recommendedRoleId}
-                    onHired={(bot) => {
-                      setHomeEnabledBots([bot])
-                      setSelectedHomeBotId(bot.id)
-                      setSelectedChatBotId(bot.id)
-                    }}
-                    onOpenMarket={() => {
-                      setTeamInitialTab("market")
-                      navigate("team")
-                    }}
-                  />
-                )}
-
-                <div
-                  className={cn(
-                    "office-desk-surface relative flex flex-col gap-3 rounded-[20px] px-5 pt-5 pb-4 transition-colors",
-                    homeAttachments.dragging && "ring-2 ring-[var(--office-vermilion)]"
-                  )}
-                  {...homeAttachments.dropProps}
-                >
-                  {homeMentionOpen && (
-                    <OfficeDeliverableMentionPanel
-                      items={homeMention.items}
-                      loading={homeMention.loading}
-                      activeIndex={homeMentionActiveIdx}
-                      attachedArtifactIds={homeAttachments.attachedArtifactIds}
-                      onHoverIndex={setHomeMentionActiveIdx}
-                      onSelect={handleSelectHomeDeliverable}
-                      triggerRef={homeMentionTriggerRef}
-                      onClose={() => {
-                        setHomeMentionForced(false)
-                        if (homeMentionQueryObj) setHomeMentionDismissedDraft(promptDraft)
-                      }}
-                    />
-                  )}
-                  <input {...homeAttachments.inputProps} />
-                  <OfficeAttachmentTray
-                    items={homeAttachments.items}
-                    loadingItems={homeAttachments.loadingItems}
-                    onRemove={homeAttachments.removeItem}
-                    onCancelLoading={homeAttachments.cancelLoadingItem}
-                  />
-                  <textarea
-                    ref={homeInputRef}
-                    rows={2}
-                    value={promptDraft}
-                    onPaste={homeAttachments.handlePaste}
-                    onChange={(e) => {
-                      setPromptDraft(e.target.value)
-                      setHomeCursorPos(e.target.selectionStart ?? e.target.value.length)
-                    }}
-                    onClick={(e) =>
-                      setHomeCursorPos(
-                        (e.target as HTMLTextAreaElement).selectionStart ?? promptDraft.length
-                      )
-                    }
-                    onKeyDown={(e) => {
-                      if (e.nativeEvent.isComposing) return
-                      if (homeMentionOpen && homeMention.items.length > 0) {
-                        if (e.key === "ArrowDown") {
-                          e.preventDefault()
-                          setHomeMentionActiveIdx((i) =>
-                            i >= homeMention.items.length - 1 ? 0 : i + 1
-                          )
-                          return
-                        }
-                        if (e.key === "ArrowUp") {
-                          e.preventDefault()
-                          setHomeMentionActiveIdx((i) =>
-                            i <= 0 ? homeMention.items.length - 1 : i - 1
-                          )
-                          return
-                        }
-                        if (e.key === "Enter" && !e.shiftKey) {
-                          e.preventDefault()
-                          const picked = homeMention.items[homeMentionActiveIdx]
-                          if (picked) handleSelectHomeDeliverable(picked)
-                          return
-                        }
-                        if (e.key === "Escape") {
-                          e.preventDefault()
-                          setHomeMentionForced(false)
-                          return
-                        }
-                      } else if (homeMentionOpen && e.key === "Escape") {
-                        e.preventDefault()
-                        setHomeMentionForced(false)
-                        return
+            <OfficeHomeView
+              budgetInfo={budgetInfo}
+              modelConfigured={effectiveModelConfigured}
+              employees={ledger.employees}
+              groups={ledger.groups}
+              homeAssignee={homeAssignee}
+              onSelectAssignee={setHomeAssignee}
+              onCreateGroup={() => setCreateGroupOpen(true)}
+              promptDraft={promptDraft}
+              onDraftChange={(val, pos) => {
+                setPromptDraft(val)
+                setHomeCursorPos(pos)
+              }}
+              onCursorChange={setHomeCursorPos}
+              onStartTask={(override) => void handleStartTask(override)}
+              inputRef={homeInputRef}
+              mentionTriggerRef={homeMentionTriggerRef}
+              placeholder={homePlaceholder}
+              startingTask={startingTask}
+              attachments={homeAttachments}
+              mentionOpen={homeMentionOpen}
+              mentionItems={homeMention.items}
+              mentionLoading={homeMention.loading}
+              mentionActiveIdx={homeMentionActiveIdx}
+              onMentionHoverIdx={setHomeMentionActiveIdx}
+              onMentionSelect={handleSelectHomeDeliverable}
+              onMentionToggle={() => {
+                if (homeMentionOpen) {
+                  setHomeMentionForced(false)
+                  if (homeMentionQueryObj) setHomeMentionDismissedDraft(promptDraft)
+                } else {
+                  setHomeMentionDismissedDraft(null)
+                  setHomeMentionForced(true)
+                }
+              }}
+              onMentionClose={() => {
+                setHomeMentionForced(false)
+                if (homeMentionQueryObj) setHomeMentionDismissedDraft(promptDraft)
+              }}
+              planMode={homePlanMode}
+              onPlanModeChange={setHomePlanMode}
+              localFolder={homeLocalFolder}
+              onSelectLocalFolder={(folderId, folder) =>
+                setHomeLocalFolder(
+                  folderId
+                    ? {
+                        folderId,
+                        alias: folder?.alias,
+                        status: folder?.status ?? "available",
                       }
-                      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                        e.preventDefault()
-                        void handleStartTask()
-                      }
-                    }}
-                    placeholder={
-                      homePlanMode
-                        ? "先让助手列出执行计划与步骤，确认后再正式执行…"
-                        : "说说你要做的方案、表格、演示稿或修图需求，输入 @ 可引用文件…"
-                    }
-                    className="min-h-[54px] w-full resize-none bg-transparent text-[15px] leading-[1.65] text-[var(--office-fg)] outline-none placeholder:text-[var(--office-fg-muted)]"
-                  />
-
-                  <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--office-hairline)] pt-3">
-                    <div className="flex min-w-0 flex-wrap items-center gap-0.5">
-                      <OfficeAttachButton onClick={homeAttachments.openPicker} compact />
-                      <button
-                        ref={homeMentionTriggerRef}
-                        type="button"
-                        aria-label="引用文件"
-                        title="引用文件"
-                        onClick={() => {
-                          if (homeMentionOpen) {
-                            setHomeMentionForced(false)
-                            if (homeMentionQueryObj) setHomeMentionDismissedDraft(promptDraft)
-                          } else {
-                            setHomeMentionDismissedDraft(null)
-                            setHomeMentionForced(true)
-                          }
-                        }}
-                        className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-[10px] px-2 text-xs font-medium text-[var(--office-fg-secondary)] transition-colors hover:bg-[var(--office-muted)] hover:text-[var(--office-fg)] max-sm:min-h-[44px] max-sm:min-w-[44px]"
-                      >
-                        <AtSignIcon className="size-3.5" />
-                        <span className="hidden sm:inline">引用</span>
-                      </button>
-                      <OfficeBotPicker
-                        selectedBotId={selectedHomeBotId}
-                        onSelectBotId={setSelectedHomeBotId}
-                        onBotsLoaded={(list) => {
-                          setHomeEnabledBots(list)
-                          setHomeBotsLoaded(true)
-                        }}
-                        onOpenTeam={() => {
-                          setTeamInitialTab("mine")
-                          navigate("team")
-                        }}
-                      />
-                      <OfficePlanModeToggle
-                        active={homePlanMode}
-                        onToggle={() => setHomePlanMode((v) => !v)}
-                      />
-                    </div>
-
-                    <div className="ml-auto flex shrink-0 items-center gap-2">
-                      {voicePluginEnabled && (
-                        <OfficeVoiceTrigger
-                          label="点击说话"
-                          onOpenVoiceSettings={() => navigate("settings", "voice")}
-                          onTranscriptReady={(text, opts) => {
-                            setPromptDraft((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text))
-                            if (opts?.autoSend) {
-                              void handleStartTask(text)
-                            }
-                          }}
-                        />
-                      )}
-                      <button
-                        type="button"
-                        disabled={startingTask}
-                        onClick={() => void handleStartTask()}
-                        className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-[var(--office-primary)] px-5 text-xs font-semibold text-[var(--office-primary-fg)] transition-opacity hover:opacity-90 disabled:opacity-50 max-sm:min-h-[44px]"
-                      >
-                        <span>{startingTask ? "启动中…" : "开始"}</span>
-                        <ArrowRightIcon className="size-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {templatesPluginEnabled && (
-                  <OfficeHomePromptRow onOpenLibrary={promptLib.openLibrary} />
-                )}
-              </section>
-
-              <section className="relative z-10 flex flex-col gap-2.5" aria-label="最近文件">
-                <div className="flex items-center justify-between px-1 text-[12px] text-[var(--office-fg-muted)]">
-                  <span className="font-medium">最近文件</span>
-                  <button
-                    type="button"
-                    onClick={() => navigate("assets")}
-                    className="rounded-[10px] px-2 py-1 transition-colors hover:bg-[var(--office-muted)] hover:text-[var(--office-fg)] max-sm:min-h-[44px]"
-                  >
-                    全部文件 →
-                  </button>
-                </div>
-                {recentDeliverables.length === 0 ? (
-                  <OfficeEmptyState
-                    glyph="files"
-                    compact
-                    title="还没有文件"
-                    description="上传文件或在上方发起对话后，最新文件会出现在这里。"
-                    action={
-                      <button
-                        type="button"
-                        onClick={() => promptLib.openLibrary(undefined)}
-                        className="inline-flex h-8 items-center rounded-full bg-[var(--office-muted)] px-4 text-xs font-medium text-[var(--office-fg)] hover:bg-[var(--office-hover)] max-sm:min-h-[44px]"
-                      >
-                        从提示词开始
-                      </button>
-                    }
-                  />
-                ) : (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {recentDeliverables.map((item) => (
-                      <button
-                        key={item.artifactId}
-                        type="button"
-                        onClick={() => {
-                          if (item.sourceSessionId?.startsWith("taskbot:")) {
-                            setSelectedChatBotId(item.sourceSessionId.slice("taskbot:".length))
-                            navigate("workspace")
-                          } else if (item.sourceSessionId && item.sourceSessionId !== "office-upload") {
-                            setActiveTaskSessionId(item.sourceSessionId)
-                            navigate("workspace")
-                          } else {
-                            navigate("assets")
-                          }
-                        }}
-                        className="office-card-surface flex items-center gap-3.5 rounded-2xl p-4 text-left transition-transform duration-150 hover:-translate-y-0.5 max-sm:min-h-[68px]"
-                      >
-                        <DocThumbSvg type={mapCategoryToThumb(item.category)} />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-[14px] font-semibold text-[var(--office-fg)]">
-                            {item.displayTitle}
-                          </div>
-                          <div className="mt-1 flex items-center gap-1.5 truncate text-[12px] text-[var(--office-fg-muted)] tabular-nums">
-                            {(() => {
-                              const vLabel = item.versionLabel || `v${item.versionNum}`
-                              return (
-                                <>
-                                  <span className="shrink-0 font-mono">{vLabel}</span>
-                                  {shouldShowDeliverableOwner(vLabel, item.sourceBotName) && (
-                                    <>
-                                      <span className="shrink-0">·</span>
-                                      <span className="truncate font-medium text-[var(--office-fg-secondary)]">
-                                        {item.sourceBotName}
-                                      </span>
-                                    </>
-                                  )}
-                                  <span className="shrink-0">·</span>
-                                  <span className="shrink-0">{formatOfficeTimeGroup(item.timeGroup)}</span>
-                                </>
-                              )
-                            })()}
-                          </div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-            </div>
+                    : { status: "unbound" }
+                )
+              }
+              onRequestAddLocalFolder={openAddLocalFolder}
+              voicePluginEnabled={voicePluginEnabled}
+              templatesPluginEnabled={templatesPluginEnabled}
+              onOpenPrompts={(id) => promptLib.openLibrary(id)}
+              onApplyStarter={handleApplyStarter}
+              recentDeliverables={recentDeliverables}
+              onOpenRecentDeliverable={(item) => {
+                if (item.sourceSessionId?.startsWith("taskbot:")) {
+                  setSelectedChatBotId(item.sourceSessionId.slice("taskbot:".length))
+                  navigate("workspace")
+                } else if (item.sourceGroupId) {
+                  setSelectedGroupId(item.sourceGroupId)
+                  navigate("groups")
+                } else {
+                  navigate("assets")
+                }
+              }}
+              onOpenAssets={() => navigate("assets")}
+              onOpenModelSettings={() => navigate("settings", "model")}
+              onOpenUsageSettings={() => navigate("settings", "usage")}
+            />
           )}
 
           {activeView !== "home" && (
-            <React.Suspense fallback={<OfficeViewSuspenseFallback />}>
+            <React.Suspense
+              fallback={
+                <div className="flex flex-1 items-center justify-center py-16 text-xs text-[var(--office-fg-muted)]">
+                  正在加载页面…
+                </div>
+              }
+            >
               {activeView === "workspace" && (
                 <OfficeTaskView
                   initialBotId={selectedChatBotId || undefined}
@@ -986,6 +632,10 @@ export function OfficeShell({
                   onConsumePromptInjection={promptLib.consumeInjection}
                   onDraftChange={promptLib.reportWorkspaceDraft}
                   onOpenPrompts={() => promptLib.openLibrary(undefined)}
+                  onPreviewOpenChange={setChildPreviewOpen}
+                  onOpenMobileNav={() => setMobileNavOpen(true)}
+                  onLedgerDirty={() => void ledger.refresh()}
+                  ledgerEmployees={ledger.employees}
                 />
               )}
 
@@ -1004,6 +654,11 @@ export function OfficeShell({
                   onOpenChannelSettings={() => navigate("settings", "channels")}
                   onOpenModelSettings={() => navigate("settings", "model")}
                   onPlayBriefing={(payload) => setAudioBrief({ ...payload, autoStart: true })}
+                  onPreviewOpenChange={setChildPreviewOpen}
+                  onOpenMobileNav={() => setMobileNavOpen(true)}
+                  onRequestCreateGroup={() => setCreateGroupOpen(true)}
+                  onLedgerDirty={() => void ledger.refresh()}
+                  ledgerGroups={ledger.groups}
                 />
               )}
 
@@ -1067,95 +722,52 @@ export function OfficeShell({
         </main>
       </div>
 
-      {/* 窄屏抽屉菜单 */}
+      {/* 窄屏抽屉菜单（复用同一套直切台账） */}
       <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
         <SheetContent
           side="left"
-          className="w-[260px] bg-[var(--office-sidebar)] p-3 text-[var(--office-fg)]"
+          className="w-[272px] bg-[var(--office-sidebar)] p-2.5 text-[var(--office-fg)]"
         >
-          <SheetHeader className="border-b border-[var(--office-hairline)] pb-3 text-left">
+          <SheetHeader className="border-b border-[var(--office-hairline)] pb-2.5 text-left">
             <SheetTitle className="flex items-center gap-2 text-sm">
               <RcLogoAvatar size="sm" title="rCodex 办公" />
               <span>rCodex 办公</span>
             </SheetTitle>
-            <SheetDescription className="sr-only">选择办公视角功能模块</SheetDescription>
+            <SheetDescription className="sr-only">办公任务与员工列表</SheetDescription>
           </SheetHeader>
-          <div className="mt-3 flex flex-1 flex-col gap-1">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon
-              const active = activeView === item.id
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => navigate(item.id)}
-                  className={cn(
-                    "relative flex min-h-[44px] w-full items-center gap-2.5 rounded-[10px] px-3 text-left text-[13px]",
-                    active
-                      ? "bg-[var(--office-card)] font-semibold text-[var(--office-fg)] shadow-2xs"
-                      : "font-medium text-[var(--office-fg-secondary)]"
-                  )}
-                >
-                  {active && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-[10px] bottom-[10px] left-0 w-[2.5px] rounded-sm bg-[var(--office-vermilion)]"
-                    />
-                  )}
-                  <Icon className="size-4 shrink-0" />
-                  <span>{item.label}</span>
-                </button>
-              )
-            })}
-          </div>
-          <div className="border-t border-[var(--office-hairline)] pt-2">
-            <button
-              type="button"
-              onClick={() => navigate("settings")}
-              className={cn(
-                "flex min-h-[44px] w-full items-center gap-2.5 rounded-[10px] px-3 text-left text-[13px]",
-                activeView === "settings"
-                  ? "bg-[var(--office-card)] font-semibold text-[var(--office-fg)]"
-                  : "font-medium text-[var(--office-fg-secondary)]"
-              )}
-            >
-              <SettingsIcon className="size-4 shrink-0" />
-              <span>设置</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate("settings", "account")}
-              className="mt-1 flex min-h-[44px] w-full items-center gap-2.5 rounded-[10px] px-3 text-left text-[13px] font-medium text-[var(--office-fg)] hover:bg-[var(--office-muted)]"
-            >
-              <AccountUserAvatar size="sm" />
-              <span className="truncate">{accountDisplayName}</span>
-            </button>
-            <PreferencesPopover
-              soundEnabled={soundEnabled}
-              onToggleSound={toggleSound}
-              onOpenAppearance={() => navigate("settings", "appearance")}
-              side="top"
-              align="start"
-              sideOffset={8}
-              contentClassName={OFFICE_POPOVER_SURFACE_CLASS}
-              trigger={
-                <button
-                  type="button"
-                  className="flex min-h-[44px] w-full items-center gap-2.5 rounded-[10px] px-3 text-left text-[13px] font-medium text-[var(--office-fg-secondary)] hover:bg-[var(--office-muted)]"
-                >
-                  <SlidersHorizontalIcon className="size-4 shrink-0" />
-                  <span>外观偏好</span>
-                </button>
-              }
-            />
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <OfficeSidebarLedger {...sidebarProps} collapsed={false} isMobileDrawer />
           </div>
         </SheetContent>
       </Sheet>
+
+      <CreateOfficeGroupDialog
+        open={createGroupOpen}
+        onOpenChange={setCreateGroupOpen}
+        availableBots={homeBots}
+        submitting={creatingGroup}
+        onCreate={(p) => void handleCreateGroupSubmit(p)}
+      />
+
+      <React.Suspense fallback={null}>
+        {folderDialogOpen && (
+          <LazyLocalFolderDialog
+            open={folderDialogOpen}
+            onOpenChange={setFolderDialogOpen}
+            maxFolders={folderMeta.maxFolders}
+            currentCount={folderMeta.currentCount}
+            onBound={(f) => {
+              setHomeLocalFolder({ folderId: f.folderId, alias: f.alias, status: f.status })
+              setFolderDialogOpen(false)
+            }}
+          />
+        )}
+      </React.Suspense>
+
       {voicePluginEnabled && (
         <OfficeAudioSyncBar payload={audioBrief} onClose={() => setAudioBrief(null)} />
       )}
 
-      {/* 全局制作提示词库（纯前端 18 套配方，按需懒加载，纯色暗幕零毛玻璃） */}
       {templatesPluginEnabled && promptLib.libraryOpen && (
         <React.Suspense fallback={null}>
           <OfficePromptLibraryModal
@@ -1168,7 +780,6 @@ export function OfficeShell({
         </React.Suspense>
       )}
 
-      {/* 按需打开待确认事项抽屉 */}
       <Sheet open={approvalsDrawerOpen} onOpenChange={setApprovalsDrawerOpen}>
         <SheetContent
           side="right"
@@ -1183,6 +794,6 @@ export function OfficeShell({
           </div>
         </SheetContent>
       </Sheet>
-    </div>
+    </div></GlobalNeedsInputDrawer>
   )
 }

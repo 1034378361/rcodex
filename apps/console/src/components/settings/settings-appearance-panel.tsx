@@ -1,6 +1,8 @@
 import * as React from "react"
-import { CheckIcon, MonitorIcon, MoonIcon, PaletteIcon, SunIcon } from "lucide-react"
+import { CheckIcon, PaletteIcon } from "lucide-react"
 import { UiStylePackSection } from "@/components/plugins/ui-style-pack-section"
+import { SettingsThemeMiniPreview } from "@/components/settings/settings-mini-previews"
+import { toast } from "@/components/ui/toast"
 import { THEME_ACCENT_OPTIONS, useTheme, type ThemeMode } from "@/lib/theme"
 import {
   deriveCustomAccentTokens,
@@ -10,24 +12,23 @@ import {
   restoreDefaultStylePack,
   useUiStylePacks,
 } from "@/lib/ui-style-pack-runtime"
-import { toast } from "@/components/ui/toast"
 import { cn } from "@/lib/utils"
 import type { SettingsShellVariant } from "@/components/settings/settings-registry"
 
 const MODE_OPTIONS: ReadonlyArray<{
   id: ThemeMode
   label: string
-  icon: React.ComponentType<{ className?: string }>
 }> = [
-  { id: "light", label: "浅色", icon: SunIcon },
-  { id: "dark", label: "暗色", icon: MoonIcon },
-  { id: "system", label: "跟随系统", icon: MonitorIcon },
+  { id: "light", label: "浅色" },
+  { id: "dark", label: "暗色" },
+  { id: "system", label: "跟随系统" },
 ]
 
 /**
  * 统一「外观」面板（双态 100% 复用）：
  * - 启用非默认风格包时置顶高对比实底逃生条
- * - 外观模式（浅/暗/跟随）+ 主题强调色（5 圆点 + 自定义 Hex）
+ * - 浅/暗/跟随三联微缩窗口选择卡
+ * - 主题强调色（5 圆点 + 自定义 Hex + 当前色名回显）与实时配色预览条
  * - 迁回后的 3 套官方风格包 + 自定义风格包导入/导出/恢复默认
  */
 export function SettingsAppearancePanel({
@@ -47,6 +48,7 @@ export function SettingsAppearancePanel({
   } = useTheme()
   const { activePack, isDefault } = useUiStylePacks()
   const [hexDraft, setHexDraft] = React.useState(customAccent)
+  const [hoveredAccentLabel, setHoveredAccentLabel] = React.useState<string | null>(null)
   const colorInputRef = React.useRef<HTMLInputElement | null>(null)
 
   React.useEffect(() => {
@@ -57,6 +59,14 @@ export function SettingsAppearancePanel({
     () => deriveCustomAccentTokens(customAccent, resolved),
     [customAccent, resolved]
   )
+
+  const activeAccentMeta = React.useMemo(() => {
+    if (accent === "custom") {
+      return { label: `自定义 ${customAccent.toUpperCase()}` }
+    }
+    const found = THEME_ACCENT_OPTIONS.find((opt) => opt.id === accent)
+    return { label: found?.label ?? "极简石墨" }
+  }, [accent, customAccent])
 
   const commitHexDraft = () => {
     const normalized = normalizeCustomAccentHex(hexDraft)
@@ -87,7 +97,7 @@ export function SettingsAppearancePanel({
         </div>
       )}
 
-      {/* 外观模式 + 主题强调色（合入单张无框分组卡） */}
+      {/* 外观模式三联微缩卡 + 主题强调色 + 实时预览条 */}
       <div>
         <h3
           className={cn(
@@ -105,22 +115,28 @@ export function SettingsAppearancePanel({
               : "divide-border/50 bg-card"
           )}
         >
-          {/* 外观模式 */}
-          <div
-            data-settings-anchor="theme-mode"
-            className="flex min-h-[52px] flex-wrap items-center justify-between gap-3 px-4 py-3"
-          >
-            <span className="text-[13px] font-medium">外观模式</span>
+          {/* 外观模式三联微缩窗口卡 */}
+          <div data-settings-anchor="theme-mode" className="flex flex-col gap-3 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] font-medium">外观模式</span>
+              {mode === "system" && (
+                <span
+                  className={cn(
+                    "text-xs tabular-nums",
+                    isOffice ? "text-[var(--office-fg-muted)]" : "text-muted-foreground"
+                  )}
+                >
+                  当前：{resolved === "dark" ? "暗色" : "浅色"}
+                </span>
+              )}
+            </div>
+
             <div
               role="radiogroup"
               aria-label="外观模式"
-              className={cn(
-                "inline-flex rounded-[9px] p-0.5",
-                isOffice ? "bg-[var(--office-muted)]" : "bg-muted"
-              )}
+              className="grid grid-cols-3 gap-2.5"
             >
               {MODE_OPTIONS.map((opt) => {
-                const Icon = opt.icon
                 const active = mode === opt.id
                 return (
                   <button
@@ -130,35 +146,74 @@ export function SettingsAppearancePanel({
                     aria-checked={active}
                     onClick={() => setMode(opt.id)}
                     className={cn(
-                      "inline-flex h-7 items-center justify-center gap-1.5 rounded-[7px] px-2.5 text-xs font-medium transition-colors max-sm:min-h-[44px]",
-                      active
-                        ? isOffice
-                          ? "bg-[var(--office-seg-active)] text-[var(--office-fg)] shadow-2xs"
-                          : "bg-card text-foreground shadow-2xs"
-                        : isOffice
-                          ? "text-[var(--office-fg-secondary)] hover:text-[var(--office-fg)]"
-                          : "text-muted-foreground hover:text-foreground"
+                      "flex min-h-[88px] flex-col gap-2 rounded-xl p-2 text-left transition-[box-shadow,background-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      isOffice
+                        ? active
+                          ? "bg-[var(--office-muted)] ring-[1.5px] ring-[var(--office-primary)]/75"
+                          : "bg-[var(--office-muted)]/50 hover:bg-[var(--office-muted)]"
+                        : active
+                          ? "bg-muted ring-[1.5px] ring-primary/75"
+                          : "bg-muted/50 hover:bg-muted"
                     )}
                   >
-                    <Icon className="size-3.5 shrink-0" />
-                    <span>{opt.label}</span>
+                    <SettingsThemeMiniPreview
+                      mode={opt.id}
+                      accentColor="var(--primary)"
+                      variant={variant}
+                    />
+                    <span className="flex w-full items-center justify-center gap-1.5 pb-0.5 text-xs font-medium">
+                      <span
+                        className={cn(
+                          active
+                            ? isOffice
+                              ? "font-semibold text-[var(--office-fg)]"
+                              : "font-semibold text-foreground"
+                            : isOffice
+                              ? "text-[var(--office-fg-secondary)]"
+                              : "text-muted-foreground"
+                        )}
+                      >
+                        {opt.label}
+                      </span>
+                      {active && (
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "flex size-3.5 shrink-0 items-center justify-center rounded-full",
+                            isOffice
+                              ? "bg-[var(--office-primary)] text-[var(--office-primary-fg)]"
+                              : "bg-primary text-primary-foreground"
+                          )}
+                        >
+                          <CheckIcon className="size-2.5 stroke-[3]" />
+                        </span>
+                      )}
+                    </span>
                   </button>
                 )
               })}
             </div>
           </div>
 
-          {/* 主题强调色 */}
-          <div
-            data-settings-anchor="theme-accent"
-            className="flex min-h-[52px] flex-wrap items-center justify-between gap-3 px-4 py-3"
-          >
-            <span className="text-[13px] font-medium">主题强调色</span>
-            <div className="flex flex-wrap items-center gap-2">
+          {/* 主题强调色 + 实时配色预览条 */}
+          <div data-settings-anchor="theme-accent" className="flex flex-col gap-3.5 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[13px] font-medium">主题强调色</span>
+              <span
+                className={cn(
+                  "text-xs font-medium tabular-nums",
+                  isOffice ? "text-[var(--office-fg-secondary)]" : "text-muted-foreground"
+                )}
+              >
+                {hoveredAccentLabel ?? activeAccentMeta.label}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div
                 role="radiogroup"
                 aria-label="主题强调色"
-                className="flex flex-wrap items-center gap-1.5"
+                className="flex flex-wrap items-center gap-1"
               >
                 {THEME_ACCENT_OPTIONS.map((opt) => {
                   const active = accent === opt.id
@@ -172,12 +227,14 @@ export function SettingsAppearancePanel({
                       aria-checked={active}
                       aria-label={opt.label}
                       title={opt.label}
+                      onMouseEnter={() => setHoveredAccentLabel(opt.label)}
+                      onMouseLeave={() => setHoveredAccentLabel(null)}
                       onClick={() => setAccent(opt.id)}
-                      className="inline-flex size-8 items-center justify-center rounded-full max-sm:size-11"
+                      className="inline-flex size-9 items-center justify-center rounded-full max-sm:size-11"
                     >
                       <span
                         className={cn(
-                          "flex size-6 items-center justify-center rounded-full transition-shadow",
+                          "flex size-7 items-center justify-center rounded-full transition-shadow",
                           resolved === "dark" && opt.darkSwatch
                             ? "text-background"
                             : "text-white",
@@ -188,7 +245,7 @@ export function SettingsAppearancePanel({
                         )}
                         style={{ backgroundColor: swatch }}
                       >
-                        {active && <CheckIcon className="size-3 stroke-[2.5]" />}
+                        {active && <CheckIcon className="size-3.5 stroke-[2.5]" />}
                       </span>
                     </button>
                   )
@@ -200,6 +257,8 @@ export function SettingsAppearancePanel({
                   aria-checked={accent === "custom"}
                   aria-label="自定义强调色"
                   title="自定义强调色"
+                  onMouseEnter={() => setHoveredAccentLabel(`自定义 ${customAccent.toUpperCase()}`)}
+                  onMouseLeave={() => setHoveredAccentLabel(null)}
                   onClick={() => {
                     if (accent === "custom") {
                       colorInputRef.current?.click()
@@ -207,11 +266,11 @@ export function SettingsAppearancePanel({
                       setAccent("custom")
                     }
                   }}
-                  className="inline-flex size-8 items-center justify-center rounded-full max-sm:size-11"
+                  className="inline-flex size-9 items-center justify-center rounded-full max-sm:size-11"
                 >
                   <span
                     className={cn(
-                      "flex size-6 items-center justify-center rounded-full transition-shadow",
+                      "flex size-7 items-center justify-center rounded-full transition-shadow",
                       accent === "custom" &&
                         (isOffice
                           ? "ring-2 ring-[var(--office-fg)] ring-offset-2 ring-offset-[var(--office-card)]"
@@ -231,9 +290,9 @@ export function SettingsAppearancePanel({
                     }
                   >
                     {accent === "custom" ? (
-                      <CheckIcon className="size-3 stroke-[2.5]" />
+                      <CheckIcon className="size-3.5 stroke-[2.5]" />
                     ) : (
-                      <PaletteIcon className="size-3" />
+                      <PaletteIcon className="size-3.5" />
                     )}
                   </span>
                 </button>
@@ -241,7 +300,7 @@ export function SettingsAppearancePanel({
 
               <div className="flex items-center gap-1.5">
                 <label
-                  className="relative inline-flex size-7 shrink-0 cursor-pointer overflow-hidden rounded-md shadow-2xs"
+                  className="relative inline-flex size-8 shrink-0 cursor-pointer overflow-hidden rounded-md shadow-2xs max-sm:size-11"
                   style={{ backgroundColor: customAccent }}
                   title="打开取色器"
                 >
@@ -287,6 +346,69 @@ export function SettingsAppearancePanel({
                       : "bg-muted text-foreground"
                   )}
                 />
+              </div>
+            </div>
+
+            {/* 实时配色预览条（4 个高频真实落点毫秒级联动） */}
+            <div
+              data-accent-live-preview="true"
+              className={cn(
+                "flex min-h-[56px] flex-wrap items-center justify-between gap-3 rounded-xl px-3.5 py-2.5",
+                isOffice ? "bg-[var(--office-muted)]" : "bg-muted"
+              )}
+            >
+              <span
+                className={cn(
+                  "text-[11.5px] font-medium",
+                  isOffice ? "text-[var(--office-fg-muted)]" : "text-muted-foreground"
+                )}
+              >
+                实时预览
+              </span>
+              <div className="flex flex-wrap items-center gap-3">
+                {/* 1. 主行动按钮（直接复用当前生效语义变量，保证全预设与自定义色亮暗双主题 WCAG AA） */}
+                <span className="inline-flex h-7 items-center rounded-full bg-[var(--primary)] px-3 text-xs font-semibold text-[var(--primary-foreground)] shadow-2xs">
+                  开始任务
+                </span>
+                {/* 2. 选中导航浮卡 */}
+                <span
+                  className={cn(
+                    "inline-flex h-7 items-center rounded-lg px-2.5 text-xs font-semibold shadow-[0_1px_2px_rgb(20_20_19/6%)] dark:shadow-none",
+                    isOffice
+                      ? "bg-[var(--office-card)] text-[var(--office-fg)]"
+                      : "bg-card text-foreground dark:bg-secondary/95"
+                  )}
+                >
+                  选中导航
+                </span>
+                {/* 3. 处理中呼吸微点 */}
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1.5 text-xs",
+                    isOffice ? "text-[var(--office-fg-secondary)]" : "text-muted-foreground"
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="size-2 animate-pulse rounded-full bg-[var(--primary)] motion-reduce:animate-none"
+                  />
+                  <span>处理中</span>
+                </span>
+                {/* 4. 柔和语义标记 */}
+                <span
+                  className={cn(
+                    "inline-flex h-6 items-center rounded-full px-2.5 text-[11px] font-medium",
+                    isOffice
+                      ? "bg-[var(--office-card)] text-[var(--office-fg)]"
+                      : "bg-card text-foreground"
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="mr-1.5 size-1.5 rounded-full bg-[var(--primary)]"
+                  />
+                  <span>已启用</span>
+                </span>
               </div>
             </div>
           </div>

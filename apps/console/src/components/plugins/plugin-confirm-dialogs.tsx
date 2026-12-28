@@ -62,7 +62,7 @@ export function PluginPermissionAlertDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle className="flex flex-wrap items-center gap-2">
-            <ShieldAlertIcon className="size-4 text-warning" />
+            <ShieldAlertIcon className="size-4 text-warning-foreground" />
             <span>
               {isEscalation
                 ? `「${plugin?.name || plugin?.id}」新增权限确认`
@@ -444,7 +444,7 @@ export function PluginExternalOriginConfirmDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
-            <ShieldAlertIcon className="size-4 text-warning" />
+            <ShieldAlertIcon className="size-4 text-warning-foreground" />
             <span>确认外部文件渲染授权</span>
           </AlertDialogTitle>
           <AlertDialogDescription>

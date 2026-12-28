@@ -576,6 +576,8 @@ export interface MemoryFrontmatterMeta {
   status: MemoryStatus;
   pinned?: boolean;
   applicability?: MemoryRuleApplicability;
+  compactAbstract?: string;
+  compactAbstractSourceHash?: string;
   projectId?: string;
   botId?: string;
   groupId?: string;
@@ -617,6 +619,8 @@ export function formatMemoryMarkdownWithFrontmatter(
     `status: ${meta.status}`,
     ...(meta.pinned ? [`pinned: true`] : []),
     ...(meta.applicability ? [`applicability: ${JSON.stringify(meta.applicability)}`] : []),
+    ...(meta.compactAbstract ? [`compactAbstract: ${JSON.stringify(meta.compactAbstract)}`] : []),
+    ...(meta.compactAbstractSourceHash ? [`compactAbstractSourceHash: ${JSON.stringify(meta.compactAbstractSourceHash)}`] : []),
     ...(meta.projectId ? [`projectId: ${meta.projectId}`] : []),
     ...(meta.botId ? [`botId: ${meta.botId}`] : []),
     ...(meta.groupId ? [`groupId: ${meta.groupId}`] : []),
@@ -734,6 +738,17 @@ export function parseMemoryFrontmatter(raw: string): {
         // 忽略损坏的 applicability JSON，按历史未分类保守回退
       }
     }
+    else if (key === "compactAbstract") {
+      try {
+        const parsedStr = JSON.parse(kv[2]!.trim());
+        if (typeof parsedStr === "string" && parsedStr.trim()) {
+          meta.compactAbstract = parsedStr.trim();
+        }
+      } catch {
+        if (val) meta.compactAbstract = val;
+      }
+    }
+    else if (key === "compactAbstractSourceHash") meta.compactAbstractSourceHash = val;
     else if (key === "projectId") meta.projectId = val;
     else if (key === "botId") meta.botId = val;
     else if (key === "groupId") meta.groupId = val;

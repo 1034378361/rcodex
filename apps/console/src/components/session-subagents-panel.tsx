@@ -62,7 +62,7 @@ function subagentStatusMeta(status: SessionSubagentItem["status"]): {
 function SubagentStatusIcon({ status }: { status: SessionSubagentItem["status"] }) {
   if (status === "running") return <Spinner className="size-3.5 shrink-0 text-primary" />
   if (status === "waitingApproval") {
-    return <AlertCircleIcon className="size-3.5 shrink-0 text-warning" />
+    return <AlertCircleIcon className="size-3.5 shrink-0 text-warning-foreground" />
   }
   if (status === "completed") {
     return <CheckCircle2Icon className="size-3.5 shrink-0 text-success" />

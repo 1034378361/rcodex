@@ -136,6 +136,7 @@ class AppViewportHeight extends InheritedWidget {
   // 只有跨过输入卡的两档临界值才需要重排，避免键盘每帧重建列表。
   bool updateShouldNotify(AppViewportHeight oldWidget) =>
       (height < 340) != (oldWidget.height < 340) ||
+      (height < 420) != (oldWidget.height < 420) ||
       (height < 460) != (oldWidget.height < 460);
 }
 

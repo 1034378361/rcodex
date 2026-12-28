@@ -5,7 +5,11 @@ import '../../../features/auth/state/platform_qr_scanner_controller.dart';
 import 'package:flutter/services.dart';
 import '../../../utils/view_controller.dart';
 import '../../../l10n/app_text.dart';
+import '../../../models/console_qr_auth.dart';
 import '../../../models/gateway_connection_qr.dart';
+
+/// 已登录扫一扫处理 Console 授权弹层后的回流动作。
+enum ConsoleQrScanAction { close, rescan }
 
 class QrInvalidScanDebouncer {
   QrInvalidScanDebouncer({this.cooldown = const Duration(milliseconds: 1500)});
@@ -38,14 +42,19 @@ class GatewayQrScanController extends ViewController
     required this.now,
     required this.complete,
     required this.binding,
+    this.universalMode = false,
+    this.onConsoleAuth,
   });
   final PlatformQrScannerTools tools;
   final DateTime Function() now;
   final ValueChanged<GatewayConnectionQrPayload> complete;
   final WidgetsBinding binding;
+  final bool universalMode;
+  final ValueChanged<ConsoleQrAuthPayload>? onConsoleAuth;
   final PlatformQrScannerController scannerController =
       PlatformQrScannerController();
   final QrInvalidScanDebouncer _invalidDebouncer = QrInvalidScanDebouncer();
+  final Map<String, DateTime> _ignoredChallenges = <String, DateTime>{};
 
   Timer? _noticeTimer;
   bool handlingScan = false;
@@ -119,6 +128,34 @@ class GatewayQrScanController extends ViewController
     });
   }
 
+  /// 对刚失效/未登录的挑战码施加冷却，避免恢复取景后立即重复弹出同一确认单。
+  void ignoreChallengeTemporarily(
+    String challengeId, {
+    Duration cooldown = const Duration(seconds: 3),
+  }) {
+    _ignoredChallenges[challengeId] = now().add(cooldown);
+  }
+
+  /// 确认单关闭并选择重新扫码时恢复取景器。
+  void resumeAfterModal() {
+    if (!mounted) return;
+    update(() {
+      handlingScan = false;
+      notice = null;
+    });
+    unawaited(scannerController.resume());
+  }
+
+  bool _isChallengeIgnored(String challengeId) {
+    final until = _ignoredChallenges[challengeId];
+    if (until == null) return false;
+    if (now().isAfter(until)) {
+      _ignoredChallenges.remove(challengeId);
+      return false;
+    }
+    return true;
+  }
+
   Future<void> handleRawCode(String raw, {bool fromGallery = false}) async {
     final value = raw.trim();
     if (!mounted ||
@@ -127,6 +164,35 @@ class GatewayQrScanController extends ViewController
         value.isEmpty ||
         handlingScan) {
       return;
+    }
+
+    if (universalMode && ConsoleQrAuthPayload.isConsoleAuthUri(value)) {
+      try {
+        final consolePayload = ConsoleQrAuthPayload.parse(value);
+        if (!fromGallery && _isChallengeIgnored(consolePayload.challengeId)) {
+          return;
+        }
+        if (!mounted) return;
+        _noticeTimer?.cancel();
+        update(() {
+          handlingScan = true;
+          notice = null;
+        });
+        unawaited(HapticFeedback.mediumImpact());
+        await scannerController.pause();
+        if (mounted && onConsoleAuth != null) {
+          onConsoleAuth!(consolePayload);
+        }
+        return;
+      } catch (_) {
+        if (!mounted) return;
+        handlingScan = false;
+        if (!fromGallery && !_invalidDebouncer.shouldReport(value, now())) {
+          return;
+        }
+        _showTransientNotice(AppText.current('无法识别的二维码'));
+        return;
+      }
     }
 
     try {
@@ -152,7 +218,9 @@ class GatewayQrScanController extends ViewController
       if (!fromGallery && !_invalidDebouncer.shouldReport(value, now())) {
         return;
       }
-      _showTransientNotice(AppText.current('这不是 rCodex 连接二维码'));
+      _showTransientNotice(
+        AppText.current(universalMode ? '无法识别的二维码' : '这不是 rCodex 连接二维码'),
+      );
     }
   }
 

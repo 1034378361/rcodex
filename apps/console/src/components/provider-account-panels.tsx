@@ -1,5 +1,6 @@
 import * as React from "react"
 import { AccountTierBadge } from "@/components/account-tier-badge"
+import { SubscriptionExpiryLabel } from "@/components/subscription-expiry-label"
 import { resolveAccountTier } from "@/lib/account-tier"
 import { formatVersionLabel } from "@/lib/version-label"
 import { QuotaAccountRefresh } from "@/components/quota-account-refresh"
@@ -799,6 +800,9 @@ export function OfficialCodexAccountPanel({ provider }: { provider: ProviderConf
 
             const tier = resolveAccountTier(acc.planType)
             const current = isActive && accLoggedIn
+            const subscriptionUntil = accLoggedIn
+              ? (acc.subscriptionActiveUntil || quotaItem?.snapshot?.subscriptionActiveUntil)
+              : undefined
             return (
               <div key={acc.id} className={cn("min-w-0 p-3", current && tier?.level === "ultra" && "account-tier-active")}>
                 <div className="flex min-w-0 items-center gap-2.5">
@@ -864,6 +868,13 @@ export function OfficialCodexAccountPanel({ provider }: { provider: ProviderConf
                     {!accLoggedIn ? <span>未登录</span> : current ?
                       <span className="font-semibold text-success-foreground">当前生效</span> :
                       acc.isDefault && <span>默认</span>}
+                    {subscriptionUntil && (
+                      <SubscriptionExpiryLabel
+                        iso={subscriptionUntil}
+                        isEnglish={isEnglish}
+                        className="text-xs"
+                      />
+                    )}
                     {checkedAgo && <span data-i18n-ignore="true">{checkedAgo}</span>}
                   </div>
                   <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">

@@ -16,6 +16,8 @@ class _MorphingComposerActionButton extends StatefulWidget {
     required this.iconKeyPrefix,
     required this.errorCount,
     required this.onPressed,
+    this.voicePhase,
+    this.arcColor,
   });
 
   final Key? buttonKey;
@@ -32,6 +34,8 @@ class _MorphingComposerActionButton extends StatefulWidget {
   final String iconKeyPrefix;
   final int errorCount;
   final VoidCallback? onPressed;
+  final ComposerVoicePhase? voicePhase;
+  final Color? arcColor;
 
   @override
   State<_MorphingComposerActionButton> createState() =>
@@ -89,8 +93,18 @@ class _MorphingComposerActionButtonState
   }
 
   void _syncArc() {
+    final voiceHolding =
+        widget.voicePhase == ComposerVoicePhase.arming ||
+        widget.voicePhase == ComposerVoicePhase.holding ||
+        widget.voicePhase == ComposerVoicePhase.lockHover;
+    final voiceTranscribing =
+        widget.voicePhase == ComposerVoicePhase.transcribing ||
+        widget.voicePhase == ComposerVoicePhase.polishing;
     final spin =
-        (widget.busy || widget.showInterrupt) &&
+        (widget.busy ||
+            widget.showInterrupt ||
+            voiceTranscribing ||
+            voiceHolding) &&
         AppMotion.shouldRunAmbientLoop(context);
     if (spin) {
       if (!_arcController.isAnimating) {
@@ -113,8 +127,50 @@ class _MorphingComposerActionButtonState
   @override
   Widget build(BuildContext context) {
     final reduced = AppMotion.isReduced(context);
-    final showArc = widget.busy || widget.showInterrupt;
-    final motion = context.appThemeTokens.motion;
+    final voicePhase = widget.voicePhase;
+    final voiceTranscribing =
+        voicePhase == ComposerVoicePhase.transcribing ||
+        voicePhase == ComposerVoicePhase.polishing;
+    final voiceHolding =
+        voicePhase == ComposerVoicePhase.arming ||
+        voicePhase == ComposerVoicePhase.holding ||
+        voicePhase == ComposerVoicePhase.lockHover;
+    final showArc = widget.busy || widget.showInterrupt || voiceTranscribing;
+    final tokens = context.appThemeTokens;
+    final motion = tokens.motion;
+
+    final IconData iconData;
+    final double iconSize;
+    final String iconKeySuffix;
+    if (widget.busy) {
+      iconData = Icons.more_horiz;
+      iconSize = widget.compact ? 22 : 24;
+      iconKeySuffix = 'busy';
+    } else if (widget.showInterrupt) {
+      iconData = Icons.stop_rounded;
+      iconSize = 18;
+      iconKeySuffix = 'stop';
+    } else if (voicePhase == ComposerVoicePhase.cancelPreview) {
+      iconData = Icons.delete_outline_rounded;
+      iconSize = 22;
+      iconKeySuffix = 'voice-cancel';
+    } else if (voicePhase == ComposerVoicePhase.locked) {
+      iconData = Icons.check_rounded;
+      iconSize = 22;
+      iconKeySuffix = 'voice-done';
+    } else if (voiceTranscribing) {
+      iconData = Icons.close_rounded;
+      iconSize = 18;
+      iconKeySuffix = 'voice-abort';
+    } else if (voicePhase != null) {
+      iconData = Icons.mic_rounded;
+      iconSize = widget.compact ? 21 : 22;
+      iconKeySuffix = 'voice';
+    } else {
+      iconData = Icons.arrow_upward_rounded;
+      iconSize = widget.compact ? 22 : 24;
+      iconKeySuffix = 'send';
+    }
 
     return Tooltip(
       message: widget.tooltip,
@@ -150,7 +206,33 @@ class _MorphingComposerActionButtonState
             height: widget.actionSize,
             child: Stack(
               alignment: Alignment.center,
+              clipBehavior: Clip.none,
               children: [
+                if (voiceHolding && AppMotion.shouldRunAmbientLoop(context))
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: OverflowBox(
+                        maxWidth: widget.actionSize + 20,
+                        maxHeight: widget.actionSize + 20,
+                        child: AnimatedBuilder(
+                          animation: _arcController,
+                          builder: (context, _) {
+                            final t = _arcController.value;
+                            final diameter = widget.actionSize + t * 18.0;
+                            final alpha = (1.0 - t) * 0.28;
+                            return Container(
+                              width: diameter,
+                              height: diameter,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: tokens.primary.withValues(alpha: alpha),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
                 AnimatedBuilder(
                   animation: _errorRingController,
                   builder: (context, _) {
@@ -223,29 +305,17 @@ class _MorphingComposerActionButtonState
                           },
                           child: Transform.rotate(
                             key: ValueKey(
-                              widget.busy
-                                  ? '${widget.iconKeyPrefix}-busy'
-                                  : widget.showInterrupt
-                                  ? '${widget.iconKeyPrefix}-stop'
-                                  : '${widget.iconKeyPrefix}-send',
+                              '${widget.iconKeyPrefix}-$iconKeySuffix',
                             ),
                             angle:
                                 (!widget.busy &&
                                     !widget.showInterrupt &&
+                                    voicePhase == null &&
                                     widget.canSubmit &&
                                     !reduced)
                                 ? -0.05
                                 : 0.0,
-                            child: Icon(
-                              widget.busy
-                                  ? Icons.more_horiz
-                                  : widget.showInterrupt
-                                  ? Icons.stop_rounded
-                                  : Icons.arrow_upward_rounded,
-                              size: widget.showInterrupt
-                                  ? 18
-                                  : (widget.compact ? 22 : 24),
-                            ),
+                            child: Icon(iconData, size: iconSize),
                           ),
                         ),
                       ),
@@ -262,7 +332,7 @@ class _MorphingComposerActionButtonState
                             size: Size.square(widget.actionSize),
                             painter: _SendingArcPainter(
                               progress: _arcController.value,
-                              color: motion.stopActionFg,
+                              color: widget.arcColor ?? motion.stopActionFg,
                             ),
                           ),
                         ),

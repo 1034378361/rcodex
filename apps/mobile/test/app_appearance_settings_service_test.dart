@@ -1,3 +1,4 @@
+import 'package:remote_vibecoding_mobile/theme/app_theme_tokens.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:remote_vibecoding_mobile/di/service_registry.dart';
 import 'package:remote_vibecoding_mobile/services/app_appearance_settings_service.dart';
@@ -5,6 +6,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('强调色本机恢复与无效值回退', () async {
+    SharedPreferences.setMockInitialValues({'app_accent_preset': 'other'});
+    final service = AppAppearanceSettingsService();
+    await service.initialize();
+    expect(service.accentPreset, AppAccentPreset.graphite);
+    for (final preset in AppAccentPreset.values) {
+      await service.saveAccent(preset);
+      final restored = AppAppearanceSettingsService();
+      await restored.initialize();
+      expect(restored.accentPreset, preset);
+    }
+  });
 
   test('旧主题升级保留原选择，新旧存储值均可恢复', () async {
     for (final (old, preset) in [

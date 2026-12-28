@@ -12,11 +12,11 @@ export const OFFICE_VOICE_MIN_DURATION_MS = 500
 export const OFFICE_VOICE_MAX_FILE_BYTES = 15 * 1024 * 1024
 export const OFFICE_VOICE_ACCEPT_ATTR = ".wav,.mp3,.m4a,.ogg,.webm,.flac,audio/*"
 
-/** 将归一化 [-1, 1] Float32 单声道采样编码为标准 44 字节头 PCM16 WAV。 */
+/** 将归一化 Float32 或原始 Int16 单声道采样编码为标准 44 字节头 PCM16 WAV。 */
 export function encodePcm16ToWav(
-  samples: Float32Array,
+  samples: Float32Array | Int16Array,
   sampleRate = OFFICE_VOICE_TARGET_SAMPLE_RATE
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   const numChannels = 1
   const bitsPerSample = 16
   const bytesPerSample = bitsPerSample / 8
@@ -46,6 +46,10 @@ export function encodePcm16ToWav(
   writeStr(36, "data")
   view.setUint32(40, dataSize, true)
 
+  if (samples instanceof Int16Array) {
+    for (let i = 0; i < samples.length; i++) view.setInt16(44 + i * 2, samples[i]!, true)
+    return new Uint8Array(buffer)
+  }
   let offset = 44
   for (let i = 0; i < samples.length; i += 1) {
     const s = Math.max(-1, Math.min(1, samples[i] ?? 0))
@@ -141,35 +145,71 @@ export function sanitizeSpeechText(raw: string): string {
     .trim()
 }
 
-/** 将长文本清洗并拆分为适合逐段高亮朗读的洁净要点数组。 */
-export function splitCleanSpeechPoints(raw: string, maxPoints = 8): string[] {
+const SPEECH_SEGMENT_MAX_CHARS = 160
+
+/** 将超长单句按逗号/顿号/空格安全切分，防浏览器 speechSynthesis 单段过长卡断且不丢字。 */
+function chunkLongSpeechSentence(sentence: string, maxChars = SPEECH_SEGMENT_MAX_CHARS): string[] {
+  const clean = sentence.trim()
+  if (clean.length <= maxChars) return clean ? [clean] : []
+  const chunks: string[] = []
+  let rest = clean
+  while (rest.length > maxChars) {
+    const windowText = rest.slice(0, maxChars)
+    let cut = -1
+    for (let i = windowText.length - 1; i >= Math.floor(maxChars * 0.5); i--) {
+      if (/[，,、；;：:\s]/.test(windowText[i] ?? "")) {
+        cut = i + 1
+        break
+      }
+    }
+    if (cut <= 0) cut = maxChars
+    const piece = rest.slice(0, cut).trim()
+    if (piece) chunks.push(piece)
+    rest = rest.slice(cut).trim()
+  }
+  if (rest) chunks.push(rest)
+  return chunks
+}
+
+/**
+ * 将长文本清洗并拆分为适合逐段高亮与连续朗读的洁净分段数组。
+ * 默认不限制总段数（传 maxPoints 可按需截断用于简报摘要），每段控制在 <=160 字。
+ */
+export function splitCleanSpeechPoints(
+  raw: string,
+  maxPoints = Number.POSITIVE_INFINITY
+): string[] {
   const lines = String(raw || "")
     .split(/\r?\n+/)
     .map((line) => sanitizeSpeechText(line))
     .filter((line) => line.length >= 2)
 
   const out: string[] = []
+  const limit = Number.isFinite(maxPoints) && maxPoints > 0 ? Math.floor(maxPoints) : Number.POSITIVE_INFINITY
+
   for (const line of lines) {
-    if (line.length <= 90) {
-      out.push(line)
-    } else {
-      const parts = line
-        .split(/(?<=[。！？!?；;])/)
-        .map((p) => p.trim())
-        .filter((p) => p.length >= 2)
-      for (const p of parts) {
-        out.push(p)
-        if (out.length >= maxPoints) break
+    const sentences =
+      line.length <= SPEECH_SEGMENT_MAX_CHARS
+        ? [line]
+        : line
+            .split(/(?<=[。！？!?；;])/)
+            .map((p) => p.trim())
+            .filter((p) => p.length >= 2)
+    for (const sentence of sentences) {
+      for (const chunk of chunkLongSpeechSentence(sentence)) {
+        out.push(chunk)
+        if (out.length >= limit) return out
       }
     }
-    if (out.length >= maxPoints) break
   }
 
   if (out.length === 0) {
     const fallback = sanitizeSpeechText(raw)
-    if (fallback) out.push(fallback.slice(0, 140))
+    if (fallback) {
+      return chunkLongSpeechSentence(fallback).slice(0, limit)
+    }
   }
-  return out.slice(0, maxPoints)
+  return out
 }
 
 /** 校验用户选择的本地录音文件是否符合格式与 15 MB 上限。 */

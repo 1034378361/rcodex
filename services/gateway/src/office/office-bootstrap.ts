@@ -616,10 +616,13 @@ export class OfficeBootstrapStore {
   async updateVoiceConfig(
     input: Record<string, unknown>,
     providerLookup?: OfficeProviderLookup,
+    resolvePatch?: (settings: OfficeVoicePresetSettings) => Record<string, unknown>,
   ): Promise<OfficeVoiceConfigPublicView> {
     assertNoLegacyOfficePreset(input);
     return this.runSerialized(async () => {
       const [preset, creds] = await Promise.all([this.readPreset(), this.readCredentials()]);
+      // 在同一写锁内判断槽位，防止覆盖刚刚提交的手工绑定。
+      if (resolvePatch) input = resolvePatch(preset.voiceSettings);
 
       const resolveBinding = (field: "asrProviderConfigId" | "ttsProviderConfigId", current: string | undefined): string | undefined => {
         if (input[field] === null || input[field] === "") return undefined;

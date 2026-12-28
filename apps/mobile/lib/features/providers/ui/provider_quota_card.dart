@@ -15,6 +15,7 @@ import '../../../widgets/provider_quota_controller.dart';
 export '../../../widgets/provider_quota_controller.dart';
 import '../state/provider_quota_actions.dart';
 export '../state/provider_quota_actions.dart' show filterVisibleQuotaItems;
+import 'subscription_expiry_badge.dart';
 part 'provider_quota_meter.dart';
 
 // 计费方式、版本和占位文案不属于会员等级。无效的首选值不能遮住有效的备选档位。
@@ -228,6 +229,32 @@ class _ProviderQuotaCardState extends State<ProviderQuotaCard> {
               ],
             ),
           ],
+          if (item.kind == 'rate-limits')
+            Builder(
+              builder: (context) {
+                final isEn =
+                    Localizations.localeOf(context).languageCode == 'en';
+                final expiry = resolveSubscriptionExpiry(
+                  item.subscriptionActiveUntil,
+                  isEnglish: isEn,
+                );
+                if (expiry == null) return const SizedBox.shrink();
+                return Padding(
+                  padding: EdgeInsets.only(top: compact ? 3 : 4),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      SubscriptionExpiryText(
+                        display: expiry,
+                        fontSize: compact ? 10.5 : 11.5,
+                        surface: tokens.surfaceSoft,
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
           if (activeCooldowns.isNotEmpty) ...[
             SizedBox(height: compact ? 6 : 8),
             AccountCooldownBadgeList(

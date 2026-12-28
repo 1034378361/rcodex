@@ -2,6 +2,7 @@ import { ListLoadError } from "@/components/list-load-error"
 import * as React from "react"
 import {
   CalendarClockIcon,
+  ChevronRightIcon,
   ChevronsLeftIcon,
   ChevronsRightIcon,
   ClockIcon,
@@ -41,6 +42,12 @@ import {
 import type { BotGroup, BotGroupLiveActivity, BotGroupMessage } from "@/lib/gateway-api"
 import { getConsoleDateLocale } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
+import {
+  SIDEBAR_ITEM_ACTIVE_CLASS,
+  SIDEBAR_ITEM_BASE_CLASS,
+  SIDEBAR_ITEM_INACTIVE_CLASS,
+  SIDEBAR_RAIL_SURFACE_CLASS,
+} from "@/lib/sidebar-item-style"
 
 function formatGroupListClock(iso?: string): string {
   if (!iso) return ""
@@ -77,6 +84,7 @@ export interface BotGroupListSidebarProps {
   onSelectGroup: (groupId: string) => void
   onOpenCreateGroup: () => void
   onOpenTemplateLibrary?: () => void
+  onOpenPendingAsksInbox?: () => void
 }
 
 export function BotGroupListSidebar({
@@ -94,6 +102,7 @@ export function BotGroupListSidebar({
   onSelectGroup,
   onOpenCreateGroup,
   onOpenTemplateLibrary,
+  onOpenPendingAsksInbox,
 }: BotGroupListSidebarProps) {
   const { isMobile } = useSidebar()
   const [groupsCollapsed, setGroupsCollapsed] = React.useState<boolean>(() =>
@@ -109,6 +118,21 @@ export function BotGroupListSidebar({
   }, [])
 
   const isEmpty = !loadingGroups && groups.length === 0
+  const { totalPendingAsks, pendingAskGroupCount } = React.useMemo(() => {
+    let total = 0
+    let groupCount = 0
+    for (const g of groups) {
+      const count =
+        g.id === selectedGroupId && activeFeedLoaded
+          ? (activeAskUserSummary.count ?? g.stats?.pendingAskCount ?? 0)
+          : (g.stats?.pendingAskCount ?? 0)
+      if (count > 0) {
+        total += count
+        groupCount += 1
+      }
+    }
+    return { totalPendingAsks: total, pendingAskGroupCount: groupCount }
+  }, [activeAskUserSummary.count, activeFeedLoaded, groups, selectedGroupId])
   const railCollapsed = !groupError && resolveEffectiveBotGroupRailCollapsed({
     isMobile,
     collapsedPreference: groupsCollapsed,
@@ -122,7 +146,8 @@ export function BotGroupListSidebar({
       <aside
         data-rail-collapsed={railCollapsed ? "true" : "false"}
         className={cn(
-          "flex w-full shrink-0 flex-col border-r border-border/60 bg-sidebar/80 transition-[width] duration-200 ease-[var(--handoff-ease-out)] motion-reduce:transition-none dark:bg-sidebar/40",
+          "flex w-full shrink-0 flex-col border-r border-border/60 transition-[width] duration-200 ease-[var(--handoff-ease-out)] motion-reduce:transition-none",
+          SIDEBAR_RAIL_SURFACE_CLASS,
           railCollapsed ? "md:w-16" : "md:w-64",
           mobileShowDetail && hasActiveGroup ? "hidden md:flex" : "flex"
         )}
@@ -260,6 +285,29 @@ export function BotGroupListSidebar({
             railCollapsed ? "px-2 pt-2" : "px-2"
           )}
         >
+          {!railCollapsed && onOpenPendingAsksInbox && totalPendingAsks > 0 && (
+            <div className="px-0.5 pt-2 pb-1">
+              <button
+                type="button"
+                onClick={onOpenPendingAsksInbox}
+                className="flex w-full items-center justify-between gap-2 rounded-xl bg-warning-soft px-3 py-2.5 text-left transition-colors hover:bg-warning-soft/80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 rounded-full bg-warning-foreground"
+                  />
+                  <span className="text-xs font-semibold text-warning-foreground tabular-nums">
+                    待拍板 · {totalPendingAsks}
+                  </span>
+                  <span className="truncate text-[11.5px] text-warning-foreground/80 tabular-nums">
+                    {pendingAskGroupCount} 个群
+                  </span>
+                </span>
+                <ChevronRightIcon className="size-3.5 shrink-0 text-warning-foreground" />
+              </button>
+            </div>
+          )}
           <ListLoadError message={groupError} cached={groups.length > 0} loading={loadingGroups} retry={retryGroups} />
           {groupError && !groups.length ? null : loadingGroups && groups.length === 0 ? (
             railCollapsed ? (
@@ -349,8 +397,8 @@ export function BotGroupListSidebar({
                 const isQueued = railBadge.kind === "queued"
                 const hasRunningWorkers = (runningCount ?? liveCount) > 0
                 const runningLabel = hasRunningWorkers ? "协作中" : "运行中"
-                // 选中态与运行态正交分层：由卡片表面/左锚条专职表达选中，内部角标/胶囊/副文案表达运行状态
-                const itemSurfaceRing = active ? "ring-card dark:ring-sidebar-accent" : "ring-sidebar"
+                // 三栏统一选中态（纯纸面浮卡）；隔离环随选中卡片底色同步切换
+                const itemSurfaceRing = active ? "ring-card dark:ring-secondary" : "ring-sidebar"
 
                 const liveText = liveStats?.activeWorkerSummary
                 const currentLatestMsg = useLiveFeed ? activeLatestMsg : undefined
@@ -399,16 +447,7 @@ export function BotGroupListSidebar({
 
                 if (railCollapsed) {
                   return (
-                    <div key={group.id} className="group/rail relative flex justify-center">
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          "pointer-events-none absolute top-1/2 left-0 -translate-y-1/2 rounded-r-full transition-all",
-                          active
-                            ? "h-5 w-[3px] bg-primary"
-                            : "h-2.5 w-[3px] bg-foreground/25 opacity-0 group-hover/rail:opacity-100"
-                        )}
-                      />
+                    <div key={group.id} className="relative flex justify-center">
                       <Tooltip>
                         <TooltipTrigger
                           render={
@@ -418,10 +457,9 @@ export function BotGroupListSidebar({
                               aria-label={[group.name, subtitleText].filter(Boolean).join(" · ")}
                               aria-current={active ? "true" : undefined}
                               className={cn(
-                                "relative flex size-12 items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                                active
-                                  ? "border-foreground/12 bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:border-foreground/[0.17] dark:bg-sidebar-accent dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.32)]"
-                                  : "border-transparent bg-transparent text-foreground/80 hover:bg-foreground/[0.05] hover:text-foreground dark:hover:bg-foreground/[0.07]"
+                                "flex size-12 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                SIDEBAR_ITEM_BASE_CLASS,
+                                active ? SIDEBAR_ITEM_ACTIVE_CLASS : SIDEBAR_ITEM_INACTIVE_CLASS
                               )}
                             >
                               <div className="relative shrink-0">
@@ -466,7 +504,7 @@ export function BotGroupListSidebar({
                             className={cn(
                               "line-clamp-2 w-full text-[11px] leading-snug",
                               hasAttention
-                                ? "font-medium text-warning dark:text-amber-700"
+                                ? "font-medium text-warning-foreground"
                                 : isRunning
                                   ? "font-medium text-background/95"
                                   : "text-background/75"
@@ -487,26 +525,18 @@ export function BotGroupListSidebar({
                     onClick={() => onSelectGroup(group.id)}
                     aria-current={active ? "true" : undefined}
                     className={cn(
-                      "relative flex w-full items-center gap-2.5 rounded-xl border py-2 pr-2.5 pl-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                      active
-                        ? "border-foreground/12 bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:border-foreground/[0.18] dark:bg-sidebar-accent dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_1px_3px_rgba(0,0,0,0.34)]"
-                        : "border-transparent bg-transparent text-foreground/80 hover:bg-foreground/[0.045] hover:text-foreground dark:hover:bg-foreground/[0.06]"
+                      "flex w-full items-center gap-2.5 px-2.5 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                      SIDEBAR_ITEM_BASE_CLASS,
+                      active ? SIDEBAR_ITEM_ACTIVE_CLASS : SIDEBAR_ITEM_INACTIVE_CLASS
                     )}
                   >
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        "pointer-events-none absolute top-1/2 left-1 h-6 w-[3px] -translate-y-1/2 rounded-full bg-primary transition-all duration-150 motion-reduce:transition-none",
-                        active ? "scale-y-100 opacity-100" : "scale-y-50 opacity-0"
-                      )}
-                    />
                     <div className="relative shrink-0">
                       <BotGroupAvatarStack
                         members={group.members || []}
                         busy={isRunning}
                         queued={isQueued}
                         dotRingClassName={itemSurfaceRing}
-                        className={active ? "border-foreground/12 bg-muted/75 dark:bg-background/55" : undefined}
+                        className={active ? "border-transparent bg-muted/70 dark:bg-background/35" : "border-transparent bg-muted/60"}
                       />
                       {hasAttention && (
                         <span
@@ -523,7 +553,9 @@ export function BotGroupListSidebar({
                         <span
                           className={cn(
                             "truncate text-sm",
-                            active ? "font-semibold text-foreground" : "font-medium text-foreground/80"
+                            active
+                              ? "font-semibold text-foreground"
+                              : "font-medium text-foreground/80"
                           )}
                         >
                           {group.name}
@@ -576,12 +608,7 @@ export function BotGroupListSidebar({
                             />
                           )}
                           {timeText && (
-                            <span
-                              className={cn(
-                                "text-[11px] tabular-nums",
-                                active ? "text-foreground/65" : "text-muted-foreground"
-                              )}
-                            >
+                            <span className="text-[11px] text-muted-foreground tabular-nums">
                               {timeText}
                             </span>
                           )}
@@ -591,7 +618,7 @@ export function BotGroupListSidebar({
                         className={cn(
                           "truncate text-xs",
                           hasAttention
-                            ? "font-semibold text-warning"
+                            ? "font-semibold text-warning-foreground"
                             : isRunning
                               ? "font-medium text-primary dark-graphite:text-info-foreground"
                               : "text-muted-foreground"

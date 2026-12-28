@@ -4,24 +4,31 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   KanbanIcon,
-  RefreshCwIcon,
   XIcon,
 } from "lucide-react"
 
-import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  InitialLoadErrorCard,
+  StaleCacheBanner,
+} from "@/components/ui/stale-cache-banner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { type TaskBoardRange } from "@/lib/gateway-api"
 import { splitBoardColumns } from "@/lib/task-board-model"
+import {
+  SettleInterruptedBanner,
+  SettleInterruptedDialog,
+} from "./settle-interrupted-dialog"
 import { TaskBoardMiniCard } from "./task-board-cards"
 import {
   TaskBoardDetailPopover,
   type TaskBoardPopoverTarget,
 } from "./task-board-popover"
+import { useSettleInterrupted } from "./use-settle-interrupted"
 import { useTaskBoardData } from "./use-task-board-data"
 
 /** 协作群顶栏非模态轻抽屉（无全屏暗幕，复用同一任务卡与校准/合并逻辑，支持跳回本群原消息）。 */
@@ -47,6 +54,7 @@ export function TaskBoardGroupDrawer({
     () => new Set()
   )
   const [drillTarget, setDrillTarget] = React.useState<TaskBoardPopoverTarget | null>(null)
+  const [settleDialogOpen, setSettleDialogOpen] = React.useState(false)
 
   const {
     data,
@@ -66,25 +74,37 @@ export function TaskBoardGroupDrawer({
     onBadgeSync,
   })
 
+  const tasks = React.useMemo(() => data?.tasks ?? [], [data?.tasks])
+  const settleGroupIds = React.useMemo(() => (groupId ? [groupId] : []), [groupId])
+  const settle = useSettleInterrupted({
+    active: open && Boolean(groupId),
+    groupIds: settleGroupIds,
+    boardTasks: tasks,
+    onAfterSettle: async () => {
+      await refresh(true, true)
+      onBadgeSync?.()
+    },
+  })
+
   React.useEffect(() => {
     if (!open || refreshSignal === 0) return
     void refresh(true)
-  }, [open, refreshSignal, refresh])
+    void settle.refreshActiveTasks()
+  }, [open, refreshSignal, refresh, settle.refreshActiveTasks])
 
   React.useEffect(() => {
     if (!open) return
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !drillTarget) {
+      if (e.key === "Escape" && !drillTarget && !settleDialogOpen) {
         onClose()
       }
     }
     window.addEventListener("keydown", handleEsc)
     return () => window.removeEventListener("keydown", handleEsc)
-  }, [open, drillTarget, onClose])
+  }, [open, drillTarget, settleDialogOpen, onClose])
 
   if (!open) return null
 
-  const tasks = data?.tasks ?? []
   const columns = splitBoardColumns(tasks)
   const hasAny =
     columns.attention.length > 0 ||
@@ -189,14 +209,12 @@ export function TaskBoardGroupDrawer({
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-3 p-3">
-          {errorText && (
-            <Alert variant="destructive" role="alert" className="flex items-center justify-between gap-2">
-              <AlertDescription className="text-xs">数据同步失败</AlertDescription>
-              <Button type="button" size="xs" variant="outline" onClick={() => void refresh(false)}>
-                <RefreshCwIcon data-icon="inline-start" className="size-3" />
-                重试
-              </Button>
-            </Alert>
+          {errorText && data && (
+            <StaleCacheBanner
+              error={errorText}
+              retrying={loading}
+              onRetry={() => void refresh(false)}
+            />
           )}
 
           {loading && !data ? (
@@ -204,13 +222,19 @@ export function TaskBoardGroupDrawer({
               <Skeleton className="h-18 w-full rounded-xl" />
               <Skeleton className="h-18 w-full rounded-xl" />
             </div>
+          ) : errorText && !data ? (
+            <InitialLoadErrorCard
+              error={errorText}
+              retrying={loading}
+              onRetry={() => void refresh(false)}
+            />
           ) : !hasAny ? (
             <Empty className="my-8 border-0">
               <EmptyHeader>
                 <EmptyMedia variant="icon">
                   <KanbanIcon />
                 </EmptyMedia>
-                <EmptyTitle className="text-sm">今日暂无协作任务</EmptyTitle>
+                <EmptyTitle className="text-sm">暂无待关注任务</EmptyTitle>
               </EmptyHeader>
             </Empty>
           ) : (
@@ -247,20 +271,34 @@ export function TaskBoardGroupDrawer({
                   </button>
                   {!collapsed && (
                     <div className="flex flex-col gap-2">
-                      {section.items.map((task) => (
-                        <TaskBoardMiniCard
-                          key={task.id}
-                          task={task}
-                          hideGroupBadge
-                          selected={drillTarget?.kind === "task" && drillTarget.task.id === task.id}
-                          busy={busyTaskId === task.id}
-                          onSelect={(anchorEl, item) =>
-                            setDrillTarget({ kind: "task", anchorEl, task: item })
-                          }
-                          onQuickMarkDone={(item) => void mutateTask(item, "mark_done")}
-                          onJumpToMessage={handleDrawerJump}
+                      {section.key === "attention" && (
+                        <SettleInterruptedBanner
+                          count={settle.eligibleEntries.length}
+                          onOpen={() => setSettleDialogOpen(true)}
                         />
-                      ))}
+                      )}
+                      {section.items.map((task) => {
+                        const candidate = settle.getCandidateForTask(task)
+                        const isSettling = Boolean(
+                          candidate && settle.settlingTaskIds.has(candidate.taskId)
+                        )
+                        return (
+                          <TaskBoardMiniCard
+                            key={task.id}
+                            task={task}
+                            hideGroupBadge
+                            selected={drillTarget?.kind === "task" && drillTarget.task.id === task.id}
+                            busy={busyTaskId === task.id || isSettling}
+                            canManualSettle={Boolean(candidate)}
+                            onSelect={(anchorEl, item) =>
+                              setDrillTarget({ kind: "task", anchorEl, task: item })
+                            }
+                            onQuickMarkDone={(item) => void mutateTask(item, "mark_done")}
+                            onQuickSettle={(item) => void settle.settleSingle(item)}
+                            onJumpToMessage={handleDrawerJump}
+                          />
+                        )
+                      })}
                     </div>
                   )}
                 </div>
@@ -275,13 +313,24 @@ export function TaskBoardGroupDrawer({
         allTasks={tasks}
         hideGroupBadge
         busyTaskId={busyTaskId}
+        canManualSettleTask={(task) => Boolean(settle.getCandidateForTask(task))}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) setDrillTarget(null)
         }}
         onMutateTask={mutateTask}
+        onSettleTask={settle.settleSingle}
         onMergeTasks={mergeTasks}
         onUnmerge={unmerge}
         onJumpToMessage={handleDrawerJump}
+      />
+
+      <SettleInterruptedDialog
+        open={settleDialogOpen}
+        entries={settle.eligibleEntries}
+        protectedCount={settle.protectedCount}
+        showGroupName={false}
+        onOpenChange={setSettleDialogOpen}
+        onConfirm={settle.settleBatch}
       />
     </aside>
   )

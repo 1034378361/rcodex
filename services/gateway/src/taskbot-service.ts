@@ -46,6 +46,7 @@ import {
   type BotGroupDispatchTargetSummary,
   type TaskBotGroupDispatchContext,
 } from "./bot-group-dispatch-actions.js";
+import { verifyRootPath } from "./file-access/unified-file-resolver.js";
 import { resolveTaskBotFileForDispatch } from "./taskbot-files.js";
 import { isPathWithinAllowedRoots } from "./workspace-path.js";
 import { BOTGROUP_MAX_INPUT_BYTES } from "./botgroup/botgroup-types.js";
@@ -90,6 +91,12 @@ import {
   preflightBotAccount,
   type BotTurnFailoverBridge,
 } from "./session/bot-turn-failover.js";
+import type { DeliverablesIndex } from "./office/deliverables-index.js";
+import {
+  collectDeliverablesBounded,
+  extractChangedPathsFromTurnEvents,
+} from "./office/office-deliverable-collect-service.js";
+import { collectSessionOfficeDeliverablesDetailed } from "./office/office-taskbot-collect.js";
 import {
   extractBotTurnUsage,
   resolveBotEffectiveReasoningEffort,
@@ -245,6 +252,10 @@ export interface TaskBotServiceOptions {
   listAuthorizedProjects?: (bot: TaskBotConfig) => Promise<TaskBotChatProjectOption[]>;
   isForbiddenProjectId?: (projectId: string) => Promise<boolean>;
   accountFailover?: BotTurnFailoverBridge;
+  /** 可选办公成果库索引，启用后单聊回合收口执行 1500ms 有界同步采集并绑定成品卡片。 */
+  officeDeliverablesIndex?: DeliverablesIndex;
+  /** 可选回合去重认领器，与 index.ts sessionManager.onSessionEvent 共享防重复扫盘。 */
+  claimOfficeCollectTurn?: (turnKey: string) => boolean;
   now?: () => Date;
 }
 
@@ -618,6 +629,8 @@ export class TaskBotService {
   private readonly listAuthorizedProjectsFn?: (bot: TaskBotConfig) => Promise<TaskBotChatProjectOption[]>;
   private readonly isForbiddenProjectIdFn?: (projectId: string) => Promise<boolean>;
   private readonly accountFailover?: BotTurnFailoverBridge;
+  private readonly officeDeliverablesIndex?: DeliverablesIndex;
+  private readonly claimOfficeCollectTurn?: (turnKey: string) => boolean;
   private readonly now: () => Date;
 
   private readonly queue: QueuedTaskJob[] = [];
@@ -700,6 +713,8 @@ export class TaskBotService {
     this.listAuthorizedProjectsFn = options.listAuthorizedProjects;
     this.isForbiddenProjectIdFn = options.isForbiddenProjectId;
     this.accountFailover = options.accountFailover;
+    this.officeDeliverablesIndex = options.officeDeliverablesIndex;
+    this.claimOfficeCollectTurn = options.claimOfficeCollectTurn;
     this.now = options.now ?? (() => new Date());
 
     this.unsubscribeStoreChanges = this.store.onChange((notice) => {
@@ -1252,39 +1267,11 @@ export class TaskBotService {
       );
       const meta = await readTaskBotAttachmentMeta(botAttachmentsDir, bot.id, safeAttId);
       if (!meta) {
-        // 区分跨 Bot 越权引用（403）与不存在的附件 ID（404）。
-        const ownMetaExists = await fs
-          .access(path.join(botAttachmentsDir, `${safeAttId}.meta.json`))
-          .then(() => true)
-          .catch(() => false);
-        if (ownMetaExists) {
-          throw new TaskBotValidationError(
-            "安全策略禁止跨智能体引用对话附件",
-            "taskbot_group_dispatch_file_forbidden",
-            403,
-          );
-        }
-        const bots = await this.store.listBots().catch(() => []);
-        for (const other of bots.slice(0, 50)) {
-          if (other.id === bot.id) continue;
-          const existsInOther = await fs
-            .access(path.join(this.store.chatAttachmentsDir(other.id), `${safeAttId}.meta.json`))
-            .then(() => true)
-            .catch(() => false);
-          if (existsInOther) {
-            throw new TaskBotValidationError(
-              "安全策略禁止跨智能体引用对话附件",
-              "taskbot_group_dispatch_file_forbidden",
-              403,
-            );
-          }
-        }
-        throw new TaskBotValidationError(
-          `找不到对话附件: ${safeAttId}`,
-          "taskbot_group_dispatch_file_not_found",
-          404,
-        );
+        // 只在当前智能体的附件目录查验归属，不枚举其他智能体或泄露附件存在性。
+        throw new TaskBotValidationError("无权引用该对话附件","taskbot_group_dispatch_file_forbidden",403);
       }
+      await verifyRootPath(botAttachmentsDir, path.relative(botAttachmentsDir,meta.absolutePath), () =>
+        new TaskBotValidationError("无法访问对话附件","taskbot_group_dispatch_file_forbidden",403));
       files.push({
         absolutePath: meta.absolutePath,
         originalName: meta.originalName,
@@ -5189,6 +5176,27 @@ export class TaskBotService {
               }).catch(() => undefined)
             : undefined;
 
+          // 办公成果 1500ms 有界同步采集（热路径仅 stat + SHA-256 + 索引登记，严禁同步转图）。
+          const officeCollectTurnKey = `${session!.id}:${terminal.lastCompletedTurnId || terminal.lastTurnStartedAt || turn.id}`;
+          const shouldCollectDeliverables =
+            terminal.status === "completed"
+            && !isTurnCancelled()
+            && Boolean(this.officeDeliverablesIndex)
+            && (this.claimOfficeCollectTurn ? this.claimOfficeCollectTurn(officeCollectTurnKey) : true);
+          const boundedDeliverables = shouldCollectDeliverables
+            ? await collectDeliverablesBounded({
+                collector: () =>
+                  collectSessionOfficeDeliverablesDetailed({
+                    session: terminal,
+                    changedPaths: extractChangedPathsFromTurnEvents(turnEvents, terminal.lastCompletedTurnId),
+                    deliverablesIndex: this.officeDeliverablesIndex!,
+                    taskBotService: this,
+                    sourceThreadId: thread.id,
+                    sourceMessageId: assistantMsgId,
+                  }),
+              })
+            : undefined;
+
           await this.store.updateChatThread(bot.id, thread.id, (current) => {
             // 若在异步执行期间切换了项目绑定（contextEpoch 已推进），绝不将旧项目回复写入新项目线程。
             if (isTurnCancelled() || (current.contextEpoch ?? 0) !== capturedContextEpoch) {
@@ -5227,6 +5235,12 @@ export class TaskBotService {
                           : {}),
                       }
                     : {}),
+                  ...(boundedDeliverables && boundedDeliverables.deliverables.length > 0
+                    ? {
+                        deliverables: boundedDeliverables.deliverables,
+                        ...(boundedDeliverables.truncated ? { deliverablesTruncated: true } : {}),
+                      }
+                    : {}),
                   ...(turn.officePlanMode === true && terminal.status === "completed" && !isTurnCancelled() && finalReplyText.trim().length > 0
                     ? { officePlanMode: true }
                     : {}),
@@ -5237,6 +5251,24 @@ export class TaskBotService {
           });
           if (!wroteAssistantReply) {
             return;
+          }
+          // 超时兜底：先落盘文本保证零卡顿，后台采集完成后原子回填成品卡片并触发 SSE 刷新。
+          if (boundedDeliverables?.timedOut && boundedDeliverables.pendingPromise) {
+            void boundedDeliverables.pendingPromise
+              .then(async (asyncResult) => {
+                if (asyncResult.deliverables.length === 0) return;
+                const patched = await this.store.updateChatMessageDeliverables(
+                  bot.id,
+                  thread.id,
+                  assistantMsgId,
+                  asyncResult.deliverables,
+                  asyncResult.truncated,
+                );
+                if (patched) {
+                  this.emitChatRuntimeUpdate(bot.id);
+                }
+              })
+              .catch(() => undefined);
           }
           registerSessionArtifacts(this, bot.id, session.id);
           if (autoTargets && groupDispatches.length && terminal.status === "completed" && !isTurnCancelled()) {
@@ -5364,6 +5396,8 @@ export class TaskBotService {
       list.shift();
     }
   }
+
+  runningThreadCount() { return this.runningChatTurns.size; }
 
   pushOwner(sessionId:string) {
     const owner = this.activeTaskBySessionId.get(sessionId)?.botId ?? this.findThreadBySessionId(sessionId)?.taskBotId;

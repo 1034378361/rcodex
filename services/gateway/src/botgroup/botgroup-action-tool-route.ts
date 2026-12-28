@@ -1,3 +1,4 @@
+import {BotGroupValidationError} from "./botgroup-types.js";
 import type { IncomingMessage } from "node:http";
 import type { BotGroupActionToolPolicy } from "./botgroup-action-tool-policy.js";
 import { isStrictDirectLoopback } from "../gateway-loopback-origin.js";
@@ -7,6 +8,20 @@ export function isBotGroupActionToolRoute(pathname: string): boolean {
 }
 export class BotGroupActionToolRouteService {
   constructor(private readonly policy: BotGroupActionToolPolicy) {}
+  async handleDurable(request: IncomingMessage, body: unknown) {
+    const result=this.handle(request,body);
+    const value=result.body;
+    if (!("pending" in value) || !value.pending) return result;
+    try {
+      const receiptId=await value.pending;
+      return {statusCode:200,body:{ok:true,status:"accepted",committed:false,receiptId,resolved:value.resolved}};
+    } catch (error) {
+      if(error instanceof BotGroupValidationError && error.statusCode<500){
+        return {statusCode:error.statusCode,body:{ok:false,error:error.code,...error.details}};
+      }
+      return {statusCode:503,body:{ok:false,error:"botgroup_receipt_unavailable"}};
+    }
+  }
   handle(request: IncomingMessage, body: unknown) {
     if (!isStrictDirectLoopback(request))
       return { statusCode: 403, body: { ok: false, error: "loopback_required" } };

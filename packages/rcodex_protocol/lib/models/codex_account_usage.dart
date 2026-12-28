@@ -122,12 +122,14 @@ class CodexAccountUsageModel {
     required this.fetchedAt,
     this.accountType,
     this.planType,
+    this.subscriptionActiveUntil,
     this.resetCreditsAvailable,
   });
 
   final bool supported;
   final String? accountType;
   final String? planType;
+  final String? subscriptionActiveUntil;
   final bool requiresOpenaiAuth;
   final List<CodexRateLimitModel> rateLimits;
   final int? resetCreditsAvailable;
@@ -140,6 +142,7 @@ class CodexAccountUsageModel {
       supported: json['supported'] == true,
       accountType: _optionalString(json['accountType']),
       planType: _optionalString(json['planType']),
+      subscriptionActiveUntil: _optionalString(json['subscriptionActiveUntil']),
       requiresOpenaiAuth: json['requiresOpenaiAuth'] == true,
       rateLimits: _mapList(json['rateLimits'], CodexRateLimitModel.fromJson),
       resetCreditsAvailable: (json['resetCreditsAvailable'] as num?)?.toInt(),

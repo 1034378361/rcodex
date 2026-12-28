@@ -705,6 +705,8 @@ export class TaskBotStore {
     const parsedTags = parseTaskBotTagsStrict(input.tags);
     const rawManagedRoot = this.getManagedWorkspaceRoot?.()?.trim();
     const managedDataRoot = rawManagedRoot ? path.resolve(rawManagedRoot) : undefined;
+    const isOfficeDefault = input.systemRole === "office_default";
+    const effectiveWorkspacePath = isOfficeDefault ? undefined : workspacePath;
     const config: TaskBotConfig = {
       id,
       name,
@@ -712,19 +714,20 @@ export class TaskBotStore {
       avatar: parseTaskBotAvatar(input.avatar, defaultAvatarForBot(id, template)),
       enabled: input.enabled !== false,
       ...(rawSourceTemplateId ? { sourceTemplateId: rawSourceTemplateId } : {}),
+      ...(isOfficeDefault ? { systemRole: "office_default" as const } : {}),
       ...(managedDataRoot ? { managedDataRoot } : {}),
-      ...(!workspacePath && !managedDataRoot ? { managedOutputs: true as const } : {}),
+      ...(isOfficeDefault || (!effectiveWorkspacePath && !managedDataRoot) ? { managedOutputs: true as const } : {}),
       executionMode: parseExecutionMode(input.executionMode, template === "qa-analyst" ? "direct" : "plan-then-execute"),
-      ...(workspacePath ? { workspacePath } : {}),
-      worktreeMode: parseWorktreeMode(input.worktreeMode, "isolated"),
+      ...(effectiveWorkspacePath ? { workspacePath: effectiveWorkspacePath } : {}),
+      worktreeMode: isOfficeDefault ? "direct" : parseWorktreeMode(input.worktreeMode, "isolated"),
       repoKnowledgePaths: parseRepoKnowledgePaths(input.repoKnowledgePaths),
       ...(parsedTags ? { tags: parsedTags } : {}),
-      skills: parseTaskBotSkills(input.skills),
+      skills: isOfficeDefault ? [] : parseTaskBotSkills(input.skills),
       provider: parseTaskBotProvider(input.provider, "codex"),
       ...(input.providerConfigId?.trim() ? { providerConfigId: input.providerConfigId.trim().slice(0, 160) } : {}),
       ...(input.model?.trim() ? { model: input.model.trim().slice(0, 160) } : {}),
       ...(input.reasoningEffort !== undefined ? { reasoningEffort: input.reasoningEffort } : {}),
-      permissionMode: parseTaskBotPermissionMode(input.permissionMode, "auto"),
+      permissionMode: isOfficeDefault ? "auto" : parseTaskBotPermissionMode(input.permissionMode, "auto"),
       taskTimeoutMs: normalizeTimeoutMs(input.taskTimeoutMs, TASKBOT_DEFAULT_TASK_TIMEOUT_MS),
       memoryPolicy: parseMemoryPolicy(input.memoryPolicy),
       ...(input.groupDispatchPolicy !== undefined ? { groupDispatchPolicy: parseDispatchPolicy(input.groupDispatchPolicy) } : {}),
@@ -1723,6 +1726,30 @@ export class TaskBotStore {
     });
   }
 
+  async updateChatMessageDeliverables(
+    botId: string,
+    threadId: string,
+    messageId: string,
+    deliverables: NonNullable<TaskBotChatThreadDetail["messages"][number]["deliverables"]>,
+    truncated = false,
+  ): Promise<boolean> {
+    if (!messageId.trim() || deliverables.length === 0) return false;
+    let changed = false;
+    await this.updateChatThread(botId, threadId, (current) => {
+      const idx = current.messages.findIndex((m) => m.id === messageId);
+      if (idx < 0) return current;
+      changed = true;
+      const nextMessages = [...current.messages];
+      nextMessages[idx] = {
+        ...nextMessages[idx]!,
+        deliverables,
+        ...(truncated ? { deliverablesTruncated: true } : { deliverablesTruncated: undefined }),
+      };
+      return { ...current, messages: nextMessages };
+    });
+    return changed;
+  }
+
   async deleteChatThread(botId: string, threadId: string): Promise<void> {
     const id = assertValidBotId(botId);
     const tid = assertValidThreadId(threadId);
@@ -1933,6 +1960,7 @@ function summarizeChatThread(thread: TaskBotChatThreadDetail): TaskBotChatThread
     status: thread.status,
     ...(thread.sessionId ? { sessionId: thread.sessionId } : {}),
     ...(thread.boundProjectId !== undefined ? { boundProjectId: thread.boundProjectId } : {}),
+    ...(thread.boundLocalFolderId ? { boundLocalFolderId: thread.boundLocalFolderId } : {}),
     ...(thread.effectiveMemoryProject ? { effectiveMemoryProject: thread.effectiveMemoryProject } : {}),
     ...(thread.contextEpoch !== undefined ? { contextEpoch: thread.contextEpoch } : {}),
     ...(thread.contextResetBeforeMessageId

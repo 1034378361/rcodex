@@ -210,6 +210,7 @@ extension BotGroupsGatewayApi on GatewayApi {
     bool preferQueue = false,
     bool forceInterrupt = false,
     int? replyToAskSeq,
+    BotGroupSelection? selection,
     String? replyToAskId,
     int? replyToSeq,
     MessageQuoteRef? quote,
@@ -220,22 +221,24 @@ extension BotGroupsGatewayApi on GatewayApi {
       config,
       '/botgroups/$encoded/messages',
       method: 'POST',
-      body: {
-        'content': content,
-        if (mentions != null && mentions.isNotEmpty) 'mentions': mentions,
-        if (attachments != null && attachments.length > 0)
-          'attachments': attachments
-              .map((e) => e.toJson())
-              .toList(growable: false),
-        if (forceInterrupt) 'interrupt': true,
-        if (preferQueue) 'deliveryMode': 'queue',
-        if (replyToAskSeq != null && replyToAskSeq > 0)
-          'replyToAskSeq': replyToAskSeq,
-        if (trimmedReplyToId != null && trimmedReplyToId.isNotEmpty)
-          'replyToAskId': trimmedReplyToId,
-        if (replyToSeq != null && replyToSeq > 0) 'replyToSeq': replyToSeq,
-        if (quote != null) 'quote': quote.toJson(),
-      },
+      body:
+          selection?.body(trimmedReplyToId, replyToAskSeq) ??
+          {
+            'content': content,
+            if (mentions != null && mentions.isNotEmpty) 'mentions': mentions,
+            if (attachments != null && attachments.length > 0)
+              'attachments': attachments
+                  .map((e) => e.toJson())
+                  .toList(growable: false),
+            if (forceInterrupt) 'interrupt': true,
+            if (preferQueue) 'deliveryMode': 'queue',
+            if (replyToAskSeq != null && replyToAskSeq > 0)
+              'replyToAskSeq': replyToAskSeq,
+            if (trimmedReplyToId != null && trimmedReplyToId.isNotEmpty)
+              'replyToAskId': trimmedReplyToId,
+            if (replyToSeq != null && replyToSeq > 0) 'replyToSeq': replyToSeq,
+            if (quote != null) 'quote': quote.toJson(),
+          },
     );
     return BotGroupSendResult.fromJson(data);
   }
@@ -411,13 +414,15 @@ extension BotGroupsGatewayApi on GatewayApi {
     final cancelCompleter = Completer<http.Response>();
     void onCancelled() {
       if (!cancelCompleter.isCompleted) {
-        cancelCompleter.completeError(const BotGroupAiDraftCancelledException());
+        cancelCompleter.completeError(
+          const BotGroupAiDraftCancelledException(),
+        );
       }
     }
 
     final normalizedEffort = reasoningEffort?.trim().toLowerCase() ?? '';
-    final timeout = const {'high', 'xhigh', 'ultra', 'max'}
-            .contains(normalizedEffort)
+    final timeout =
+        const {'high', 'xhigh', 'ultra', 'max'}.contains(normalizedEffort)
         ? const Duration(seconds: 195)
         : const Duration(seconds: 135);
 
@@ -454,7 +459,10 @@ extension BotGroupsGatewayApi on GatewayApi {
         throw const BotGroupAiDraftCancelledException();
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw _responseException(response, ProtocolText.current('AI 生成协作群方案失败'));
+        throw _responseException(
+          response,
+          ProtocolText.current('AI 生成协作群方案失败'),
+        );
       }
       final data = _tryDecodeJsonObject(response.body);
       if (data == null || data['draft'] is! Map) {
@@ -522,7 +530,10 @@ extension BotGroupsGatewayApi on GatewayApi {
         ProtocolText.current('创建协作群失败，请稍后重试。'),
       );
       if (commitErr != null) throw commitErr;
-      throw _responseException(response, ProtocolText.current('创建协作群失败，请稍后重试。'));
+      throw _responseException(
+        response,
+        ProtocolText.current('创建协作群失败，请稍后重试。'),
+      );
     }
     final data = _tryDecodeJsonObject(response.body);
     if (data == null || data['group'] is! Map) {
@@ -532,10 +543,7 @@ extension BotGroupsGatewayApi on GatewayApi {
     }
     final result = BotGroupCreateResult.fromJson(data);
     unawaited(
-      environment.avatarCache?.saveBotAvatarsFromGroup(
-        config,
-        result.group,
-      ),
+      environment.avatarCache?.saveBotAvatarsFromGroup(config, result.group),
     );
     if (result.createdBots.isNotEmpty) {
       unawaited(
@@ -581,9 +589,8 @@ extension BotGroupsGatewayApi on GatewayApi {
     return rawBlueprints
         .whereType<Map>()
         .map(
-          (item) => OrgBlueprintSummaryModel.fromJson(
-            item.cast<String, dynamic>(),
-          ),
+          (item) =>
+              OrgBlueprintSummaryModel.fromJson(item.cast<String, dynamic>()),
         )
         .where((item) => item.id.isNotEmpty)
         .toList(growable: false);
@@ -650,10 +657,7 @@ extension BotGroupsGatewayApi on GatewayApi {
     }
     final result = BotGroupCreateResult.fromJson(data);
     unawaited(
-      environment.avatarCache?.saveBotAvatarsFromGroup(
-        config,
-        result.group,
-      ),
+      environment.avatarCache?.saveBotAvatarsFromGroup(config, result.group),
     );
     if (result.createdBots.isNotEmpty) {
       unawaited(
@@ -664,5 +668,49 @@ extension BotGroupsGatewayApi on GatewayApi {
       );
     }
     return result;
+  }
+
+  /// 跨群一键转单（对齐 `POST /botgroups/:sourceGroupId/transfer`）。
+  Future<BotGroupTransferResult> transferBotGroupMessage(
+    AuthConfig config,
+    String sourceGroupId, {
+    required String targetGroupId,
+    int? sourceSeq,
+    required String content,
+    List<String>? mentions,
+    bool autoCallback = false,
+    bool includeArtifacts = true,
+    String? clientTransferId,
+  }) async {
+    final encoded = Uri.encodeComponent(sourceGroupId.trim());
+    final data = await _botGroupRequest(
+      config,
+      '/botgroups/$encoded/transfer',
+      method: 'POST',
+      body: {
+        'targetGroupId': targetGroupId.trim(),
+        if (sourceSeq != null && sourceSeq > 0) 'sourceSeq': sourceSeq,
+        'content': content,
+        if (mentions != null && mentions.isNotEmpty) 'mentions': mentions,
+        'autoCallback': autoCallback,
+        'includeArtifacts': includeArtifacts,
+        if (clientTransferId != null && clientTransferId.trim().isNotEmpty)
+          'clientTransferId': clientTransferId.trim(),
+      },
+    );
+    return BotGroupTransferResult.fromJson(data);
+  }
+
+  /// 跨群待拍板集中入口（对齐 `GET /botgroups/pending-asks`）。
+  Future<BotGroupCrossGroupPendingAsksResponse> fetchPendingBotGroupAsks(
+    AuthConfig config, {
+    String sort = 'oldest',
+  }) async {
+    final data = await _botGroupRequest(
+      config,
+      '/botgroups/pending-asks',
+      query: {'sort': sort == 'newest' ? 'newest' : 'oldest'},
+    );
+    return BotGroupCrossGroupPendingAsksResponse.fromJson(data);
   }
 }

@@ -210,7 +210,7 @@ export function PrecisionCompareView({
       <div
         className={cn(
           "office-card-surface relative flex w-full items-center justify-center overflow-hidden rounded-2xl bg-[var(--office-card)]",
-          inCurtain ? "h-full" : isPpt ? "aspect-[16/9]" : "max-h-[calc(100vh-210px)]"
+          inCurtain ? "h-full" : isPpt ? "aspect-[16/9]" : "max-h-[calc(100dvh-210px)]"
         )}
       >
         {slot.loading ? (
@@ -234,7 +234,7 @@ export function PrecisionCompareView({
                 ? "h-full w-full object-fill"
                 : isPpt
                   ? "h-full w-full object-contain"
-                  : "max-h-[calc(100vh-210px)] w-auto max-w-full object-contain"
+                  : "max-h-[calc(100dvh-210px)] w-auto max-w-full object-contain"
             )}
             draggable={false}
           />

@@ -242,7 +242,7 @@ export function PluginFileViewerDialog({
           className={cn(
             "flex flex-col gap-0 overflow-hidden p-0",
             fullscreen
-              ? "h-screen w-screen max-w-none rounded-none sm:max-w-none"
+              ? "h-dvh w-screen max-w-none rounded-none sm:max-w-none"
               : "h-[90vh] w-[min(94vw,1280px)] max-w-[min(94vw,1280px)] sm:max-w-[min(94vw,1280px)]"
           )}
         >
@@ -262,9 +262,9 @@ export function PluginFileViewerDialog({
               {canEditWriteback && isDirty && (
                 <span
                   title="内容尚未保存"
-                  className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
+                  className="inline-flex items-center gap-1 rounded bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning-foreground"
                 >
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-amber-500" />
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
                   未保存
                 </span>
               )}

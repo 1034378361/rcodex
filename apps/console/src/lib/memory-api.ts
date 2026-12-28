@@ -613,6 +613,88 @@ export interface DreamRollbackResponse {
   restoredCount: number
 }
 
+export interface MemoryHygieneStaleItem {
+  id: string
+  uri: string
+  title: string
+  version: number
+  scope: MemoryScope
+  pinned: boolean
+  staleReason?: string
+  changedFilesCount: number
+  lastAccessAt?: string
+  suggestedAction: "forget" | "refresh_baseline"
+}
+
+export type MemoryHygienePinnedIssueType =
+  | "stale_pinned"
+  | "over_limit_cold"
+  | "duplicate"
+  | "overlong_abstract"
+  | "missing_applicability"
+
+export interface MemoryHygienePinnedItem {
+  id: string
+  uri: string
+  title: string
+  version: number
+  scope: MemoryScope
+  tier: MemoryTier
+  issueType: MemoryHygienePinnedIssueType
+  reason: string
+  currentChars: number
+  estimatedSavedChars: number
+  suggestedAction: "unpin" | "compact_abstract" | "add_applicability"
+  previewCompactAbstract?: string
+  previewApplicability?: MemoryRuleApplicability
+}
+
+export interface MemoryHygieneCheckupResponse {
+  ok: true
+  engineMode: "openviking_native" | "local_managed"
+  scannedAt: string
+  summary: {
+    totalCandidates: number
+    staleCount: number
+    conflictCount: number
+    pinnedCount: number
+    estimatedSavedChars: number
+  }
+  staleItems: MemoryHygieneStaleItem[]
+  conflictItems: MemoryConflict[]
+  pinnedItems: MemoryHygienePinnedItem[]
+}
+
+export interface BatchPinnedActionRequest {
+  action: "unpin" | "apply_compact" | "apply_applicability"
+  items: Array<{
+    id: string
+    expectedVersion: number
+    compactAbstract?: string
+    applicability?: MemoryRuleApplicability
+  }>
+}
+
+export type BatchPinnedActionSkipCode =
+  | "not_found"
+  | "version_conflict"
+  | "remote_unavailable"
+  | "guard_rejected"
+  | "invalid_item"
+  | "write_failed"
+
+export interface BatchPinnedActionResponse {
+  ok: true
+  action: "unpin" | "apply_compact" | "apply_applicability"
+  succeeded: Array<{ id: string; version: number }>
+  skipped: Array<{
+    id: string
+    code: BatchPinnedActionSkipCode
+    message: string
+    currentVersion?: number
+  }>
+}
+
 export interface MemoryJumpIntent {
   tab?: "inbox" | "stale_conflicts" | "entries" | "dream" | "trash"
   entryId?: string
@@ -876,6 +958,27 @@ export const memoryV2Api = {
       `/memory/v2/entries/${encodeURIComponent(id)}/refresh-baseline`,
       { method: "POST", body: JSON.stringify({ version }) },
     ),
+  hygieneCheckup: (
+    params: { projectId?: string; scope?: MemoryScope; limitPerCategory?: number } = {},
+    signal?: AbortSignal,
+  ) => {
+    const qs = new URLSearchParams()
+    if (params.projectId) qs.set("projectId", params.projectId)
+    if (params.scope) qs.set("scope", params.scope)
+    if (typeof params.limitPerCategory === "number") {
+      qs.set("limitPerCategory", String(params.limitPerCategory))
+    }
+    const query = qs.toString()
+    return requestJson<MemoryHygieneCheckupResponse>(
+      `/memory/v2/hygiene/checkup${query ? `?${query}` : ""}`,
+      { signal },
+    )
+  },
+  batchPinnedAction: (body: BatchPinnedActionRequest) =>
+    requestJson<BatchPinnedActionResponse>("/memory/v2/entries/batch-pinned-action", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   batchStale: (body: {
     action: "refresh_baseline" | "forget"
     entryIds: string[]

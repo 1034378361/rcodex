@@ -135,6 +135,7 @@ class BotGroupDetailCoordinator<T extends BotGroupDetailTarget>
   int get _unreadNewCount => scrollAnchorNotifier.value.unread;
 
   String? detailError;
+  DateTime? detailLastSyncedAt;
   Timer? _pollTimer;
   Timer? highlightTimer;
   Timer? detailCacheSaveTimer;
@@ -336,7 +337,12 @@ class BotGroupDetailCoordinator<T extends BotGroupDetailTarget>
     // 移动端切回前台后立刻按 afterSeq 游标补齐遗漏消息；切后台同时停掉详情轮询与主轮询省电。
     if (state == AppLifecycleState.resumed) {
       _isPaused = false;
-      unawaited(_gatewaySocket?.reconnect());
+      unawaited(
+        _gatewaySocket?.resumeAfterTunnel(
+          effects.dependencies.p2pTunnel,
+          widget.config,
+        ),
+      );
       unawaited(
         effects.dependencies.accountProfile.refreshIfStale(widget.config),
       );

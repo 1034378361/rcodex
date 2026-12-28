@@ -1,3 +1,4 @@
+import { HTML_MIME, isHtmlExt, SANDBOX_DOWNLOAD_HEADERS } from "./office-html.js";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -101,6 +102,8 @@ const ALLOWED_INGEST_EXTS = new Set([
   "bmp",
   "txt",
   "md",
+  "html",
+  "htm",
 ]);
 
 function mimeForDeliverableExt(ext: string): string {
@@ -132,6 +135,9 @@ function mimeForDeliverableExt(ext: string): string {
       return "image/gif";
     case "bmp":
       return "image/bmp";
+    case "html":
+    case "htm":
+      return HTML_MIME;
     case "md":
       return "text/markdown; charset=utf-8";
     case "txt":
@@ -359,7 +365,7 @@ export async function handleOfficeSprint2Routes(
     await fs.writeFile(storedPath, buffer, { mode: 0o600 });
 
     const snippetPreview =
-      typeof body.snippetPreview === "string" && body.snippetPreview.trim()
+      !isHtmlExt(ext) && typeof body.snippetPreview === "string" && body.snippetPreview.trim()
         ? body.snippetPreview.trim()
         : (ext === "txt" || ext === "md" || ext === "csv")
           ? buffer.toString("utf8").replace(/\s+/g, " ").trim().slice(0, 200)
@@ -566,6 +572,7 @@ export async function handleOfficeSprint2Routes(
       ETag: etag,
       "Accept-Ranges": "bytes",
       "Content-Disposition": buildSafeContentDisposition(rec.fileName),
+      ...(isHtmlExt(rec.ext) && SANDBOX_DOWNLOAD_HEADERS),
       "Cache-Control": "private, no-store",
     };
     if (request.headers?.ifNoneMatch && request.headers.ifNoneMatch === etag) {

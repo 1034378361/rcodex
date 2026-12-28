@@ -531,6 +531,12 @@ export class MemoryConstitutionApplier {
         const entryId = currentTarget.entry?.id
           ?? `mem_${nowIso.slice(0, 10).replace(/-/g, "")}_${randomUUID().slice(0, 6)}`;
 
+        // 仅覆写已有置顶或目标本身已被管理员手动置顶时保留 pinned: true；
+        // project_constitution / bot_global_promotion 自动晋升默认不再硬编码 pinned: true。
+        const nextPinned = proposal.targetType === "pinned_override"
+          ? true
+          : Boolean(currentTarget.entry?.pinned);
+
         const nextRecord: MemoryEntryIndexRecord = {
           id: entryId,
           uri: targetUri,
@@ -540,7 +546,7 @@ export class MemoryConstitutionApplier {
           kind: proposal.kind,
           tier: "L3_CONSTITUTION",
           status: "active",
-          pinned: true,
+          pinned: nextPinned,
           abstract: "",
           relatedPaths: proposal.evidence.relatedPaths ?? currentTarget.entry?.relatedPaths ?? [],
           ...(proposal.scopeContext.projectId ? { projectId: proposal.scopeContext.projectId } : {}),

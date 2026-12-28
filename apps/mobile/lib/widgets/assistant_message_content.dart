@@ -61,6 +61,8 @@ class AssistantMessageContent extends StatelessWidget {
   Widget _markdown(String text) {
     return MarkdownMessageContent(
       text: text,
+      messageId: message.turnId ?? message.id,
+      returnedAttachments: message.returnedAttachments,
       allowHtmlPreview:
           message.isAssistant && message.isComplete && !message.isTextTruncated,
       foregroundColor: foregroundColor,

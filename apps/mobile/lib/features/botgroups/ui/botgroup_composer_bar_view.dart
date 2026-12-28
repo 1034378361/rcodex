@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rcodex_protocol/models/auth_config.dart';
 import 'package:rcodex_protocol/models/message_quote_ref.dart';
 
 import '../../../l10n/app_text.dart';
@@ -67,6 +68,7 @@ class BotGroupComposerBar extends StatefulWidget {
     this.statusCapsule,
     this.onDockHeightChanged,
     this.onMentionPopupVisibilityChanged,
+    this.voiceAuthConfig,
   });
 
   final TextEditingController controller;
@@ -92,6 +94,7 @@ class BotGroupComposerBar extends StatefulWidget {
   final Widget? statusCapsule;
   final ValueChanged<double>? onDockHeightChanged;
   final ValueChanged<bool>? onMentionPopupVisibilityChanged;
+  final AuthConfig? voiceAuthConfig;
 
   @override
   State<BotGroupComposerBar> createState() => _BotGroupComposerBarState();
@@ -192,6 +195,9 @@ class _BotGroupComposerBarState extends State<BotGroupComposerBar> {
         attachmentKeyPrefix: 'botgroup-pending-attachment',
         actionIconKeyPrefix: 'botgroup-action',
         onDockHeightChanged: widget.onDockHeightChanged,
+        voiceAuthConfig: widget.voiceAuthConfig,
+        voiceContextMode: 'chat_local',
+        preserveVoiceDraftPrefix: true,
         headerWidgets: [
           ValueListenableBuilder<TextEditingValue>(
             valueListenable: widget.controller,

@@ -50,7 +50,7 @@ extension _SessionsDrawerShell on _SessionsScreenState {
       _shell.creation.busy,
       _shell.prefs,
     ]),
-    builder: (context, _) => _drawerContent(context),
+    builder: (context, _) => DrawerCanvas(child: _drawerContent(context)),
   );
 
   Widget _drawerContent(BuildContext context) {
@@ -113,6 +113,7 @@ extension _SessionsDrawerShell on _SessionsScreenState {
                   },
                 ),
               ),
+            if (!widget.config.isDemo) _needsEntry(false),
             Padding(
               padding: compactSidebarMode
                   ? const EdgeInsets.fromLTRB(12, 2, 12, 6)
@@ -211,12 +212,12 @@ extension _SessionsDrawerShell on _SessionsScreenState {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    height: bottomSafe + (compactSidebarMode ? 12 : 32),
+                    height: bottomSafe + (compactSidebarMode ? 12 : 64),
                     child: IgnorePointer(
                       child: DecoratedBox(
                         key: const ValueKey('drawer-list-bottom-fade'),
                         decoration: AppFloatingStyle.edgeFade(
-                          tokens,
+                          tokens.copyWith(pageBackground: tokens.drawerEnd),
                           fromBottom: true,
                         ),
                       ),
@@ -297,19 +298,34 @@ extension _SessionsDrawerShell on _SessionsScreenState {
   );
 
   Widget _buildDrawerTaskBotsTab(BuildContext context, double listBottom) {
+    final bots = sortDrawerTaskBotsForTab(
+      _shell.catalog.bots.map(_pins.apply).toList(),
+    );
+    final tabFailed = _shell.catalog.lastBotsLoadFailed;
+    final Widget? tabError = tabFailed
+        ? (bots.isNotEmpty
+              ? StaleCacheBanner(
+                  retrying: _shell.catalog.loadingBots,
+                  onRetry: () => unawaited(_shell.catalog.loadBots()),
+                )
+              : InitialLoadErrorCard(
+                  retrying: _shell.catalog.loadingBots,
+                  onRetry: () => unawaited(_shell.catalog.loadBots()),
+                ))
+        : (_shell.home.errorMessage == null ? null : _buildErrorCard(context));
     return drawerTaskBotsTab(
       context,
+      config: widget.config,
+      api: _shell.gatewayApi,
       listBottom: listBottom,
       refresh: _shell.refreshAllDrawerLists,
       controller: _taskBotsDrawerScrollController,
       loading: _shell.catalog.loadingBots,
       selectedId: _shell.home.selectedTaskBot?.id,
-      error: _shell.home.errorMessage == null ? null : _buildErrorCard(context),
+      error: tabError,
       create: _openCreateTaskBotFromDrawer,
       open: _shell.openTaskBotDetail,
-      sortedBots: sortDrawerTaskBotsForTab(
-        _shell.catalog.bots.map(_pins.apply).toList(),
-      ),
+      sortedBots: bots,
       onMenu: (anchor, bot) => _pins.showActions(
         anchor,
         bot,
@@ -321,6 +337,19 @@ extension _SessionsDrawerShell on _SessionsScreenState {
   }
 
   Widget _buildDrawerBotGroupsTab(BuildContext context, double listBottom) {
+    final groups = sortDrawerBotGroupsForTab(_shell.catalog.groups);
+    final tabFailed = _shell.catalog.lastGroupsLoadFailed;
+    final Widget? tabError = tabFailed
+        ? (groups.isNotEmpty
+              ? StaleCacheBanner(
+                  retrying: _shell.catalog.loadingGroups,
+                  onRetry: () => unawaited(_shell.catalog.loadGroups()),
+                )
+              : InitialLoadErrorCard(
+                  retrying: _shell.catalog.loadingGroups,
+                  onRetry: () => unawaited(_shell.catalog.loadGroups()),
+                ))
+        : (_shell.home.errorMessage == null ? null : _buildErrorCard(context));
     return drawerBotGroupsTab(
       context,
       listBottom: listBottom,
@@ -328,10 +357,10 @@ extension _SessionsDrawerShell on _SessionsScreenState {
       controller: _botGroupsDrawerScrollController,
       loading: _shell.catalog.loadingGroups,
       selectedId: _shell.home.selectedBotGroup?.id,
-      error: _shell.home.errorMessage == null ? null : _buildErrorCard(context),
+      error: tabError,
       create: _openCreateBotGroupFromDrawer,
       open: _shell.openBotGroupDetail,
-      sortedGroups: sortDrawerBotGroupsForTab(_shell.catalog.groups),
+      sortedGroups: groups,
     );
   }
 }

@@ -23,6 +23,8 @@ import {
   type OfficeTaskBotFilePreviewRequest,
 } from "@/lib/office-taskbot-preview-helpers"
 import { OfficeEmployeeAvatar } from "@/office/office-employee-avatar"
+import { OfficeArtifactCardList } from "@/office/components/office-artifact-card"
+import type { MessageDeliverableRef } from "@/office/office-p1-api"
 import { inferExpertBadge } from "@/office/office-group-helpers"
 import { OfficePlanConfirmBar } from "@/office/office-plan-widgets"
 import { OfficeProcessCard } from "@/office/office-process-card"
@@ -75,18 +77,26 @@ function getFileChipMeta(ext: string): {
 
 export interface OfficeEmployeeChatBubbleProps {
   bot: TaskBot
+  threadId?: string
   message: TaskBotChatMessage
   isLatestTurn: boolean
   isRunning: boolean
   saved: boolean
   planConfirmed: boolean
   confirmingPlan: boolean
-  onOpenFileLink: (href: string, label: string) => void
+  onOpenFileLink: (href: string, label: string, context?: import("@/lib/session-returned-attachments").FileLinkContext) => void
   onOpenAttachment: (req: OfficeTaskBotFilePreviewRequest) => void
   onPlayBriefing?: (content: string) => void
   onSaveDeliverable: (messageId: string, content: string) => void
   onConfirmPlan: (messageId: string) => void
   onRevisePlan: () => void
+  activeArtifactId?: string
+  unreadArtifactIds?: ReadonlySet<string>
+  previewEnabled?: boolean
+  canSaveArtifactToFolder?: boolean
+  onPreviewArtifact?: (item: MessageDeliverableRef) => void
+  onDownloadArtifact?: (item: MessageDeliverableRef) => void
+  onSaveArtifactToFolder?: (item: MessageDeliverableRef) => void
 }
 
 /**
@@ -95,6 +105,7 @@ export interface OfficeEmployeeChatBubbleProps {
  */
 export function OfficeEmployeeChatBubble({
   bot,
+  threadId,
   message,
   isLatestTurn,
   isRunning,
@@ -107,6 +118,13 @@ export function OfficeEmployeeChatBubble({
   onSaveDeliverable,
   onConfirmPlan,
   onRevisePlan,
+  activeArtifactId,
+  unreadArtifactIds,
+  previewEnabled = true,
+  canSaveArtifactToFolder = false,
+  onPreviewArtifact,
+  onDownloadArtifact,
+  onSaveArtifactToFolder,
 }: OfficeEmployeeChatBubbleProps) {
   const isUser = message.role === "user"
   const [historySteps, setHistorySteps] = React.useState<TaskBotLiveStepLike[] | null>(null)
@@ -279,15 +297,57 @@ export function OfficeEmployeeChatBubble({
         </div>
       )}
 
-      {/* 员工回复气泡正文 */}
-      <div className="w-full max-w-[94%] rounded-2xl bg-[var(--office-muted)] px-4 py-3 text-[14px] leading-[1.68] text-[var(--office-fg)] [&_a]:font-medium [&_a]:text-[var(--office-vermilion)] [&_a]:underline [&_a]:decoration-[var(--office-vermilion)]/40 [&_a]:underline-offset-2">
+      {/* 员工回复正文：去灰盒直排暖纸/暖炭 L1 画布，提升长文与表格通透度 */}
+      <div className="w-full max-w-[96%] py-0.5 text-[14.5px] leading-[1.72] text-[var(--office-fg)] [&_a]:font-medium [&_a]:text-[var(--office-vermilion-text)] [&_a]:underline [&_a]:decoration-[var(--office-vermilion)]/40 [&_a]:underline-offset-2">
         <MarkdownContent
           imageBotId={bot.id}
+          previewShell="office"
+          messageId={message.id}
+          threadId={threadId}
           content={message.content}
           onOpenFileLink={onOpenFileLink}
         />
 
-        {/* 消息内文件/附件直达芯片（点击在右侧 16:9 舞台打开预览） */}
+        {/* 对话内权威结构化成品卡片（MessageDeliverableRef[]） */}
+        {Array.isArray(message.deliverables) && message.deliverables.length > 0 && (
+          <OfficeArtifactCardList
+            items={message.deliverables}
+            truncated={message.deliverablesTruncated}
+            activeArtifactId={activeArtifactId}
+            unreadIds={unreadArtifactIds}
+            previewEnabled={previewEnabled}
+            canSaveToFolder={canSaveArtifactToFolder}
+            onPreview={(item) => {
+              if (onPreviewArtifact) {
+                onPreviewArtifact(item)
+              } else {
+                onOpenAttachment({
+                  botId: bot.id,
+                  scope: "workspace",
+                  relativePath: item.fileName,
+                  displayName: item.displayTitle,
+                  sizeBytes: item.sizeBytes,
+                })
+              }
+            }}
+            onDownload={(item) => {
+              if (onDownloadArtifact) {
+                onDownloadArtifact(item)
+              } else {
+                onOpenAttachment({
+                  botId: bot.id,
+                  scope: "workspace",
+                  relativePath: item.fileName,
+                  displayName: item.displayTitle,
+                  sizeBytes: item.sizeBytes,
+                })
+              }
+            }}
+            onSaveToFolder={onSaveArtifactToFolder}
+          />
+        )}
+
+        {/* 消息内文件/附件直达芯片（点击在右侧舞台打开预览） */}
         {attachments.length > 0 && (
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             {attachments.map((att: TaskBotAttachment) => {

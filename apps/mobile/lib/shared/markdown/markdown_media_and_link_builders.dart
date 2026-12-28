@@ -17,6 +17,7 @@ extension _MarkdownMedia on MarkdownMessageContent {
       file = await gatewayApi.resolveBotGroupFileLink(
         config,
         groupId: groupId,
+        messageSeq: messageSeq,
         href: href,
       );
     } catch (error) {
@@ -153,6 +154,7 @@ extension _MarkdownMedia on MarkdownMessageContent {
       file = await gatewayApi.resolveSessionFileLink(
         config,
         sessionId: normalizedSessionId,
+        messageId: messageId,
         href: href,
       );
     } catch (error) {

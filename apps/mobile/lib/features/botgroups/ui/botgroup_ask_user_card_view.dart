@@ -27,6 +27,7 @@ class BotGroupAskUserCard extends StatefulWidget {
     this.resolvedSummary,
     this.sending = false,
     this.dismissing = false,
+    this.onOption,
     required this.onConfirmReply,
     required this.onPrefillReply,
     this.onDismiss,
@@ -40,6 +41,7 @@ class BotGroupAskUserCard extends StatefulWidget {
   final String? resolvedSummary;
   final bool sending;
   final bool dismissing;
+  final Future<bool> Function(String text, int index)? onOption;
   final BotGroupAskReplyCallback onConfirmReply;
   final ValueChanged<String> onPrefillReply;
   final VoidCallback? onDismiss;
@@ -163,7 +165,10 @@ class _BotGroupAskUserCardState extends State<BotGroupAskUserCard> {
     final revision = _contentRevision;
     bool ok = false;
     try {
-      ok = await widget.onConfirmReply(replyText);
+      final key = option.key;
+      ok = widget.onOption != null
+          ? await widget.onOption!(replyText, int.parse(key) - 1)
+          : await widget.onConfirmReply(replyText);
     } catch (_) {
       ok = false;
     }
@@ -370,7 +375,10 @@ class _BotGroupAskUserCardState extends State<BotGroupAskUserCard> {
               child: isHighRisk
                   ? HoldToConfirmButton(
                       key: const ValueKey('botgroup-ask-inline-send-btn'),
-                      label: BotMemoryText.botGroupConfirmOption(selectedOption.key, hold: true),
+                      label: BotMemoryText.botGroupConfirmOption(
+                        selectedOption.key,
+                        hold: true,
+                      ),
                       icon: Icons.rocket_launch_outlined,
                       submitting: _inlineSubmitting,
                       hasError: _inlineError != null,
@@ -406,7 +414,10 @@ class _BotGroupAskUserCardState extends State<BotGroupAskUserCard> {
                                 ),
                               )
                             : Text(
-                                BotMemoryText.botGroupConfirmOption(selectedOption.key, hold: false),
+                                BotMemoryText.botGroupConfirmOption(
+                                  selectedOption.key,
+                                  hold: false,
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),

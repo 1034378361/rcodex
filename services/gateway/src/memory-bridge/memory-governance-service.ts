@@ -45,6 +45,9 @@ import {
   type ConstitutionTargetType,
   type LegacyMigrationPreview,
   type LegacyMigrationResult,
+  type MemoryBatchPinnedActionItem,
+  type MemoryBatchPinnedActionKind,
+  type MemoryBatchPinnedActionResponse,
   type MemoryConflict,
   type MemoryEntryCategoryFilter,
   type MemoryEntryContentResponse,
@@ -55,10 +58,35 @@ import {
   type MemoryGovernanceSearchMode,
   type MemoryGovernanceSortMode,
   type MemoryGovernanceStatusResponse,
+  type MemoryHygieneCheckupResponse,
+  type MemoryHygienePinnedItem,
+  type MemoryHygieneStaleItem,
   type MemoryRepoMapOverview,
   type MemoryRuleApplicability,
   type StaleEntryItem,
 } from "./memory-governance-types.js";
+import {
+  COMPACT_ABSTRACT_MAX_CHARS,
+  COMPACT_ABSTRACT_TRIGGER_CHARS,
+  COMPACT_BODY_TRIGGER_CHARS,
+  EVENT_NO_ACCESS_MS,
+  PINNED_COLD_NO_ACCESS_MS,
+  PINNED_COLD_NO_EDIT_MS,
+  PINNED_DUPLICATE_SIMILARITY_THRESHOLD,
+  PINNED_SCOPE_SOFT_LIMIT,
+  STALE_OBSOLETE_AGE_MS,
+} from "./memory-auto-hygiene-types.js";
+import { summarizePreservingConstraints } from "./memory-context-assembler.js";
+import { buildScopeBucketKey } from "./memory-fingerprint.js";
+import {
+  computePinnedDuplicateSimilarity,
+  getEntryLastAccessMs,
+  getPinnedLivenessAccessMs,
+  inferApplicabilityFromPaths,
+  samePolarity,
+  validateConstraintPreservation,
+} from "./memory-pinned-auto-tuner.js";
+import { findRcodexCanonicalApplicability } from "./memory-rule-applicability.js";
 import { OpenVikingEntryCatalog } from "./openviking-entry-catalog.js";
 import { classifyOpenVikingError } from "./openviking-client.js";
 
@@ -342,6 +370,7 @@ export class MemoryGovernanceService {
       },
       legacyMigrationAvailable: legacyPreview.pendingCount > 0,
       usageStats: this.bridge.getUsageStats(),
+      autoHygiene: this.bridge.autoHygiene.getStatusSummary(),
     };
   }
 
@@ -999,8 +1028,8 @@ export class MemoryGovernanceService {
     reason?: string;
     confirmPinned?: boolean;
   }): Promise<{ succeededIds: string[]; failed: Array<{ id: string; error: string }> }> {
-    if (!Array.isArray(input.entryIds) || input.entryIds.length === 0 || input.entryIds.length > 20) {
-      throw new MemoryGovernanceError("单批撤销/遗忘条目数必须在 1~20 之间", "batch_limit_exceeded", 400);
+    if (!Array.isArray(input.entryIds) || input.entryIds.length === 0 || input.entryIds.length > 50) {
+      throw new MemoryGovernanceError("单批撤销/遗忘条目数必须在 1~50 之间", "batch_limit_exceeded", 400);
     }
     const succeededIds: string[] = [];
     const failed: Array<{ id: string; error: string }> = [];
@@ -1072,6 +1101,7 @@ export class MemoryGovernanceService {
         tagMode: "replace",
       }).catch(() => undefined);
     }
+    await this.bridge.clearRemoteTombstone(saved.uri).catch(() => undefined);
 
     return { entry: toEntrySummary(saved) };
   }
@@ -1079,8 +1109,8 @@ export class MemoryGovernanceService {
   async batchRestore(input: {
     entryIds: string[];
   }): Promise<{ succeededIds: string[]; failed: Array<{ id: string; error: string }> }> {
-    if (!Array.isArray(input.entryIds) || input.entryIds.length === 0 || input.entryIds.length > 20) {
-      throw new MemoryGovernanceError("单批恢复条目数必须在 1~20 之间", "batch_limit_exceeded", 400);
+    if (!Array.isArray(input.entryIds) || input.entryIds.length === 0 || input.entryIds.length > 50) {
+      throw new MemoryGovernanceError("单批恢复条目数必须在 1~50 之间", "batch_limit_exceeded", 400);
     }
     const succeededIds: string[] = [];
     const failed: Array<{ id: string; error: string }> = [];
@@ -2197,5 +2227,419 @@ export class MemoryGovernanceService {
 
   async rollbackDreamRun(runId: string): Promise<DreamRollbackResponse> {
     return await this.bridge.dreamConsolidator.rollbackRun(runId);
+  }
+
+  /**
+   * 严格只读一键记忆体检（0 写盘、0 同步 LLM 阻塞，纯内存扫描索引）。
+   */
+  async getHygieneCheckup(input?: {
+    projectId?: string;
+    scope?: MemoryScope;
+    limitPerCategory?: number;
+  }): Promise<MemoryHygieneCheckupResponse> {
+    await this.bridge.governanceStore.ensureLoaded();
+    const nowMs = this.now();
+    const scannedAt = new Date(nowMs).toISOString();
+    const limit = Math.max(1, Math.min(50, Math.trunc(input?.limitPerCategory ?? 50)));
+    const charLen = (text: string) => [...text].length;
+    const parseMs = (iso?: string) => {
+      if (!iso) return 0;
+      const ms = Date.parse(iso);
+      return Number.isFinite(ms) ? ms : 0;
+    };
+
+    const [allEntries, allConflicts] = await Promise.all([
+      this.bridge.governanceStore.listEntries(),
+      this.bridge.governanceStore.listConflicts(),
+    ]);
+
+    const matchesFilter = (entry: { projectId?: string; scope: MemoryScope }) => {
+      if (input?.projectId && entry.projectId !== input.projectId) return false;
+      if (input?.scope && entry.scope !== input.scope) return false;
+      return true;
+    };
+
+    const filteredEntries = allEntries.filter(matchesFilter);
+
+    // 1. 过时候选
+    const staleEntries = filteredEntries
+      .filter((e) => e.status === "stale")
+      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.id.localeCompare(b.id));
+    const allStaleItems: MemoryHygieneStaleItem[] = staleEntries.map((entry) => {
+      const lastAccessMs = getEntryLastAccessMs(entry);
+      const ageMs = nowMs - parseMs(entry.updatedAt);
+      const noRecentAccess = nowMs - Math.max(lastAccessMs, parseMs(entry.createdAt)) >= EVENT_NO_ACCESS_MS;
+      const suggestForget = !entry.pinned && (
+        ageMs >= STALE_OBSOLETE_AGE_MS
+        || entry.kind === "digest"
+        || ((entry.staleChangedFiles?.length ?? 0) > 0 && noRecentAccess)
+      );
+      return {
+        id: entry.id,
+        uri: entry.uri,
+        title: entry.title,
+        version: entry.version,
+        scope: entry.scope,
+        pinned: entry.pinned,
+        ...(entry.staleReason ? { staleReason: entry.staleReason } : {}),
+        changedFilesCount: entry.staleChangedFiles?.length ?? 0,
+        ...(lastAccessMs > 0 ? { lastAccessAt: new Date(lastAccessMs).toISOString() } : {}),
+        suggestedAction: suggestForget ? "forget" : "refresh_baseline",
+      };
+    });
+
+    // 2. 未决冲突
+    const openConflicts = allConflicts
+      .filter((c) => c.status === "open" && matchesFilter(c))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+
+    // 3. 置顶健康度候选（严格按优先级去重，每条置顶最多产出 1 项提案）
+    const activePinned = filteredEntries.filter((e) => e.status === "active" && e.pinned);
+    const stalePinned = filteredEntries.filter((e) => e.status === "stale" && e.pinned);
+    const allPinnedItems: MemoryHygienePinnedItem[] = [];
+    const flaggedPinnedIds = new Set<string>();
+
+    const textOf = (entry: MemoryEntryIndexRecord) => entry.overview?.trim() || entry.abstract;
+
+    // 3a. 失效僵尸置顶
+    for (const entry of stalePinned) {
+      flaggedPinnedIds.add(entry.id);
+      const staleDays = Math.max(0, Math.floor((nowMs - parseMs(entry.updatedAt)) / (24 * 60 * 60 * 1_000)));
+      const currentChars = charLen(entry.compactAbstract ?? entry.abstract);
+      allPinnedItems.push({
+        id: entry.id,
+        uri: entry.uri,
+        title: entry.title,
+        version: entry.version,
+        scope: entry.scope,
+        tier: entry.tier,
+        issueType: "stale_pinned",
+        reason: staleDays > 0
+          ? `已失效 ${staleDays} 天，建议取消置顶转入普通记忆池`
+          : "已标记失效，建议取消置顶转入普通记忆池",
+        currentChars,
+        estimatedSavedChars: currentChars,
+        suggestedAction: "unpin",
+      });
+    }
+
+    // 3b & 3c. 同作用域高重合重复 + 超软上限冷置顶
+    const byScope = new Map<string, MemoryEntryIndexRecord[]>();
+    for (const entry of activePinned) {
+      const key = buildScopeBucketKey(entry.scope, {
+        projectId: entry.projectId,
+        groupId: entry.groupId,
+        botId: entry.botId,
+      });
+      const list = byScope.get(key) ?? [];
+      list.push(entry);
+      byScope.set(key, list);
+    }
+
+    for (const group of byScope.values()) {
+      const limited = group.slice(0, 60);
+      for (let i = 0; i < limited.length; i += 1) {
+        const a = limited[i]!;
+        if (flaggedPinnedIds.has(a.id)) continue;
+        const aBody = textOf(a);
+        for (let j = i + 1; j < limited.length; j += 1) {
+          const b = limited[j]!;
+          if (flaggedPinnedIds.has(b.id)) continue;
+          const bBody = textOf(b);
+          if (!samePolarity(`${a.title}\n${aBody}`, `${b.title}\n${bBody}`)) continue;
+          const sim = computePinnedDuplicateSimilarity(a, aBody, b, bBody);
+          if (sim < PINNED_DUPLICATE_SIMILARITY_THRESHOLD) continue;
+          const aScore = parseMs(a.updatedAt) + aBody.length;
+          const bScore = parseMs(b.updatedAt) + bBody.length;
+          const loser = aScore >= bScore ? b : a;
+          const keeper = loser === b ? a : b;
+          const currentChars = charLen(loser.compactAbstract ?? loser.abstract);
+          flaggedPinnedIds.add(loser.id);
+          allPinnedItems.push({
+            id: loser.id,
+            uri: loser.uri,
+            title: loser.title,
+            version: loser.version,
+            scope: loser.scope,
+            tier: loser.tier,
+            issueType: "duplicate",
+            reason: `与同作用域更完整置顶「${keeper.title}」高度重合，建议取消置顶`,
+            currentChars,
+            estimatedSavedChars: currentChars,
+            suggestedAction: "unpin",
+          });
+          if (loser === a) break;
+        }
+      }
+
+      const surviving = group.filter((e) => !flaggedPinnedIds.has(e.id));
+      if (surviving.length > PINNED_SCOPE_SOFT_LIMIT) {
+        const excess = surviving.length - PINNED_SCOPE_SOFT_LIMIT;
+        const coldCandidates = surviving.filter((entry) => {
+          const lastAccess = getPinnedLivenessAccessMs(entry);
+          return (
+            nowMs - Math.max(lastAccess, parseMs(entry.createdAt)) >= PINNED_COLD_NO_ACCESS_MS
+            && nowMs - parseMs(entry.updatedAt) >= PINNED_COLD_NO_EDIT_MS
+          );
+        });
+        coldCandidates.sort((a, b) => {
+          const aIsL3 = a.tier === "L3_CONSTITUTION" ? 1 : 0;
+          const bIsL3 = b.tier === "L3_CONSTITUTION" ? 1 : 0;
+          if (aIsL3 !== bIsL3) return aIsL3 - bIsL3;
+          const accDiff = getPinnedLivenessAccessMs(a) - getPinnedLivenessAccessMs(b);
+          if (accDiff !== 0) return accDiff;
+          return parseMs(a.updatedAt) - parseMs(b.updatedAt);
+        });
+        for (const cold of coldCandidates.slice(0, excess)) {
+          const currentChars = charLen(cold.compactAbstract ?? cold.abstract);
+          flaggedPinnedIds.add(cold.id);
+          allPinnedItems.push({
+            id: cold.id,
+            uri: cold.uri,
+            title: cold.title,
+            version: cold.version,
+            scope: cold.scope,
+            tier: cold.tier,
+            issueType: "over_limit_cold",
+            reason: `同域置顶超上限（>${PINNED_SCOPE_SOFT_LIMIT}），且超 30 天未访问、14 天未编辑`,
+            currentChars,
+            estimatedSavedChars: currentChars,
+            suggestedAction: "unpin",
+          });
+        }
+      }
+    }
+
+    // 3d & 3e. 超长摘要精简（0-LLM 确定性预览，严格与 batchPinnedAction 共用 disk.body ?? overview ?? abstract 口径）与缺失触发范围补全
+    for (const entry of activePinned) {
+      if (flaggedPinnedIds.has(entry.id)) continue;
+      const disk = await this.bridge.governanceStore.readEntryBody(entry.uri);
+      const sourceText = disk?.body?.trim() ? disk.body.trim() : textOf(entry).trim();
+      const sourceHash = sha256Hex(sourceText);
+      const abstractChars = charLen(entry.abstract);
+      const needsCompact =
+        (abstractChars > COMPACT_ABSTRACT_TRIGGER_CHARS || charLen(sourceText) > COMPACT_BODY_TRIGGER_CHARS)
+        && (!entry.compactAbstract || entry.compactAbstractSourceHash !== sourceHash);
+      if (needsCompact) {
+        const candidate = summarizePreservingConstraints(sourceText, COMPACT_ABSTRACT_MAX_CHARS);
+        const check = candidate
+          ? validateConstraintPreservation(sourceText, candidate)
+          : { ok: false, missingAnchors: ["empty"] };
+        if (candidate && check.ok) {
+          const currentChars = Math.max(abstractChars, charLen(entry.compactAbstract ?? ""));
+          const estimatedSavedChars = Math.max(0, currentChars - charLen(candidate));
+          flaggedPinnedIds.add(entry.id);
+          allPinnedItems.push({
+            id: entry.id,
+            uri: entry.uri,
+            title: entry.title,
+            version: entry.version,
+            scope: entry.scope,
+            tier: entry.tier,
+            issueType: "overlong_abstract",
+            reason: "置顶注入摘要偏长，可应用不丢失约束锚点的精简摘要（保留原文）",
+            currentChars,
+            estimatedSavedChars,
+            suggestedAction: "compact_abstract",
+            previewCompactAbstract: candidate.trim(),
+          });
+          continue;
+        }
+      }
+
+      if (!entry.applicability) {
+        const canonical = findRcodexCanonicalApplicability(entry.uri, entry.title);
+        const inferred = canonical ?? inferApplicabilityFromPaths(entry);
+        if (inferred) {
+          const currentChars = charLen(entry.compactAbstract ?? entry.abstract);
+          flaggedPinnedIds.add(entry.id);
+          allPinnedItems.push({
+            id: entry.id,
+            uri: entry.uri,
+            title: entry.title,
+            version: entry.version,
+            scope: entry.scope,
+            tier: entry.tier,
+            issueType: "missing_applicability",
+            reason: canonical
+              ? "可按内置路径规范补充按需触发范围，减少无关轮次注入"
+              : "可按关联代码路径补充按需触发范围，减少无关轮次注入",
+            currentChars,
+            estimatedSavedChars: 0,
+            suggestedAction: "add_applicability",
+            previewApplicability: inferred,
+          });
+        }
+      }
+    }
+
+    const staleItems = allStaleItems.slice(0, limit);
+    const conflictItems = openConflicts.slice(0, limit);
+    const pinnedItems = allPinnedItems.slice(0, limit);
+    const estimatedSavedChars = allPinnedItems.reduce((sum, item) => sum + item.estimatedSavedChars, 0);
+
+    return {
+      ok: true,
+      engineMode: this.bridge.getActiveEngineMode(),
+      scannedAt,
+      summary: {
+        totalCandidates: allStaleItems.length + openConflicts.length + allPinnedItems.length,
+        staleCount: allStaleItems.length,
+        conflictCount: openConflicts.length,
+        pinnedCount: allPinnedItems.length,
+        estimatedSavedChars,
+      },
+      staleItems,
+      conflictItems,
+      pinnedItems,
+    };
+  }
+
+  /**
+   * 批量执行置顶治理提案：
+   * - unpin：OV 模式严格先写远端再写本地，绝不删除正文；
+   * - apply_compact：仅更新 compactAbstract + compactAbstractSourceHash，严禁覆盖原文；
+   * - apply_applicability：更新触发范围；
+   * - 版本冲突与校验失败单条跳过，不阻塞同批其余条目。
+   */
+  async batchPinnedAction(input: {
+    action: MemoryBatchPinnedActionKind;
+    items: MemoryBatchPinnedActionItem[];
+  }): Promise<MemoryBatchPinnedActionResponse> {
+    if (input.action !== "unpin" && input.action !== "apply_compact" && input.action !== "apply_applicability") {
+      throw new MemoryGovernanceError("action 仅支持 unpin | apply_compact | apply_applicability", "memory_invalid_params", 400);
+    }
+    if (!Array.isArray(input.items) || input.items.length === 0 || input.items.length > 50) {
+      throw new MemoryGovernanceError("单批置顶治理条目数必须在 1~50 之间", "batch_limit_exceeded", 400);
+    }
+
+    await this.bridge.governanceStore.ensureLoaded();
+    const nowIso = new Date(this.now()).toISOString();
+    const succeeded: MemoryBatchPinnedActionResponse["succeeded"] = [];
+    const skipped: MemoryBatchPinnedActionResponse["skipped"] = [];
+
+    for (const item of input.items) {
+      const id = typeof item.id === "string" ? item.id.trim() : "";
+      if (!id || typeof item.expectedVersion !== "number" || !Number.isSafeInteger(item.expectedVersion) || item.expectedVersion < 1) {
+        skipped.push({ id: id || "(empty)", code: "invalid_item", message: "缺少合法的 id 或 expectedVersion" });
+        continue;
+      }
+
+      const existing = await this.bridge.governanceStore.getEntryById(id);
+      if (!existing) {
+        skipped.push({ id, code: "not_found", message: "记忆条目不存在" });
+        continue;
+      }
+      if (existing.version !== item.expectedVersion) {
+        skipped.push({
+          id,
+          code: "version_conflict",
+          message: "条目版本已变更，已跳过",
+          currentVersion: existing.version,
+        });
+        continue;
+      }
+
+      const disk = await this.bridge.governanceStore.readEntryBody(existing.uri);
+      const body = disk?.body?.trim() ? disk.body : (existing.overview ?? existing.abstract);
+
+      if (input.action === "unpin") {
+        const res = await this.bridge.pinnedAutoTuner.unpinEntryRemoteFirst(existing, body, nowIso);
+        if (res.ok) {
+          succeeded.push({ id, version: res.entry.version });
+        } else {
+          skipped.push({
+            id,
+            code: res.code,
+            message: res.message,
+            ...(res.code === "version_conflict" ? { currentVersion: existing.version } : {}),
+          });
+        }
+        continue;
+      }
+
+      if (input.action === "apply_compact") {
+        const compact = typeof item.compactAbstract === "string" ? item.compactAbstract.trim() : "";
+        if (!compact) {
+          skipped.push({ id, code: "invalid_item", message: "apply_compact 必须提供 compactAbstract" });
+          continue;
+        }
+        const guard = validateConstraintPreservation(body, compact);
+        if (!guard.ok) {
+          skipped.push({
+            id,
+            code: "guard_rejected",
+            message: `精简摘要未通过约束守护校验（缺失：${guard.missingAnchors.slice(0, 5).join("、")}）`,
+          });
+          continue;
+        }
+        try {
+          const saved = await this.bridge.governanceStore.writeEntry(
+            {
+              ...existing,
+              compactAbstract: compact,
+              compactAbstractSourceHash: sha256Hex(body.trim()),
+              version: existing.version + 1,
+              updatedAt: nowIso,
+            },
+            body,
+            existing.version,
+          );
+          succeeded.push({ id, version: saved.version });
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error);
+          const isConflict = msg.includes("conflict") || msg.includes("version");
+          skipped.push({
+            id,
+            code: isConflict ? "version_conflict" : "write_failed",
+            message: isConflict ? "条目版本已变更，已跳过" : msg,
+          });
+        }
+        continue;
+      }
+
+      // apply_applicability
+      const rawApp = item.applicability;
+      if (
+        !rawApp
+        || typeof rawApp !== "object"
+        || Array.isArray(rawApp)
+        || (rawApp.mode !== "always" && rawApp.mode !== "conditional")
+      ) {
+        skipped.push({ id, code: "invalid_item", message: "apply_applicability 必须提供合法的 applicability" });
+        continue;
+      }
+      try {
+        const saved = await this.bridge.governanceStore.writeEntry(
+          {
+            ...existing,
+            applicability: rawApp,
+            version: existing.version + 1,
+            updatedAt: nowIso,
+          },
+          body,
+          existing.version,
+        );
+        succeeded.push({ id, version: saved.version });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        const isConflict = msg.includes("conflict") || msg.includes("version");
+        skipped.push({
+          id,
+          code: isConflict ? "version_conflict" : "write_failed",
+          message: isConflict ? "条目版本已变更，已跳过" : msg,
+        });
+      }
+    }
+
+    if (succeeded.length > 0) {
+      this.bridge.invalidateSearchCache();
+    }
+    return {
+      ok: true,
+      action: input.action,
+      succeeded,
+      skipped,
+    };
   }
 }

@@ -48,6 +48,8 @@ export interface ProviderUsageRateLimitsSnapshot extends QuotaCacheState {
   accountType?: string;
   email?: string;
   planType?: string;
+  /** 仅来自 Codex 受管槽位 auth.json 的只读订阅到期时间（ISO-8601 UTC，与 windows[].resetsAt 严格分离）。 */
+  subscriptionActiveUntil?: string;
   windows: ProviderUsageRateLimitWindow[];
   error?: string;
   resetCreditsAvailable?: number;
@@ -102,6 +104,11 @@ interface CodexAccountUsageReader {
 export interface CodexOfficialAccountUsageSource {
   getActiveAccountId(): string;
   listSlotsActiveFirst(): CodexOfficialAccountSlotMeta[];
+  getSlotSubscriptionActiveUntil?(
+    providerId: string,
+    accountId?: string,
+    accountType?: string,
+  ): string | undefined;
   recordSlotAccountInfo?(
     accountId: string,
     info: { loggedIn: boolean; email?: string; planType?: string; accountType?: string },
@@ -325,7 +332,11 @@ export class ProviderUsageService {
           fetchedAt: new Date(now).toISOString(),
         });
       } else if (snap.accountType || snap.email || snap.planType || snap.windows.length) {
-        snapshots.push({ ...snap, ...account, ...(result === undefined ? { stale: true, refreshing: true } : {}) });
+        snapshots.push(this.overlaySubscription(provider.id, slot.id, {
+          ...snap,
+          ...account,
+          ...(result === undefined ? { stale: true, refreshing: true } : {}),
+        }));
       }
     }
     return snapshots;
@@ -360,13 +371,15 @@ export class ProviderUsageService {
     const cached = entry?.configKey === configKey
       && this.matchesAccount(entry.value, provider.id, codexAccountId) ? entry : undefined;
     const cachedValue = cached?.value.kind === "rate-limits" && codexAccountId
-      ? {
+      ? this.overlaySubscription(provider.id, codexAccountId, {
           ...cached.value,
           accountId: codexAccountId,
           ...(codexAccountLabel ? { accountLabel: codexAccountLabel } : {}),
           ...(codexIsActive !== undefined ? { isActive: codexIsActive } : {}),
-        }
-      : cached?.value;
+        })
+      : (cached?.value.kind === "rate-limits"
+        ? this.overlaySubscription(provider.id, undefined, cached.value)
+        : cached?.value);
     const inFlight = this.refreshInFlight.get(cacheKey);
     // 部分汇总独立控制首包期限，不能把新鲜旧值误作手动刷新已完成。
     if (waitForRefresh && inFlight?.configKey === configKey) return inFlight.promise;
@@ -584,7 +597,7 @@ export class ProviderUsageService {
       ?? (codexAccountId && this.options.codexOfficialAccount
         ? codexAccountId === this.options.codexOfficialAccount.getActiveAccountId()
         : undefined);
-    return {
+    return this.overlaySubscription(provider.id, codexAccountId, {
       kind: "rate-limits",
       providerId: provider.id,
       providerName: provider.displayName,
@@ -598,7 +611,30 @@ export class ProviderUsageService {
       windows,
       resetCreditsAvailable: usage.resetCreditsAvailable,
       fetchedAt: usage.fetchedAt,
-    };
+    });
+  }
+
+  private overlaySubscription(
+    providerId: string,
+    codexAccountId: string | undefined,
+    snapshot: ProviderUsageRateLimitsSnapshot,
+  ): ProviderUsageRateLimitsSnapshot {
+    if (!this.options.codexOfficialAccount?.getSlotSubscriptionActiveUntil) {
+      return snapshot;
+    }
+    const targetAccountId = codexAccountId ?? this.options.codexOfficialAccount.getActiveAccountId();
+    const until = snapshot.accountType && snapshot.accountType !== "chatgpt"
+      ? undefined
+      : this.options.codexOfficialAccount.getSlotSubscriptionActiveUntil(providerId, targetAccountId, snapshot.accountType);
+    if (until) {
+      return { ...snapshot, subscriptionActiveUntil: until };
+    }
+    if ("subscriptionActiveUntil" in snapshot) {
+      const rest = { ...snapshot };
+      delete rest.subscriptionActiveUntil;
+      return rest;
+    }
+    return snapshot;
   }
 
   peekBalance(providerId: string): ProviderUsageSnapshot | undefined {

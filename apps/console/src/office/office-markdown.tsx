@@ -1,11 +1,12 @@
 import * as React from "react"
+import { decodeLinkText, splitGroupHtmlLinks } from "@/lib/office-html-preview"
 
 /**
  * 办公视角安全轻量 Markdown 渲染器（纯 React JSX 节点输出，零 HTML 字符串注入）。
  * 支持标题、粗体、行内代码、代码块、无序/有序列表与基础表格，用于 AI 回复与协作群消息可读性提升。
  */
 
-function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
+function renderPlainInline(text: string, keyPrefix: string): React.ReactNode[] {
   const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
   return tokens.map((tok, idx) => {
     if (tok.startsWith("**") && tok.endsWith("**") && tok.length > 4) {
@@ -29,7 +30,15 @@ function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
   })
 }
 
-export function OfficeSafeMarkdown({ content }: { content: string }) {
+export function OfficeSafeMarkdown({ content, renderLink }: { content: string; renderLink?: (index: number) => React.ReactNode }) {
+  const renderInline = (text: string, key: string) => {
+    if (!renderLink) return renderPlainInline(text, key)
+    return splitGroupHtmlLinks(text).map((part, i) => {
+      const id = key + "-" + i
+      return typeof part === "number" ? <React.Fragment key={id}>{renderLink(part)}</React.Fragment>
+        : renderPlainInline(part, id)
+    })
+  }
   const blocks = React.useMemo(() => {
     const lines = String(content ?? "").replace(/\r\n/g, "\n").split("\n")
     const out: Array<
@@ -143,7 +152,7 @@ export function OfficeSafeMarkdown({ content }: { content: string }) {
               key={key}
               className="overflow-x-auto rounded-xl bg-[var(--office-card)] px-3 py-2.5 font-mono text-[12px] leading-relaxed text-[var(--office-fg)]"
             >
-              <code>{block.text}</code>
+              <code>{renderLink ? decodeLinkText(block.text) : block.text}</code>
             </pre>
           )
         }

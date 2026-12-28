@@ -1,3 +1,4 @@
+import { Empty } from "@/components/ui/empty"
 import { MetaText, StatusDot } from "@/components/ui/tag-meta"
 import * as React from "react"
 import { ServerIcon } from "lucide-react"
@@ -46,7 +47,7 @@ function ProbeResult({ result }: { result: RemoteNodeProbeResult }) {
   )
 }
 
-export function RemoteNodesPanel() {
+export function RemoteNodesPanel({ embedded = false }: { embedded?: boolean } = {}) {
   const { nodes, loadFailed, refresh } = useRemoteNodes()
   const active = useActiveRemoteNode()
   const [candidates, setCandidates] = React.useState<SshCandidateHost[] | null>(null)
@@ -81,14 +82,14 @@ export function RemoteNodesPanel() {
   }
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-4 pb-8">
+    <div className={embedded ? "flex w-full min-w-0 flex-col gap-4" : "mx-auto flex w-full max-w-4xl flex-col gap-4 pb-8"}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">远程主机</h2>
+          {!embedded && <h2 className="text-lg font-semibold">远程主机</h2>}
           <p className="text-xs text-muted-foreground">通过 SSH 连接远端 Gateway，访问该主机的会话与工作区。</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" disabled={!!pending} onClick={() => void run("candidates", remoteNodesApi.candidates, setCandidates)}>从 SSH 配置导入</Button>
+          <Button variant="secondary" size="sm" disabled={!!pending} onClick={() => void run("candidates", remoteNodesApi.candidates, setCandidates)}>从 SSH 配置导入</Button>
           <Button size="sm" disabled={!!pending} onClick={() => { setError(""); setForm({ node: null }) }}>添加远程主机</Button>
         </div>
       </header>
@@ -97,13 +98,13 @@ export function RemoteNodesPanel() {
       {loadFailed && <p role="alert" className="text-sm text-destructive">无法加载远程主机，请刷新重试。</p>}
       {error && !form && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {candidates && (
-        <div className="rounded-xl border border-border p-3">
+        <div className="rounded-2xl bg-card p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
             <h3 className="font-medium">SSH 配置中的主机</h3>
             <Button variant="ghost" size="sm" onClick={() => setCandidates(null)}>关闭</Button>
           </div>
           {candidates.length === 0 && <p className="text-sm text-muted-foreground">未找到可导入的 SSH 主机。</p>}
-          <ul className="max-h-64 divide-y divide-border overflow-auto">
+          <ul className="max-h-64 divide-y divide-border/50 overflow-auto">
             {candidates.map((candidate) => {
               const imported = candidate.alreadyImported || remoteNodes.some((node) => node.sshHost?.toLowerCase() === candidate.alias.toLowerCase())
               return (
@@ -112,7 +113,7 @@ export function RemoteNodesPanel() {
                     <p className="truncate text-sm">{candidate.alias}</p>
                     {candidate.hostname && <p className="truncate text-xs text-muted-foreground">{candidate.hostname}</p>}
                   </div>
-                  <Button size="sm" variant="outline" disabled={!!pending || imported} onClick={() => void run("import", () => remoteNodesApi.create({ name: candidate.alias, sshHost: candidate.alias, remotePort: 8787, autoStartRemoteGateway: true }), () => {
+                  <Button size="sm" variant="secondary" disabled={!!pending || imported} onClick={() => void run("import", () => remoteNodesApi.create({ name: candidate.alias, sshHost: candidate.alias, remotePort: 8787, autoStartRemoteGateway: true }), () => {
                     setCandidates((list) => list?.map((item) => item.alias === candidate.alias ? { ...item, alreadyImported: true } : item) ?? null)
                   })}>{imported ? "已导入" : "导入"}</Button>
                 </li>
@@ -121,50 +122,52 @@ export function RemoteNodesPanel() {
           </ul>
         </div>
       )}
-      {remoteNodes.length === 0 && !loadFailed && <p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">尚未添加远程主机。</p>}
-      {remoteNodes.map((node) => {
-        const connected = node.status === "connected"
-        const selected = node.id === active.id
-        const disconnectable = connected || node.status === "reconnecting" || node.status === "connecting"
-        return (
-          <article key={node.id} className="space-y-3 rounded-xl border border-border p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <ServerIcon className="size-4 text-muted-foreground" />
-              <h3 className="min-w-0 max-w-full truncate font-medium" data-i18n-ignore="true">{node.name}</h3>
-              <StatusDot tone={connected ? "success" : node.status === "error" ? "error" : disconnectable ? "warning" : "muted"}>
-                {STATUS_LABELS[node.status]}
-              </StatusDot>
-              {selected && <MetaText>当前主机</MetaText>}
-              {(node.remoteVersion || node.latencyMs !== undefined) && (
-                <MetaText className="font-mono">
-                  {[formatVersionLabel(node.remoteVersion), node.latencyMs !== undefined && `${node.latencyMs} ms`].filter(Boolean).join(" · ")}
-                </MetaText>
-              )}
-            </div>
-            <p className="text-xs text-muted-foreground"><code>{node.sshHost}:{node.remotePort}</code></p>
-            {node.lastError && <p className="text-xs text-muted-foreground">{DIAGNOSTICS[node.lastError] ?? node.lastError}</p>}
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="secondary" disabled={!!pending} onClick={() => void run("probe", () => remoteNodesApi.probe(node.id), (result) => setProbe({ id: node.id, result }), node.id)}>探测环境</Button>
-              <Button size="sm" variant="outline" disabled={!!pending} onClick={() => void run("connection", () => disconnectable ? remoteNodesApi.disconnect(node.id) : remoteNodesApi.connect(node.id), () => setProbe(null), node.id)}>{disconnectable ? "断开" : "连接"}</Button>
-              <Button size="sm" variant={connected && !selected ? "default" : "outline"} disabled={!connected || selected || !!pending} onClick={() => selectRemoteNode(node.id, node.name)}>切换到此主机</Button>
-              <Button size="sm" variant="ghost" disabled={!!pending} onClick={() => void run("logs", () => remoteNodesApi.logs(node.id), (entries) => setLogs({ id: node.id, entries }))}>诊断日志</Button>
-              <Button size="sm" variant="ghost" disabled={!!pending} onClick={() => { setError(""); setForm({ node }) }}>编辑</Button>
-              <Button size="sm" variant="ghost" disabled={!!pending} onClick={() => setRemoveNode(node)}>移除</Button>
-            </div>
-            {probe?.id === node.id && <ProbeResult result={probe.result} />}
-            {logs?.id === node.id && (
-              <div className="rounded-lg bg-muted/50 p-3 text-xs">
-                <div className="flex items-center justify-between"><h4 className="font-medium">诊断日志</h4><Button size="sm" variant="ghost" onClick={() => setLogs(null)}>关闭</Button></div>
-                {logs.entries.length === 0 ? <p>暂无诊断日志。</p> : (
-                  <ul className="max-h-56 space-y-1 overflow-auto">
-                    {logs.entries.map((entry, index) => <li key={`${entry.timestamp}-${index}`}><time dateTime={entry.timestamp}>{new Date(entry.timestamp).toLocaleString()}</time> · {DIAGNOSTICS[entry.code] ?? entry.code}</li>)}
-                  </ul>
+      {remoteNodes.length === 0 && !loadFailed && <Empty className="rounded-2xl border-0 bg-card text-sm text-muted-foreground">尚未添加远程主机。</Empty>}
+      <div className="divide-y divide-border/50 rounded-2xl bg-card px-4 empty:hidden">
+        {remoteNodes.map((node) => {
+          const connected = node.status === "connected"
+          const selected = node.id === active.id
+          const disconnectable = connected || node.status === "reconnecting" || node.status === "connecting"
+          return (
+            <article key={node.id} className="space-y-3 py-4 [overflow-wrap:anywhere]">
+              <div className="flex flex-wrap items-center gap-2">
+                <ServerIcon className="size-4 text-muted-foreground" />
+                <h3 className="min-w-0 max-w-full truncate font-medium" data-i18n-ignore="true">{node.name}</h3>
+                <StatusDot tone={connected ? "success" : node.status === "error" ? "error" : disconnectable ? "warning" : "muted"}>
+                  {STATUS_LABELS[node.status]}
+                </StatusDot>
+                {selected && <MetaText>当前主机</MetaText>}
+                {(node.remoteVersion || node.latencyMs !== undefined) && (
+                  <MetaText className="font-mono">
+                    {[formatVersionLabel(node.remoteVersion), node.latencyMs !== undefined && `${node.latencyMs} ms`].filter(Boolean).join(" · ")}
+                  </MetaText>
                 )}
               </div>
-            )}
-          </article>
-        )
-      })}
+              <p className="text-xs text-muted-foreground"><code>{node.sshHost}:{node.remotePort}</code></p>
+              {node.lastError && <p className="text-xs text-muted-foreground">{DIAGNOSTICS[node.lastError] ?? node.lastError}</p>}
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="secondary" disabled={!!pending} onClick={() => void run("probe", () => remoteNodesApi.probe(node.id), (result) => setProbe({ id: node.id, result }), node.id)}>探测环境</Button>
+                <Button size="sm" variant="secondary" disabled={!!pending} onClick={() => void run("connection", () => disconnectable ? remoteNodesApi.disconnect(node.id) : remoteNodesApi.connect(node.id), () => setProbe(null), node.id)}>{disconnectable ? "断开" : "连接"}</Button>
+                <Button size="sm" variant={connected && !selected ? "default" : "secondary"} disabled={!connected || selected || !!pending} onClick={() => selectRemoteNode(node.id, node.name)}>切换到此主机</Button>
+                <Button size="sm" variant="ghost" disabled={!!pending} onClick={() => void run("logs", () => remoteNodesApi.logs(node.id), (entries) => setLogs({ id: node.id, entries }))}>诊断日志</Button>
+                <Button size="sm" variant="ghost" disabled={!!pending} onClick={() => { setError(""); setForm({ node }) }}>编辑</Button>
+                <Button size="sm" variant="ghost" disabled={!!pending} onClick={() => setRemoveNode(node)}>移除</Button>
+              </div>
+              {probe?.id === node.id && <ProbeResult result={probe.result} />}
+              {logs?.id === node.id && (
+                <div className="rounded-lg bg-muted/50 p-3 text-xs">
+                  <div className="flex items-center justify-between"><h4 className="font-medium">诊断日志</h4><Button size="sm" variant="ghost" onClick={() => setLogs(null)}>关闭</Button></div>
+                  {logs.entries.length === 0 ? <p>暂无诊断日志。</p> : (
+                    <ul className="max-h-56 space-y-1 overflow-auto">
+                      {logs.entries.map((entry, index) => <li key={`${entry.timestamp}-${index}`}><time dateTime={entry.timestamp}>{new Date(entry.timestamp).toLocaleString()}</time> · {DIAGNOSTICS[entry.code] ?? entry.code}</li>)}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </article>
+          )
+        })}
+      </div>
 
       {form && <RemoteNodeForm node={form.node} saving={pending === "save"} error={error} onClose={() => { setError(""); setForm(null) }} onSave={(values) => {
         const id = form.node?.id

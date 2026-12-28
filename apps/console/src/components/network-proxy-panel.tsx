@@ -22,7 +22,7 @@ import {
   DialogFooter,
 } from "./ui/dialog"
 
-export function NetworkProxyPanel() {
+export function NetworkProxyPanel({ embedded = false }: { embedded?: boolean } = {}) {
   const { t } = useI18n()
   const [snapshot, setSnapshot] = useState<ProxySnapshot>()
   const [failed, setFailed] = useState(false)
@@ -52,10 +52,16 @@ export function NetworkProxyPanel() {
     ) : (
       <p role="status">{t("加载中")}</p>
     )
-  return <ProxyForm initial={snapshot} />
+  return <ProxyForm initial={snapshot} embedded={embedded} />
 }
 
-function ProxyForm({ initial }: { initial: ProxySnapshot }) {
+function ProxyForm({
+  initial,
+  embedded = false,
+}: {
+  initial: ProxySnapshot
+  embedded?: boolean
+}) {
   const { t } = useI18n()
   const [saved, save] = useState(initial)
   const [d, set] = useState(() => proxyDraft(initial))
@@ -205,9 +211,13 @@ function ProxyForm({ initial }: { initial: ProxySnapshot }) {
   return (
     <fieldset
       disabled={!!busy}
-      className="mx-auto flex max-w-3xl min-w-0 flex-col gap-4 pb-8 text-sm"
+      className={
+        embedded
+          ? "flex w-full min-w-0 flex-col gap-4 text-sm"
+          : "mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-4 pb-8 text-sm"
+      }
     >
-      <h2 className="text-lg font-semibold">{t("网络代理")}</h2>
+      {!embedded && <h2 className="text-lg font-semibold">{t("网络代理")}</h2>}
       <p className="text-muted-foreground">
         {t("配置当前网关访问外网的全局代理")}
       </p>
@@ -235,7 +245,7 @@ function ProxyForm({ initial }: { initial: ProxySnapshot }) {
       <h3 className="px-1 text-xs font-medium text-muted-foreground">
         {t("基础配置")}
       </h3>
-      <Card className="p-5">
+      <Card className="rounded-2xl border-0 shadow-none p-5">
         {toggle("启用网络代理", d.mode !== "off", (v) =>
           patch({ mode: v ? "manual" : "off" })
         )}
@@ -278,7 +288,7 @@ function ProxyForm({ initial }: { initial: ProxySnapshot }) {
           </Button>
         </div>
       </Card>
-      <Card className="p-0">
+      <Card className="rounded-2xl border-0 shadow-none p-0">
         <details>
           <summary className="cursor-pointer px-5 py-3.5 hover:bg-muted/40">
             {t("高级设置")}{" "}

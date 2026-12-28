@@ -1,3 +1,4 @@
+import { resolveLocalLink, isAbsoluteLink, readonlyRoot, belongsToPeer, verifyRootPath, type FileRoot, type FileFact } from "./file-access/unified-file-resolver.js";
 import { createHash } from "node:crypto";
 import { imageMetadata, serveImageVariant } from "./image-thumbnail-service.js";
 import { constants as fsConstants } from "node:fs";
@@ -21,9 +22,7 @@ import type { DirectoryEntry } from "./directory-entry.js";
 import {
   MAX_SESSION_DIRECTORY_ENTRIES,
   MAX_SESSION_FILE_PREVIEW_BYTES,
-  parseSessionFileLinkHref,
   sessionFileETag,
-  type ParsedSessionFileLink,
   type SessionDownloadFile,
 } from "./session-file-access.js";
 import {
@@ -140,17 +139,11 @@ async function resolveBuiltinReadonlyFile(input: {
     logFilesystemSecurityBlock({ source: "taskbot_builtin_readonly", targetPath: absolutePath, reason: "sensitive_blacklist" });
     throw new TaskBotValidationError("安全策略禁止访问敏感文件", "taskbot_file_forbidden", 403);
   }
-  let currentPath = input.rootDir;
-  for (const segment of cleanRel.split("/").filter(Boolean)) {
-    currentPath = path.join(currentPath, segment);
-    const stats = await fs.lstat(currentPath).catch(() => undefined);
-    if (!stats) {
-      throw new TaskBotValidationError("找不到指定的文件或目录", "taskbot_file_not_found", 404);
-    }
-    if (stats.isSymbolicLink()) {
-      throw new TaskBotValidationError("安全策略禁止访问符号链接目标", "taskbot_file_symlink_not_allowed", 403);
-    }
-  }
+  await verifyRootPath(input.rootDir, cleanRel, (reason) =>
+    reason === "missing"
+      ? new TaskBotValidationError("找不到指定的文件", "taskbot_file_not_found", 404)
+      : new TaskBotValidationError("禁止访问受限文件或符号链接", "taskbot_file_forbidden", 403),
+  );
   const [realRoot, realTarget] = await Promise.all([
     fs.realpath(input.rootDir).catch(() => undefined),
     fs.realpath(absolutePath).catch(() => undefined),
@@ -269,6 +262,9 @@ async function resolveSafeBotPath(input: {
   if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) {
     throw new TaskBotValidationError("文件路径试图离开智能体目录", "taskbot_file_path_escape", 403);
   }
+  if (belongsToPeer(absolutePath,input.homeDir)) {
+    throw new TaskBotValidationError("禁止访问其他智能体的文件","taskbot_file_forbidden",403);
+  }
   // 即使绑定工作区是小助手主目录的父目录，也禁止经 workspace 作用域读取 secrets.json。
   if (!input.isBotHomeDir && isPathWithinAllowedRoots(absolutePath, [input.homeDir])) {
     const relFromHome = path.relative(input.homeDir, absolutePath).split(path.sep).join("/");
@@ -277,26 +273,13 @@ async function resolveSafeBotPath(input: {
     }
   }
 
-  let currentPath = input.rootDir;
-  for (const segment of relativePath.split("/").filter(Boolean)) {
-    currentPath = path.join(currentPath, segment);
-    const stats = await fs.lstat(currentPath).catch(() => undefined);
-    if (!stats) {
-      throw new TaskBotValidationError("找不到指定的文件或目录", input.notFoundCode, 404);
-    }
-    if (stats.isSymbolicLink()) {
-      throw new TaskBotValidationError(
-        "安全策略禁止访问符号链接目标",
-        "taskbot_file_symlink_not_allowed",
-        403,
-      );
-    }
-  }
-
-  const [realRoot, realFile] = await Promise.all([fs.realpath(input.rootDir), fs.realpath(absolutePath)]);
-  if (realFile !== path.resolve(realRoot, relativePath) || !isPathWithinAllowedRoots(absolutePath, [input.rootDir])) {
-    throw new TaskBotValidationError("文件路径试图离开智能体目录", "taskbot_file_path_escape", 403);
-  }
+  await verifyRootPath(input.rootDir, relativePath, (reason) => {
+    if (reason === "missing")
+      return new TaskBotValidationError("找不到指定的文件或目录", input.notFoundCode, 404);
+    if (reason === "symlink")
+      return new TaskBotValidationError("禁止访问符号链接", "taskbot_file_symlink_not_allowed", 403);
+    return new TaskBotValidationError("安全策略禁止访问智能体凭据文件", "taskbot_file_forbidden", 403);
+  });
   return { absolutePath, relativePath };
 }
 
@@ -464,18 +447,13 @@ async function resolveRegularBotFile(input: {
   tooLargeCode?: string;
 }): Promise<ResolvedTaskBotFile> {
   const { bot, rootDir, homeDir, isBotHomeDir } = await resolveBotScopeRoot(input);
-  const customOutputsDir = path.resolve(input.service.store.outputsDir(bot.id));
-  const defaultOutputsDir = path.resolve(path.join(homeDir, "outputs"));
   let normalizedRelInput = "";
   try {
     normalizedRelInput = normalizeWorkspaceRelativePath(input.relativePath, { allowRoot: false });
   } catch {
     throw new TaskBotValidationError("文件路径无效或试图离开智能体目录", "taskbot_file_path_escape", 403);
   }
-  const useExternalOutputs =
-    isBotHomeDir
-    && customOutputsDir !== defaultOutputsDir
-    && normalizedRelInput.startsWith("outputs/");
+  const useOutputsRoot = isBotHomeDir && normalizedRelInput.startsWith("outputs/");
   const artifact = normalizedRelInput.startsWith(ARTIFACT_PREFIX + "/");
   const builtinReadonly = normalizedRelInput.startsWith(BUILTIN_READONLY_PREFIX + "/");
   if ((artifact || builtinReadonly) && input.scope !== "home") {
@@ -496,7 +474,7 @@ async function resolveRegularBotFile(input: {
     });
   } else if (artifact) {
     finalResolved = await resolveArtifact(input);
-  } else if (useExternalOutputs) {
+  } else if (useOutputsRoot) {
     finalResolved = await resolveSafeBotPath({
       rootDir: await input.service.store.checkedOutputsDir(bot),
       homeDir,
@@ -716,6 +694,8 @@ export async function resolveTaskBotFileLink(input: {
   service: TaskBotService;
   botId: string;
   href: string;
+  messageId?: string;
+  threadId?: string;
   allowedFilesystemRoots: string[];
   builtinReadonlyRoots?: readonly string[];
   dataDir?: string;
@@ -725,143 +705,52 @@ export async function resolveTaskBotFileLink(input: {
     throw new TaskBotValidationError("文件链接为空", "taskbot_file_link_invalid", 400);
   }
 
-  let scopesToTry: TaskBotFileScope[] = ["workspace", "home"];
-  const isExplicitAbsoluteOrFileHref = /^file:/i.test(trimmedHref)
-    || path.isAbsolute(trimmedHref)
-    || /^[A-Za-z]:[\\/]/.test(trimmedHref);
-  if (isExplicitAbsoluteOrFileHref) {
-    try {
-      const homeRoot = await resolveBotScopeRoot({
-        service: input.service,
-        botId: input.botId,
-        scope: "home",
-        allowedFilesystemRoots: input.allowedFilesystemRoots,
-      });
-      // 当链接显式指向 botHomeDir 内绝对/file:// 路径时优先命中 home（兼容绑定目录为上级目录场景）。
-      if (homeRoot.bot.workspacePath?.trim()) {
-        const parsedInHome = parseSessionFileLinkHref({ workspacePath: homeRoot.rootDir, href: trimmedHref });
-        if (parsedInHome.length > 0) {
-          scopesToTry = ["home", "workspace"];
-        }
-      }
-    } catch (error) {
-      if (error instanceof TaskBotValidationError && error.code === "taskbot_not_found") {
-        throw error;
-      }
-    }
-  }
-  const triedRoots = new Set<string>();
-  let sawEscape = false;
-  let sawNotFound = false;
-
-  for (const scope of scopesToTry) {
-    let rootDir: string;
-    try {
-      const resolvedRoot = await resolveBotScopeRoot({
-        service: input.service,
-        botId: input.botId,
-        scope,
-        allowedFilesystemRoots: input.allowedFilesystemRoots,
-      });
-      rootDir = resolvedRoot.rootDir;
-    } catch (error) {
-      if (error instanceof TaskBotValidationError && error.code === "taskbot_not_found") {
-        throw error;
-      }
-      continue;
-    }
-
-    if (triedRoots.has(rootDir)) continue;
-    triedRoots.add(rootDir);
-
-    let candidates: ParsedSessionFileLink[];
-    try {
-      candidates = parseSessionFileLinkHref({ workspacePath: rootDir, href: trimmedHref });
-    } catch (error) {
-      const code = error instanceof Error ? error.message : "";
-      if (code === "session_file_link_external") {
-        throw new TaskBotValidationError("外部网页链接无需通过文件接口解析", "taskbot_file_link_external", 400);
-      }
-      if (code === "session_file_path_escape") {
-        sawEscape = true;
-        continue;
-      }
-      throw new TaskBotValidationError("文件链接格式无效", "taskbot_file_link_invalid", 400);
-    }
-
-    for (const candidate of candidates) {
-      try {
-        const target = await resolveBotLinkTargetInScope({
-          service: input.service,
-          botId: input.botId,
-          scope,
-          relativePath: candidate.relativePath,
-          allowedFilesystemRoots: input.allowedFilesystemRoots,
-        });
-        if (target.entryType === "directory") return target;
-        return {
-          ...target,
-          ...(candidate.line ? { line: candidate.line } : {}),
-          ...(candidate.column ? { column: candidate.column } : {}),
-        };
-      } catch (error) {
-        if (error instanceof TaskBotValidationError && error.code === "taskbot_file_not_found") {
-          sawNotFound = true;
-          continue;
-        }
-        throw error;
-      }
-    }
-  }
-
-  // 当智能体启用了独立托管输出目录时，显式兜底识别指向 outputsDir 的绝对路径或 file:// 链接。
-  try {
-    const homeRoot = await resolveBotScopeRoot({
-      service: input.service,
-      botId: input.botId,
-      scope: "home",
-      allowedFilesystemRoots: input.allowedFilesystemRoots,
-    });
-    const customOutputsDir = path.resolve(input.service.store.outputsDir(homeRoot.bot.id));
-    if (customOutputsDir !== path.resolve(path.join(homeRoot.homeDir, "outputs"))) {
-      const outputCandidates = parseSessionFileLinkHref({
-        workspacePath: customOutputsDir,
-        href: trimmedHref,
-      });
-      for (const candidate of outputCandidates) {
-        try {
-          const target = await resolveBotLinkTargetInScope({
-            service: input.service,
-            botId: input.botId,
-            scope: "home",
-            relativePath: `outputs/${candidate.relativePath}`,
-            allowedFilesystemRoots: input.allowedFilesystemRoots,
-          });
-          if (target.entryType === "directory") return target;
-          return {
-            ...target,
-            ...(candidate.line ? { line: candidate.line } : {}),
-            ...(candidate.column ? { column: candidate.column } : {}),
-          };
-        } catch (error) {
-          if (error instanceof TaskBotValidationError && error.code === "taskbot_file_not_found") {
-            sawNotFound = true;
-            continue;
-          }
-          throw error;
-        }
-      }
-    }
-  } catch (error) {
-    if (error instanceof TaskBotValidationError && error.code === "taskbot_not_found") {
-      throw error;
-    }
-    const code = error instanceof Error ? error.message : "";
-    if (code === "session_file_path_escape") {
-      sawEscape = true;
-    }
-  }
-
+  const isExplicitAbsoluteOrFileHref = isAbsoluteLink(trimmedHref);
+  const { bot, homeDir } = await resolveBotScopeRoot({ ...input, scope: "home" });
+  const workspace = bot.workspacePath?.trim() ? path.resolve(bot.workspacePath) : homeDir;
+  const outputs = path.resolve(input.service.store.outputsDir(bot.id));
+  // 未绑定且输出目录位于本机主目录时，保留旧客户端的 workspace 绝对链接作用域。
+  const legacyAbsolute =
+    isExplicitAbsoluteOrFileHref && workspace === homeDir && outputs === path.join(homeDir, "outputs");
+  const roots: FileRoot<TaskBotFileScope>[] = [
+    {
+      scope: legacyAbsolute ? "workspace" : "home",
+      directory: outputs,
+      aliases: ["outputs"],
+      prefix: "outputs/",
+    },
+    ...(workspace === homeDir || isPathWithinAllowedRoots(workspace, input.allowedFilesystemRoots)
+      ? [{ scope: "workspace" as const, directory: workspace, aliases: ["workspace"] }]
+      : []),
+    { scope: "home", directory: homeDir },
+  ];
+  const facts = async (): Promise<FileFact<TaskBotFileScope>[]> => {
+    if (!input.messageId) return [];
+    const threadId = input.threadId || (await input.service.store.listChatThreads(bot.id))[0]?.id || "primary";
+    const thread = await input.service.store.getChatThread(bot.id, threadId);
+    const message = thread?.messages.find((m) => m.id === input.messageId && m.role === "assistant");
+    return (message?.returnedAttachments ?? []).map((att) =>
+      att.scope === "taskbot_output"
+        ? { scope: "home", relativePath: "outputs/" + att.relativePath }
+        : { scope: "workspace", relativePath: att.relativePath },
+    );
+  };
+  const local = await resolveLocalLink({
+    href: trimmedHref,
+    roots,
+    facts,
+    open: (scope, relativePath) => resolveBotLinkTargetInScope({ ...input, scope, relativePath }),
+    missing: (error) => error instanceof TaskBotValidationError && error.code === "taskbot_file_not_found",
+    invalid: (kind) => {
+      if (kind === "external")
+        return new TaskBotValidationError("外部网页链接无需解析", "taskbot_file_link_external", 400);
+      if (kind === "escape") return new TaskBotValidationError("文件路径越界", "taskbot_file_forbidden", 403);
+      return new TaskBotValidationError("文件链接格式无效", "taskbot_file_link_invalid", 400);
+    },
+  });
+  if (local.result) return local.result;
+  const sawEscape = !local.matched;
+  let sawNotFound = local.matched;
   // 普通工作区和交付物优先。虚拟路径仍走与直接读、下载相同的二次授权。
   const candidates = await artifactCandidates(input, trimmedHref);
   for (const candidate of candidates ?? []) {
@@ -883,26 +772,18 @@ export async function resolveTaskBotFileLink(input: {
     const dataDirs = expandDataDirsSync(dataDir);
     const isSensitive = (targetPath: string) =>
       isSensitiveReferencedFilePath(targetPath, homes, false, agyBrainRoots, dataDirs);
-    const sortedBuiltinRoots = [...new Set((input.builtinReadonlyRoots ?? []).map((root) => path.resolve(root)))]
-      .sort((a, b) => b.length - a.length);
-    const sortedAllowedRoots = [...new Set(input.allowedFilesystemRoots.map((root) => path.resolve(root)))]
-      .sort((a, b) => b.length - a.length);
-
     for (const candidate of absCandidates) {
       if (isSensitive(candidate.absolutePath)) {
         logFilesystemSecurityBlock({ source: "taskbot_resolve", targetPath: candidate.absolutePath, reason: "sensitive_blacklist" });
         throw new TaskBotValidationError("受安全策略保护，无法打开此类敏感文件或目录", "taskbot_sensitive_path_forbidden", 403);
       }
 
-      const matchedBuiltin = sortedBuiltinRoots.find((builtinRoot) =>
-        isPathWithinAllowedRoots(candidate.absolutePath, [builtinRoot]),
-      );
-      const matchedAllowed = matchedBuiltin
-        ? undefined
-        : sortedAllowedRoots.find((allowedRoot) =>
-            isPathWithinAllowedRoots(candidate.absolutePath, [allowedRoot]),
-          );
-      const matchedRoot = matchedBuiltin ?? matchedAllowed;
+      if (belongsToPeer(candidate.absolutePath,homeDir) || belongsToPeer(candidate.absolutePath,path.dirname(outputs))) {
+        throw new TaskBotValidationError("禁止访问其他智能体的文件","taskbot_file_forbidden",403);
+      }
+      const match = readonlyRoot(candidate.absolutePath,input);
+      const matchedRoot = match?.directory;
+      const matchedBuiltin = match?.builtin ? matchedRoot : undefined;
 
       const rawStat = await fs.lstat(candidate.absolutePath).catch(() => undefined);
       if (!rawStat) {
@@ -950,20 +831,9 @@ export async function resolveTaskBotFileLink(input: {
 
       // 逐段检查从 matchedRoot 到目标之间是否存在符号链接，并复核 realpath 归属
       const subRel = path.relative(matchedRoot, candidate.absolutePath).split(path.sep).join("/");
-      let currentPath = matchedRoot;
-      for (const segment of subRel.split("/").filter(Boolean)) {
-        currentPath = path.join(currentPath, segment);
-        const segStat = await fs.lstat(currentPath).catch(() => undefined);
-        if (!segStat) {
-          sawNotFound = true;
-          currentPath = "";
-          break;
-        }
-        if (segStat.isSymbolicLink()) {
-          throw new TaskBotValidationError("无法打开符号链接指向的目标", "taskbot_file_symlink_not_allowed", 403);
-        }
-      }
-      if (!currentPath) continue;
+      await verifyRootPath(matchedRoot,subRel,reason=>reason==="missing"
+        ? new TaskBotValidationError("找不到指定的文件","taskbot_file_not_found",404)
+        : new TaskBotValidationError("禁止访问受限文件或符号链接","taskbot_file_forbidden",403));
       const realRoot = await fs.realpath(matchedRoot).catch(() => undefined);
       if (!realRoot || !isPathWithinAllowedRoots(realTarget, [realRoot])) {
         throw new TaskBotValidationError("无法打开符号链接指向的目标", "taskbot_file_symlink_not_allowed", 403);
@@ -1127,6 +997,8 @@ export async function handleTaskBotFileRoute(input: {
         service: input.service,
         botId,
         href,
+        messageId: input.searchParams.get("messageId") ?? undefined,
+        threadId: input.searchParams.get("threadId") ?? undefined,
         allowedFilesystemRoots: input.allowedFilesystemRoots,
         builtinReadonlyRoots: input.builtinReadonlyRoots,
         dataDir: input.dataDir,

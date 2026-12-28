@@ -73,6 +73,10 @@ export interface MemoryEntryIndexRecord {
   status: MemoryStatus;
   pinned: boolean;
   applicability?: MemoryRuleApplicability;
+  /** 注入专用高密度短摘要（<= 200 字，仅在正文哈希匹配时生效，绝不覆盖原始正文）。 */
+  compactAbstract?: string;
+  /** compactAbstract 对应的原始正文 sha256 哈希，正文变更时自动失效。 */
+  compactAbstractSourceHash?: string;
   abstract: string;
   overview?: string;
   relatedPaths: string[];
@@ -198,6 +202,13 @@ export interface MemoryGovernanceStatusResponse {
   };
   legacyMigrationAvailable: boolean;
   usageStats?: MemoryUsageStats;
+  /** 平台全自动双模记忆治理最近运行摘要（只读）。 */
+  autoHygiene?: {
+    lastRunAt?: string;
+    lastDemotedPinnedCount: number;
+    lastCompactedPinnedCount: number;
+    lastArchivedObsoleteCount: number;
+  };
 }
 
 export interface RejectionFingerprint {
@@ -496,4 +507,83 @@ export interface LocalToOvPreviewResponse {
   alreadySyncedCount: number;
   pendingCount: number;
   activeJob: LocalToOvSyncJob | null;
+}
+
+export type MemoryHygienePinnedIssueType =
+  | "stale_pinned"
+  | "over_limit_cold"
+  | "duplicate"
+  | "overlong_abstract"
+  | "missing_applicability";
+
+export interface MemoryHygieneStaleItem {
+  id: string;
+  uri: string;
+  title: string;
+  version: number;
+  scope: MemoryScope;
+  pinned: boolean;
+  staleReason?: string;
+  changedFilesCount: number;
+  lastAccessAt?: string;
+  suggestedAction: "forget" | "refresh_baseline";
+}
+
+export interface MemoryHygienePinnedItem {
+  id: string;
+  uri: string;
+  title: string;
+  version: number;
+  scope: MemoryScope;
+  tier: MemoryTier;
+  issueType: MemoryHygienePinnedIssueType;
+  reason: string;
+  currentChars: number;
+  estimatedSavedChars: number;
+  suggestedAction: "unpin" | "compact_abstract" | "add_applicability";
+  previewCompactAbstract?: string;
+  previewApplicability?: MemoryRuleApplicability;
+}
+
+export interface MemoryHygieneCheckupResponse {
+  ok: true;
+  engineMode: "openviking_native" | "local_managed";
+  scannedAt: string;
+  summary: {
+    totalCandidates: number;
+    staleCount: number;
+    conflictCount: number;
+    pinnedCount: number;
+    estimatedSavedChars: number;
+  };
+  staleItems: MemoryHygieneStaleItem[];
+  conflictItems: MemoryConflict[];
+  pinnedItems: MemoryHygienePinnedItem[];
+}
+
+export type MemoryBatchPinnedActionKind = "unpin" | "apply_compact" | "apply_applicability";
+
+export interface MemoryBatchPinnedActionItem {
+  id: string;
+  expectedVersion: number;
+  compactAbstract?: string;
+  applicability?: MemoryRuleApplicability;
+}
+
+export interface MemoryBatchPinnedActionResponse {
+  ok: true;
+  action: MemoryBatchPinnedActionKind;
+  succeeded: Array<{ id: string; version: number }>;
+  skipped: Array<{
+    id: string;
+    code:
+      | "not_found"
+      | "version_conflict"
+      | "remote_unavailable"
+      | "guard_rejected"
+      | "invalid_item"
+      | "write_failed";
+    message: string;
+    currentVersion?: number;
+  }>;
 }

@@ -1,3 +1,8 @@
+import type { FileLinkContext } from "@/lib/session-returned-attachments"
+import {
+  InitialLoadErrorCard,
+  StaleCacheBanner,
+} from "@/components/ui/stale-cache-banner"
 import { ConsoleErrorBoundary } from "@/components/console-error-boundary"
 import { ModelSwitchBanner } from "@/components/model-switch-banner"
 import {
@@ -20,6 +25,7 @@ import {
 import { SessionReturnedAttachmentsCard } from "@/components/session-returned-attachments-card"
 import {
   parseSessionReturnedAttachments,
+  returnedFileSource,
   type SessionReturnedAttachment,
 } from "@/lib/session-returned-attachments"
 import {
@@ -323,6 +329,12 @@ import {
 } from "@/lib/taskbot-chat-control"
 import { cn } from "@/lib/utils"
 import {
+  SIDEBAR_ITEM_ACTIVE_CLASS,
+  SIDEBAR_ITEM_BASE_CLASS,
+  SIDEBAR_ITEM_INACTIVE_CLASS,
+  SIDEBAR_RAIL_SURFACE_CLASS,
+} from "@/lib/sidebar-item-style"
+import {
   GatewayApiError,
   gatewayApi,
   getCachedTaskBotAttachmentBlobUrl,
@@ -440,6 +452,8 @@ export function TaskBotsView({
   bots,
   groups = [],
   loadingBots,
+  botsError = "",
+  botsSyncedAt,
   onRefreshBots,
   onRefreshGroups,
   onPatchBotStats,
@@ -466,6 +480,8 @@ export function TaskBotsView({
   bots: TaskBot[]
   groups?: BotGroup[]
   loadingBots: boolean
+  botsError?: string
+  botsSyncedAt?: number
   onRefreshBots: (options?: { silent?: boolean }) => Promise<void>
   onRefreshGroups?: (options?: { silent?: boolean }) => Promise<void>
   onPatchBotStats?: (botId: string, patch: TaskBotLiveStatsPatch) => void
@@ -996,7 +1012,7 @@ export function TaskBotsView({
   )
 
   const createBotHrefSource = React.useCallback(
-    (botId: string, href: string, label: string): FileViewerSource => {
+    (botId: string, href: string, label: string, context?: FileLinkContext): FileViewerSource => {
       const cleanPath = href
         .replace(/^file:\/\//i, "")
         .replace(/#L\d+(?:C\d+)?$/i, "")
@@ -1005,12 +1021,12 @@ export function TaskBotsView({
       let resolvedPromise: ReturnType<typeof gatewayApi.resolveTaskBotFileLink> | null = null
       const ensureResolved = () => {
         if (!resolvedPromise) {
-          resolvedPromise = gatewayApi.resolveTaskBotFileLink(botId, href)
+          resolvedPromise = gatewayApi.resolveTaskBotFileLink(botId, href, undefined, context?.messageId, context?.threadId)
         }
         return resolvedPromise
       }
       return {
-        sourceKey: `bot-href:${botId}:${href}`,
+        sourceKey: `bot-href:${botId}:${context?.threadId ?? ""}:${context?.messageId ?? ""}:${href}`,
         fileName,
         displayPath: cleanPath || label,
         sizeBytes: null,
@@ -1113,10 +1129,10 @@ export function TaskBotsView({
   )
 
   const renderBotFileLink = React.useCallback(
-    ({ href, label, button }: { href: string; label: string; button: React.ReactElement }) => {
+    ({ href, label, button, context }: { context?: FileLinkContext; href: string; label: string; button: React.ReactElement }) => {
       const botId = activeBotIdRef.current
       if (!botId) return button
-      const src = createBotHrefSource(botId, href, label)
+      const src = createBotHrefSource(botId, href, label, context)
       return (
         <FileContextMenu inline source={src} onOpen={(req) => openPluginViewerModal(src, req)}>
           {button}
@@ -1130,7 +1146,7 @@ export function TaskBotsView({
     useExternalFileAccess(active ? activeBot?.id : undefined)
 
   /** 拦截单个小助手对话与档案 Markdown 中的本地/file:// 文件链接：引用恒定，避免破坏 MarkdownContent 的 memo 缓存。 */
-  const handleOpenBotFileLink = React.useCallback((href: string, label: string) => {
+  const handleOpenBotFileLink = React.useCallback((href: string, label: string, context?: FileLinkContext) => {
     const botId = activeBotIdRef.current
     if (!botId) return
     const cleanPath = href
@@ -1141,7 +1157,7 @@ export function TaskBotsView({
 
     runBotFileAccess({
       fileName: displayFileName,
-      resolve: (signal) => gatewayApi.resolveTaskBotFileLink(botId, href, signal),
+      resolve: (signal) => gatewayApi.resolveTaskBotFileLink(botId, href, signal, context?.messageId, context?.threadId),
       onResolved: async (resp) => {
         if (activeBotIdRef.current !== botId) return
         const file = resp.file
@@ -1214,7 +1230,7 @@ export function TaskBotsView({
         }
 
         if (preferred) {
-          const src = createBotHrefSource(botId, href, label)
+          const src = createBotHrefSource(botId, href, label, context)
           setPluginViewerModal({
             source: src,
             viewerKey: preferred.key,
@@ -2771,7 +2787,8 @@ export function TaskBotsView({
       {/* 左侧小助手列表（窄屏进入详情后收起，避免横向溢出） */}
       <aside
         className={cn(
-          "flex w-full shrink-0 flex-col border-r border-border/60 bg-sidebar/40 md:w-64",
+          "flex w-full shrink-0 flex-col border-r border-border/60 md:w-64",
+          SIDEBAR_RAIL_SURFACE_CLASS,
           mobileShowDetail && activeBot ? "hidden md:flex" : "flex"
         )}
       >
@@ -2919,12 +2936,29 @@ export function TaskBotsView({
         )}
 
         <ScrollArea className="min-h-0 flex-1 px-2 pb-3">
-          {loadingBots && sidebarBots.length === 0 ? (
+          {botsError && sidebarBots.length > 0 && (
+            <div className="mb-2 px-1">
+              <StaleCacheBanner
+                error={botsError}
+                lastSyncedAtMs={botsSyncedAt}
+                retrying={loadingBots}
+                onRetry={() => void onRefreshBots({ silent: false })}
+              />
+            </div>
+          )}
+          {loadingBots && sidebarBots.length === 0 && !botsError ? (
             <div className="flex flex-col gap-2 p-2">
               <Skeleton className="h-12 w-full rounded-lg" />
               <Skeleton className="h-12 w-full rounded-lg" />
               <Skeleton className="h-12 w-full rounded-lg" />
             </div>
+          ) : botsError && sidebarBots.length === 0 ? (
+            <InitialLoadErrorCard
+              error={botsError}
+              retrying={loadingBots}
+              onRetry={() => void onRefreshBots({ silent: false })}
+              className="py-10"
+            />
           ) : sidebarBots.length === 0 ? (
             <Empty className="border-0 py-10">
               <EmptyHeader>
@@ -2968,12 +3002,11 @@ export function TaskBotsView({
                       type="button"
                       onClick={() => handleSelectBotWithGuard(bot.id)}
                       className={cn(
-                        "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors",
+                        "flex w-full items-center gap-2.5 px-2.5 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                        SIDEBAR_ITEM_BASE_CLASS,
                         !bot.enabled && "opacity-60",
-                        !active && pinned && "bg-muted/35",
-                        active
-                          ? "bg-accent text-accent-foreground"
-                          : "text-foreground/80 hover:bg-accent/55"
+                        !active && pinned && "bg-foreground/[0.025]",
+                        active ? SIDEBAR_ITEM_ACTIVE_CLASS : SIDEBAR_ITEM_INACTIVE_CLASS
                       )}
                     >
                       <div className="relative shrink-0">
@@ -2987,7 +3020,16 @@ export function TaskBotsView({
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <div className="flex items-center justify-between gap-1.5 pointer-fine:group-hover/pin:pr-6 pointer-fine:group-focus-within/pin:pr-6">
                           <div className="flex min-w-0 items-center gap-1.5">
-                            <span className="truncate text-sm font-medium">{bot.name}</span>
+                            <span
+                              className={cn(
+                                "truncate text-sm",
+                                active
+                                  ? "font-semibold text-foreground"
+                                  : "font-medium text-foreground/80"
+                              )}
+                            >
+                              {bot.name}
+                            </span>
                             {hasRunningAutomation(bot) && (
                               <span
                                 className="size-2 shrink-0 animate-pulse rounded-full bg-success"
@@ -3160,7 +3202,14 @@ export function TaskBotsView({
         )}
       >
         {!activeBot ? (
-          sortedBots.length === 0 && !loadingBots ? (
+          botsError && sortedBots.length === 0 ? (
+            <InitialLoadErrorCard
+              error={botsError}
+              retrying={loadingBots}
+              onRetry={() => void onRefreshBots({ silent: false })}
+              className="m-auto"
+            />
+          ) : sortedBots.length === 0 && !loadingBots ? (
             <div className="flex min-h-0 flex-1 overflow-y-auto">
               <TaskBotEmptyTemplateGuide
                 hasEnabledProvider={hasEnabledProvider}
@@ -3615,6 +3664,9 @@ export function TaskBotsView({
                                             {msg.content.trim().length > 0 && (
                                               <MarkdownContent
                                                 imageBotId={activeBot?.id}
+                                                messageId={msg.id}
+                                                threadId={activeBotChatThread?.id}
+                                                returnedAttachments={msg.returnedAttachments}
                                                 content={msg.content}
                                                 onOpenFileLink={handleOpenBotFileLink}
                                                 renderFileLink={renderBotFileLink}
@@ -3663,7 +3715,7 @@ export function TaskBotsView({
                                               attachments={retList}
                                               truncatedCount={msg.returnedAttachmentsTruncatedCount}
                                               onPreview={(att) =>
-                                                handleOpenBotFileLink(att.relativePath, att.name)
+                                                handleOpenBotFileLink(returnedFileSource(att)?.path ?? att.relativePath, att.name, { messageId: msg.id, threadId: activeBotChatThread?.id })
                                               }
                                               onDownload={(att: SessionReturnedAttachment) => {
                                                 const scope =
@@ -3696,8 +3748,9 @@ export function TaskBotsView({
                                                   })
                                                   .catch(() => {
                                                     handleOpenBotFileLink(
-                                                      att.relativePath,
-                                                      att.name
+                                                      returnedFileSource(att)?.path ?? att.relativePath,
+                                                      att.name,
+                                                      { messageId: msg.id, threadId: activeBotChatThread?.id }
                                                     )
                                                   })
                                               }}
@@ -3723,6 +3776,7 @@ export function TaskBotsView({
                                         <ChatMemoryCaptureCapsule event={msg.memoryCapture} />
                                       )}
                                       {(msg.content.trim().length > 0 ||
+                                        (msg.role === "assistant" && !!msg.returnedAttachments?.length) ||
                                         (Array.isArray(msg.attachments) && msg.attachments.length > 0)) && (
                                         <div
                                           data-slot="message-actions"
@@ -3802,6 +3856,7 @@ export function TaskBotsView({
                                                 messageId: msg.id,
                                                 content: msg.content,
                                                 attachments: msg.attachments,
+                                                returnedAttachments: msg.role === "assistant" ? parseSessionReturnedAttachments(msg.returnedAttachments) : undefined,
                                               })
                                             }
                                           >
@@ -4003,7 +4058,7 @@ export function TaskBotsView({
                         "flex items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-xs",
                         deliveryReceipt.tone === "info"
                           ? "bg-primary/10 text-primary"
-                          : "bg-amber-500/12 text-amber-700 dark:text-amber-300"
+                          : "bg-warning-soft text-warning-foreground"
                       )}
                     >
                       <div className="flex min-w-0 items-center gap-2">
@@ -4396,7 +4451,7 @@ export function TaskBotsView({
                   <ScrollArea className="min-h-0 flex-1 rounded-xl bg-muted/35 p-5">
                     <div className="mx-auto flex max-w-3xl flex-col gap-4">
                       {activeBrainFile === "identity" && (activeBot.skills?.length ?? 0) > 0 && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-card/75 px-3.5 py-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-0 bg-card px-3.5 py-2.5 shadow-none">
                           <TaskBotSkillPills
                             skills={activeBot.skills}
                             maxVisible={8}
@@ -4457,7 +4512,7 @@ export function TaskBotsView({
                         className="flex flex-col gap-4.5"
                       >
                       {/* 1. 首屏紧凑身份概览条：头像 + 运行态 + 启用开关 */}
-                      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card px-5 py-4 shadow-2xs">
+                      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border-0 bg-card px-5 py-4 shadow-none">
                         <div className="flex min-w-0 items-center gap-3.5">
                           <BotAvatar
                             avatar={activeBot.avatar}
@@ -4503,7 +4558,7 @@ export function TaskBotsView({
 
                       <DispatchPolicyEditor key={activeBot.id} groups={groups} value={policy} onChange={setPolicy} />
                       {/* 2. 首屏核心配置区：模型与推理强度 + 名称/工作区/职责 */}
-                      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-2xs">
+                      <section className="overflow-hidden rounded-2xl border-0 bg-card shadow-none">
                         <div className="border-b border-border px-5 py-3.5">
                           <h2 className="text-sm font-semibold text-foreground">核心配置</h2>
                           {!officeProfileOnly && (
@@ -4604,10 +4659,10 @@ export function TaskBotsView({
                                     aria-checked={selected}
                                     onClick={() => setEditPermissionMode(opt.value)}
                                     className={cn(
-                                      "flex cursor-pointer flex-col gap-1 rounded-lg border px-3 py-2.5 text-left transition-colors",
+                                      "flex cursor-pointer flex-col gap-1 rounded-[10px] px-3 py-2.5 text-left transition-colors",
                                       selected
-                                        ? "border-primary bg-primary/5 ring-1 ring-primary"
-                                        : "border-border bg-background hover:bg-muted/50"
+                                        ? "bg-primary/5 ring-[1.5px] ring-primary"
+                                        : "bg-muted/60 hover:bg-muted"
                                     )}
                                   >
                                     <div className="flex items-center justify-between gap-1.5">
@@ -4634,7 +4689,7 @@ export function TaskBotsView({
                       {/* 3. 可折叠「形象与动作头像」区（默认收起，不挤占首屏） */}
                       <section
                         ref={appearanceSectionRef}
-                        className="overflow-hidden rounded-xl border border-border bg-card shadow-2xs"
+                        className="overflow-hidden rounded-2xl border-0 bg-card shadow-none"
                       >
                         <button
                           type="button"
@@ -4669,10 +4724,10 @@ export function TaskBotsView({
                                     key={stateKey}
                                     title={`${AVATAR_STATE_META[stateKey].shortLabel}${ready ? "（已配置）" : "（未配置）"}`}
                                     className={cn(
-                                      "grid size-4.5 place-items-center rounded text-[11px] leading-none border",
+                                      "grid size-4.5 place-items-center rounded text-[11px] leading-none",
                                       ready
-                                        ? "border-success-border bg-success-soft text-success-foreground"
-                                        : "border-border bg-muted/60 text-muted-foreground/75"
+                                        ? "bg-success-soft text-success-foreground"
+                                        : "bg-muted/60 text-muted-foreground"
                                     )}
                                   >
                                     {AVATAR_STATE_META[stateKey].shortLabel[0]}
@@ -4759,7 +4814,7 @@ export function TaskBotsView({
                       />
 
                       {/* 5. 独立危险操作区：与保存按钮彻底分离防误触 */}
-                      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-5 py-3.5 shadow-2xs">
+                      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-0 bg-card px-5 py-3.5 shadow-none">
                         <div className="flex flex-col gap-0.5">
                           <span className="text-sm font-medium text-foreground">删除智能体</span>
                           <span className="text-xs text-muted-foreground">
@@ -4769,8 +4824,8 @@ export function TaskBotsView({
                         <Button
                           type="button"
                           size="sm"
-                          variant="outline"
-                          className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          variant="ghost"
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                           onClick={handleDeleteBot}
                         >
                           <Trash2Icon data-icon="inline-start" />

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rcodex_protocol/models/message_quote_ref.dart';
 import 'support/code_reader_test_support.dart';
 import 'package:remote_vibecoding_mobile/di/service_registry.dart';
 import 'package:remote_vibecoding_mobile/models/agent_provider_config.dart';
@@ -3806,6 +3807,7 @@ class _ForegroundSyncGatewayApi extends GatewayApi {
   @override
   Future<RemoteSessionModel> continueSession(
     AuthConfig config, {
+    MessageQuoteRef? quote,
     required String sessionId,
     required String prompt,
     List<SessionAttachmentModel> attachments = const [],
@@ -3824,6 +3826,7 @@ class _ForegroundSyncGatewayApi extends GatewayApi {
   @override
   Future<RemoteSessionModel> steerSession(
     AuthConfig config, {
+    MessageQuoteRef? quote,
     required String sessionId,
     required String prompt,
     String? clientUserMessageId,

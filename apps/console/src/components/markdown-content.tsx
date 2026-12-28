@@ -1,5 +1,6 @@
+import { parseSessionReturnedAttachments, returnedFileHref, type FileLinkContext, type SessionReturnedAttachment } from "@/lib/session-returned-attachments"
 import { InlineImageGallery } from "@/components/inline-image-gallery"
-import { mediaBlocks, fileName } from "@/lib/inline-media"
+import { markdownMediaBlocks, fileName } from "@/lib/inline-media"
 import * as React from "react"
 import { FileIcon } from "lucide-react"
 import ReactMarkdown from "react-markdown"
@@ -161,9 +162,12 @@ function decorateChildrenWithMentions(
  */
 export const MarkdownContent = React.memo(function MarkdownContent({
   content,
+  messageId, threadId, messageSeq, returnedAttachments,
   imageBotId,
   imageGroupId,
   imageSessionId,
+  previewShell,
+  disableImageRequests,
   className,
   onOpenFileLink,
   renderFileLink,
@@ -171,13 +175,22 @@ export const MarkdownContent = React.memo(function MarkdownContent({
   mentionMatcher,
 }: {
   content: string
+  messageId?: string
+  threadId?: string
+  messageSeq?: number
+  returnedAttachments?: readonly SessionReturnedAttachment[]
   imageBotId?: string
   imageGroupId?: string
   imageSessionId?: string
+  /** 透传给内联图片画廊：办公模式点击图片直通右侧预览舞台，研发模式保持原抽屉行为。 */
+  previewShell?: "office" | "dev"
+  /** 只读文档不自动请求文中嵌入的外部或相对资源。 */
+  disableImageRequests?: boolean
   className?: string
-  onOpenFileLink?: (href: string, label: string) => void
+  onOpenFileLink?: (href: string, label: string, context?: FileLinkContext) => void
   /** 可选：自定义包装本地文件链接（如挂载右键上下文菜单）。 */
   renderFileLink?: (params: {
+    context?: FileLinkContext
     href: string
     label: string
     button: React.ReactElement
@@ -187,10 +200,15 @@ export const MarkdownContent = React.memo(function MarkdownContent({
   /** 可选：基于当前群成员编译的按长度降序 `@` 前缀匹配器。 */
   mentionMatcher?: BotGroupMentionMatcher
 }) {
+  const files = React.useMemo(() => parseSessionReturnedAttachments(returnedAttachments), [returnedAttachments])
+  const context = React.useMemo(() => ({ messageId, threadId, messageSeq }), [messageId, threadId, messageSeq])
+  const openFile = React.useMemo(() => onOpenFileLink && ((href: string, label: string) =>
+    onOpenFileLink(returnedFileHref(href, files), label, context)
+  ), [onOpenFileLink, files, context])
   const components = React.useMemo(
     () => ({
       img({src, alt, title}: React.ComponentPropsWithoutRef<"img">) {
-        if (typeof src !== "string" || !src) return <span>{alt}</span>
+        if (disableImageRequests || typeof src !== "string" || !src) return <span>{alt}</span>
         if ((imageGroupId || imageBotId) && !/^(?:https?:)?\/\//i.test(src)) {
           // 未被白名单接管的本地图片不可交给浏览器自行下载。
           return <span>{fileName(src)}</span>
@@ -276,16 +294,16 @@ export const MarkdownContent = React.memo(function MarkdownContent({
         }
         if (isLocalFileHref(rawHref)) {
           const label = extractNodeText(children).trim() || rawHref
-          if (onOpenFileLink || renderFileLink) {
+          if (openFile || renderFileLink) {
             const btn = (
               <button
                 type="button"
                 title={/\.(?:png|jpe?g|gif|webp)$/i.test(rawHref) ? label : rawHref}
                 onClick={(e) => {
-                  if (!onOpenFileLink) return
+                  if (!openFile) return
                   e.preventDefault()
                   e.stopPropagation()
-                  onOpenFileLink(rawHref, label)
+                  openFile(rawHref, label)
                 }}
                 className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left font-medium text-primary underline decoration-primary/40 underline-offset-2 transition-colors hover:bg-primary/10 hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
@@ -293,7 +311,7 @@ export const MarkdownContent = React.memo(function MarkdownContent({
                 <span className="break-all">{children}</span>
               </button>
             )
-            return renderFileLink ? <>{renderFileLink({ href: rawHref, label, button: btn })}</> : btn
+            return renderFileLink ? <>{renderFileLink({ href: returnedFileHref(rawHref, files), label, button: btn, context })}</> : btn
           }
           // 未绑定本地文件打开器时仅做安全文本展示，严禁产生空链接触发 SPA 跳转
           return (
@@ -308,19 +326,19 @@ export const MarkdownContent = React.memo(function MarkdownContent({
         return <span>{children}</span>
       },
     }),
-    [onOpenFileLink, renderFileLink, renderMentionToken, mentionMatcher, imageBotId, imageGroupId]
+    [openFile, files, context, renderFileLink, renderMentionToken, mentionMatcher, imageBotId, imageGroupId, disableImageRequests]
   )
 
   return (
     <div data-i18n-ignore="true" className={cn("rc-prose", className)}>
-      {(imageBotId || imageGroupId ? mediaBlocks(content) : [content]).map((block,index) =>
+      {markdownMediaBlocks(content, { disableImageRequests, imageBotId, imageGroupId }).map((block,index) =>
         typeof block === "string" ? <ReactMarkdown key={index}
         remarkPlugins={[remarkGfm]}
         urlTransform={safeMarkdownUrlTransform}
         components={components}
       >
         {block || ""}
-      </ReactMarkdown> : <InlineImageGallery key={index} items={block} owner={{group:imageGroupId,bot:imageBotId,session:imageSessionId}} openFile={onOpenFileLink}/>
+      </ReactMarkdown> : <InlineImageGallery key={index} items={block} owner={{group:imageGroupId,bot:imageBotId,session:imageSessionId}} openFile={openFile} previewShell={previewShell}/>
       )}
     </div>
   )

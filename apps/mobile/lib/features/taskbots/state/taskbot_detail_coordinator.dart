@@ -396,7 +396,12 @@ class TaskBotDetailCoordinator<T extends TaskBotDetailTarget>
     if (state == AppLifecycleState.resumed) {
       _isPaused = false;
       detailProcesses.retryFailed();
-      unawaited(_gatewaySocket?.reconnect());
+      unawaited(
+        _gatewaySocket?.resumeAfterTunnel(
+          effects.dependencies.p2pTunnel,
+          widget.config,
+        ),
+      );
       unawaited(loadChat(silent: true));
       _syncPolling();
     } else if (state == AppLifecycleState.paused) {

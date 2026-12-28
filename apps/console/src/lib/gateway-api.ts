@@ -1,3 +1,4 @@
+import { reviewBody, type ReviewSelection, type Review } from "./botgroup-review-click.ts"
 import type { ProxyInput, ProxySnapshot, ProxyResult } from "./network-proxy"
 /**
  * rCodex Gateway API 客户端与鉴权/媒体缓存层。
@@ -1302,6 +1303,20 @@ export interface TaskBotChatMessage {
   /** 本轮结构化返回附件（PATROL-80）。 */
   returnedAttachments?: SessionReturnedAttachment[]
   returnedAttachmentsTruncatedCount?: number
+  /** 对话内权威结构化成品卡片引用（PRD-34 Phase 1，上限 10 条）。 */
+  deliverables?: Array<{
+    artifactId: string
+    versionGroupId: string
+    versionNum: number
+    displayTitle: string
+    fileName: string
+    category: "doc" | "sheet" | "ppt" | "pdf" | "image"
+    ext: string
+    sizeBytes: number
+    isPrecisionRevised?: boolean
+    thumbReady?: boolean
+  }>
+  deliverablesTruncated?: boolean
 }
 
 export type TaskBotGroupDispatchAttachmentSource =
@@ -1673,7 +1688,9 @@ export interface BotGroupOrchestration {
 
 export type BotGroupAskUserStatus = "pending" | "resolved" | "dismissed"
 
+
 export interface BotGroupPendingAskItem {
+  review?: Review
   messageId: string
   seq: number
   botId: string
@@ -1952,12 +1969,27 @@ export interface BotGroupMessage {
     dispatchedFrom?: BotGroupDispatchedFromMeta
     askUser?: boolean
     askUserQuestion?: string
+    review?: Review
     askUserOptions?: string[]
     askUserStatus?: BotGroupAskUserStatus
     askResolvedBySeq?: number
     askResolvedReply?: string
     askResolvedAt?: string
     askDismissReason?: string
+    /** 对话内权威结构化成品卡片引用（PRD-34 Phase 1）。 */
+    deliverables?: Array<{
+      artifactId: string
+      versionGroupId: string
+      versionNum: number
+      displayTitle: string
+      fileName: string
+      category: "doc" | "sheet" | "ppt" | "pdf" | "image"
+      ext: string
+      sizeBytes: number
+      isPrecisionRevised?: boolean
+      thumbReady?: boolean
+    }>
+    deliverablesTruncated?: boolean
     replyToAskSeq?: number
     replyToAskId?: string
     resolvedAskSeqs?: number[]
@@ -2106,6 +2138,46 @@ export interface TaskBoardMergeCreateResponse {
   mergeGroup: BotGroupBoardMergeGroup
 }
 
+export interface BotGroupActiveTaskSummary {
+  taskId: string
+  rootSeq: number
+  origin: string
+  status: string
+  completedBranches: number
+  unfinishedBranches: number
+  waitingSynthesis: boolean
+  revision: number
+  canManualSettle?: boolean
+}
+
+export interface BotGroupActiveTasksResponse {
+  ok: boolean
+  groupId: string
+  taskIsolationMode?: string
+  tasks: BotGroupActiveTaskSummary[]
+}
+
+export interface SettleInterruptedTasksRequest {
+  mode?: "selected" | "all_safe"
+  taskIds?: string[]
+  expectedRevisions?: Record<string, number>
+  reason?: string
+}
+
+export interface SettleInterruptedTaskSkipItem {
+  taskId: string
+  code: "not_found" | "status_changed" | "active_hold" | "revision_mismatch"
+  currentStatus?: string
+  currentRevision?: number
+}
+
+export interface SettleInterruptedTasksResponse {
+  ok: true
+  groupId: string
+  settled: Array<{ taskId: string; rootSeq: number; settledAt: string; revision: number }>
+  skipped: SettleInterruptedTaskSkipItem[]
+}
+
 export interface TaskBoardMergeDeleteResponse {
   ok: boolean
   unmergedTaskIds: string[]
@@ -2236,6 +2308,40 @@ export interface CaptchaChallenge {
   captchaId: string
   imageSvg: string
   expiresInSeconds?: number
+}
+
+export interface ConsoleQrCapabilities {
+  supported: boolean
+}
+
+export interface ConsoleQrChallenge {
+  challengeId: string
+  pollSecret: string
+  qrUri: string
+  qrSvg: string
+  gatewayName?: string
+  expiresAt: number | string
+  expiresInSeconds: number
+  pollIntervalMs: number
+}
+
+export type ConsoleQrPollStatus =
+  | "pending"
+  | "scanned"
+  | "rejected"
+  | "expired"
+  | "consumed"
+  | "approved"
+
+export interface ConsoleQrPollResponse {
+  status: ConsoleQrPollStatus
+  expiresAt?: number | string
+  auth?: {
+    token: string
+    username: string
+    gatewayName?: string
+    profile?: AccountProfile
+  }
 }
 
 function buildInputResolveBody(
@@ -2374,6 +2480,35 @@ export const gatewayApi = {
       method: "POST",
       body: JSON.stringify({ token }),
     }),
+  consoleQrCapabilities: (signal?: AbortSignal) =>
+    requestJson<ConsoleQrCapabilities>("/auth/console-qr/capabilities", {
+      method: "GET",
+      cache: "no-store",
+      controlPlane: true,
+      timeoutMs: 5_000,
+      signal,
+    }),
+  createConsoleQrChallenge: (signal?: AbortSignal) =>
+    requestJson<ConsoleQrChallenge>("/auth/console-qr/challenges", {
+      method: "POST",
+      body: "{}",
+      cache: "no-store",
+      controlPlane: true,
+      timeoutMs: 10_000,
+      signal,
+    }),
+  pollConsoleQrChallenge: (challengeId: string, pollSecret: string, signal?: AbortSignal) =>
+    requestJson<ConsoleQrPollResponse>(
+      `/auth/console-qr/challenges/${encodeURIComponent(challengeId)}/poll`,
+      {
+        method: "POST",
+        body: JSON.stringify({ pollSecret }),
+        cache: "no-store",
+        controlPlane: true,
+        timeoutMs: 10_000,
+        signal,
+      }
+    ),
   summary: () => requestJson<Record<string, unknown>>("/console-api/summary"),
   listTaskBots: (signal?: AbortSignal) =>
     requestJson<{ ok: boolean; bots: TaskBot[] }>("/taskbots", { signal }),
@@ -2471,8 +2606,10 @@ export const gatewayApi = {
       { signal: opts?.signal }
     )
   },
-  resolveTaskBotFileLink: (botId: string, href: string, signal?: AbortSignal) => {
+  resolveTaskBotFileLink: (botId: string, href: string, signal?: AbortSignal, messageId?: string, threadId?: string) => {
     const qs = new URLSearchParams({ href })
+    if (messageId?.trim()) qs.set("messageId", messageId.trim())
+    if (threadId?.trim()) qs.set("threadId", threadId.trim())
     return requestJson<{ ok: boolean; file: ResolvedTaskBotFile }>(
       `/taskbots/${encodeURIComponent(botId)}/workspace-files/resolve?${qs.toString()}`,
       { signal }
@@ -3086,6 +3223,19 @@ export const gatewayApi = {
       }
     )
   },
+  getBotGroupActiveTasks: (groupId: string, signal?: AbortSignal) =>
+    requestJson<BotGroupActiveTasksResponse>(
+      `/botgroups/${encodeURIComponent(groupId)}/active-tasks`,
+      { signal }
+    ),
+  settleInterruptedTasks: (groupId: string, body: SettleInterruptedTasksRequest) =>
+    requestJson<SettleInterruptedTasksResponse>(
+      `/botgroups/${encodeURIComponent(groupId)}/tasks/settle-interrupted`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    ),
   uploadBotGroupAttachments: async (groupId: string, files: File[], signal?: AbortSignal) => {
     const form = new FormData()
     for (const file of files) {
@@ -3143,8 +3293,9 @@ export const gatewayApi = {
       { signal: opts?.signal }
     )
   },
-  resolveBotGroupFileLink: (groupId: string, href: string, signal?: AbortSignal) => {
+  resolveBotGroupFileLink: (groupId: string, href: string, signal?: AbortSignal, messageSeq?: number) => {
     const qs = new URLSearchParams({ href })
+    if (messageSeq && Number.isSafeInteger(messageSeq) && messageSeq > 0) qs.set("messageSeq", String(messageSeq))
     return requestJson<{ ok: boolean; file: ResolvedBotGroupFile }>(
       `/botgroups/${encodeURIComponent(groupId)}/files/resolve?${qs.toString()}`,
       { signal }
@@ -3197,6 +3348,7 @@ export const gatewayApi = {
       interrupt?: boolean
       deliveryMode?: "auto" | "queue"
       replyToAskSeq?: number
+      selection?: ReviewSelection
       replyToAskId?: string
       replyToSeq?: number
       quote?: MessageQuoteRef
@@ -3219,7 +3371,7 @@ export const gatewayApi = {
       `/botgroups/${encodeURIComponent(groupId)}/messages`,
       {
         method: "POST",
-        body: JSON.stringify({
+        body: JSON.stringify(options?.selection ? reviewBody(options.selection, options.replyToAskId, options.replyToAskSeq) : {
           content,
           ...(attachments && attachments.length > 0 ? { attachments } : {}),
           ...(mentions && mentions.length > 0 ? { mentions } : {}),
@@ -3266,6 +3418,54 @@ export const gatewayApi = {
         body: JSON.stringify({ reason }),
       }
     ),
+  transferBotGroupMessage: (
+    sourceGroupId: string,
+    payload: {
+      targetGroupId: string
+      sourceSeq?: number
+      content: string
+      mentions?: string[]
+      autoCallback?: boolean
+      includeArtifacts?: boolean
+      clientTransferId?: string
+    }
+  ) =>
+    requestJson<{
+      ok: boolean
+      dispatchId: string
+      targetGroupId: string
+      targetGroupName: string
+      targetMessageSeq: number
+      routedBotIds: string[]
+      autoCallback: boolean
+      idempotent?: boolean
+    }>(`/botgroups/${encodeURIComponent(sourceGroupId)}/transfer`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  listPendingBotGroupAsks: (
+    sort: "oldest" | "newest" = "oldest",
+    signal?: AbortSignal
+  ) =>
+    requestJson<{
+      ok: boolean
+      totalCount: number
+      groupCount: number
+      fetchedAt: string
+      items: Array<{
+        groupId: string
+        groupName: string
+        review?: Review
+        askId: string
+        seq: number
+        botId: string
+        senderName: string
+        question: string
+        options: string[]
+        createdAt: string
+        waitingMs: number
+      }>
+    }>(`/botgroups/pending-asks?sort=${sort}`, { signal }),
   interruptBotGroup: (
     groupId: string,
     options?: { botId?: string; resetSession?: boolean }

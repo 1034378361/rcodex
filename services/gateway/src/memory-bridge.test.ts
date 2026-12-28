@@ -267,7 +267,7 @@ test("增量 Repo Map 同步与 Git 变更自动标 stale + L3 宪法提案拦�
     const pending = await bridge.listPendingProposals();
     assert.equal(pending.length, 0);
     const l3Hits = await bridge.search(ctx, "全局新铁律 单测");
-    assert.ok(l3Hits.some((h) => h.uri === l3.uri && h.pinned));
+    assert.ok(l3Hits.some((h) => h.uri === l3.uri && h.tier === "L3_CONSTITUTION" && !h.pinned));
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
     await fs.rm(dataDir, { recursive: true, force: true });

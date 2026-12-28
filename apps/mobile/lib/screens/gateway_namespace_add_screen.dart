@@ -21,11 +21,13 @@ class GatewayNamespaceAddScreen extends StatefulWidget {
     super.key,
     required this.namespaceRepository,
     required this.storageService,
+    this.initialPayload,
     AuthService? authService,
   }) : authService = authService ?? const AuthService();
 
   final GatewayNamespaceRepository namespaceRepository;
   final LocalStorageService storageService;
+  final GatewayConnectionQrPayload? initialPayload;
   final AuthService authService;
 
   @override
@@ -50,6 +52,29 @@ class _GatewayNamespaceAddScreenState extends State<GatewayNamespaceAddScreen>
       );
   final _nameControllerFocus = FocusNode();
   final TextEditingController _nameController = TextEditingController();
+  bool _initialPayloadHandled = false;
+
+  String _suggestedNameForPayload(GatewayConnectionQrPayload payload) {
+    final suggestedName = payload.name?.trim();
+    return suggestedName == null || suggestedName.isEmpty
+        ? Uri.parse(payload.baseUrl).host
+        : suggestedName;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final payload = widget.initialPayload;
+    if (payload != null) {
+      _nameController.text = _suggestedNameForPayload(payload);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _initialPayloadHandled || !controller.active) return;
+        _initialPayloadHandled = true;
+        unawaited(_add(payload));
+      });
+    }
+  }
+
   @override
   void dispose() {
     _nameControllerFocus.dispose();
@@ -74,10 +99,7 @@ class _GatewayNamespaceAddScreenState extends State<GatewayNamespaceAddScreen>
     if (!mounted || !controller.active || payload == null) return;
 
     if (_nameController.text.trim().isEmpty) {
-      final suggestedName = payload.name?.trim();
-      _nameController.text = suggestedName == null || suggestedName.isEmpty
-          ? Uri.parse(payload.baseUrl).host
-          : suggestedName;
+      _nameController.text = _suggestedNameForPayload(payload);
     }
 
     await _add(payload);

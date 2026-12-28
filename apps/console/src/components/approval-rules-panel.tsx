@@ -364,7 +364,7 @@ export function ApprovalRulesSection({
   }
 
   return (
-    <div className="flex flex-col gap-4 rounded-xl bg-muted/35 p-5">
+    <div className="flex flex-col gap-4 rounded-2xl bg-card p-5">
       {/* 标题与全部展开/折叠 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">

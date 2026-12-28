@@ -19,6 +19,7 @@ async function fixture(t: import("node:test").TestContext) {
   await store.initialize();
   const source = { store, dir, username: "account" };
   const calls: RequestInit[] = [];
+  let onRequest: (() => void) | undefined;
   let enabled = true;
   let listed = false;
   let fail = false;
@@ -38,6 +39,7 @@ async function fixture(t: import("node:test").TestContext) {
     collect: () => [],
     request: async (url, init = {}) => {
       calls.push(init);
+      onRequest?.();
       if (init.method === "PUT") {
         if (fail) throw new Error("offline");
         return Response.json({ ok: true, avatarHash: thumb.hash });
@@ -55,6 +57,10 @@ async function fixture(t: import("node:test").TestContext) {
   });
   return {
     source,
+    firstRequest: new Promise<void>((resolve) => {
+      onRequest = resolve;
+    }),
+    state: () => JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8")),
     calls,
     service,
     fail: (value: boolean) => {
@@ -142,11 +148,11 @@ test("小图同步失败不阻断资料保存，下次同步补偿；换预设�
 });
 
 test("开启仍在途时关闭，撤回最后执行且不再发送头像", async (t) => {
-  const { source, service, calls } = await fixture(t);
+  const { source, service, calls, firstRequest } = await fixture(t);
   await source.store.saveAvatar(source.username, png);
   const joining = service.patch({ publicOptIn: true, displayName: "新昵称" });
   // 让身份读取先完成，确保测试的是 HTTP 已发出后才撤回。
-  await Promise.resolve();
+  await firstRequest;
   assert.equal(calls.length, 1);
   await Promise.all([joining, service.patch({ enableTelemetry: false, publicOptIn: false })]);
   assert.equal(service.status().telemetryEnabled, false);
@@ -154,5 +160,74 @@ test("开启仍在途时关闭，撤回最后执行且不再发送头像", async
   assert.equal(
     calls.some((c) => c.method === "PUT"),
     false,
+  );
+});
+
+test("同版本缓存丢失后改名保留远端头像，撤回清除版本", async (t) => {
+  const { source, service, calls, state } = await fixture(t);
+  const profile = await source.store.saveAvatar(source.username, Buffer.concat([png, png]));
+  await service.uploadAvatar(thumb);
+  assert.equal(calls.length, 0);
+  await service.patch({ publicOptIn: true, displayName: "公开昵称" });
+  fs.unlinkSync(path.join(source.dir, "leaderboard-avatar-thumb.png"));
+  await service.patch({ displayName: "新昵称" });
+  assert.deepEqual(JSON.parse(String(calls.at(-1)?.body)), { displayName: "新昵称", avatarMode: "custom" });
+  assert.equal(state().syncedAvatarVersion, profile.avatarVersion);
+  assert.equal(state().pendingProfile, false);
+  await service.patch({ publicOptIn: false });
+  assert.equal(state().syncedAvatarVersion, undefined);
+});
+
+test("新大图清旧后不空转，本地图就绪仅补传一次", async (t) => {
+  const { source, service, calls, state } = await fixture(t);
+  await source.store.saveAvatar(source.username, png);
+  await service.patch({ publicOptIn: true, displayName: "公开昵称" });
+  const profile = await source.store.saveAvatar(source.username, Buffer.concat([png, png]));
+  await service.patch({ syncFromAccountProfile: true });
+  assert.deepEqual(JSON.parse(String(calls.at(-1)?.body)), {
+    displayName: "公开昵称",
+    avatarMode: "custom",
+    clearCustomAvatar: true,
+  });
+  assert.equal(state().syncedAvatarVersion, undefined);
+  assert.equal(state().pendingProfile, false);
+  calls.length = 0;
+  await service.sync(false);
+  assert.equal(calls.length, 0);
+  const file = await source.store.readAvatarFile(source.username);
+  fs.writeFileSync(file!.filePath, png);
+  await service.sync(false);
+  await service.sync(false);
+  assert.deepEqual(
+    calls.map((c) => c.method),
+    ["PUT"],
+  );
+  assert.equal(state().syncedAvatarVersion, profile.avatarVersion);
+});
+
+test("上传等待连续两轮账户变更排空，最终版本同步成功", async (t) => {
+  const { source, service, calls, state } = await fixture(t);
+  await service.patch({ publicOptIn: true, displayName: "公开昵称" });
+  const profile = await source.store.saveAvatar(source.username, Buffer.concat([png, png]));
+  service.accountChanged();
+  const upload = service.uploadAvatar(thumb);
+  service.accountChanged();
+  await upload;
+  assert.equal(calls.at(-1)?.method, "PUT");
+  assert.equal(state().syncedAvatarVersion, profile.avatarVersion);
+  assert.equal(state().pendingProfile, false);
+});
+
+test("缓存文件丢失可回退同版本小图，读图期间撤回不外发资料", async (t) => {
+  const { source, service, calls, state } = await fixture(t);
+  await source.store.saveAvatar(source.username, png);
+  await service.uploadAvatar(thumb);
+  fs.unlinkSync(path.join(source.dir, "leaderboard-avatar-thumb.png"));
+  assert.equal((await accountAvatar(source, state().thumb))?.hash, thumb.hash);
+  const joining = service.patch({ publicOptIn: true, displayName: "新昵称" });
+  await Promise.all([joining, service.patch({ publicOptIn: false })]);
+  assert.deepEqual(
+    calls.map((call) => call.body),
+    ['{"publicOptIn":false}'],
   );
 });

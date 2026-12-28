@@ -357,7 +357,7 @@ export function PluginAddDialog({
                     支持 https://、ssh://、git@ 或局域网 http:// 地址，安装后需确认权限方可启用。
                   </FieldDescription>
                   {showLanHttpHint && (
-                    <div className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300">
+                    <div className="flex items-center gap-1.5 text-xs text-warning-foreground">
                       <AlertTriangleIcon className="size-3.5 shrink-0" />
                       <span>将通过局域网 HTTP 拉取，请确认仓库来源可信</span>
                     </div>

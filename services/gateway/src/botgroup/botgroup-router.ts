@@ -1,3 +1,4 @@
+import { RoutingStage, type TargetSource, type BotGroupRoutingStageTrace } from "./botgroup-routing-trace.js";
 import {
   callLightweightProviderText,
   type LightweightLlmUsage,
@@ -64,6 +65,8 @@ export interface BusyBotSummary {
 }
 
 export interface RouteDecision {
+  targetSource?: TargetSource;
+  routingTrace?: { stages: BotGroupRoutingStageTrace[] };
   targetBotIds: string[];
   matchedHandles: string[];
   /** 管理员未显式 @ 时，由轻量模型或兜底生成的拟人化主动认领列表（仅含接活成员，不接活成员不输出）。 */
@@ -556,6 +559,7 @@ function parseMultiMentionSplitJson(
  * WP3：单条人类消息显式 @ >= 2 位成员时的轻量 LLM 语义分拆（零正则拆字，<= 3s 硬超时，100% Fail-Open）。
  */
 export async function splitMultiMentionTasks(input: {
+  stage?: RoutingStage;
   group: BotGroupConfig;
   globalSettings?: BotGroupGlobalSettings;
   content: string;
@@ -594,6 +598,7 @@ export async function splitMultiMentionTasks(input: {
       const model = routeConfig.model || provider?.defaultModel;
       if (!provider?.baseUrl || !model) continue;
       try {
+        input.stage?.begin();
         const output = await callLightweightProviderText({
           telemetry: {
             sourceType: "router",
@@ -615,8 +620,9 @@ export async function splitMultiMentionTasks(input: {
           onUsage: forwardRouterUsage(input.onUsage, "botgroup-router"),
         });
         const parsed = parseMultiMentionSplitJson(output, mentionedBotIds);
-        if (parsed) return parsed;
+        if (parsed) { if (input.stage) input.stage.status = "ok"; return parsed; }
       } catch {
+        input.stage?.fail(controller.signal);
         if (controller.signal.aborted) break;
       }
     }
@@ -628,6 +634,7 @@ export async function splitMultiMentionTasks(input: {
 
 /** 显式 @ 且存在忙碌可 steer 目标时，用轻量模型以 5s 上限做极简 steer/queue 意图研判。 */
 async function classifyExplicitMentionDeliveryIntents(input: {
+  stage?: RoutingStage;
   group: BotGroupConfig;
   globalSettings?: BotGroupGlobalSettings;
   content: string;
@@ -678,6 +685,7 @@ async function classifyExplicitMentionDeliveryIntents(input: {
       const model = routeConfig.model || provider?.defaultModel;
       if (!provider?.baseUrl || !model) continue;
       try {
+        input.stage?.begin();
         const output = await callLightweightProviderText({
           telemetry: { sourceType: "router", operation: "group_route", sourceLabel: input.group.name || "协作群路由",
             locationDetail: input.group.name + " · 追问路由", jumpTarget: { kind: "botgroup", id: input.group.id } },
@@ -694,8 +702,9 @@ async function classifyExplicitMentionDeliveryIntents(input: {
           onUsage: forwardRouterUsage(input.onUsage, "botgroup-router"),
         });
         const parsed = parseExplicitDeliveryIntentsJson(output, input.steerableBusyIds, validRoots);
-        if (parsed.intents.size > 0) return parsed;
+        if (parsed.intents.size > 0) { if (input.stage) input.stage.status = "ok"; return parsed; }
       } catch {
+        input.stage?.fail(controller.signal);
         if (controller.signal.aborted) break;
       }
     }
@@ -1020,6 +1029,18 @@ export async function routeGroupMessage(input: {
   timeoutMs?: number;
   onUsage?: (record: LightweightLlmUsageRecord) => void;
 }): Promise<RouteDecision> {
+  const target = new RoutingStage("target_select");
+  const busy = new RoutingStage("busy_delivery");
+  const decision = await selectTargets(input, target, busy);
+  const source = decision.reason !== "claim" ? decision.reason
+    : target.status === "ok" ? "model" : input.availableMembers.length === 1 && !decision.matchedAskSeq
+    ? "lead_fallback" : "ask_owner";
+  return { ...decision, targetSource:source, routingTrace:{ stages:[
+    target.finish(source), busy.finish(decision.deliveryDecisionSource),
+  ] } };
+}
+
+async function selectTargets(input: Parameters<typeof routeGroupMessage>[0], target: RoutingStage, busy: RoutingStage): Promise<RouteDecision> {
   const {
     group,
     availableMembers,
@@ -1037,6 +1058,7 @@ export async function routeGroupMessage(input: {
     replyToAskId,
   } = input;
   if (availableMembers.length === 0) {
+    target.status = "no_candidate";
     return { targetBotIds: [], matchedHandles: [], claims: [], reason: "lead_fallback" };
   }
 
@@ -1131,6 +1153,7 @@ export async function routeGroupMessage(input: {
     const [mentionDecision, splitResult] = await Promise.all([
       steerableBusyIds.length > 0
         ? classifyExplicitMentionDeliveryIntents({
+            stage: busy.needed(),
             group,
             globalSettings,
             content,
@@ -1147,6 +1170,7 @@ export async function routeGroupMessage(input: {
         : Promise.resolve(undefined),
       shouldTryMultiMentionSplit
         ? splitMultiMentionTasks({
+            stage: target.needed(),
             group,
             globalSettings,
             content,
@@ -1313,6 +1337,7 @@ export async function routeGroupMessage(input: {
 
   // 2. 若系统设置或本群配置了轻量模型，则一次快速调用完成「理解需求 -> 多成员拟人化短语义跟进认领 + 在途目标 steer/queue 意图判别 + 多卡消歧 matchedAskSeq」
   // 优先群级覆写；若群级覆写不可用或调用失败，自动再尝试一次系统全局默认设置。
+  target.needed();
   const candidateRouteConfigs = resolveCandidateRouteConfigs(group, globalSettings);
   const validAskSeqs = new Set(allPendingAsks.map((a) => a.messageSeq));
 
@@ -1391,6 +1416,7 @@ export async function routeGroupMessage(input: {
         const model = routeConfig.model || provider?.defaultModel;
         if (!provider?.baseUrl || !model) continue;
         try {
+          target.begin();
           const output = await callLightweightProviderText({
             telemetry: { sourceType: "router", operation: "group_route", sourceLabel: group.name || "协作群路由",
             locationDetail: group.name + " · 首轮路由", jumpTarget: { kind: "botgroup", id: group.id } },
@@ -1432,7 +1458,10 @@ export async function routeGroupMessage(input: {
               }];
             }
           }
+          const result = claims.length ? undefined : parseLenientJsonObject(output);
+          if (result && (Array.isArray(result.claims) || result.botId)) target.status = "no_candidate";
           if (claims.length > 0) {
+            target.status = "ok";
             return {
               targetBotIds: claims.map((c) => c.botId),
               matchedHandles: claims.map((c) => c.handle),
@@ -1452,6 +1481,7 @@ export async function routeGroupMessage(input: {
             };
           }
         } catch {
+          target.fail(controller.signal);
           if (controller.signal.aborted) break;
         }
       }
@@ -1617,6 +1647,7 @@ function parsePostTurnDecisionJson(
 }
 
 export type AutonomousPostTurnInput = {
+  onStage?: (stage: BotGroupRoutingStageTrace) => void;
   group: BotGroupConfig;
   speakerBotId: string;
   speakerName: string;
@@ -1649,6 +1680,12 @@ export type AutonomousPostTurnInput = {
 export async function evaluateAutonomousNextTurn(
   input: AutonomousPostTurnInput,
 ): Promise<PostTurnAutonomousDecision> {
+  const stage = new RoutingStage("post_turn_eval").needed();
+  try { return await evaluateStage(input, stage); }
+  finally { input.onStage?.(stage.finish()); }
+}
+
+async function evaluateStage(input: AutonomousPostTurnInput, stage: RoutingStage): Promise<PostTurnAutonomousDecision> {
   if (!input.providers) return { handoffs: [] };
   const candidates = input.availableMembers.filter((m) => m.botId !== input.speakerBotId);
   const allowHandoffs =
@@ -1657,7 +1694,7 @@ export async function evaluateAutonomousNextTurn(
     && candidates.length > 0;
   const allowAskUserFallback = input.allowAskUserFallback ?? true;
   const allowSelfContinue = input.allowSelfContinue === true;
-  if (!allowHandoffs && !allowAskUserFallback && !allowSelfContinue) return { handoffs: [] };
+  if (!allowHandoffs && !allowAskUserFallback && !allowSelfContinue) { stage.status = candidates.length ? "skipped" : "no_candidate"; return { handoffs: [] }; }
 
   const candidateRouteConfigs = resolveCandidateRouteConfigs(input.group, input.globalSettings);
   if (candidateRouteConfigs.length === 0) return { handoffs: [] };
@@ -1718,6 +1755,7 @@ export async function evaluateAutonomousNextTurn(
       const model = routeConfig.model || provider?.defaultModel;
       if (!provider?.baseUrl || !model) continue;
       try {
+        stage.begin();
         const output = await callLightweightProviderText({
           telemetry: { sourceType: "router", operation: "group_route", sourceLabel: input.group.name || "协作群路由",
             locationDetail: input.group.name + " · 接力评审", jumpTarget: { kind: "botgroup", id: input.group.id } },
@@ -1734,6 +1772,7 @@ export async function evaluateAutonomousNextTurn(
           onUsage: forwardRouterUsage(input.onUsage, "botgroup-handoff"),
         });
         if (output.trim()) {
+          if (parseLenientJsonObject(output)) stage.status = "ok";
           return parsePostTurnDecisionJson(
             output,
             candidates,
@@ -1744,6 +1783,7 @@ export async function evaluateAutonomousNextTurn(
           );
         }
       } catch {
+        stage.fail(controller.signal);
         if (controller.signal.aborted) break;
       }
     }

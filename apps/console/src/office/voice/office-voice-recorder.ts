@@ -1,3 +1,5 @@
+import { attachPreviewPcm, type PreviewWav } from "./office-voice-preview-pcm"
+import { startVoiceLivePreview, type PreviewCallbacks } from "./office-voice-live-preview"
 import {
   OFFICE_VOICE_MAX_DURATION_SEC,
   transcodeAudioBlobToWav16k,
@@ -17,6 +19,7 @@ export type OfficeVoiceRecordingErrorReason =
   | "failed"
 
 export interface OfficeAudioSessionHandle {
+  capturePreviewWav?: (fromSample16k: number) => PreviewWav | null
   stop: () => Promise<{
     blob: Blob
     durationMs: number
@@ -64,6 +67,7 @@ function negotiateRecorderMimeType(): string | undefined {
 }
 
 export async function startOfficeVoiceRecording(options?: {
+  preview?: PreviewCallbacks
   maxDurationSec?: number
   onLevel?: (level: number) => void
   onMaxDuration?: () => void
@@ -95,6 +99,8 @@ export async function startOfficeVoiceRecording(options?: {
   }
 
   const startedAt = Date.now()
+  let pcm: ReturnType<typeof attachPreviewPcm> | undefined
+  let stopPreview: (() => void) | undefined
   let audioCtx: AudioContext | null = null
   let levelTimer: number | null = null
   let maxTimer: number | null = null
@@ -103,8 +109,16 @@ export async function startOfficeVoiceRecording(options?: {
     const Ctor =
       window.AudioContext ??
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (Ctor && options?.onLevel) {
-      audioCtx = new Ctor()
+    if (Ctor && (options?.onLevel || options?.preview)) {
+      // 仅分析麦克风，不打开扬声器，避免首次加载输出设备时漏采开头。
+      if (options?.preview && "sinkId" in Ctor.prototype) {
+        try {
+          const silent = { sinkId: { type: "none" }, latencyHint: "interactive" as const }
+          audioCtx = new Ctor(silent)
+        } catch { /* 部分浏览器只支持字符串设备 ID */ }
+      }
+      audioCtx ??= new Ctor()
+      if (audioCtx.state === "suspended") void audioCtx.resume().catch(() => {})
       const src = audioCtx.createMediaStreamSource(stream)
       const analyser = audioCtx.createAnalyser()
       analyser.fftSize = 256
@@ -127,9 +141,10 @@ export async function startOfficeVoiceRecording(options?: {
           // 忽略采样异常
         }
       }, 80)
+      if (options.preview) pcm = attachPreviewPcm(audioCtx, src)
     }
   } catch {
-    audioCtx = null
+    // 旁路不可用时继续保音，上下文仍由 teardownHardware 释放。
   }
 
   const chunks: Blob[] = []
@@ -151,6 +166,11 @@ export async function startOfficeVoiceRecording(options?: {
     }
   }
 
+  if (pcm && recorder && options?.preview) {
+    const { buffer } = pcm
+    stopPreview = startVoiceLivePreview(buffer.capturePreviewWav, () => buffer.ready, options.preview)
+  }
+
   const maxSec = options?.maxDurationSec ?? OFFICE_VOICE_MAX_DURATION_SEC
   if (maxSec > 0 && options?.onMaxDuration) {
     maxTimer = window.setTimeout(() => {
@@ -162,6 +182,9 @@ export async function startOfficeVoiceRecording(options?: {
   const teardownHardware = async () => {
     if (cleaned) return
     cleaned = true
+    stopPreview?.()
+    try { pcm?.dispose() } catch { /* 节点已被浏览器断开 */ }
+    pcm = undefined
     if (levelTimer !== null) {
       window.clearInterval(levelTimer)
       levelTimer = null
@@ -188,9 +211,12 @@ export async function startOfficeVoiceRecording(options?: {
   }
 
   return {
+    capturePreviewWav: (from) => pcm?.buffer.capturePreviewWav(from) ?? null,
     stop: async () => {
+      const durationMs = Math.max(0, Date.now() - startedAt)
+      let drained: Promise<void> | undefined
       if (recorder && recorder.state !== "inactive") {
-        await new Promise<void>((resolve) => {
+        drained = new Promise<void>((resolve) => {
           const timer = window.setTimeout(resolve, 180)
           recorder!.addEventListener(
             "stop",
@@ -208,8 +234,7 @@ export async function startOfficeVoiceRecording(options?: {
           }
         })
       }
-      await teardownHardware()
-      const durationMs = Math.max(0, Date.now() - startedAt)
+      await Promise.all([teardownHardware(), drained])
       const durationSec = Math.max(1, Math.round(durationMs / 1000))
       const rawBlob = new Blob(chunks, { type: mimeType })
       if (rawBlob.size === 0) {

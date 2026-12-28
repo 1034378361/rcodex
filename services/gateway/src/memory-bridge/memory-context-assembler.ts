@@ -9,7 +9,9 @@ import type {
   MemoryPromptRepresentation,
 } from "./memory-governance-types.js";
 
-const DEFAULT_MAX_TOTAL_CHARS = 2_400; // ≈ 900 tokens 硬预算上限
+const DEFAULT_MAX_TOTAL_CHARS = 2_400; // ≈ 900 tokens 常规软预算上限
+const DEFAULT_HARD_MAX_CHARS = 4_800; // 置顶/强制规则软硬预算分离后的默认硬上限
+const MIN_RELEVANT_GUARANTEE_CHARS = 560; // 软预算超限但未触硬上限时的语义召回保底槽
 const MAX_REPO_MAP_CHARS = 950; // ≈ 350 tokens
 const MIN_REPO_MAP_BODY_CHARS = 60;
 const HITS_SECTION_HEADER = "### 关联记忆指针（L0/L1）";
@@ -58,13 +60,16 @@ export function summarizePreservingConstraints(rawText: string, maxChars: number
 
   const clauses = splitClausesSafe(cleaned);
   if (clauses.length > 1) {
-    const selected: string[] = [];
+    const selectedIndices = new Set<number>();
     let used = 0;
 
-    const tryPushClause = (clause: string): boolean => {
-      const sep = selected.length > 0 ? 1 : 0;
+    const tryPushClause = (idx: number): boolean => {
+      if (selectedIndices.has(idx)) return true;
+      const clause = clauses[idx];
+      if (!clause) return false;
+      const sep = selectedIndices.size > 0 ? 1 : 0;
       if (used + sep + charLength(clause) > maxChars) return false;
-      selected.push(clause);
+      selectedIndices.add(idx);
       used += sep + charLength(clause);
       return true;
     };
@@ -83,29 +88,29 @@ export function summarizePreservingConstraints(rawText: string, maxChars: number
         const firstConstraint = clauses[firstConstraintIdx]!;
         const leadPlusConstraintLen = charLength(clauses[0]) + 1 + charLength(firstConstraint);
         if (leadPlusConstraintLen <= maxChars) {
-          tryPushClause(clauses[0]);
+          tryPushClause(0);
         }
       }
       for (const idx of constraintIndexes) {
-        tryPushClause(clauses[idx]!);
+        tryPushClause(idx);
       }
       for (let idx = 0; idx < clauses.length; idx += 1) {
-        if (selected.includes(clauses[idx]!)) continue;
-        tryPushClause(clauses[idx]!);
+        if (selectedIndices.has(idx)) continue;
+        tryPushClause(idx);
       }
-      if (selected.length > 0) {
+      if (selectedIndices.size > 0) {
         // 恢复原句序以保持可读性
-        const ordered = clauses.filter((c) => selected.includes(c));
+        const ordered = clauses.filter((_, idx) => selectedIndices.has(idx));
         return ordered.join(" ");
       }
       return null;
     }
 
-    for (const clause of clauses) {
-      if (!tryPushClause(clause)) break;
+    for (let idx = 0; idx < clauses.length; idx += 1) {
+      if (!tryPushClause(idx)) break;
     }
-    if (selected.length > 0) {
-      return selected.join(" ");
+    if (selectedIndices.size > 0) {
+      return clauses.filter((_, idx) => selectedIndices.has(idx)).join(" ");
     }
   }
 
@@ -307,7 +312,10 @@ export function assembleMemoryPromptContextStructured(
   input: AssembleMemoryPromptInput,
 ): AssembleMemoryPromptResult {
   const softBudget = Math.max(400, input.maxChars ?? DEFAULT_MAX_TOTAL_CHARS);
-  const hardBudget = Math.max(400, input.hardMaxChars ?? softBudget);
+  const hardBudget = Math.max(
+    softBudget,
+    input.hardMaxChars ?? Math.max(softBudget, DEFAULT_HARD_MAX_CHARS),
+  );
   const toolHint = input.includeToolHint !== false && !input.suppressToolHint ? TOOL_HINT_TEXT : "";
   const supportsTools = input.supportsMemoryTools ?? (input.includeToolHint !== false);
   const fullAbstractMaxChars = Math.max(120, input.snippetMaxChars ?? (supportsTools ? 220 : 360));
@@ -511,10 +519,63 @@ export function assembleMemoryPromptContextStructured(
     }
   }
 
-  // 若强制规则已触发硬上限暂停或已超软预算，跳过所有可选记忆与地图
+  // 若强制规则已触发硬上限暂停，跳过所有可选记忆与地图；
+  // 若仅超出软预算但未触发硬上限暂停，在硬预算余量内保底 560 字符容纳 1~2 条直接相关结论，避免语义召回被饿死。
   if (pauseRequired || softBudgetExceeded) {
-    for (const item of [...relevantItems, ...pointerOnlyItems, ...memberItems]) {
-      omitted.push(toOmitted(item.hit, item.category, pauseRequired ? "hard_limit" : "budget"));
+    if (!pauseRequired && softBudgetExceeded && relevantItems.length > 0) {
+      const afterMandatoryLen = buildComposedPrompt({ hitLines, toolHint }).length;
+      const reserveBudget = Math.min(hardBudget, afterMandatoryLen + MIN_RELEVANT_GUARANTEE_CHARS);
+      const guaranteeModes: MemoryPromptRepresentation[] = supportsTools
+        ? ["short_abstract", "pointer"]
+        : ["short_abstract"];
+      let includedRelevantCount = 0;
+      for (const item of relevantItems) {
+        if (includedRelevantCount >= 2) {
+          omitted.push(toOmitted(item.hit, item.category, "budget"));
+          continue;
+        }
+        let placed = false;
+        let sawDup = false;
+        for (const mode of guaranteeModes) {
+          const rendered = renderHitCandidate(
+            item.hit,
+            item.category,
+            mode,
+            fullAbstractMaxChars,
+            shortAbstractMaxChars,
+          );
+          if (!rendered) continue;
+          if (input.dedupeEvaluator) {
+            const decision = input.dedupeEvaluator({
+              hit: item.hit,
+              category: item.category,
+              rendered,
+            });
+            if (decision === "skip_duplicate") {
+              sawDup = true;
+              break;
+            }
+          }
+          const candidateLines = [...hitLines, rendered.line];
+          if (canFitLines(candidateLines, reserveBudget)) {
+            hitLines.push(rendered.line);
+            included.push(toIncluded(item.hit, item.category, rendered));
+            includedRelevantCount += 1;
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          omitted.push(toOmitted(item.hit, item.category, sawDup ? "duplicate" : "budget"));
+        }
+      }
+      for (const item of [...pointerOnlyItems, ...memberItems]) {
+        omitted.push(toOmitted(item.hit, item.category, "budget"));
+      }
+    } else {
+      for (const item of [...relevantItems, ...pointerOnlyItems, ...memberItems]) {
+        omitted.push(toOmitted(item.hit, item.category, pauseRequired ? "hard_limit" : "budget"));
+      }
     }
     const promptText = buildComposedPrompt({ hitLines, pauseBlock, toolHint });
     return {

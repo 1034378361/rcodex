@@ -32,10 +32,14 @@ const MANAGED_STYLE_VARS = [
   "--radius",
   "--font-sans",
   "--office-bg",
+  "--office-bg-radial",
+  "--office-stage-well",
   "--office-sidebar",
   "--office-card",
+  "--office-card-warm",
   "--office-muted",
   "--office-secondary",
+  "--office-hover",
   "--office-fg",
   "--office-fg-secondary",
   "--office-fg-muted",
@@ -44,6 +48,15 @@ const MANAGED_STYLE_VARS = [
   "--office-hairline",
   "--office-hairline-strong",
   "--office-seg-active",
+  "--office-shadow-card",
+  "--office-shadow-lift",
+  "--office-vermilion",
+  "--office-vermilion-text",
+  "--office-vermilion-solid",
+  "--office-vermilion-on-solid",
+  "--office-vermilion-soft",
+  "--office-vermilion-tint",
+  "--office-vermilion-border",
 ] as const
 
 const RADIUS_VAR_MAP: Record<UiStylePackRadius, string> = {
@@ -141,6 +154,13 @@ export function resolveActiveStylePack(
   )
 }
 
+const PRESERVED_CUSTOM_ACCENT_VARS = new Set<string>([
+  "--primary",
+  "--primary-foreground",
+  "--sidebar-primary",
+  "--sidebar-primary-foreground",
+])
+
 /** 通过白名单 style.setProperty 同步注入标准 Token 与 --office-* 别名（零 <style> 注入、零毛玻璃）。 */
 export function applyUiStylePackToDom(
   pack: UiStylePackV1,
@@ -150,7 +170,9 @@ export function applyUiStylePackToDom(
   const root = document.documentElement
 
   if (pack.id === "default") {
+    const preserveCustomAccent = root.dataset.accent === "custom"
     for (const key of MANAGED_STYLE_VARS) {
+      if (preserveCustomAccent && PRESERVED_CUSTOM_ACCENT_VARS.has(key)) continue
       root.style.removeProperty(key)
     }
     delete root.dataset.uiStylePack
@@ -181,14 +203,34 @@ export function applyUiStylePackToDom(
   root.style.setProperty("--radius", RADIUS_VAR_MAP[pack.radius])
   root.style.setProperty("--font-sans", FONT_STACK_MAP[pack.fontPreset])
 
-  // 同步桥接 --office-* 别名（暗色分段滑块激活态采用 surfaceMuted/border 提亮，绝不内陷）
+  // 同步桥接 --office-* 别名：保持左栏与激活卡片表面分层，并联动风格主色与阴影（零暖纸残留）
+  const isDark = resolvedTheme === "dark"
   root.style.setProperty("--office-bg", p.background)
-  root.style.setProperty("--office-sidebar", p.surface)
+  root.style.setProperty(
+    "--office-bg-radial",
+    isDark ? `color-mix(in srgb, ${p.background} 65%, ${p.surface} 35%)` : p.surface
+  )
+  root.style.setProperty("--office-stage-well", isDark ? p.background : p.surfaceMuted)
+  root.style.setProperty(
+    "--office-sidebar",
+    isDark ? `color-mix(in srgb, ${p.background} 55%, ${p.surface} 45%)` : p.background
+  )
   root.style.setProperty("--office-card", p.surface)
+  root.style.setProperty(
+    "--office-card-warm",
+    `color-mix(in srgb, ${p.surface} 85%, ${p.surfaceMuted} 15%)`
+  )
   root.style.setProperty("--office-muted", p.surfaceMuted)
   root.style.setProperty("--office-secondary", p.surfaceMuted)
+  root.style.setProperty(
+    "--office-hover",
+    `color-mix(in srgb, ${p.surfaceMuted} 75%, ${p.border} 25%)`
+  )
   root.style.setProperty("--office-fg", p.foreground)
-  root.style.setProperty("--office-fg-secondary", p.foregroundMuted)
+  root.style.setProperty(
+    "--office-fg-secondary",
+    `color-mix(in srgb, ${p.foreground} 78%, ${p.foregroundMuted} 22%)`
+  )
   root.style.setProperty("--office-fg-muted", p.foregroundMuted)
   root.style.setProperty("--office-primary", p.primary)
   root.style.setProperty("--office-primary-fg", p.primaryForeground)
@@ -196,7 +238,30 @@ export function applyUiStylePackToDom(
   root.style.setProperty("--office-hairline-strong", p.border)
   root.style.setProperty(
     "--office-seg-active",
-    resolvedTheme === "dark" ? p.border : p.surface
+    isDark ? p.border : p.surface
+  )
+  root.style.setProperty("--office-shadow-card", `0 0 0 1px ${p.border}`)
+  root.style.setProperty(
+    "--office-shadow-lift",
+    isDark
+      ? `0 16px 36px rgba(0, 0, 0, 0.48), 0 0 0 1px ${p.border}`
+      : `0 12px 28px rgba(15, 23, 42, 0.08), 0 0 0 1px ${p.border}`
+  )
+  root.style.setProperty("--office-vermilion", p.primary)
+  root.style.setProperty("--office-vermilion-text", p.primary)
+  root.style.setProperty("--office-vermilion-solid", p.primary)
+  root.style.setProperty("--office-vermilion-on-solid", p.primaryForeground)
+  root.style.setProperty(
+    "--office-vermilion-soft",
+    `color-mix(in srgb, ${p.primary} ${isDark ? 18 : 12}%, transparent)`
+  )
+  root.style.setProperty(
+    "--office-vermilion-tint",
+    `color-mix(in srgb, ${p.primary} ${isDark ? 9 : 6}%, transparent)`
+  )
+  root.style.setProperty(
+    "--office-vermilion-border",
+    `color-mix(in srgb, ${p.primary} ${isDark ? 32 : 26}%, transparent)`
   )
 }
 

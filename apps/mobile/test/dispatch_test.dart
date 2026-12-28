@@ -68,6 +68,7 @@ class _QuickDirectSession extends DispatchSession {
         'b',
         't',
       );
+  List<TaskBotGroupDispatchAttachmentSource>? sentFiles;
   final void Function(bool auto, bool wake) onSend;
 
   @override
@@ -82,6 +83,7 @@ class _QuickDirectSession extends DispatchSession {
     bool wake,
     String key,
   ) async {
+    sentFiles = files;
     onSend(auto, wake);
     return null;
   }
@@ -357,6 +359,40 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('纯返回附件手动转发可移除单项，发送只包含保留项', (tester) async {
+    final session = _QuickDirectSession(onSend: (_, _) {});
+    final message = TaskBotChatMessage.fromJson({
+      'id': 'returned',
+      'role': 'assistant',
+      'content': '',
+      'returnedAttachments': [
+        {'scope': 'taskbot_output', 'relativePath': 'a/plan.html'},
+        {'scope': 'workspace', 'relativePath': 'b/doc.md'},
+      ],
+    });
+    await tester.pumpWidget(app(Builder(
+      builder: (ctx) => TextButton(
+        onPressed: () => session.edit(ctx, message, preset: 'g1', initialExpandAdjust: true),
+        child: const Text('open'),
+      ),
+    )));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('plan.html'), findsOneWidget);
+    expect(find.text('doc.md'), findsOneWidget);
+    final remove = find.byTooltip('移除').first;
+    await tester.ensureVisible(remove);
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(find.text('plan.html'), findsNothing);
+    final submit = find.byKey(const ValueKey('dispatch-submit-btn'));
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(session.sentFiles!.single.path, 'b/doc.md');
+    await tester.pump(const Duration(seconds: 3));
+  });
 
   testWidgets('320dp + 1.3x 大字号双联动勾选与纯附件转发零溢出', (tester) async {
     await tester.binding.setSurfaceSize(const Size(320, 720));

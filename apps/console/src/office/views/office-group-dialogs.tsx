@@ -65,8 +65,10 @@ export function CreateOfficeGroupDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="rounded-[20px] bg-[var(--office-card)] text-[var(--office-fg)] sm:max-w-[480px]">
         <DialogHeader>
-          <DialogTitle>新建办公协作群</DialogTitle>
-          <DialogDescription>拉几位擅长不同任务的专家一起协作，共享文件预览</DialogDescription>
+          <DialogTitle>新建员工群</DialogTitle>
+          <DialogDescription className="sr-only">
+            选择参与协作的数字员工并创建员工群
+          </DialogDescription>
         </DialogHeader>
 
         <div className="flex min-w-0 flex-col gap-3.5 py-1">
@@ -97,7 +99,7 @@ export function CreateOfficeGroupDialog({
             </span>
             {availableBots.length === 0 ? (
               <div className="rounded-xl bg-[var(--office-muted)] px-3.5 py-3 text-xs text-[var(--office-fg-muted)]">
-                暂无可邀请的专家，可先前往「数字员工 → 人才市场」聘用后再拉群。
+                暂无可邀请的专家，可先前往「员工管理」聘用后再拉群。
               </div>
             ) : (
               <div className="max-h-[200px] min-w-0 space-y-1.5 overflow-y-auto">

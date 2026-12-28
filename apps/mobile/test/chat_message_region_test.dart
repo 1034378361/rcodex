@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:remote_vibecoding_mobile/di/app_scope.dart';
+import 'package:remote_vibecoding_mobile/services/app_appearance_settings_service.dart';
+import 'package:remote_vibecoding_mobile/services/chat_background_settings_service.dart';
+import 'package:remote_vibecoding_mobile/theme/app_theme_factory.dart';
 import 'package:remote_vibecoding_mobile/widgets/chat_message_region.dart';
+import 'package:remote_vibecoding_mobile/widgets/session_window_shell.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   Widget page({Widget? child, int target = 1, bool reduced = false}) =>
@@ -82,5 +88,80 @@ void main() {
     expect(tester.binding.hasScheduledFrame, isFalse);
     await tester.pumpWidget(page(reduced: true, child: const Text('正文')));
     expect(opacity(tester), 1);
+  });
+
+  testWidgets('无壁纸时底部渐隐降级为轻量渐变层不启用 ShaderMask，有壁纸时启用 ShaderMask', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final bgService = ChatBackgroundSettingsService();
+    final dock = ValueNotifier<double>(72);
+    addTearDown(dock.dispose);
+    addTearDown(bgService.dispose);
+
+    await tester.pumpWidget(
+      AppScope(
+        dependencies: AppDependencies(chatBackgroundSettings: bgService),
+        child: MaterialApp(
+          theme: AppThemeFactory.warmPaper(),
+          home: SizedBox(
+            width: 320,
+            height: 200,
+            child: ChatMessageRegion(
+              topPadding: 0,
+              dockHeight: dock,
+              child: const Text('消息列表'),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(ShaderMask), findsNothing);
+
+    await bgService.applyConfig(
+      ChatBackgroundConfig(
+        kind: ChatBackgroundKind.builtinPreset,
+        presetId: builtinWallpapersForSlot(Brightness.light).first.id,
+      ),
+      slot: Brightness.light,
+    );
+    await tester.pump();
+    expect(find.byType(ShaderMask), findsOneWidget);
+  });
+
+  testWidgets('SessionWindowShell 外层 Scaffold 不消费键盘高度，保持子页面全屏尺寸恒定', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final appearance = AppAppearanceSettingsService();
+    final scaffoldKey = GlobalKey<ScaffoldState>();
+    final childKey = GlobalKey();
+    addTearDown(appearance.dispose);
+
+    Widget buildShell(double keyboardHeight) => AppScope(
+      dependencies: AppDependencies(appearanceSettings: appearance),
+      child: MaterialApp(
+        theme: AppThemeFactory.warmPaper(),
+        home: MediaQuery(
+          data: MediaQueryData(
+            size: const Size(390, 844),
+            viewInsets: EdgeInsets.only(bottom: keyboardHeight),
+          ),
+          child: SessionWindowShell(
+            scaffoldKey: scaffoldKey,
+            sidebar: (_) => const SizedBox.shrink(),
+            onRailShown: () {},
+            onDrawerChanged: (_) {},
+            child: SizedBox.expand(key: childKey),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(buildShell(0));
+    final heightClosed = tester.getSize(find.byKey(childKey)).height;
+    await tester.pumpWidget(buildShell(300));
+    final heightOpen = tester.getSize(find.byKey(childKey)).height;
+    expect(heightOpen, heightClosed);
   });
 }

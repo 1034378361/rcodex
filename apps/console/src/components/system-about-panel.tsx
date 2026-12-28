@@ -364,9 +364,9 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
     ) : null
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-6 pb-8">
+    <div className="flex w-full min-w-0 flex-col gap-6">
       {/* 主卡 1：品牌身份 · 版本更新 · 内嵌轻量更新摘要条 */}
-      <div className="tonal-surface flex flex-col rounded-xl p-5">
+      <div className="tonal-surface flex flex-col rounded-2xl p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 flex-1 basis-64 items-start gap-3.5">
             <RcLogoAvatar size="lg" title="rCodex" className="size-12 rounded-[14px]" />
@@ -624,7 +624,7 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
         <h3 className="mb-2 px-1 text-xs font-medium text-muted-foreground">
           {t("社群与资源")}
         </h3>
-        <ItemGroup className="tonal-surface gap-0 rounded-xl p-1.5">
+        <ItemGroup className="tonal-surface gap-0 rounded-2xl p-1.5">
           <Item className="gap-3 px-3 py-2.5">
             <ItemMedia
               variant="icon"

@@ -1,3 +1,5 @@
+import type { LocalVoiceComponentService } from "./local-voice-component-service.js";
+import { localVoicePresets } from "./local-voice-probe.js";
 import type { StoredProviderConfig } from "../provider-config.js";
 import type { MemoryBridgeService } from "./memory-bridge-service.js";
 import type {
@@ -44,6 +46,7 @@ function parseOptionalNumber(val: unknown): number | undefined {
   );
 }
 
+const voicePath = "/console-api/system/components/local-voice";
 const modelsPath = "/console-api/system/components/openviking/models";
 const restartPath = "/console-api/system/components/openviking/restart";
 const installPresetsPath = "/console-api/system/components/openviking/install-presets";
@@ -91,9 +94,11 @@ export async function handleSystemComponentsRoute(
   request: SystemComponentsRouteRequest,
   memoryBridge?: MemoryBridgeService,
   readProviders: () => StoredProviderConfig[] = () => [],
+  voice?: LocalVoiceComponentService,
 ): Promise<SystemComponentsRouteResponse | undefined> {
   const { pathname, method } = request;
   if (
+    ![voicePath, voicePath + "/test", voicePath + "/install-presets"].includes(pathname) &&
     pathname !== modelsPath && pathname !== restartPath
     && pathname !== installPresetsPath
     && pathname !== "/console-api/system/components"
@@ -125,6 +130,16 @@ export async function handleSystemComponentsRoute(
   }
 
   try {
+    if (pathname.startsWith(voicePath)) {
+      if (pathname === voicePath + "/install-presets" && method === "GET")
+        return { statusCode: 200, body: localVoicePresets() };
+      if (!voice) return { statusCode: 503, body: { ok: false, error: "local_voice_unavailable" } };
+      if (pathname === voicePath + "/test" && method === "POST")
+        return { statusCode: 200, body: await voice.test(asRecord(await request.readBody(16384))) };
+      if (pathname === voicePath && ["PUT", "PATCH"].includes(method))
+        return { statusCode: 200, body: await voice.update(asRecord(await request.readBody(16384))) };
+      return { statusCode: 405, body: { ok: false, error: "method_not_allowed" } };
+    }
     if (pathname === modelsPath || pathname === restartPath) {
       if (pathname === modelsPath && method === "GET")
         return { statusCode: 200, body: await memoryBridge.getOpenVikingModelConfig() };
@@ -139,13 +154,13 @@ export async function handleSystemComponentsRoute(
         return { statusCode: 405, body: { ok: false, error: "method_not_allowed" } };
       }
       const probe = request.searchParams.get("probe") !== "0";
-      const openViking = await memoryBridge.getOpenVikingSnapshot({ probe });
+      const [openViking, localVoice] = await Promise.all([memoryBridge.getOpenVikingSnapshot({ probe }), voice?.snapshot(probe)]);
       return {
         statusCode: 200,
         body: {
           ok: true,
           components: {
-            openViking,
+            openViking, ...(localVoice ? { localVoice } : {}),
           },
         },
       };

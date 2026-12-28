@@ -701,3 +701,51 @@ test("智能体单聊 builtinReadonlyRoots 打通 /tmp 与 AGY brain 只读解�
   assert.equal((await get(`content?scope=workspace&path=${encodeURIComponent(tmpFile.relativePath)}`)).status, 403);
   assert.equal((await fetch(`${base}?scope=home&path=__builtin_readonly__`, { headers: { Authorization: "Bearer bot-token" } })).status, 403);
 });
+
+test("A1–A4 默认及托管输出、单消息唯一文件名、同名冲突和旧客户端", async (t) => {
+  const { store, baseUrl } = await createHarness(t);
+  const headers = { Authorization: "Bearer bot-token" };
+  for (const id of ["solo-analyst", "repo-dev"]) {
+    if (id === "solo-analyst") {
+      const legacy = await store.requireBot(id);
+      delete legacy.managedOutputs;
+      await fs.writeFile(path.join(store.botDir(id), "bot.json"), JSON.stringify(legacy));
+    }
+    const bot = await store.requireBot(id);
+    const outputs = await store.checkedOutputsDir(bot, true);
+    const files = ["page.html", "plan.md", "nested/v1/deep.html", "a/spec.md", "b/spec.md"];
+    for (const name of files) {
+      await fs.mkdir(path.dirname(path.join(outputs, name)), { recursive: true });
+      await fs.writeFile(path.join(outputs, name), name);
+    }
+    const messageId = "msg_604481b4-5";
+    const thread = await store.getOrCreatePrimaryChatThread(id);
+    const returnedAttachments = files.map((relativePath) => ({ relativePath, scope: "taskbot_output" }));
+    await fs.writeFile(
+      store.chatThreadFile(id, thread.id),
+      JSON.stringify({ ...thread, messages: [{ id: messageId, role: "assistant", returnedAttachments }] }),
+    );
+    const url = baseUrl + "/taskbots/" + id + "/workspace-files/";
+    const resolve = (href: string, context = "") =>
+      fetch(url + "resolve?href=" + encodeURIComponent(href) + context, { headers });
+    const context = "&messageId=" + messageId + "&threadId=" + thread.id;
+    for (const name of files.slice(0, 2)) {
+      const response = await resolve("./" + name);
+      assert.equal(response.status, 200);
+      const { file } = (await response.json()) as { file: { scope: string; relativePath: string } };
+      assert.equal(file.relativePath, "outputs/" + name);
+      assert.equal(
+        (await fetch(url + "content?scope=" + file.scope + "&path=" + file.relativePath, { headers })).status,
+        200,
+      );
+    }
+    assert.equal((await resolve("./deep.html")).status, 404);
+    const deep = await resolve("./deep.html#L10", context);
+    assert.equal(deep.status, 200);
+    assert.equal(((await deep.json()) as { file: { line: number } }).file.line, 10);
+    assert.equal((await resolve("./spec.md", context)).status, 404);
+    assert.equal((await resolve("./a/spec.md", context)).status, 200);
+    assert.equal((await resolve("./deep.html", "&messageId=other")).status, 404);
+    assert.equal((await resolve("../page.html", context)).status, 403);
+  }
+});

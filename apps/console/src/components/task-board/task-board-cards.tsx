@@ -1,5 +1,5 @@
 import { CallbackActions } from "@/components/botgroup-callback-dialog"
-import { ArrowUpRightIcon, CheckIcon, GitMergeIcon } from "lucide-react"
+import { ArchiveXIcon, ArrowUpRightIcon, CheckIcon, GitMergeIcon } from "lucide-react"
 
 import { BotAvatar } from "@/components/bot-avatar"
 import { Badge } from "@/components/ui/badge"
@@ -19,16 +19,20 @@ export function TaskBoardMiniCard({
   hideGroupBadge = false,
   selected = false,
   busy = false,
+  canManualSettle = false,
   onSelect,
   onQuickMarkDone,
+  onQuickSettle,
   onJumpToMessage,
 }: {
   task: BotGroupBoardTask
   hideGroupBadge?: boolean
   selected?: boolean
   busy?: boolean
+  canManualSettle?: boolean
   onSelect: (anchorEl: HTMLElement, task: BotGroupBoardTask) => void
   onQuickMarkDone?: (task: BotGroupBoardTask) => void
+  onQuickSettle?: (task: BotGroupBoardTask) => void
   onJumpToMessage?: (groupId: string, seq: number) => void
 }) {
   const isAttention = task.effectiveStatus === "attention"
@@ -50,7 +54,7 @@ export function TaskBoardMiniCard({
       className={cn(
         "group/card relative flex min-h-[76px] w-full min-w-0 flex-col justify-between gap-2 rounded-lg border border-border/75 bg-card px-3 py-2.5 shadow-2xs transition-all duration-150 hover:border-border",
         selected && "border-foreground/45 ring-1 ring-foreground/20",
-        busy && "opacity-65"
+        busy && "pointer-events-none opacity-65"
       )}
     >
       <button
@@ -137,7 +141,21 @@ export function TaskBoardMiniCard({
           <Spinner className="size-3.5 text-muted-foreground" />
         ) : (
           <>
-            {!isDone && onQuickMarkDone && (
+            {canManualSettle && onQuickSettle && (
+              <button
+                type="button"
+                aria-label="清理此中断任务"
+                title="清理此中断任务"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onQuickSettle(task)
+                }}
+                className="inline-flex size-7 items-center justify-center rounded-lg bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <ArchiveXIcon className="size-3.5" />
+              </button>
+            )}
+            {!isDone && !canManualSettle && onQuickMarkDone && (
               <button
                 type="button"
                 aria-label="标为完成"

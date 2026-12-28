@@ -78,7 +78,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
   matchedReply?: string
   sending: boolean
   dismissing?: boolean
-  onQuickReply: (replyText: string) => void
+  onQuickReply: (replyText: string, index?: number) => void
   onPrefillReply: (draftText: string) => void
   onDismiss?: () => void
 }) {
@@ -164,7 +164,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
       <Card
         size="sm"
         data-testid="botgroup-ask-dismissed-card"
-        className="mt-1.5 w-full max-w-2xl bg-muted/20 transition-colors"
+        className="mt-1.5 w-full max-w-2xl rounded-2xl border-0 bg-card shadow-none transition-colors"
       >
         <div className="flex items-center justify-between gap-2 px-3 py-2">
           <div className="flex min-w-0 flex-1 items-center gap-2 text-xs">
@@ -214,9 +214,9 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                 {parsed.options.map((option) => (
                   <div
                     key={`${option.key}-${option.label}`}
-                    className="flex items-center gap-2.5 rounded-lg border border-border/50 bg-background/40 px-2.5 py-2 text-[13px] leading-snug text-muted-foreground"
+                    className="flex items-center gap-2.5 rounded-[10px] bg-muted/60 px-2.5 py-2 text-[13px] leading-snug text-muted-foreground"
                   >
-                    <kbd className="inline-flex size-5 shrink-0 items-center justify-center rounded-md border border-border/60 bg-muted/50 font-mono text-[11px] font-semibold text-muted-foreground">
+                    <kbd className="inline-flex size-5 shrink-0 items-center justify-center rounded-md bg-card font-mono text-[11px] font-semibold text-muted-foreground">
                       {option.key}
                     </kbd>
                     <span className="min-w-0 flex-1">
@@ -312,7 +312,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
     if (!trimmed || isBusy) return
     setPendingSwitchOption(null)
     setEscConfirmPending(false)
-    onQuickReply(trimmed)
+    onQuickReply(trimmed, isOptionDirty ? undefined : parsed.options.findIndex(o => o.key === selectedOptionKey))
   }
 
   function handleQuickSendOption(option: ParsedAskUserOption) {
@@ -320,7 +320,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
     setPendingSwitchOption(null)
     setEscConfirmPending(false)
     setQuickSendingKey(option.key)
-    onQuickReply(buildAskOptionReplyText(option))
+    onQuickReply(buildAskOptionReplyText(option), parsed.options.indexOf(option))
   }
 
   function handlePrimaryOptionClick(option: ParsedAskUserOption) {
@@ -372,11 +372,11 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
     <Card
       size="sm"
       className={cn(
-        "mt-1.5 w-full max-w-2xl transition-colors",
-        resolved && "bg-muted/25"
+        "mt-1.5 w-full min-w-0 max-w-2xl rounded-2xl border-0 bg-card shadow-none transition-colors [overflow-wrap:anywhere]",
+        !resolved && "border-l-[3px] border-l-primary"
       )}
     >
-      <CardHeader className="border-b border-border/60">
+      <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2 text-xs">
           {resolved ? (
             <>
@@ -385,7 +385,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                 <span>已拍板回复</span>
               </Badge>
               {decisionSummary.kind === "custom" && (
-                <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+                <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
                   自定义回复
                 </Badge>
               )}
@@ -406,7 +406,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
             {!parsed.interactiveChoices && (
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="xs"
                 disabled={isBusy}
                 onClick={() => {
@@ -473,10 +473,10 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                     data-testid={`botgroup-ask-option-${option.key}`}
                     data-selected={isDraftSelected ? "true" : "false"}
                     className={cn(
-                      "group flex items-center gap-2 rounded-lg border p-1.5 pl-2.5 transition-colors",
+                      "group flex items-center gap-2 rounded-[10px] p-1.5 pl-2.5 transition-colors",
                       isDraftSelected
-                        ? "border-primary bg-primary/10 ring-1 ring-primary/20"
-                        : "border-primary/25 bg-primary/[0.03] hover:border-primary/55 hover:bg-primary/10"
+                        ? "bg-primary/10 ring-1 ring-inset ring-primary/60"
+                        : "bg-muted/60 hover:bg-muted"
                     )}
                   >
                     <button
@@ -485,15 +485,15 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                       disabled={sending}
                       aria-pressed={isDraftSelected}
                       onClick={() => handlePrimaryOptionClick(option)}
-                      className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 py-0.5 text-left text-[13px] leading-snug text-foreground outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                      className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 py-0.5 text-left text-[13px] leading-snug text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
                       title="点击直接发送确认"
                     >
                       <kbd
                         className={cn(
-                          "mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-md border font-mono text-[11px] font-semibold shadow-2xs transition-colors",
+                          "mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-md font-mono text-[11px] font-semibold transition-colors",
                           isDraftSelected
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-primary/30 bg-primary/12 text-primary"
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-primary/12 text-primary"
                         )}
                       >
                         {sending && quickSendingKey === option.key ? (
@@ -507,7 +507,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                         {recommended && (
                           <Badge
                             variant="secondary"
-                            className="ml-1.5 inline-flex h-4 border border-primary/25 bg-primary/12 align-text-bottom px-1.5 text-[10px] text-primary"
+                            className="ml-1.5 inline-flex h-4 bg-primary/12 align-text-bottom px-1.5 text-[10px] text-primary"
                           >
                             推荐
                           </Badge>
@@ -547,22 +547,22 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                 <div
                   key={`${option.key}-${option.label}`}
                   className={cn(
-                    "flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-[13px] leading-snug transition-colors",
+                    "flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] leading-snug transition-colors",
                     isResolvedSelected
-                      ? "border-primary/45 bg-primary/10 text-foreground"
+                      ? "bg-primary/10 ring-1 ring-inset ring-primary/60 text-foreground"
                       : resolved
-                        ? "border-border/50 bg-background/40 text-muted-foreground"
-                        : "border-primary/25 bg-primary/[0.03] text-foreground"
+                        ? "bg-muted/60 text-muted-foreground"
+                        : "bg-muted/60 text-foreground"
                   )}
                 >
                   <kbd
                     className={cn(
-                      "inline-flex size-5 shrink-0 items-center justify-center rounded-md border font-mono text-[11px] font-semibold",
+                      "inline-flex size-5 shrink-0 items-center justify-center rounded-md font-mono text-[11px] font-semibold",
                       isResolvedSelected
-                        ? "border-primary/50 bg-primary text-primary-foreground"
+                        ? "bg-primary text-primary-foreground"
                         : resolved
-                          ? "border-border/60 bg-muted/50 text-muted-foreground"
-                          : "border-primary/30 bg-primary/12 text-primary"
+                          ? "bg-card text-muted-foreground"
+                          : "bg-primary/12 text-primary"
                     )}
                   >
                     {option.key}
@@ -572,7 +572,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                     {recommended && !isResolvedSelected && (
                       <Badge
                         variant="secondary"
-                        className="ml-1.5 inline-flex h-4 border border-primary/25 bg-primary/12 align-text-bottom px-1.5 text-[10px] text-primary"
+                        className="ml-1.5 inline-flex h-4 bg-primary/12 align-text-bottom px-1.5 text-[10px] text-primary"
                       >
                         推荐
                       </Badge>
@@ -595,7 +595,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
         {!resolved && selectedOptionKey !== null && (
           <div
             data-testid="botgroup-ask-inline-editor"
-            className="flex flex-col gap-2 rounded-lg border border-primary/45 bg-background/95 p-2.5 shadow-2xs"
+            className="flex flex-col gap-2 rounded-[10px] bg-muted/60 p-2.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
               <span className="font-medium text-primary">
@@ -610,7 +610,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
             {pendingSwitchOption && (
               <div
                 data-testid="botgroup-ask-switch-guard"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/45 bg-warning/10 px-2.5 py-1.5 text-[11.5px] text-foreground"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-warning-soft px-2.5 py-1.5 text-[11.5px] text-foreground"
               >
                 <span>
                   {`草稿已修改，是否替换为方案 ${pendingSwitchOption.key}？`}
@@ -668,7 +668,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
               }}
               rows={2}
               placeholder="输入自定义方案或补充意见…"
-              className="min-h-14 resize-none border-primary/25 text-[13px] focus-visible:border-primary"
+              className="min-h-14 resize-none border-0 bg-card text-[13px] shadow-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-card"
             />
 
             {escConfirmPending && (
@@ -718,15 +718,15 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                 data-testid="botgroup-ask-custom-option-btn"
                 disabled={sending}
                 onClick={handleOpenCustomInput}
-                className="group flex w-full cursor-pointer items-center gap-2.5 rounded-lg border border-dashed border-primary/35 bg-primary/[0.02] px-2.5 py-2 text-left text-[13px] leading-snug text-foreground transition-colors hover:border-primary/60 hover:bg-primary/8 disabled:cursor-not-allowed disabled:opacity-60"
+                className="group flex w-full cursor-pointer items-center gap-2.5 rounded-[10px] bg-muted/60 px-2.5 py-2 text-left text-[13px] leading-snug text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-md border border-primary/30 bg-primary/12 text-primary">
+                <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-md bg-primary/12 text-primary">
                   <PencilLineIcon className="size-3" />
                 </span>
                 <span className="min-w-0 flex-1 font-medium">自定义输入</span>
               </button>
             ) : (
-              <div className="flex flex-col gap-2 rounded-lg border border-primary/45 bg-background/95 p-2.5">
+              <div className="flex flex-col gap-2 rounded-[10px] bg-muted/60 p-2.5">
                 <Textarea
                   ref={customInputRef}
                   data-testid="botgroup-ask-custom-input"
@@ -755,7 +755,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                   }}
                   rows={2}
                   placeholder="输入自定义方案或补充意见…"
-                  className="min-h-14 resize-none border-primary/25 text-[13px] focus-visible:border-primary"
+                  className="min-h-14 resize-none border-0 bg-card text-[13px] shadow-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-card"
                 />
                 {customEscConfirmPending && (
                   <p className="rounded-md bg-[var(--warning-soft)] px-2 py-1 text-[11px] font-medium text-[var(--warning-foreground)]">
@@ -808,7 +808,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
             <p
               data-testid="botgroup-ask-resolved-summary"
               title={matchedReply?.trim()}
-              className="truncate rounded-md border border-border/50 bg-background/60 px-2.5 py-1.5 text-[11.5px] text-muted-foreground"
+              className="truncate rounded-[10px] bg-muted/60 px-2.5 py-1.5 text-[11.5px] text-muted-foreground"
             >
               {decisionSummary.kind === "supplemented"
                 ? `补充内容：${decisionSummary.summaryText}`

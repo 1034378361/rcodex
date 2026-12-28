@@ -43,6 +43,7 @@ export interface ConsoleSessionEventNotice {
 type ConsoleSessionSummary = RemoteSession & { visibleInSessionList: boolean };
 
 export type ConsoleSocketMessage =
+  | Extract<ServerMessage, { type: "needs-input-updated" }>
   | {
       type: "console-ready";
       timestamp: string;
@@ -357,6 +358,7 @@ export function attachConsoleWebSocketServer(
   const unsubscribeSessionEvents = sessionManager.onSessionEvent((message) => {
     if (isGroupEvent(sessionManager, message)) return;
     if (clients.size === 0) return;
+    if (message.type === "needs-input-updated") return broadcast(message);
     const notice = eventNotice(message);
     if (!notice) {
       return;

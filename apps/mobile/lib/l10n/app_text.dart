@@ -88,6 +88,22 @@ class AppText {
     if (rateLimitButtonMatch != null) {
       return 'Retry in ${rateLimitButtonMatch.group(1)}s';
     }
+    final qrRateLimitMatch = RegExp(r'^操作过于频繁，请 (\d+) 秒后重试$').firstMatch(source);
+    if (qrRateLimitMatch != null) {
+      return 'Too many attempts. Try again in ${qrRateLimitMatch.group(1)}s';
+    }
+    final notSignedInMatch = RegExp(r'^本机未登录「(.+)」，无法授权。$').firstMatch(source);
+    if (notSignedInMatch != null) {
+      return 'Sign in to "${notSignedInMatch.group(1)}" on this phone first.';
+    }
+    final sessionExpiredMatch = RegExp(r'^「(.+)」登录已失效，请重新连接后重试$').firstMatch(source);
+    if (sessionExpiredMatch != null) {
+      return 'Session expired for "${sessionExpiredMatch.group(1)}". Reconnect and try again.';
+    }
+    final cannotReachMatch = RegExp(r'^无法连接「(.+)」，请检查网络后重试$').firstMatch(source);
+    if (cannotReachMatch != null) {
+      return 'Cannot reach "${cannotReachMatch.group(1)}". Check your connection.';
+    }
     return source;
   }
 

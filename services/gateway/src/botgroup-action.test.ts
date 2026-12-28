@@ -12,7 +12,7 @@ const context = {
   botId: "a",
   allowDelegate: true,
   allowAskUser: true,
-  members: ["a", "b"].map((botId) => ({ botId, handle: "bot-" + botId, focus: "", role: "dev" as const })),
+  members: ["a", "b"].map((botId) => ({ botId, handle: "bot-" + botId, focus: "", isLead: botId === "a", capabilities: [] })),
   nameByBotId: new Map([
     ["a", "战牛"],
     ["b", "水牛"],
@@ -123,7 +123,7 @@ test("无效交接目标保留可补偿的拒绝原因", async () => {
     assert.deepEqual(submitted, {
       ok: false,
       error: "invalid_handoffs",
-      validMembers: [{ handle: "bot-b", role: "dev", name: "水牛" }],
+      validMembers: [{ handle: "bot-b", isLead: false, name: "水牛" }],
       allowedTargetBotIds: ["b"],
     });
     return { sessionId: "s" };

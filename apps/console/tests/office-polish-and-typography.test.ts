@@ -146,7 +146,7 @@ test("成果来源员工名去重逻辑与历史版本预览透传守卫", () =>
   assert.equal(shouldShowDeliverableOwner("v1", ""), false)
   assert.equal(shouldShowDeliverableOwner("", "行政与会议秘书"), true)
 
-  const shellSrc = fs.readFileSync(path.join(OFFICE_DIR, "office-shell.tsx"), "utf8")
+  const shellSrc = ["office-shell.tsx", "components/office-home-view.tsx"].map((f) => fs.readFileSync(path.join(OFFICE_DIR, f), "utf8")).join("\n")
   const stageSrc =
     fs.readFileSync(
       path.join(OFFICE_DIR, "preview", "office-deliverable-preview-stage.tsx"),

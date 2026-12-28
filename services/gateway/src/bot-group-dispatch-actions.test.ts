@@ -1,3 +1,5 @@
+import { TASKBOT_MAX_QUEUED_CHAT_MESSAGES } from "./taskbot-types.js";
+import { BOT_MAX_ATTACHMENTS_PER_MESSAGE } from "./bot-attachment-shared.js";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -200,7 +202,7 @@ function attachGroupDispatchBridge(
       members: enabledMembers.map((m) => ({
         handle: m.handle,
         name: m.name,
-        role: m.role,
+        ...(m.isLead ? {isLead:true} : {}),
       })),
       busyCount: g.stats?.activeWorkerCount ?? 0,
     };
@@ -337,7 +339,7 @@ test("bot-group-dispatch-actions: 跨 Provider 围栏解析、剥离、上限 3 
   assert.equal(parsed.proposals[2]?.content, "第3条提案");
 
   assert.throws(
-    () => parseGroupDispatchAttachmentRefs(new Array(6).fill({ source: "home", path: "a.md" }), { strict: true }),
+    () => parseGroupDispatchAttachmentRefs(new Array(BOT_MAX_ATTACHMENTS_PER_MESSAGE+1).fill({ source: "home", path: "a.md" }), { strict: true }),
     /最多附带/,
   );
 });
@@ -473,10 +475,10 @@ test("单聊→协作群投放全链路：待确认卡片状态机（不自动�
 
   // 写入 solo-pm 的 home outputs/ 产物、敏感文件和符号链接
   const soloHome = botStore.botDir("solo-pm");
-  await fs.mkdir(path.join(soloHome, "outputs"), { recursive: true });
-  await fs.writeFile(path.join(soloHome, "outputs", "proposal.md"), "# 最终方案\n正文", "utf8");
+  const outputsDir = await botStore.checkedOutputsDir(await botStore.requireBot("solo-pm"),true);
+  await fs.writeFile(path.join(outputsDir, "proposal.md"), "# 最终方案\n正文", "utf8");
   await fs.writeFile(path.join(soloHome, "secrets.json"), JSON.stringify({ webhookSecret: "s3cr3t" }), "utf8");
-  await fs.symlink(path.join(outsideRoot, "leak.txt"), path.join(soloHome, "outputs", "sym-leak.txt"));
+  await fs.symlink(path.join(outsideRoot, "leak.txt"), path.join(outputsDir, "sym-leak.txt"));
 
   const chatAtt = await seedBotChatAttachment(botStore, "solo-pm", "screenshot.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]), "image/png");
   const otherAtt = await seedBotChatAttachment(botStore, "other-bot", "other.txt", Buffer.from("other bot file"), "text/plain");
@@ -486,15 +488,15 @@ test("单聊→协作群投放全链路：待确认卡片状态机（不自动�
     name: "产品设计协作群",
     description: "产品定义与后端落地",
     members: [
-      { botId: "grp-lead", role: "lead", handle: "pm", focus: "产品定义" },
-      { botId: "grp-backend", role: "dev", handle: "backend", focus: "服务端研发" },
+      { botId: "grp-lead", isLead: true, handle: "pm", focus: "产品定义" },
+      { botId: "grp-backend", isLead: false, handle: "backend", focus: "服务端研发" },
     ],
   });
   await groupStore.createGroup({
     id: "disabled-group",
     name: "已停用群",
     enabled: false,
-    members: [{ botId: "grp-lead", role: "lead", handle: "pm", focus: "产品" }],
+    members: [{ botId: "grp-lead", isLead: true, handle: "pm", focus: "产品" }],
   });
 
   // 1. GET /chat/dispatch-groups 返回含中文昵称 members 且过滤停用群
@@ -513,8 +515,8 @@ test("单聊→协作群投放全链路：待确认卡片状态机（不自动�
   assert.equal(groupItems.length, 1);
   assert.equal(groupItems[0]?.groupId, "prod-group");
   assert.deepEqual(groupItems[0]?.members, [
-    { handle: "pm", name: "主策划 · PM", role: "lead" },
-    { handle: "backend", name: "后端 · Dev", role: "dev" },
+    { handle: "pm", name: "主策划 · PM", isLead:true },
+    { handle: "backend", name: "后端 · Dev" },
   ]);
 
   // 2. 入口 A：单聊模型输出 rcodex-group-dispatch-action -> 仅落盘为 status='pending' 提案卡片，严禁自动发进群
@@ -824,8 +826,8 @@ test("单聊→协作群投放全链路：待确认卡片状态机（不自动�
   assert.equal(entryB1Dup?.status, 200);
   assert.equal((entryB1Dup!.body as { idempotent: boolean }).idempotent, true);
 
-  // 已消耗 2 次真实投放（proposal1 + entryB1），再连续发 8 次达 10 次上限，第 11 次触发 429
-  for (let i = 0; i < 8; i += 1) {
+  // 已消耗 2 次真实投放（proposal1 + entryB1），再连续发 58 次达 60 次上限，第 61 次触发 429
+  for (let i = 0; i < 58; i += 1) {
     const okRes = await handleTaskBotAdminRoute(
       {
         method: "POST",
@@ -844,7 +846,7 @@ test("单聊→协作群投放全链路：待确认卡片状态机（不自动�
       pathname: "/taskbots/solo-pm/chat/dispatch-to-group",
       searchParams: new URLSearchParams(),
       authorized: true,
-      readBody: async () => ({ groupId: "prod-group", content: "第 11 次超限" }),
+      readBody: async () => ({ groupId: "prod-group", content: "第 61 次超限" }),
     },
     { service: taskBotService },
   );
@@ -1052,12 +1054,12 @@ test("派单原线程自动回传、禁止循环、手动重试与保守排队",
   assert.equal(fallback.messages[0].groupCallback?.threadFallbackToPrimary, true);
   assert.equal(fallback.messages[0].groupCallback?.deliveredMode, "silent");
   await store.updateChatThread("source", "primary", current => ({ ...current, status: "running" }));
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i <= TASKBOT_MAX_QUEUED_CHAT_MESSAGES; i++) {
     const result = await bot.receiveGroupTaskCallback({ source, wake: true, summary: "排队",
       meta: { ...receipt, finalMessageSeq: 100 + i, status: "failed" } });
-    assert.equal(result.deliveredMode, i === 3 ? "silent" : "queued");
+    assert.equal(result.deliveredMode, i === TASKBOT_MAX_QUEUED_CHAT_MESSAGES ? "silent" : "queued");
   }
-  assert.equal((await store.getChatThread("source", "primary"))!.messages.length, 5);
+  assert.equal((await store.getChatThread("source", "primary"))!.messages.length, TASKBOT_MAX_QUEUED_CHAT_MESSAGES+2);
   await store.deleteBot("source");
   await assert.rejects(bot.receiveGroupTaskCallback({ source, wake: true, summary: "删除", meta: receipt }),
     { code: "botgroup_callback_source_bot_not_found" });
@@ -1157,11 +1159,11 @@ test("人工单聊先落盘再逐条直投，白名单、歧义、停用、附�
   assert.equal(sent.length, 1);
   revokeDuringCheck = false;
   await store.updateBot("source", { groupDispatchPolicy: policy });
-  for (let i = 0; i < 9; i++) await service.dispatchChatToGroup("source", { ...ok, content: "手工" });
+  for (let i = 0; i < 59; i++) await service.dispatchChatToGroup("source", { ...ok, content: "手工" });
   const last = await run([ok], p => !!p[0]?.autoDispatchFallbackReason);
   assert.match(last[0].autoDispatchFallbackReason!, /频率/);
   assert.equal(last[0].status, "pending");
-  assert.equal(sent.length, 10);
+  assert.equal(sent.length, 60);
 });
 
 test("白名单自动派单到真实协作群，回传唤醒的动作块不再直投", async t => {

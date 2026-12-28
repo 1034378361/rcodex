@@ -9,7 +9,7 @@ import '../../../theme/app_system_ui.dart';
 import '../../../theme/app_theme_tokens.dart';
 import '../../../widgets/chat_message_region.dart';
 import '../../../widgets/session_detail/older_events_load_header.dart';
-import '../../../widgets/session_detail/session_connection_error_view.dart';
+import '../../../widgets/stale_cache_banner.dart';
 import '../../../widgets/botgroups/botgroup_claim_and_markdown_mentions.dart';
 import '../../../widgets/botgroups/botgroup_delegation_matcher.dart';
 import '../../../widgets/botgroups/botgroup_workflow_cards.dart';
@@ -166,6 +166,7 @@ Widget buildBotGroupFeed(
   required bool loadingOlder,
   required bool hasMore,
   required String? error,
+  DateTime? lastSyncedAt,
   required VoidCallback loadFull,
   required VoidCallback loadOlder,
   required ValueChanged<String> openLive,
@@ -192,12 +193,18 @@ Widget buildBotGroupFeed(
       ),
     ),
   );
-  return ChatMessageRegion(
+  final hasCachedEntries = entries.isNotEmpty;
+  final showStaleBanner = hasCachedEntries && error != null;
+  final feedRegion = ChatMessageRegion(
     key: ValueKey(epoch),
-    topPadding: hasTopBanners ? 8 : topBarInset,
+    topPadding: hasTopBanners || showStaleBanner ? 8 : topBarInset,
     dockHeight: dockHeightNotifier,
     error: entries.isEmpty && !loading && error != null
-        ? SessionConnectionErrorView(message: error, onRetry: loadFull)
+        ? InitialLoadErrorCard(
+            error: error,
+            retrying: loading,
+            onRetry: loadFull,
+          )
         : null,
     child: entries.isEmpty
         ? (loading || error != null ? null : emptyFeed)
@@ -210,7 +217,7 @@ Widget buildBotGroupFeed(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.fromLTRB(
                   14,
-                  hasTopBanners ? 12 : topBarInset,
+                  hasTopBanners || showStaleBanner ? 12 : topBarInset,
                   14,
                   dockHeight + AppSystemUi.bottomSafeInset(context) + 12,
                 ),
@@ -288,5 +295,21 @@ Widget buildBotGroupFeed(
               ),
             ),
           ),
+  );
+  if (!showStaleBanner) return feedRegion;
+  // 有缓存刷新失败时严禁压盖悬浮顶栏，严格置于 safeTop + toolbarHeight + 8 下方。
+  return Column(
+    children: [
+      Padding(
+        padding: EdgeInsets.fromLTRB(12, hasTopBanners ? 8 : topBarInset, 12, 0),
+        child: StaleCacheBanner(
+          error: error,
+          lastSyncedAt: lastSyncedAt,
+          retrying: loading,
+          onRetry: loadFull,
+        ),
+      ),
+      Expanded(child: feedRegion),
+    ],
   );
 }

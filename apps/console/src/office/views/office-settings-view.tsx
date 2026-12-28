@@ -21,7 +21,7 @@ import {
   refreshGatewayUpdateState,
   useGatewayUpdateState,
 } from "@/lib/gateway-update-state"
-import { useTheme } from "@/lib/theme"
+import { THEME_ACCENT_OPTIONS, useTheme } from "@/lib/theme"
 import {
   OfficeMemoryPanel,
   OfficeModelsUsagePanel,
@@ -92,7 +92,29 @@ export function OfficeSettingsView({
   onLogout?: () => void
   onOpenLocalFolders?: () => void
 }) {
-  const { mode } = useTheme()
+  const { mode, accent, customAccent } = useTheme()
+  const [panelSummaries, setPanelSummaries] = React.useState<
+    Partial<Record<SettingsSectionId, string>>
+  >({})
+  const updatePanelSummary = React.useCallback((id: SettingsSectionId, value: string) => {
+    setPanelSummaries((prev) => (prev[id] === value ? prev : { ...prev, [id]: value }))
+  }, [])
+  const handleVoiceSummary = React.useCallback(
+    (v: string) => updatePanelSummary("voice", v),
+    [updatePanelSummary]
+  )
+  const handleSkillsSummary = React.useCallback(
+    (v: string) => updatePanelSummary("skills", v),
+    [updatePanelSummary]
+  )
+  const handleMemorySummary = React.useCallback(
+    (v: string) => updatePanelSummary("memory", v),
+    [updatePanelSummary]
+  )
+  const handleBackupSummary = React.useCallback(
+    (v: string) => updatePanelSummary("backup", v),
+    [updatePanelSummary]
+  )
   const resolvedInit = React.useMemo(
     () => resolveOfficeSettingsSection(initialSection),
     [initialSection]
@@ -157,13 +179,33 @@ export function OfficeSettingsView({
     }
   }, [])
 
-  const sectionSummaries = React.useMemo(
-    () => ({
-      general: "办公模式",
-      appearance: mode === "dark" ? "暗色" : mode === "light" ? "浅色" : "跟随系统",
-    }),
-    [mode]
-  )
+  const sectionSummaries = React.useMemo(() => {
+    const modeLabel = mode === "dark" ? "暗色" : mode === "light" ? "浅色" : "跟随系统"
+    const accentLabel =
+      accent === "custom"
+        ? `自定义 ${customAccent.toUpperCase()}`
+        : THEME_ACCENT_OPTIONS.find((opt) => opt.id === accent)?.label ?? "极简石墨"
+    const ver = updatePresentation.currentVersion
+      ? `v${updatePresentation.currentVersion.replace(/^v/, "")}`
+      : ""
+    return {
+      ...panelSummaries,
+      general: ver ? `办公模式 · ${ver}` : "办公模式",
+      appearance: `${modeLabel} · ${accentLabel}`,
+      about: updatePresentation.hasUpdateIndicator
+        ? "有更新"
+        : ver
+          ? `已是最新 · ${ver}`
+          : undefined,
+    }
+  }, [
+    accent,
+    customAccent,
+    mode,
+    panelSummaries,
+    updatePresentation.currentVersion,
+    updatePresentation.hasUpdateIndicator,
+  ])
 
   return (
     <div className="flex h-[calc(100dvh-96px)] min-h-[540px] w-full flex-col overflow-hidden">
@@ -211,6 +253,7 @@ export function OfficeSettingsView({
               setSection("models")
             }}
             onOpenSkills={() => setSection("skills")}
+            onSummaryChange={handleVoiceSummary}
           />
         )}
 
@@ -230,15 +273,17 @@ export function OfficeSettingsView({
               setHighlightTarget({ anchorId: "cloud-voice", nonce: Date.now() })
             }}
             onOpenLocalFolders={onOpenLocalFolders}
+            onSummaryChange={handleSkillsSummary}
           />
         )}
 
-        {section === "memory" && <OfficeMemoryPanel />}
+        {section === "memory" && <OfficeMemoryPanel onSummaryChange={handleMemorySummary} />}
 
         {section === "backup" && (
           <SettingsPackBackupCard
             variant="office"
             onOpenLocalFolders={onOpenLocalFolders}
+            onSummaryChange={handleBackupSummary}
           />
         )}
 
@@ -251,7 +296,7 @@ export function OfficeSettingsView({
         {section === "proxy" && (
           <div data-settings-anchor="proxy-main" className="rounded-2xl">
             <ConsoleViewBoundary fallback={<PanelFallback />}>
-              <LazyNetworkProxyPanel />
+              <LazyNetworkProxyPanel embedded />
             </ConsoleViewBoundary>
           </div>
         )}
@@ -259,7 +304,7 @@ export function OfficeSettingsView({
         {section === "nodes" && (
           <div data-settings-anchor="nodes-main" className="rounded-2xl">
             <ConsoleViewBoundary fallback={<PanelFallback />}>
-              <LazyRemoteNodesPanel />
+              <LazyRemoteNodesPanel embedded />
             </ConsoleViewBoundary>
           </div>
         )}
@@ -276,7 +321,7 @@ export function OfficeSettingsView({
         {section === "storage" && (
           <div data-settings-anchor="storage-main" className="flex flex-col gap-6 rounded-2xl">
             <ConsoleViewBoundary fallback={<PanelFallback />}>
-              <LazyStorageCard />
+              <LazyStorageCard embedded />
             </ConsoleViewBoundary>
             <SettingsPackBackupCard
               variant="office"

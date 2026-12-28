@@ -29,7 +29,7 @@ function renderKindIcon(kind: ReturnedAttachmentKind) {
     case "spreadsheet":
       return <FileSpreadsheetIcon className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
     case "presentation":
-      return <PresentationIcon className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+      return <PresentationIcon className="size-4 shrink-0 text-warning-foreground" />
     case "code":
       return <FileCode2Icon className="size-4 shrink-0 text-sky-600 dark:text-sky-400" />
     case "archive":

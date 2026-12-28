@@ -3,9 +3,12 @@ import 'package:flutter/material.dart';
 import 'app_motion_and_mascot_tokens.dart';
 export 'app_motion_and_mascot_tokens.dart';
 
+part 'drawer_palette.dart';
+
 @immutable
 class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   const AppThemeTokens({
+    this.accentPreset = AppAccentPreset.graphite,
     required this.pageBackground,
     required this.pageBackgroundAlt,
     required this.surface,
@@ -45,6 +48,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     this.motion = AppMotionVisualTokens.professionalLight,
   });
 
+  final AppAccentPreset accentPreset;
   final Color pageBackground;
   final Color pageBackgroundAlt;
   final Color surface;
@@ -303,6 +307,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
 
   @override
   AppThemeTokens copyWith({
+    AppAccentPreset? accentPreset,
     Color? pageBackground,
     Color? pageBackgroundAlt,
     Color? surface,
@@ -342,6 +347,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     AppMotionVisualTokens? motion,
   }) {
     return AppThemeTokens(
+      accentPreset: accentPreset ?? this.accentPreset,
       pageBackground: pageBackground ?? this.pageBackground,
       pageBackgroundAlt: pageBackgroundAlt ?? this.pageBackgroundAlt,
       surface: surface ?? this.surface,
@@ -391,6 +397,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     Color blend(Color a, Color b) => Color.lerp(a, b, t) ?? a;
 
     return AppThemeTokens(
+      accentPreset: t < .5 ? accentPreset : other.accentPreset,
       pageBackground: blend(pageBackground, other.pageBackground),
       pageBackgroundAlt: blend(pageBackgroundAlt, other.pageBackgroundAlt),
       surface: blend(surface, other.surface),

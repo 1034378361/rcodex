@@ -33,6 +33,7 @@ import '../widgets/botgroups/botgroup_live_panel.dart';
 import '../widgets/botgroups/botgroup_pending_actions.dart';
 import '../widgets/botgroups/botgroup_mention_widgets.dart';
 import '../widgets/botgroups/botgroup_mention_draft.dart';
+import '../widgets/botgroups/botgroup_transfer_sheet.dart';
 import '../widgets/botgroups/botgroup_workflow_cards.dart';
 import '../widgets/input_request_bottom_sheet.dart';
 import '../widgets/target_schedules_sheet.dart';

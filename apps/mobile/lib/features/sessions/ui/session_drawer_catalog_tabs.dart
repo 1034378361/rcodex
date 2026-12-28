@@ -1,3 +1,6 @@
+import '../../taskbots/ui/taskbot_catalog.dart';
+import '../../../models/auth_config.dart';
+import '../../../services/gateway_api.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../l10n/app_text.dart';
@@ -10,6 +13,8 @@ import '../../../widgets/taskbots/taskbot_drawer_tile.dart';
 
 Widget drawerTaskBotsTab(
   BuildContext context, {
+  AuthConfig? config,
+  GatewayApi api = const GatewayApi(),
   required List<TaskBotModel> sortedBots,
   required RefreshCallback refresh,
   required ScrollController controller,
@@ -33,9 +38,9 @@ Widget drawerTaskBotsTab(
           sliver: SliverList(
             delegate: SliverChildListDelegate.fixed([
               if (error != null) ...[error, const SizedBox(height: 10)],
-              if (loading && sortedBots.isEmpty)
+              if (loading && sortedBots.isEmpty && error == null)
                 const DrawerTabSkeletonList()
-              else if (sortedBots.isEmpty)
+              else if (sortedBots.isEmpty && error == null)
                 DrawerTabEmptyView(
                   icon: Icons.smart_toy_outlined,
                   message: context.tr('暂无智能体'),
@@ -46,7 +51,28 @@ Widget drawerTaskBotsTab(
             ]),
           ),
         ),
-        if (sortedBots.isNotEmpty)
+        if (config != null)
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            sliver: TaskBotCatalog(
+              key: ValueKey(config),
+              config: config,
+              api: api,
+              bots: sortedBots,
+              refresh: refresh,
+              open: open,
+              tile: (bot) => Builder(
+                key: ValueKey(bot.id),
+                builder: (anchor) => TaskBotDrawerTile(
+                  bot: bot,
+                  selected: selectedId == bot.id,
+                  onLongPress: () => onMenu(anchor, bot),
+                  onOpen: () => unawaited(open(bot)),
+                ),
+              ),
+            ),
+          )
+        else if (sortedBots.isNotEmpty)
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: 14),
             sliver: LazySessionSliverList(
@@ -95,9 +121,9 @@ Widget drawerBotGroupsTab(
           sliver: SliverList(
             delegate: SliverChildListDelegate.fixed([
               if (error != null) ...[error, const SizedBox(height: 10)],
-              if (loading && sortedGroups.isEmpty)
+              if (loading && sortedGroups.isEmpty && error == null)
                 const DrawerTabSkeletonList()
-              else if (sortedGroups.isEmpty)
+              else if (sortedGroups.isEmpty && error == null)
                 DrawerTabEmptyView(
                   icon: Icons.groups_outlined,
                   message: context.tr('暂无协作群'),

@@ -3,6 +3,7 @@ import {
   fetchOfficeVoiceConfig,
   type OfficeVoiceConfig,
 } from "@/office/office-api"
+import { clearAsrCircuit } from "@/office/voice/office-voice-circuit-breaker"
 
 export const OFFICE_VOICE_UPDATED_EVENT = "rcodex:office-voice-updated"
 export const OFFICE_VOICE_RECORDING_START_EVENT = "rcodex:office-voice-recording-start"
@@ -13,6 +14,7 @@ let inflightPromise: Promise<OfficeVoiceConfig | null> | null = null
 /** 广播最新的云语音配置到全部挂载点，避免各视图重复请求。 */
 export function publishOfficeVoiceConfig(cfg: OfficeVoiceConfig): void {
   cachedVoiceConfig = cfg
+  clearAsrCircuit()
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent(OFFICE_VOICE_UPDATED_EVENT, { detail: cfg }))
   }

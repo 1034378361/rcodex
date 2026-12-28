@@ -32,6 +32,7 @@ import type { CodexRuntimeInstaller } from "../codex-runtime-installer.js";
 import type { ResolvedCodexCommand } from "../codex-command.js";
 import type { CodexSessionManager } from "../codex-session-manager.js";
 import type { GatewayConfig } from "../config.js";
+import type { ConsoleQrLoginStore } from "../console-qr-login.js";
 import type { DeepSeekHarnessRuntimeClient } from "../deepseek-harness-runtime-client.js";
 import type { DevecoCodeRuntimeInstaller } from "../deveco-code-runtime-installer.js";
 import type { ExtensionCenterService } from "../extension-center-service.js";
@@ -93,6 +94,8 @@ export interface GatewayRouteDeps {
   agentResources?: import("../agent-resource-monitor.js").AgentResourceMonitor;
   storageGovernance?: import("../storage-governance-service.js").StorageGovernanceService;
   config: GatewayConfig;
+  gatewayInstanceId?: string;
+  consoleQrLoginStore?: ConsoleQrLoginStore;
   runtimeBuildCommit?: string;
   processStartedAt?: string;
   gatewayProtocolCapabilities: unknown;

@@ -117,7 +117,7 @@ function SingleGroupDispatchProposalPill({
 
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
-      {proposal.autoDispatchFallbackReason && <span role="status" className="rounded-lg bg-amber-500/10 px-2 py-1 text-xs text-amber-800 dark:text-amber-200">{t(proposal.autoDispatchFallbackReason)}</span>}
+      {proposal.autoDispatchFallbackReason && <span role="status" className="rounded-lg bg-warning-soft px-2 py-1 text-xs text-warning-foreground">{t(proposal.autoDispatchFallbackReason)}</span>}
       <div className="inline-flex max-w-full items-center gap-1 rounded-full bg-muted/55 py-0.5 pr-1 pl-2.5 text-xs">
         <button
           type="button"

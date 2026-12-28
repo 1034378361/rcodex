@@ -428,7 +428,7 @@ export function PluginPanelSandbox(props: PluginPanelSandboxProps) {
 
         {(phase === "timeout" || phase === "error") && (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-            <AlertTriangleIcon className="size-8 text-warning" />
+            <AlertTriangleIcon className="size-8 text-warning-foreground" />
             <div className="text-sm font-medium text-foreground">
               {phase === "timeout" ? "面板加载超时" : "面板加载失败"}
             </div>
@@ -478,7 +478,7 @@ export function PluginPanelSandbox(props: PluginPanelSandboxProps) {
         )}
 
         {deniedCapabilityHint && phase === "ready" && (
-          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-warning-border bg-warning-soft px-3 py-1.5 text-xs text-warning-foreground">
             <div className="flex items-center gap-1.5">
               <ShieldAlertIcon className="size-3.5 shrink-0" />
               <span>该插件尝试访问未授权能力</span>

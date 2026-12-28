@@ -1,3 +1,4 @@
+import { consumeNeedsJump } from "@/components/global-needs-input"
 import { useListSnapshot } from "@/hooks/use-list-snapshot"
 import { useTaskBotPins } from "@/hooks/use-taskbot-pins"
 import {
@@ -212,7 +213,16 @@ function DevConsoleRoot({
   const [hotViews, setHotViews] = React.useState<HotKeepAliveView[]>(() =>
     updateHotViewLru([], readViewFromHash())
   )
-  const [bots, setBots] = React.useState<TaskBot[]>([])
+  const {
+    lastGoodData: bots,
+    patch: setBots,
+    hasLoadedOnce: botsReady,
+    loadError: botError,
+    resolve: acceptBots,
+    reject: failBots,
+    reset: resetBots,
+  } = useListSnapshot<TaskBot>()
+  const [botsSyncedAt, setBotsSyncedAt] = React.useState<number | undefined>()
   const {
     lastGoodData: groups,
     patch: setGroups,
@@ -354,15 +364,18 @@ function DevConsoleRoot({
       try {
         const resp = await gatewayApi.listTaskBots(req.signal)
         if (authEpochRef.current !== authEpoch || !req.isCurrent()) return
-        setBots(Array.isArray(resp.bots) ? resp.bots : [])
+        if (!Array.isArray(resp.bots)) throw new Error("加载失败")
+        acceptBots(resp.bots)
+        setBotsSyncedAt(Date.now())
         botsLoadedRef.current = true
       } catch (err) {
         if (isAbortError(err) || authEpochRef.current !== authEpoch || !req.isCurrent()) return
+        failBots(err)
       } finally {
         if (authEpochRef.current === authEpoch && req.isCurrent()) setLoadingBots(false)
       }
     },
-    [botsEpoch]
+    [acceptBots, botsEpoch, failBots]
   )
 
   const { optimistic: optimisticPins, toggle: toggleBotPin, reset: resetBotPins } =
@@ -382,10 +395,11 @@ function DevConsoleRoot({
       groupsRefreshTimerRef.current = null
     }
     resetBotPins()
+    resetBots()
     resetGroups()
     clearAvatarBlobCache()
     onLogout()
-  }, [botsEpoch, groupsEpoch, sessionBadgeEpoch, resetBotPins, resetGroups, onLogout])
+  }, [botsEpoch, groupsEpoch, sessionBadgeEpoch, resetBotPins, resetBots, resetGroups, onLogout])
 
   const refreshGroups = React.useCallback(
     async (options?: { silent?: boolean }) => {
@@ -1009,6 +1023,7 @@ function DevConsoleRoot({
       }
     }
     window.addEventListener(telemetryJumpEvent, jump)
+    consumeNeedsJump()
     return () => window.removeEventListener(telemetryJumpEvent, jump)
   }, [
     handleCreatedBotJump,
@@ -1186,7 +1201,9 @@ function DevConsoleRoot({
                 active={activeView === "taskbots"}
                 bots={bots}
                 groups={groups}
-                loadingBots={loadingBots}
+                loadingBots={loadingBots || (!botsReady && !botError)}
+                botsError={botError}
+                botsSyncedAt={botsSyncedAt}
                 onRefreshBots={refreshBots}
                 onRefreshGroups={refreshGroups}
                 onPatchBotStats={patchBotStats}

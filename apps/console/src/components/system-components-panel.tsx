@@ -1,3 +1,5 @@
+import { LocalVoicePanel } from "@/components/local-voice-panel"
+import type { VoiceSnapshot } from "@/lib/local-voice-component"
 import { OpenVikingModelConfigSection } from "@/components/openviking-model-config-section"
 import { MetaText, StatusDot } from "@/components/ui/tag-meta"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
@@ -87,14 +89,17 @@ function sourceLabel(source: OpenVikingComponentSnapshot["config"]["source"]): s
 }
 
 export function SystemComponentsPanel({
+  onOpenVoice,
   refreshSignal,
   embedded = false,
 }: {
   refreshSignal?: number
+  onOpenVoice?: () => void
   /** 嵌入「扩展与组件」分段视图时隐藏独立大标题 */
   embedded?: boolean
 }) {
   const [snapshot, setSnapshot] = React.useState<OpenVikingComponentSnapshot | null>(null)
+  const [voice, setVoice] = React.useState<VoiceSnapshot>()
   const [loading, setLoading] = React.useState(true)
   const [switchAction, setSwitchAction] = React.useState<"enable" | "disable" | null>(null)
   const [sessionWarning, setSessionWarning] = React.useState(false)
@@ -148,6 +153,7 @@ export function SystemComponentsPanel({
       const resp = await platformApi.getSystemComponents(true)
       if (!installPending.current && resp?.components?.openViking) {
         syncFromSnapshot(resp.components.openViking)
+        setVoice(resp.components.localVoice)
       }
     } catch (err) {
       toast.add({
@@ -305,19 +311,20 @@ export function SystemComponentsPanel({
   const studioHref = safeHttpUrl(runtime?.studioUrl)
 
   return (
-    <div className={embedded ? "flex flex-col gap-6" : "mx-auto flex max-w-4xl flex-col gap-6 pb-8"}>
+    <div className={embedded ? "flex w-full min-w-0 flex-col gap-6" : "mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-6 pb-8"}>
       {!embedded && (
         <h2 className="text-lg font-semibold">系统组件</h2>
       )}
 
       {loading ? (
         <div className="flex flex-col gap-3">
-          <Skeleton className="h-56 w-full rounded-xl" />
+          <Skeleton className="h-48 w-full rounded-2xl" />
+          <Skeleton className="h-48 w-full rounded-2xl" />
         </div>
       ) : (
         <section>
           <h3 className="mb-2 px-1 text-xs font-medium text-muted-foreground">OpenViking 记忆引擎</h3>
-        <fieldset disabled={saving || testing || config?.source === "env"} className="tonal-form min-w-0 flex flex-col gap-5 rounded-xl tonal-surface p-5">
+        <fieldset disabled={saving || testing || config?.source === "env"} className="tonal-form min-w-0 flex flex-col gap-5 rounded-2xl tonal-surface p-5">
           {/* 卡片头部：组件身份、运行态徽标、Studio 外链与启用开关 */}
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-3">
@@ -612,6 +619,7 @@ export function SystemComponentsPanel({
         </section>
       )}
       {snapshot?.config.enabled && <OpenVikingModelConfigSection key={snapshot.config.baseUrl} snapshot={snapshot} />}
+      {!loading && voice && <LocalVoicePanel initial={voice} onOpenVoice={onOpenVoice} />}
       {switchAction && (
         <MemorySyncDialog action={switchAction} onClose={() => setSwitchAction(null)} onSwitch={() => handleSave(true)} />
       )}

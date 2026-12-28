@@ -18,6 +18,8 @@ export const OFFICE_TASKBOT_PREVIEW_EXTS = new Set([
   "jpeg",
   "webp",
   "md",
+  "html",
+  "htm",
   "txt",
 ])
 

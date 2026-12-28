@@ -149,7 +149,7 @@ test("handleBotGroupRoute 认证保护、/botgroups 与 /api/botgroups 路由兼
         pathname: "/botgroups/settings",
         searchParams: new URLSearchParams(),
         authorized: true,
-        readBody: async () => ({ maxGlobalConcurrency: 33 }),
+        readBody: async () => ({ maxGlobalConcurrency: 65 }),
       },
       service,
     );
@@ -200,7 +200,7 @@ test("handleBotGroupRoute 认证保护、/botgroups 与 /api/botgroups 路由兼
     assert.ok(Array.isArray(body.messages) && body.messages.length >= 2);
   } finally {
     service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 
@@ -453,7 +453,7 @@ test("handleBotGroupGitRoute 暴露 6 个只读 Git 端点并绑定隔离 worktr
       service.dispose();
     }
   } finally {
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
     await fs.rm(repoDir, { recursive: true, force: true });
   }
 });
@@ -621,6 +621,6 @@ test("handleBotGroupRoute 定向拍板 replyToAskSeq 幂等短路与 POST /asks/
     assert.equal(missingDismiss?.status, 404);
   } finally {
     service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
   }
 });

@@ -3,6 +3,9 @@ import type { BotGroupTaskId, BotGroupTaskOrigin, BotGroupMessage } from "./botg
 type SynthesisRetry = Pick<BotGroupDeliveryItem, "completedBotIds" | "failedBotIds" | "passedBotIds" | "deferredAskUserBotIds" | "hop">;
 
 export interface DeliveryScope {
+  workId?:string;
+  initialHop?:number;
+  approvalId?:string;
   taskId: BotGroupTaskId;
   waveKey: string;
   origin: BotGroupTaskOrigin;
@@ -445,7 +448,7 @@ export class BotGroupDeliveryCoordinator {
     const chain: DeliveryChainState = {
       todo: input.todo, generation: gen, scope: input.scope, shadow: input.shadow,
       cancelled: false,
-      hopsConsumed: 0,
+      hopsConsumed: (input.scope?.initialHop??1)-1,
       maxHops: Math.max(1, input.maxHops ?? BOTGROUP_DEFAULT_AUTONOMOUS_HOPS),
       maxPingPongRounds,
       originPrompt: input.content,
@@ -502,7 +505,7 @@ export class BotGroupDeliveryCoordinator {
         fromName: input.senderName,
         targetBotId,
         task: input.taskByBotId?.get(targetBotId) ?? input.content,
-        hop: 1,
+        hop: input.scope?.initialHop??1,
         ...(input.synthesisRetry ? { ...input.synthesisRetry, recoveryOnly:true, isSynthesis:true, fromType:"system" as const,
           parallelWaveId:input.scope?.waveKey, waitForLeadOnPass:false } : {}),
         ...(typeof input.sourceMessageSeq === "number" && Number.isFinite(input.sourceMessageSeq)

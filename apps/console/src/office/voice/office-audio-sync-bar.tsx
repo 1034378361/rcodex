@@ -12,6 +12,15 @@ import {
   splitCleanSpeechPoints,
 } from "@/office/voice/office-voice-wav"
 import {
+  formatLocalVoiceStatusLabel,
+  getSavedLocalTtsVoiceUri,
+  LOCAL_TTS_UPDATED_EVENT,
+  mapSpeedToNearestIndex,
+  OFFICE_TTS_SPEEDS,
+  OFFICE_VOICE_PREVIEW_START_EVENT,
+  resolveLocalTtsVoice,
+} from "@/office/voice/office-local-voices"
+import {
   OFFICE_VOICE_RECORDING_START_EVENT,
   useOfficeVoiceStatus,
 } from "@/office/voice/use-office-voice-status"
@@ -28,21 +37,21 @@ export interface OfficeAudioBriefPayload {
   autoStart?: boolean
 }
 
-const SPEEDS = [0.8, 1, 1.25, 1.5, 2] as const
-
-function pickChineseBrowserVoice(): SpeechSynthesisVoice | null {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null
+function resolvePreferredBrowserVoice(savedUri: string): {
+  voice: SpeechSynthesisVoice | null
+  shortName: string
+} {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    return { voice: null, shortName: "" }
+  }
   try {
-    const voices = window.speechSynthesis.getVoices()
-    if (!voices || voices.length === 0) return null
-    return (
-      voices.find((v) => /zh[-_]?CN/i.test(v.lang) && /xiaoxiao|tingting|huihui|natural|google/i.test(v.name)) ||
-      voices.find((v) => /zh[-_]?CN/i.test(v.lang)) ||
-      voices.find((v) => /^zh/i.test(v.lang)) ||
-      null
-    )
+    const resolved = resolveLocalTtsVoice(window.speechSynthesis.getVoices() ?? [], savedUri)
+    return {
+      voice: resolved?.voice ?? null,
+      shortName: resolved?.shortName ?? "",
+    }
   } catch {
-    return null
+    return { voice: null, shortName: "" }
   }
 }
 
@@ -92,19 +101,33 @@ export function OfficeAudioSyncBar({
   const [playing, setPlaying] = React.useState(false)
   const [loadingAudio, setLoadingAudio] = React.useState(false)
   const [expanded, setExpanded] = React.useState(false)
-  const [speedIdx, setSpeedIdx] = React.useState(1) // 默认 1.0x
+  const [speedIdx, setSpeedIdx] = React.useState(() => mapSpeedToNearestIndex(voiceCfg?.speed))
   const [activeIdx, setActiveIdx] = React.useState(0)
   const [engineMode, setEngineMode] = React.useState<"cloud" | "local">(
     ttsReady ? "cloud" : "local"
   )
+  const [degradedLocal, setDegradedLocal] = React.useState(false)
+  const [localVoiceUri, setLocalVoiceUri] = React.useState(() => getSavedLocalTtsVoiceUri())
+  const [activeLocalShortName, setActiveLocalShortName] = React.useState("")
+  const degradedNoticeShownRef = React.useRef(false)
 
-  const speedValue = SPEEDS[speedIdx] ?? 1
+  const speedValue = OFFICE_TTS_SPEEDS[speedIdx] ?? 1
   const pointsRef = React.useRef(points)
   pointsRef.current = points
   const speedRef = React.useRef(speedValue)
   speedRef.current = speedValue
   const ttsReadyRef = React.useRef(ttsReady)
   ttsReadyRef.current = ttsReady
+  const defaultSpeedRef = React.useRef(voiceCfg?.speed)
+  defaultSpeedRef.current = voiceCfg?.speed
+  const localVoiceUriRef = React.useRef(localVoiceUri)
+  localVoiceUriRef.current = localVoiceUri
+
+  const activeCloudVoiceLabel = React.useMemo(() => {
+    const vid = (voiceCfg?.voiceId ?? "").trim()
+    const matched = voiceCfg?.voicePresets?.find((p) => p.id === vid)?.label?.trim()
+    return matched || "拟真语音"
+  }, [voiceCfg?.voiceId, voiceCfg?.voicePresets])
 
   const revokeAllBlobs = React.useCallback(() => {
     for (const url of blobCacheRef.current.values()) {
@@ -114,6 +137,11 @@ export function OfficeAudioSyncBar({
   }, [])
 
   const stopAllPlayback = React.useCallback(() => {
+    // 失效会话序号并中止在途合成请求，防止试听/录音期串音及 cancel() 异步触发 onend 误跳段
+    sessionSeqRef.current += 1
+    fetchAbortRef.current?.abort()
+    fetchAbortRef.current = null
+    setLoadingAudio(false)
     cancelBrowserSpeech()
     const el = audioRef.current
     if (el) {
@@ -122,13 +150,21 @@ export function OfficeAudioSyncBar({
     setPlaying(false)
   }, [])
 
-  // 播录互斥：用户开始录音时立即暂停播报
+  // 播录互斥与试听互斥：开始录音或设置页试听时立即暂停播报；监听本机音色变更
   React.useEffect(() => {
-    const onRecStart = () => {
-      stopAllPlayback()
+    const onPause = () => stopAllPlayback()
+    const onLocalVoiceUpdated = (e: Event) => {
+      const next = (e as CustomEvent<{ voiceURI?: string }>).detail?.voiceURI
+      setLocalVoiceUri(typeof next === "string" ? next : getSavedLocalTtsVoiceUri())
     }
-    window.addEventListener(OFFICE_VOICE_RECORDING_START_EVENT, onRecStart)
-    return () => window.removeEventListener(OFFICE_VOICE_RECORDING_START_EVENT, onRecStart)
+    window.addEventListener(OFFICE_VOICE_RECORDING_START_EVENT, onPause)
+    window.addEventListener(OFFICE_VOICE_PREVIEW_START_EVENT, onPause)
+    window.addEventListener(LOCAL_TTS_UPDATED_EVENT, onLocalVoiceUpdated)
+    return () => {
+      window.removeEventListener(OFFICE_VOICE_RECORDING_START_EVENT, onPause)
+      window.removeEventListener(OFFICE_VOICE_PREVIEW_START_EVENT, onPause)
+      window.removeEventListener(LOCAL_TTS_UPDATED_EVENT, onLocalVoiceUpdated)
+    }
   }, [stopAllPlayback])
 
   // 展开列表时当前朗读段自动跟随滚入视野
@@ -145,7 +181,7 @@ export function OfficeAudioSyncBar({
   }, [speedValue])
 
   const speakWithBrowserFallback = React.useCallback(
-    (pointIdx: number, seq: number): boolean => {
+    (pointIdx: number, seq: number, isDegradedFromCloud: boolean): boolean => {
       if (typeof window === "undefined" || !("speechSynthesis" in window)) {
         return false
       }
@@ -155,12 +191,18 @@ export function OfficeAudioSyncBar({
       if (!text) return false
 
       cancelBrowserSpeech()
+      const picked = resolvePreferredBrowserVoice(localVoiceUriRef.current)
       setEngineMode("local")
+      setDegradedLocal(isDegradedFromCloud)
+      setActiveLocalShortName(picked.shortName)
+      if (isDegradedFromCloud && !degradedNoticeShownRef.current) {
+        degradedNoticeShownRef.current = true
+        toast.add({ title: "播报服务暂不可用，已切本机朗读", type: "info" })
+      }
       try {
         const utter = new SpeechSynthesisUtterance(text)
-        const zhVoice = pickChineseBrowserVoice()
-        if (zhVoice) utter.voice = zhVoice
-        utter.lang = zhVoice?.lang || "zh-CN"
+        if (picked.voice) utter.voice = picked.voice
+        utter.lang = picked.voice?.lang || "zh-CN"
         utter.rate = speedRef.current
         utter.onstart = () => {
           if (seq === sessionSeqRef.current) setPlaying(true)
@@ -203,28 +245,18 @@ export function OfficeAudioSyncBar({
         let seg = segmentsRef.current[pointIdx]
         const targetText =
           pointsRef.current[pointIdx] || sanitizeSpeechText(payload.sourceText || "")
-        if (!seg) {
-          const scriptText =
-            payload.sourceText && segmentsRef.current.length === 0
-              ? sanitizeSpeechText(payload.sourceText)
-              : targetText
+        if (!seg && targetText) {
+          // 按当前分段独立请求合成，避免后端简报摘要的 5 段上限截断全文朗读。
           const script = await buildOfficeSummaryScript({
-            text: scriptText,
+            text: targetText,
             speed: speedRef.current,
             signal: ac.signal,
           })
           if (seq !== sessionSeqRef.current || ac.signal.aborted) return null
-          if (script?.points?.length && segmentsRef.current.length === 0) {
-            const cleanPts = script.points
-              .map((p) => sanitizeSpeechText(p))
-              .filter(Boolean)
-            if (cleanPts.length > 0) setPoints(cleanPts)
-          }
-          if (script?.segments?.length) {
-            if (segmentsRef.current.length === 0) {
-              segmentsRef.current = script.segments
-            }
-            seg = script.segments[pointIdx] ?? script.segments[0]
+          const matchedSeg = script?.segments?.[0]
+          if (matchedSeg) {
+            segmentsRef.current[pointIdx] = matchedSeg
+            seg = matchedSeg
           }
         }
 
@@ -267,6 +299,7 @@ export function OfficeAudioSyncBar({
       const el = audioRef.current
       if (el && url) {
         setEngineMode("cloud")
+        setDegradedLocal(false)
         if (el.src !== url) el.src = url
         el.currentTime = 0
         el.playbackRate = speedRef.current
@@ -279,11 +312,11 @@ export function OfficeAudioSyncBar({
         }
       }
 
-      const okLocal = speakWithBrowserFallback(pointIdx, seq)
+      const okLocal = speakWithBrowserFallback(pointIdx, seq, ttsReadyRef.current)
       if (!okLocal && seq === sessionSeqRef.current) {
         setPlaying(false)
         toast.add({
-          title: "当前浏览器暂不支持本机朗读，请先在语音设置中开启云端播报",
+          title: "当前浏览器暂不支持本机朗读，请前往语音设置开启播报服务",
           type: "warning",
         })
       }
@@ -306,6 +339,9 @@ export function OfficeAudioSyncBar({
     setExpanded(false)
     setPoints(initialCleanPoints)
     setEngineMode(ttsReadyRef.current ? "cloud" : "local")
+    setDegradedLocal(false)
+    setSpeedIdx(mapSpeedToNearestIndex(defaultSpeedRef.current))
+    degradedNoticeShownRef.current = false
     segmentsRef.current = []
     revokeAllBlobs()
 
@@ -360,6 +396,16 @@ export function OfficeAudioSyncBar({
 
   const totalCount = Math.max(1, points.length)
   const progressRatio = Math.min(1, (activeIdx + 1) / totalCount)
+  const isDegradedLocal = engineMode === "local" && degradedLocal && !loadingAudio
+  const statusLabel = loadingAudio
+    ? "正在准备语音…"
+    : engineMode === "cloud"
+      ? activeCloudVoiceLabel
+      : degradedLocal
+        ? "本机暂代"
+        : formatLocalVoiceStatusLabel(
+            activeLocalShortName ? { shortName: activeLocalShortName } : null
+          )
 
   return (
     <section
@@ -430,17 +476,21 @@ export function OfficeAudioSyncBar({
             <div className="truncate text-[13px] leading-tight font-semibold text-[var(--office-fg)]">
               {payload.title}
             </div>
-            <div className="mt-0.5 flex items-center gap-1.5 truncate text-[11.5px] leading-tight text-[var(--office-fg-muted)] tabular-nums">
-              <span>
+            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11.5px] leading-tight text-[var(--office-fg-muted)] tabular-nums max-sm:gap-1">
+              <span className="shrink-0 whitespace-nowrap">
                 {activeIdx + 1} / {totalCount}
               </span>
-              <span>·</span>
-              <span>
-                {loadingAudio
-                  ? "正在准备语音…"
-                  : engineMode === "cloud"
-                    ? "云端语音"
-                    : "本机免费语音"}
+              <span aria-hidden="true" className="shrink-0">
+                ·
+              </span>
+              <span
+                title={statusLabel}
+                className={cn(
+                  "min-w-0 flex-1 truncate",
+                  isDegradedLocal && "font-medium text-[var(--warning-foreground)]"
+                )}
+              >
+                {statusLabel}
               </span>
             </div>
           </div>
@@ -451,10 +501,10 @@ export function OfficeAudioSyncBar({
             type="button"
             aria-label="切换播报倍速"
             onClick={() => {
-              const nextIdx = (speedIdx + 1) % SPEEDS.length
+              const nextIdx = (speedIdx + 1) % OFFICE_TTS_SPEEDS.length
               setSpeedIdx(nextIdx)
               if (playing && engineMode === "local") {
-                speedRef.current = SPEEDS[nextIdx] ?? 1
+                speedRef.current = OFFICE_TTS_SPEEDS[nextIdx] ?? 1
                 void playSegment(activeIdx)
               }
             }}

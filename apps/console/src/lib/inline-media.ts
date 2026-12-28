@@ -9,6 +9,19 @@ export function fileName(href: string) {
   }
 }
 
+// 图库独立于 Markdown 的 img 渲染器，禁图时必须在分块前短路。
+export function markdownMediaBlocks(
+  text: string,
+  { disableImageRequests, imageBotId, imageGroupId }: {
+    disableImageRequests?: boolean
+    imageBotId?: string
+    imageGroupId?: string
+  }
+): MediaBlock[] {
+  if (disableImageRequests || !(imageBotId || imageGroupId)) return [text]
+  return mediaBlocks(text)
+}
+
 // 仅在完整链接闭合后分块。反引号与围栏内保留原始 Markdown。
 export function mediaBlocks(text: string): MediaBlock[] {
   const blocks: MediaBlock[] = [],

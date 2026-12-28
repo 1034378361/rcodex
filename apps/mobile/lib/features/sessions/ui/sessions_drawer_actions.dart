@@ -76,6 +76,17 @@ extension _SessionsDrawerActions on _SessionsScreenState {
             _shell.connectionPath.kind == GatewayConnectionPathKind.relay
         ? _openConnectionDiagnostics
         : _openSettingsScreen,
+    scanQr: () => unawaited(
+      openLoggedInQrScanner(
+        context,
+        currentNamespace: widget.namespace,
+        namespaceRepository: widget.namespaceRepository,
+        storageService: widget.storageService,
+        onNamespaceChanged: widget.onNamespaceChanged,
+        connectionLabel: _serviceStatusLabel(),
+        lastRefreshAt: _shell.home.lastRefreshAt,
+      ),
+    ),
     openQuota: (anchorContext) => unawaited(
       showProviderQuotaSummarySheet(
         context,

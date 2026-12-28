@@ -208,3 +208,133 @@ test("自动上报在途时手动同步重新取数", async () => {
   assert.deepEqual((await manual).reportedDays, [{dayKey:"2026-12-18",totalTokens:300}]);
   assert.equal(calls.length,2);
 });
+
+const minute = 60_000;
+function scheduled(t: import("node:test").TestContext) {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
+  t.mock.method(Math, "random", () => 0);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "token-plan-"));
+  const file = path.join(dir, "state.json");
+  const { opts, calls } = setup(file);
+  let enabled = true;
+  let interval: 60 | 180 = 60;
+  const getStatus = () => ({ enabled, lockedByEnv: false, tokenReportIntervalMinutes: interval });
+  let change: (status: ReturnType<typeof getStatus>) => void;
+  let service: TokenTelemetryScheduler;
+  function restart() {
+    service?.stop();
+    service = new TokenTelemetryScheduler({
+      ...opts,
+      preference: { ...opts.preference, getStatus, onPreferenceChange: (fn) => { change = fn; } },
+    });
+    service.start();
+    return service;
+  }
+  t.after(() => {
+    service?.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  return {
+    restart, opts, calls, file,
+    due: () => JSON.parse(fs.readFileSync(file, "utf8")).nextRunAt,
+    configure(value: boolean, minutes: 60 | 180) {
+      enabled = value;
+      interval = minutes;
+      change(getStatus());
+    },
+    tick(ms: number) {
+      t.mock.timers.tick(ms);
+      return new Promise<void>((resolve) => setImmediate(resolve));
+    },
+  };
+}
+
+test("重启保留首次计划剩余时间，无增量也推进下一周期", async (t) => {
+  const s = scheduled(t);
+  s.restart();
+  await s.tick(45 * minute);
+  s.restart();
+  await s.tick(15 * minute - 1);
+  assert.equal(s.calls.length, 0);
+  await s.tick(1);
+  assert.equal(s.calls.length, 1);
+  await s.tick(60 * minute);
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.due(), now + 180 * minute);
+});
+
+test("旧游标已逾期多个周期，启动抖动后只补一次并遵守冷却", async (t) => {
+  const s = scheduled(t);
+  fs.writeFileSync(s.file, JSON.stringify({
+    day: "", total: 0, syncedAt: new Date(now - 300 * minute).toISOString(), cooldown: now + minute,
+  }));
+  s.restart();
+  await s.tick(minute - 1);
+  assert.equal(s.calls.length, 0);
+  await s.tick(1);
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.due(), now + 61 * minute);
+});
+
+test("自动失败按 1、5、15 分钟退避，重启保留上限，成功恢复常规周期", async (t) => {
+  const s = scheduled(t);
+  const request = s.opts.request;
+  let failures = 4;
+  s.opts.request = async (...args) => {
+    if (failures-- > 0) throw new Error("offline");
+    return request(...args);
+  };
+  s.restart();
+  await s.tick(60 * minute);
+  for (const delay of [1, 5, 15, 15]) {
+    assert.equal(s.due(), Date.now() + delay * minute);
+    s.restart();
+    await s.tick(delay * minute);
+  }
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.due(), Date.now() + 60 * minute);
+});
+
+test("手动成功和改频刷新计划，关闭后不再上报", async (t) => {
+  const s = scheduled(t);
+  const service = s.restart();
+  await s.tick(10 * minute);
+  await service.sync(true);
+  assert.equal(s.due(), Date.now() + 60 * minute);
+  s.configure(true, 180);
+  assert.equal(s.due(), Date.now() + 180 * minute);
+  s.configure(false, 180);
+  await s.tick(181 * minute);
+  s.restart();
+  await s.tick(181 * minute);
+  assert.equal(s.calls.filter((c) => c.url.includes("/telemetry/tokens")).length, 1);
+});
+
+test("停机错过多个周期只补一次，补偿前再次重启仍保留原计划", async (t) => {
+  const s = scheduled(t);
+  s.restart().stop();
+  await s.tick(300 * minute);
+  s.restart();
+  await s.tick(1000);
+  assert.equal(s.due(), now + 60 * minute);
+  s.restart();
+  await s.tick(1999);
+  assert.equal(s.calls.length, 0);
+  await s.tick(1);
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.due(), Date.now() + 60 * minute);
+});
+
+test("改频后旧请求失败不能覆盖新计划", async (t) => {
+  const s = scheduled(t);
+  let fail!: () => void;
+  s.opts.request = () => new Promise<Response>((_, reject) => {
+    fail = () => reject(new Error("offline"));
+  });
+  s.restart();
+  await s.tick(60 * minute);
+  s.configure(true, 180);
+  fail();
+  await s.tick(1);
+  assert.equal(s.due(), now + 240 * minute);
+});

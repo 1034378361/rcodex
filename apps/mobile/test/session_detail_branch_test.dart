@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rcodex_protocol/models/message_quote_ref.dart';
 import 'package:remote_vibecoding_mobile/models/agent_timeline_item.dart';
 import 'package:remote_vibecoding_mobile/models/agent_provider_config.dart';
 import 'package:remote_vibecoding_mobile/models/runtime_model_catalog.dart';
@@ -353,6 +354,7 @@ class _BranchApi extends GatewayApi {
   @override
   Future<RemoteSessionModel> continueSession(
     AuthConfig config, {
+    MessageQuoteRef? quote,
     required String sessionId,
     required String prompt,
     List<SessionAttachmentModel> attachments = const [],

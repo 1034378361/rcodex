@@ -415,7 +415,7 @@ export function SandboxBrowserSettingsCard({
   const guestBundleMissing = Boolean(status && !status.checks.guestBundle.ok)
   const showPullPanel = enabled && status !== null && (!imageOk || activePull || pull?.phase === "failed")
 
-  const cardSurface = isOffice ? "office-card-surface" : "bg-card"
+  const cardSurface = isOffice ? "bg-[var(--office-card)]" : "bg-card"
   const fgPrimary = isOffice ? "text-[var(--office-fg)]" : "text-foreground"
   const fgSecondary = isOffice ? "text-[var(--office-fg-secondary)]" : "text-foreground/80"
   const fgMuted = isOffice ? "text-[var(--office-fg-muted)]" : "text-muted-foreground"
@@ -748,8 +748,8 @@ export function SandboxBrowserSettingsCard({
                     className={cn(
                       "h-9 w-full rounded-[10px] px-3 font-mono text-xs outline-none focus:ring-2 focus:ring-[var(--ring)] max-sm:min-h-[44px]",
                       isOffice
-                        ? "bg-[var(--office-card)] text-[var(--office-fg)] shadow-[0_0_0_1px_var(--office-hairline)]"
-                        : "border border-border/60 bg-background text-foreground"
+                        ? "bg-[var(--office-muted)] text-[var(--office-fg)]"
+                        : "bg-muted/60 text-foreground"
                     )}
                   />
                   {manifestError && (
@@ -769,8 +769,8 @@ export function SandboxBrowserSettingsCard({
                     className={cn(
                       "h-9 w-full rounded-[10px] px-3 font-mono text-xs outline-none focus:ring-2 focus:ring-[var(--ring)] max-sm:min-h-[44px]",
                       isOffice
-                        ? "bg-[var(--office-card)] text-[var(--office-fg)] shadow-[0_0_0_1px_var(--office-hairline)]"
-                        : "border border-border/60 bg-background text-foreground"
+                        ? "bg-[var(--office-muted)] text-[var(--office-fg)]"
+                        : "bg-muted/60 text-foreground"
                     )}
                   />
                 </label>

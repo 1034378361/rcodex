@@ -106,6 +106,7 @@ class BotGroupAskActionController extends ChangeNotifier {
   Future<bool> sendAskReply(
     String replyText, {
     int? askSeq,
+    BotGroupSelection? selection,
     String? askId,
   }) async {
     final trimmed = replyText.trim();
@@ -121,7 +122,16 @@ class BotGroupAskActionController extends ChangeNotifier {
       _change(() => sendingUnscopedAsk = true);
     }
     try {
-      final sendRes = await reply(trimmed, askSeq, askId);
+      final sendRes = selection == null
+          ? await reply(trimmed, askSeq, askId)
+          : await api.sendBotGroupMessage(
+              config,
+              chat.group.id,
+              content: trimmed,
+              replyToAskSeq: askSeq,
+              replyToAskId: askId,
+              selection: selection,
+            );
       if (!_active) return false;
       if (sendRes.alreadyResolved) {
         notice('该拍板已处理');

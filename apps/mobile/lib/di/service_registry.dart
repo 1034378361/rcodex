@@ -35,6 +35,9 @@ import '../services/session_open_request_service.dart';
 import '../services/session_result_seen_store.dart';
 import '../services/sound_cue_service.dart';
 import '../services/sound_cue_settings_service.dart';
+import '../services/voice/mobile_voice_capability_store.dart';
+import '../services/voice/mobile_voice_coordinator.dart';
+import '../services/voice/mobile_voice_recorder_service.dart';
 import '../services/widget_refresh_service.dart';
 import 'platform_binding.dart';
 
@@ -74,6 +77,11 @@ abstract final class ServiceRegistry {
   static final sessionOpenRequest = SessionOpenRequestService();
   static final sessionResultSeenStore = SessionResultSeenStore();
   static final soundCueSettings = SoundCueSettingsService();
+  static final mobileVoiceCoordinator = MobileVoiceCoordinator();
+  static final mobileVoiceCapabilityStore = MobileVoiceCapabilityStore(
+    gatewayApi: const GatewayApi(),
+  );
+  static final mobileVoiceRecorder = MobileVoiceRecorderService();
   static final widgetRefresh = WidgetRefreshService();
   static final apnsPush = ApnsPushService(
     enabled: Platform.isIOS,

@@ -122,6 +122,7 @@ extension _BotGroupDetailScaffoldView on _BotGroupDetailPresentation {
                               loadingOlder: loadingOlder,
                               hasMore: hasMore,
                               error: detailError,
+                              lastSyncedAt: detailLastSyncedAt,
                               loadFull: () => unawaited(loadFull()),
                               loadOlder: () => unawaited(loadOlder()),
                               openLive: (id) =>
@@ -151,6 +152,17 @@ extension _BotGroupDetailScaffoldView on _BotGroupDetailPresentation {
                                   memoryCaptureOverride: msg.id.isNotEmpty
                                       ? memoryCapturesByTurnId[msg.id]
                                       : null,
+                                  onOption: msg.review == null
+                                      ? null
+                                      : (text, index) => ask.sendAskReply(
+                                          text,
+                                          askSeq: msg.seq,
+                                          askId: msg.id,
+                                          selection: msg.review!.select(
+                                            index,
+                                            msg.askUserOptions,
+                                          ),
+                                        ),
                                   onConfirmAskReply: (text) => ask.sendAskReply(
                                     text,
                                     askSeq: msg.seq,
@@ -235,6 +247,7 @@ extension _BotGroupDetailScaffoldView on _BotGroupDetailPresentation {
                                 handleDockHeightChanged:
                                     _handleDockHeightChanged,
                                 openLiveSheet: _openLiveSheet,
+                                voiceAuthConfig: widget.config,
                                 openCapsule: _openCapsule,
                                 syncIncremental: syncIncremental,
                                 jumpToMessageSeq: _jumpToMessageSeq,

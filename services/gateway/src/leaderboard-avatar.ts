@@ -77,25 +77,39 @@ export async function accountAvatar(source: AccountSource, thumb?: Thumb) {
     thumb.owner === digest(username) &&
     current.avatarVersion === thumb.version &&
     types.has(thumb.ext);
-  const file = cached
-    ? { filePath: path.join(dir, "leaderboard-avatar-thumb." + thumb.ext), mimeType: types.get(thumb.ext)! }
-    : await store.readAvatarFile(username);
-  if (!file) return;
-  if (!(await fs.promises.lstat(file.filePath)).isFile()) return;
-  const handle = await fs.promises.open(
-    file.filePath,
-    fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
-  );
+  let image: ReturnType<typeof inspectAvatar> | undefined;
+  if (cached) {
+    image = await readImage(path.join(dir, "leaderboard-avatar-thumb." + thumb.ext), types.get(thumb.ext)!);
+    if (image && thumb.hash !== image.hash) return;
+  }
+  // 缓存可能在元数据落盘后被清理，仅允许回退到同版本、同样受限的原图。
+  if (!image) {
+    const file = await store.readAvatarFile(username);
+    if (!file) return;
+    image = await readImage(file.filePath, file.mimeType);
+  }
+  return store.getProfile(username).avatarVersion === current.avatarVersion ? image : undefined;
+}
+
+async function readImage(filePath: string, mimeType: string) {
   try {
-    const stat = await handle.stat();
-    if (!stat.isFile() || stat.size > 32768) return;
-    const buf = Buffer.alloc(32769);
-    const { bytesRead } = await handle.read(buf);
-    const image = inspectAvatar(buf.subarray(0, bytesRead), file.mimeType);
-    if (cached && thumb.hash !== image.hash) return;
-    return store.getProfile(username).avatarVersion === current.avatarVersion ? image : undefined;
-  } finally {
-    await handle.close();
+    if (!(await fs.promises.lstat(filePath)).isFile()) return;
+    const handle = await fs.promises.open(
+      filePath,
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
+    );
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.size > 32768) return;
+      const buf = Buffer.alloc(32769);
+      const { bytesRead } = await handle.read(buf);
+      return inspectAvatar(buf.subarray(0, bytesRead), mimeType);
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
   }
 }
 

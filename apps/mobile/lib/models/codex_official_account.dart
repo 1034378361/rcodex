@@ -9,6 +9,7 @@ class CodexOfficialAccountSlot {
     this.accountLabel,
     this.email,
     this.planType,
+    this.subscriptionActiveUntil,
     this.isDefault = false,
     this.isActive = false,
     this.loggedIn,
@@ -21,6 +22,7 @@ class CodexOfficialAccountSlot {
   final String? accountLabel;
   final String? email;
   final String? planType;
+  final String? subscriptionActiveUntil;
   final bool isDefault;
   final bool isActive;
   final bool? loggedIn;
@@ -67,6 +69,7 @@ class CodexOfficialAccountSlot {
       accountLabel: optStr('accountLabel'),
       email: optStr('email'),
       planType: optStr('planType'),
+      subscriptionActiveUntil: optStr('subscriptionActiveUntil'),
       isDefault: json['isDefault'] == true,
       isActive: json['isActive'] == true,
       loggedIn: json['loggedIn'] is bool ? json['loggedIn'] as bool : null,
@@ -82,6 +85,7 @@ class CodexOfficialAccountState {
     this.loggedIn = false,
     this.email,
     this.planType,
+    this.subscriptionActiveUntil,
     this.accountLabel,
     this.activeAccountId,
     this.autoFailoverEnabled,
@@ -91,6 +95,7 @@ class CodexOfficialAccountState {
   final bool loggedIn;
   final String? email;
   final String? planType;
+  final String? subscriptionActiveUntil;
   final String? accountLabel;
   final String? activeAccountId;
   final bool? autoFailoverEnabled;
@@ -128,6 +133,7 @@ class CodexOfficialAccountState {
       loggedIn: json['loggedIn'] == true,
       email: optStr('email'),
       planType: optStr('planType'),
+      subscriptionActiveUntil: optStr('subscriptionActiveUntil'),
       accountLabel: optStr('accountLabel'),
       activeAccountId: optStr('activeAccountId'),
       autoFailoverEnabled: json['autoFailoverEnabled'] is bool

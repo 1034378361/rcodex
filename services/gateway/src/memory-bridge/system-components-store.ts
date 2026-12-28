@@ -22,10 +22,24 @@ export interface PersistedOpenVikingComponentConfig {
   updatedAt: string;
 }
 
+export interface PersistedLocalVoiceComponentConfig {
+  enabled: boolean;
+  baseUrl: string;
+  apiKey?: string;
+  autoBindOfficeVoice: boolean;
+  bindAsr?: boolean;
+  bindTts?: boolean;
+  managedProviderId?: string;
+  asrModel: string;
+  ttsModel: string;
+  updatedAt: string;
+}
+
 export interface SystemComponentsConfigFile {
   version: 1;
   updatedAt: string;
   components: {
+    localVoice?: PersistedLocalVoiceComponentConfig;
     openViking?: PersistedOpenVikingComponentConfig;
     /** 预留后续系统级外部组件（如本地 Ollama）配置挂载点。 */
     [componentId: string]: unknown;
@@ -157,7 +171,23 @@ export function toPublicOpenVikingConfig(
  */
 export class SystemComponentsStore {
   readonly filePath: string;
-  private cachedDoc?: SystemComponentsConfigFile;
+  private writes: Promise<unknown> = Promise.resolve();
+
+  private serialize<T>(operation: () => Promise<T>) {
+    const result = this.writes.then(operation, operation);
+    this.writes = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  saveLocalVoiceConfig(config: PersistedLocalVoiceComponentConfig) {
+    return this.serialize(async () => {
+      const doc = await this.loadDocument();
+      await this.writeDocumentAtomic({
+        version: 1, updatedAt: config.updatedAt,
+        components: { ...doc?.components, localVoice: config },
+      });
+    });
+  }
 
   constructor(
     dataDir: string,
@@ -193,7 +223,6 @@ export class SystemComponentsStore {
       if (!parsed || typeof parsed !== "object" || typeof parsed.components !== "object") {
         return undefined;
       }
-      this.cachedDoc = parsed;
       return parsed;
     } catch (error) {
       if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
@@ -234,8 +263,12 @@ export class SystemComponentsStore {
   async saveOpenVikingConfig(
     input: UpdateOpenVikingConfigInput,
   ): Promise<ResolvedOpenVikingComponentState> {
+    return this.serialize(() => this.persistOpenViking(input));
+  }
+
+  private async persistOpenViking(input: UpdateOpenVikingConfigInput): Promise<ResolvedOpenVikingComponentState> {
     const current = await this.resolveOpenVikingState();
-    const existingDoc = this.cachedDoc ?? (await this.loadDocument().catch(() => undefined));
+    const existingDoc = await this.loadDocument();
 
     const nextEnabled = typeof input.enabled === "boolean" ? input.enabled : current.config.enabled;
     const nextBaseUrl = input.baseUrl !== undefined
@@ -294,7 +327,6 @@ export class SystemComponentsStore {
     };
 
     await this.writeDocumentAtomic(nextDoc);
-    this.cachedDoc = nextDoc;
 
     return {
       config: {

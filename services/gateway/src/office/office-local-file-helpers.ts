@@ -1,3 +1,4 @@
+import { HTML_MIME, isHtmlExt } from "./office-html.js";
 import type { DeliverableCategory } from "./deliverables-index.js";
 import type { ExcelCellValue, ExcelSliceResponse, PreviewManifest } from "./preview-render-engine.js";
 
@@ -26,6 +27,8 @@ const EXT_CATEGORY_MAP = new Map<string, LocalEntryCategory>([
   ["jpeg", "image"],
   ["webp", "image"],
   ["gif", "image"],
+  ["html", "text"],
+  ["htm", "text"],
   ["md", "text"],
   ["txt", "text"],
 ]);
@@ -44,6 +47,8 @@ const MIME_BY_EXT: Record<string, string> = {
   jpeg: "image/jpeg",
   webp: "image/webp",
   gif: "image/gif",
+  html: HTML_MIME,
+  htm: HTML_MIME,
   md: "text/markdown; charset=utf-8",
   txt: "text/plain; charset=utf-8",
 };
@@ -66,6 +71,7 @@ export function toDeliverableCategoryForExt(ext: string): DeliverableCategory {
 export function getPreviewByteLimit(ext: string): number | undefined {
   const e = ext.toLowerCase();
   if (e === "xls") return undefined; // 旧版二进制 .xls 优雅降级
+  if (isHtmlExt(e)) return 20 * 1024 * 1024;
   if (e === "csv") return LOCAL_MAX_CSV_PREVIEW_BYTES;
   if (e === "md" || e === "txt") return LOCAL_MAX_TEXT_PREVIEW_BYTES;
   if (e === "pptx" || e === "ppt" || e === "xlsx" || e === "docx" || e === "doc") {

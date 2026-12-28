@@ -191,16 +191,20 @@ extension _SessionsShellBody on _SessionsScreenState {
     } else if (activeBotGroup != null) {
       final generation = _shell.namespaceGeneration;
       final namespaceId = widget.namespaceId;
+      final anchor = _groupAnchor?.$1 == activeBotGroup.id
+          ? _groupAnchor?.$2
+          : null;
       conversationContent = KeyedSubtree(
         key: ValueKey(
           'embedded-botgroup-${widget.namespaceId}-${activeBotGroup.id}',
         ),
         child: BotGroupDetailScreen(
           key: ValueKey(
-            'botgroup-screen-${widget.namespaceId}-${activeBotGroup.id}',
+            'botgroup-screen-${widget.namespaceId}-${activeBotGroup.id}-$anchor',
           ),
           config: widget.config,
           initialGroup: activeBotGroup,
+          initialMessageSeq: anchor,
           namespaceId: widget.namespaceId,
           availableBots: _shell.catalog.bots,
           gatewayApi: _shell.gatewayApi,
@@ -257,52 +261,65 @@ extension _SessionsShellBody on _SessionsScreenState {
     }
 
     return AppKeyboardVisibilityProvider(
-      child: SessionWindowShell(
-        key: _windowKey,
-        scaffoldKey: _shellScaffoldKey,
-        sidebar: _buildSessionDrawer,
-        onRailShown: _shell.ensureRailData,
-        onDrawerChanged: _shell.handleSessionDrawerChanged,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            AppMotionSwitcher(
-              duration: AppMotion.isReduced(context)
-                  ? Duration.zero
-                  : AppMotion.standard,
-              reverseDuration: AppMotion.isReduced(context)
-                  ? Duration.zero
-                  : AppMotion.fast,
-              slide: false,
-              child: conversationContent,
-            ),
-            if (widget.config.isDemo &&
-                !AppWindowLayout.of(
-                  context,
-                  AppWindowAspect.shortViewport,
-                ).isShort)
-              sessionDemoExit(context, _exitDemoMode),
-            if (edgeCandidates.length >= 2 &&
-                activeTaskBot == null &&
-                activeBotGroup == null)
-              ListenableBuilder(
-                listenable: _shell.prefs,
-                builder: (context, _) => _shell.prefs.edgeEnabled
-                    ? SessionEdgeSwitcherOverlay(
-                        key: ValueKey(
-                          'session-edge-switcher-${widget.namespaceId}',
-                        ),
-                        candidates: edgeCandidates,
-                        selectedSessionId: _shell.home.selectedSessionId,
-                        placement: _shell.prefs.edgePlacement,
-                        unreadSessionIds: _shell.prefs.unreadSessionIds,
-                        onSelectSession: _shell.openSessionFromEdge,
-                        onPlacementChanged:
-                            _shell.prefs.updateSessionEdgePlacement,
-                      )
-                    : const SizedBox.shrink(),
+      child: NeedsBadgeScope(
+        notifier: _shell.needs,
+        child: SessionWindowShell(
+          key: _windowKey,
+          scaffoldKey: _shellScaffoldKey,
+          sidebar: _buildSessionDrawer,
+          onRailShown: _shell.ensureRailData,
+          onDrawerChanged: _shell.handleSessionDrawerChanged,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              AppMotionSwitcher(
+                duration: AppMotion.isReduced(context)
+                    ? Duration.zero
+                    : AppMotion.standard,
+                reverseDuration: AppMotion.isReduced(context)
+                    ? Duration.zero
+                    : AppMotion.fast,
+                slide: false,
+                child: conversationContent,
               ),
-          ],
+              if (!widget.config.isDemo)
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  top:
+                      MediaQuery.paddingOf(context).top +
+                      AppFloatingStyle.toolbarHeight +
+                      8,
+                  child: Center(child: _needsEntry(true)),
+                ),
+              if (widget.config.isDemo &&
+                  !AppWindowLayout.of(
+                    context,
+                    AppWindowAspect.shortViewport,
+                  ).isShort)
+                sessionDemoExit(context, _exitDemoMode),
+              if (edgeCandidates.length >= 2 &&
+                  activeTaskBot == null &&
+                  activeBotGroup == null)
+                ListenableBuilder(
+                  listenable: _shell.prefs,
+                  builder: (context, _) => _shell.prefs.edgeEnabled
+                      ? SessionEdgeSwitcherOverlay(
+                          key: ValueKey(
+                            'session-edge-switcher-${widget.namespaceId}',
+                          ),
+                          candidates: edgeCandidates,
+                          selectedSessionId: _shell.home.selectedSessionId,
+                          placement: _shell.prefs.edgePlacement,
+                          unreadSessionIds: _shell.prefs.unreadSessionIds,
+                          onSelectSession: _shell.openSessionFromEdge,
+                          onPlacementChanged:
+                              _shell.prefs.updateSessionEdgePlacement,
+                        )
+                      : const SizedBox.shrink(),
+                ),
+            ],
+          ),
         ),
       ),
     );

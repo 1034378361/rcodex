@@ -58,6 +58,15 @@ extension _ComposerLayout on _UnifiedChatComposerShellState {
         widget.pendingWorkspaceFileRefs.isNotEmpty;
     final keyPrefix =
         widget.attachmentKeyPrefix ?? 'composer-pending-attachment';
+    final voiceCtrl = _effectiveVoiceController;
+    final voiceReady = _isVoiceInputReady(context) && voiceCtrl != null;
+    final voiceInSession =
+        voiceCtrl != null &&
+        (voiceCtrl.isRecordingUi || voiceCtrl.isTranscribingUi);
+    final isCancelPreview =
+        voiceCtrl?.phase == ComposerVoicePhase.cancelPreview;
+    final showFailedDraftBar =
+        voiceCtrl != null && !voiceInSession && voiceCtrl.failedDraft != null;
 
     // 保持同一个输入子树，矮屏优先露出编辑行，仍能滚动访问附件和操作条。
     Widget limitDock(Widget child) => ConstrainedBox(
@@ -91,6 +100,12 @@ extension _ComposerLayout on _UnifiedChatComposerShellState {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               ...widget.headerWidgets,
+              if (showFailedDraftBar)
+                VoiceFailedDraftBar(
+                  draft: voiceCtrl.failedDraft!,
+                  onRetry: () => unawaited(voiceCtrl.retryFailedDraft()),
+                  onDiscard: () => unawaited(voiceCtrl.discardFailedDraft()),
+                ),
               ReeditBar(widget.controller, widget.focusNode),
               RepaintBoundary(
                 // 选择手柄和复制菜单位于 Overlay，必须与输入框、胶囊留白使用原生默认分组。
@@ -106,17 +121,24 @@ extension _ComposerLayout on _UnifiedChatComposerShellState {
                         key: widget.surfaceKey,
                         duration: AppMotion.resolve(context, AppMotion.fast),
                         curve: AppMotion.stateCurve,
-                        decoration: AppFloatingStyle.surface(
-                          tokens,
-                          radius: composerRadius,
-                          focused: hasFocus,
-                          reserveFocusBorder: true,
-                          wallpaperActive: scoped
-                              ? background.hasActiveWallpaperFor(
-                                  Theme.of(context).brightness,
-                                )
-                              : null,
-                        ),
+                        decoration: isCancelPreview
+                            ? AppFloatingStyle.floatingStrip(
+                                tokens,
+                                radius: composerRadius,
+                                tintAccent: tokens.danger,
+                                tintAlpha: isDark ? 0.16 : 0.10,
+                              )
+                            : AppFloatingStyle.surface(
+                                tokens,
+                                radius: composerRadius,
+                                focused: hasFocus,
+                                reserveFocusBorder: true,
+                                wallpaperActive: scoped
+                                    ? background.hasActiveWallpaperFor(
+                                        Theme.of(context).brightness,
+                                      )
+                                    : null,
+                              ),
                         child: child,
                       );
                       if (widget.auraOverlayBuilder == null) {
@@ -136,7 +158,7 @@ extension _ComposerLayout on _UnifiedChatComposerShellState {
                       behavior: HitTestBehavior.opaque,
                       excludeFromSemantics: true,
                       onTap: () {
-                        if (!widget.enabled || widget.submitting) return;
+                        if (voiceInSession || !widget.enabled || widget.submitting) return;
                         widget.controller.selection = TextSelection.collapsed(
                           offset: widget.controller.text.length,
                         );
@@ -156,191 +178,138 @@ extension _ComposerLayout on _UnifiedChatComposerShellState {
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                if (widget.showAttachButton)
-                                  Builder(builder: _attachmentButton),
-                                Expanded(
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      minHeight: actionSize,
+                                if (voiceInSession)
+                                  Expanded(
+                                    child: VoiceRecordingCapsuleContent(
+                                      controller: voiceCtrl,
+                                      height: actionSize,
+                                      onCancelLocked: () => unawaited(
+                                        voiceCtrl.cancelActive(
+                                          emitNotice: true,
+                                        ),
+                                      ),
                                     ),
-                                    child: Align(
-                                      alignment: Alignment.centerLeft,
-                                      heightFactor: 1.0,
-                                      child: TextField(
-                                        key: widget.textFieldKey,
-                                        controller: widget.controller,
-                                        focusNode: widget.focusNode,
-                                        enabled:
-                                            widget.enabled &&
-                                            !widget.submitting,
-                                        minLines: 1,
-                                        // 单行会让系统回车结束编辑，横屏也保留多行语义。
-                                        maxLines: height < 460
-                                            ? 2
-                                            : compact
-                                            ? 3
-                                            : 4,
-                                        // 单行时通过外层 minHeight + Align 居中，并与两侧 actionSize 按钮等高对齐；多行自然撑高。
-                                        textAlignVertical:
-                                            TextAlignVertical.center,
-                                        keyboardType: enterToSend
-                                            ? TextInputType.text
-                                            : TextInputType.multiline,
-                                        textInputAction: enterToSend
-                                            ? TextInputAction.send
-                                            : TextInputAction.newline,
-                                        // Flutter 默认先清除组词范围；保留到发送守卫检查后再由输入法完成选词。
-                                        onEditingComplete: enterToSend
-                                            ? () {}
-                                            : null,
-                                        onSubmitted: enterToSend
-                                            ? _handleKeyboardSubmit
-                                            : null,
-                                        onTapOutside: (_) => _dismissKeyboard(),
-                                        decoration: InputDecoration(
-                                          // 底栏外层已按按钮高度居中并承接点击，避免表单最小高度把空白留在文字下方。
-                                          constraints: const BoxConstraints(),
-                                          isDense: true,
-                                          hintText: widget.hintText,
-                                          hintMaxLines: 1,
-                                          hintStyle: TextStyle(
-                                            color: composerTheme == null
-                                                ? tokens.textMuted.withValues(
-                                                    alpha: 0.68,
-                                                  )
-                                                : tokens.textMuted,
-                                          ),
-                                          border: InputBorder.none,
-                                          focusedBorder: composerTheme == null
-                                              ? null
-                                              : InputBorder.none,
-                                          fillColor: composerTheme == null
-                                              ? null
-                                              : Colors.transparent,
-                                          contentPadding: EdgeInsets.fromLTRB(
-                                            widget.showAttachButton ? 0 : 16,
-                                            compact
-                                                ? 8
-                                                : (composerTheme == null
-                                                      ? 12
-                                                      : 10),
-                                            compact ? 2 : 4,
-                                            compact
-                                                ? 8
-                                                : (composerTheme == null
-                                                      ? 12
-                                                      : 10),
+                                  )
+                                else ...[
+                                  if (widget.showAttachButton)
+                                    Builder(builder: _attachmentButton),
+                                  Expanded(
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        minHeight: actionSize,
+                                      ),
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        heightFactor: 1.0,
+                                        child: TextField(
+                                          key: widget.textFieldKey,
+                                          controller: widget.controller,
+                                          focusNode: widget.focusNode,
+                                          enabled:
+                                              widget.enabled &&
+                                              !widget.submitting,
+                                          minLines: 1,
+                                          // 单行会让系统回车结束编辑，横屏也保留多行语义。
+                                          maxLines: height < 460
+                                              ? 2
+                                              : compact
+                                              ? 3
+                                              : 4,
+                                          // 单行时通过外层 minHeight + Align 居中，并与两侧 actionSize 按钮等高对齐；多行自然撑高。
+                                          textAlignVertical:
+                                              TextAlignVertical.center,
+                                          keyboardType: enterToSend
+                                              ? TextInputType.text
+                                              : TextInputType.multiline,
+                                          textInputAction: enterToSend
+                                              ? TextInputAction.send
+                                              : TextInputAction.newline,
+                                          // Flutter 默认先清除组词范围；保留到发送守卫检查后再由输入法完成选词。
+                                          onEditingComplete: enterToSend
+                                              ? () {}
+                                              : null,
+                                          onSubmitted: enterToSend
+                                              ? _handleKeyboardSubmit
+                                              : null,
+                                          onTapOutside: (_) =>
+                                              _dismissKeyboard(),
+                                          decoration: InputDecoration(
+                                            // 底栏外层已按按钮高度居中并承接点击，避免表单最小高度把空白留在文字下方。
+                                            constraints: const BoxConstraints(),
+                                            isDense: true,
+                                            hintText: widget.hintText,
+                                            hintMaxLines: 1,
+                                            hintStyle: TextStyle(
+                                              color: composerTheme == null
+                                                  ? tokens.textMuted.withValues(
+                                                      alpha: 0.68,
+                                                    )
+                                                  : tokens.textMuted,
+                                            ),
+                                            border: InputBorder.none,
+                                            focusedBorder: composerTheme == null
+                                                ? null
+                                                : InputBorder.none,
+                                            fillColor: composerTheme == null
+                                                ? null
+                                                : Colors.transparent,
+                                            contentPadding: EdgeInsets.fromLTRB(
+                                              widget.showAttachButton ? 0 : 16,
+                                              compact
+                                                  ? 8
+                                                  : (composerTheme == null
+                                                        ? 12
+                                                        : 10),
+                                              compact ? 2 : 4,
+                                              compact
+                                                  ? 8
+                                                  : (composerTheme == null
+                                                        ? 12
+                                                        : 10),
+                                            ),
                                           ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                                ListenableBuilder(
-                                  listenable: widget.focusNode,
-                                  builder: (context, _) {
-                                    if (!widget.focusNode.hasFocus) {
-                                      return const SizedBox.shrink();
-                                    }
-                                    return SizedBox(
-                                      width: compact ? 32 : 36,
-                                      height: actionSize,
-                                      child: IconButton(
-                                        tooltip: context.tr('收起键盘'),
-                                        onPressed: _dismissKeyboard,
-                                        constraints: BoxConstraints.tightFor(
-                                          width: compact ? 32 : 36,
-                                          height: actionSize,
+                                  ListenableBuilder(
+                                    listenable: widget.focusNode,
+                                    builder: (context, _) {
+                                      if (!widget.focusNode.hasFocus) {
+                                        return const SizedBox.shrink();
+                                      }
+                                      return SizedBox(
+                                        width: compact ? 32 : 36,
+                                        height: actionSize,
+                                        child: IconButton(
+                                          tooltip: context.tr('收起键盘'),
+                                          onPressed: _dismissKeyboard,
+                                          constraints: BoxConstraints.tightFor(
+                                            width: compact ? 32 : 36,
+                                            height: actionSize,
+                                          ),
+                                          padding: EdgeInsets.zero,
+                                          visualDensity: VisualDensity.compact,
+                                          color: tokens.textSecondary,
+                                          icon: const Icon(
+                                            Icons.keyboard_hide_rounded,
+                                            size: 20,
+                                          ),
                                         ),
-                                        padding: EdgeInsets.zero,
-                                        visualDensity: VisualDensity.compact,
-                                        color: tokens.textSecondary,
-                                        icon: const Icon(
-                                          Icons.keyboard_hide_rounded,
-                                          size: 20,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                                ValueListenableBuilder<bool>(
-                                  valueListenable: widget.hasTextListenable,
-                                  builder: (context, hasText, _) {
-                                    final hasInput =
-                                        hasText ||
-                                        widget.pendingAttachments.isNotEmpty ||
-                                        widget
-                                            .pendingWorkspaceFileRefs
-                                            .isNotEmpty;
-                                    final busy =
-                                        widget.submitting ||
-                                        widget.interrupting;
-                                    final canSubmit =
-                                        widget.enabled && hasInput;
-                                    final showInterrupt =
-                                        widget.canInterrupt && !canSubmit;
-                                    final VoidCallback? onPressed = busy
-                                        ? null
-                                        : showInterrupt
-                                        ? () {
-                                            AppHaptics.action();
-                                            widget.onInterrupt?.call();
-                                          }
-                                        : canSubmit
-                                        ? _handleGuardedSubmit
-                                        : null;
-
-                                    final disabledBg = busy
-                                        ? (showInterrupt
-                                              ? tokens.motion.stopActionBg
-                                                    .withValues(alpha: 0.78)
-                                              : tokens.warning)
-                                        : (showInterrupt
-                                              ? tokens.motion.stopActionBg
-                                                    .withValues(alpha: 0.36)
-                                              : tokens.primary.withValues(
-                                                  alpha: isDark ? 0.22 : 0.16,
-                                                ));
-                                    final actionBg = showInterrupt
-                                        ? tokens.motion.stopActionBg
-                                        : tokens.primary;
-                                    final actionFg = showInterrupt
-                                        ? tokens.motion.stopActionFg
-                                        : colorScheme.onPrimary;
-                                    final tooltip = busy
-                                        ? (widget.busyTooltip ??
-                                              context.tr('正在等待当前轮终止'))
-                                        : showInterrupt
-                                        ? (widget.interruptTooltip ??
-                                              context.tr('中断当前轮'))
-                                        : (widget.sendTooltip ??
-                                              context.tr('发送'));
-                                    final effectiveButtonKey = showInterrupt
-                                        ? (widget.stopButtonKey ??
-                                              widget.actionButtonKey)
-                                        : widget.actionButtonKey;
-
-                                    return _MorphingComposerActionButton(
-                                      buttonKey: effectiveButtonKey,
-                                      tooltip: tooltip,
-                                      actionSize: actionSize,
-                                      compact: compact,
-                                      canSubmit: canSubmit,
-                                      busy: busy,
-                                      showInterrupt: showInterrupt,
-                                      backgroundColor: actionBg,
-                                      disabledBackgroundColor: disabledBg,
-                                      foregroundColor: actionFg,
-                                      disabledForegroundColor: canSubmit || busy
-                                          ? actionFg
-                                          : tokens.textMuted.withValues(
-                                              alpha: 0.72,
-                                            ),
-                                      iconKeyPrefix: widget.actionIconKeyPrefix,
-                                      errorCount: widget.submitErrorCount,
-                                      onPressed: onPressed,
-                                    );
-                                  },
+                                      );
+                                    },
+                                  ),
+                                ],
+                                _buildComposerActionSlot(
+                                  context: context,
+                                  tokens: tokens,
+                                  colorScheme: colorScheme,
+                                  isDark: isDark,
+                                  actionSize: actionSize,
+                                  compact: compact,
+                                  voiceCtrl: voiceCtrl,
+                                  voiceReady: voiceReady,
+                                  voiceInSession: voiceInSession,
                                 ),
                               ],
                             ),
@@ -365,26 +334,32 @@ extension _ComposerLayout on _UnifiedChatComposerShellState {
       ),
     );
 
-    if (widget.transientOverlayWidgets.isEmpty) {
-      return dockContent;
-    }
+    final hasOverlay =
+        widget.transientOverlayWidgets.isNotEmpty || voiceCtrl != null;
 
+    // 始终保持同一 Column 结构与槽位，避免按住 250ms 浮现锁扣时 unmount Listener 子树导致松手/滑动失效。
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SafeArea(
-          top: false,
-          bottom: false,
-          minimum: const EdgeInsets.symmetric(
-            horizontal: AppLayoutTokens.spaceLg,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: widget.transientOverlayWidgets,
-          ),
-        ),
+        hasOverlay
+            ? SafeArea(
+                top: false,
+                bottom: false,
+                minimum: const EdgeInsets.symmetric(
+                  horizontal: AppLayoutTokens.spaceLg,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ...widget.transientOverlayWidgets,
+                    if (voiceCtrl != null)
+                      VoicePreviewOverlay(controller: voiceCtrl),
+                  ],
+                ),
+              )
+            : const SizedBox.shrink(),
         dockContent,
       ],
     );

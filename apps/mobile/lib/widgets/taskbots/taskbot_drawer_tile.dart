@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_text.dart';
 import '../../models/taskbot.dart';
-import '../../theme/app_floating_style.dart';
+
 import '../../theme/app_layout_tokens.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_theme_tokens.dart';
@@ -229,7 +229,7 @@ class TaskBotDrawerTile extends StatelessWidget {
     final needsAttention = bot.needsAttention;
     final rail = SessionRailStyle.of(context);
     final cutoutColor = selected
-        ? rail?.selected ?? tokens.primarySoft
+        ? tokens.paper
         : needsAttention
         ? tokens.warningSoft
         : rail?.background ?? tokens.pageBackground;
@@ -243,33 +243,15 @@ class TaskBotDrawerTile extends StatelessWidget {
         : tokens.textMuted;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
+      padding: const EdgeInsets.only(bottom: 3),
       child: Semantics(
         selected: selected,
         child: AnimatedContainer(
           duration: AppMotion.resolve(context, AppMotion.standard),
           curve: AppMotion.stateCurve,
-          decoration: BoxDecoration(
-            color: selected
-                ? rail?.selected ?? tokens.primarySoft
-                : needsAttention
-                ? tokens.warningSoft
-                : Colors.transparent,
-            boxShadow:
-                selected &&
-                    rail != null &&
-                    Theme.of(context).brightness == Brightness.light
-                ? [
-                    BoxShadow(
-                      color: tokens.shadow.withValues(alpha: .04),
-                      offset: const Offset(0, 1),
-                      blurRadius: 2,
-                    ),
-                  ]
-                : null,
-            borderRadius: rail != null
-                ? BorderRadius.circular(14)
-                : AppLayoutTokens.controlRadius,
+          decoration: tokens.drawerTile(
+            selected,
+            needsAttention ? tokens.warningSoft : Colors.transparent,
           ),
           child: Material(
             key: ValueKey('drawer-taskbot-tile-${bot.id}'),
@@ -280,13 +262,11 @@ class TaskBotDrawerTile extends StatelessWidget {
               onTap: onOpen,
               onLongPress: onLongPress,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minHeight: AppFloatingStyle.controlHeight,
-                ),
+                constraints: const BoxConstraints(minHeight: 48),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
-                    vertical: 7,
+                    vertical: 8.5,
                   ),
                   child: Row(
                     children: [
@@ -310,7 +290,7 @@ class TaskBotDrawerTile extends StatelessWidget {
                                         Icon(
                                           Icons.push_pin_rounded,
                                           size: 13,
-                                          color: tokens.textMuted,
+                                          color: tokens.brandAccentText,
                                           semanticLabel: context.tr('已置顶智能体'),
                                         ),
                                       Flexible(

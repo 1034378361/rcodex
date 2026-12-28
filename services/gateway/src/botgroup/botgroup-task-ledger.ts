@@ -1,3 +1,5 @@
+import type {WorkReview} from "./botgroup-work-review.js";
+import { bindReceipt, closeReceipts, type HandoffReceipt } from "./botgroup-handoff-receipt.js";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -68,6 +70,10 @@ export type PersistedTaskStatus =
   | "interrupted_by_restart";
 
 export interface PersistedDispatchIntent {
+  workId?:string;
+  inputRevision?:number;
+  approvalId?:string;
+  accepted?: {sessionId:string;turnId:string;at:string};
   intentId: string; // 一次分配，跨重试不变
   waveKey: string;
   sourceTurnId: string; // 初始投递用根消息 ID，后续投递用来源回合 ID
@@ -128,6 +134,8 @@ export interface PersistedCallbackRecord {
 }
 
 export interface PersistedTaskRecord {
+  reviews?:WorkReview[];
+  handoffReceipts?: HandoffReceipt[];
   identity: BotGroupTaskIdentity;
   revision: number; // 任务级比较并交换
   nextWaveOrdinal: number;
@@ -151,6 +159,32 @@ export interface PersistedTaskRecord {
   settledAt?: string;
 }
 
+export const hasActiveCallbackHold = (t: PersistedTaskRecord) =>
+  t.callback?.status === "pending_delivery"
+  || t.callback?.status === "tracking"
+  || Object.values(t.manualClaims ?? {}).some((c) => c.status === "pending_delivery" || c.status === "tracking");
+
+export function canManualSettleInterruptedTask(t: PersistedTaskRecord): boolean {
+  return t.status === "interrupted_by_restart"
+    && !t.intents.some(inFlight)
+    && t.pendingAskSeqs.length === 0
+    && !hasActiveCallbackHold(t);
+}
+
+export interface SettleInterruptedTaskSkipItem {
+  taskId: BotGroupTaskId;
+  code: "not_found" | "status_changed" | "active_hold" | "revision_mismatch";
+  currentStatus?: PersistedTaskStatus;
+  currentRevision?: number;
+}
+
+export interface SettleInterruptedTasksResult {
+  settled: Array<{ taskId: BotGroupTaskId; rootSeq: number; settledAt: string; revision: number }>;
+  skipped: SettleInterruptedTaskSkipItem[];
+}
+
+export const MAX_SETTLE_INTERRUPTED_BATCH = 50;
+
 export function summarizeTask(t: PersistedTaskRecord) {
   const {taskId, rootSeq, origin} = t.identity;
   const waves = Object.values(t.waves);
@@ -160,7 +194,9 @@ export function summarizeTask(t: PersistedTaskRecord) {
   return { taskId, rootSeq, origin, status: t.status, completedBranches,
     unfinishedBranches: total - completedBranches,
     waitingSynthesis: waves.some(w => w.synthesisState === "waiting" &&
-      w.participantBotIds.every(id => Object.hasOwn(w.branchResults,id))) };
+      w.participantBotIds.every(id => Object.hasOwn(w.branchResults,id))),
+    revision: t.revision,
+    canManualSettle: canManualSettleInterruptedTask(t) };
 }
 
 export function canContinue(t: PersistedTaskRecord) {
@@ -254,6 +290,7 @@ function selectPrunableWaves(
     const wave = t.waves[waveKey];
     if (!wave || wave.synthesisState !== "settled") return false;
     const waveIntents = intentsByWave.get(waveKey) ?? [];
+    if (waveIntents.some(i=>i.approvalId || i.workId)) return false;
     if (waveIntents.some(inFlight)) return false;
     if (waveIntents.some((i) => i.resultMessageSeq !== undefined && protectedSeqs.has(i.resultMessageSeq))) return false;
     if (protectedSourceTurnIds && waveIntents.some((i) => protectedSourceTurnIds.has(i.sourceTurnId))) return false;
@@ -530,6 +567,12 @@ function validate(file: BotGroupTaskLedgerFile, group: string) {
       id.origin === "schedule" && id.scheduleRunId || id.origin === "deploy_verify" && id.deployHandoffId);
     check(["running","waiting_user","completed","failed","cancelled","needs_attention","interrupted_by_restart"].includes(t.status));
     check(Array.isArray(t.intents) && Array.isArray(t.pendingAskSeqs) && Array.isArray(t.resultMessageSeqs));
+    if (t.reviews!==undefined) check(Array.isArray(t.reviews) && t.reviews.length<=24 &&
+      t.reviews.every(w=>w.workId && w.owner && w.author && Array.isArray(w.sources) && w.sources.length===w.revision &&
+        w.revision>0 && w.revision<=24 && (!w.ask || w.ask.id && w.ask.seq && Array.isArray(w.ask.options))));
+    if (t.handoffReceipts !== undefined) check(Array.isArray(t.handoffReceipts) && t.handoffReceipts.length<=128 &&
+      t.handoffReceipts.every(r=>r.id && r.sourceIntent && r.turnId && Array.isArray(r.targets) &&
+        ["accepted","committed","cancelled","interrupted","rejected"].includes(r.state)));
     check(new Set(t.intents.map(i => i.intentId)).size === t.intents.length);
     check(t.resultMessageSeqs.every(n=>Number.isSafeInteger(n)&&n>0) &&
       t.pendingAskSeqs.every(n=>t.resultMessageSeqs.includes(n)));
@@ -929,6 +972,7 @@ export class BotGroupTaskLedger {
     lead: string,
     expectedWave: { waveKey: string; revision: number },
     onAllSettled?: BotGroupWaveAutoForwardSpec,
+    receiptId?: string,
   ) {
     return this.update(id, undefined, (t) => {
       if (t.status !== "running") {
@@ -939,11 +983,12 @@ export class BotGroupTaskLedger {
       }
       check(!t.intents.some((i) => i.sourceTurnId === source && targets.includes(i.targetBotId)));
       const intents = addWave(t, targets, source, "queue", hop, lead);
+      const staleAsk = receiptId ? bindReceipt(t,receiptId,intents) : undefined;
       const newWaveKey = intents[0]?.waveKey;
       if (onAllSettled && targets.length >= 2 && newWaveKey && t.waves[newWaveKey]) {
         t.waves[newWaveKey]!.onAllSettled = onAllSettled;
       }
-      return { intents, scope: deliveryScope(t, intents) };
+      return { intents, staleAsk, scope: deliveryScope(t, intents) };
     }, true);
   }
 
@@ -952,6 +997,7 @@ export class BotGroupTaskLedger {
       const i = t.intents.find(i => i.intentId === b.intentId);
       check(i && i.targetBotId === b.botId);
       if (!inFlight(i) || t.status !== "running" || i.status==="uncertain") return;
+      closeReceipts(t,"rejected",i.intentId);
       i.status = b.status;
       i.resultMessageSeq = b.resultSeq;
       const w = t.waves[i.waveKey]!;
@@ -966,7 +1012,7 @@ export class BotGroupTaskLedger {
       }
       if (b.resultSeq) {
         if (!t.resultMessageSeqs.includes(b.resultSeq)) t.resultMessageSeqs.push(b.resultSeq);
-        if (ask) t.pendingAskSeqs.push(b.resultSeq);
+        if (ask && !i.workId && !t.pendingAskSeqs.includes(b.resultSeq)) t.pendingAskSeqs.push(b.resultSeq);
       }
       settle(t);
     });
@@ -999,13 +1045,23 @@ export class BotGroupTaskLedger {
     return (await this.recoverWithSummary()).pendingCallbacks;
   }
 
-  recoverWithSummary(activePendingAskSeqs?: ReadonlySet<number>) {
+  recoverWithSummary(activePendingAskSeqs?: ReadonlySet<number>, resumeApproved=false) {
     return this.write(f => {
       const pending: BotGroupTaskId[] = [];
       const interrupted: ReturnType<typeof summarizeTask>[] = [];
       for (const t of Object.values(f.tasks)) {
-        let mutated = false;
+        let mutated = !!t.handoffReceipts?.some(r=>r.state==="accepted");
+        closeReceipts(t,"interrupted");
         // 与消息索引权威 pendingAsks 对账：剔除已被核销/自愈但台账中悬空的待拍板序号。
+        // 发卡前已登记但消息未写入时释放卡位。已决定的卡仍需保留用于幂等重放。
+        if (activePendingAskSeqs) {
+          for (const w of t.reviews ?? []) {
+            if (w.ask && !w.decision && !activePendingAskSeqs.has(w.ask.seq)) {
+              delete w.ask;
+              mutated = true;
+            }
+          }
+        }
         if (activePendingAskSeqs && t.pendingAskSeqs.length > 0) {
           const nextPending = t.pendingAskSeqs.filter((seq) => activePendingAskSeqs.has(seq));
           if (nextPending.length !== t.pendingAskSeqs.length) {
@@ -1022,8 +1078,15 @@ export class BotGroupTaskLedger {
             Object.values(t.manualClaims ?? {}).some(c=>c.status==="pending_delivery"))) pending.push(t.identity.taskId);
           continue;
         }
-        if (t.status === "running" || t.intents.some(inFlight)) {
-          for (const i of t.intents) if (inFlight(i)) i.status = "interrupted_by_restart";
+        const live=t.intents.filter(inFlight);
+        if (resumeApproved && t.status==="running" && live.length===1 && live[0]!.approvalId && live[0]!.status==="prepared" &&
+          t.reviews?.some(w=>w.decision?.intentId===live[0]!.intentId)) {
+          for(const w of t.reviews) if(w.decision?.intentId===live[0]!.intentId) w.decision.queued=false;
+          t.revision++;
+          continue;
+        }
+        if (t.status === "running" || live.length) {
+          for (const i of live) i.status = i.approvalId ? "uncertain" : "interrupted_by_restart";
           t.status = "interrupted_by_restart";
           mutated = true;
         } else if (mutated && t.status === "waiting_user" && t.pendingAskSeqs.length === 0) {
@@ -1039,6 +1102,208 @@ export class BotGroupTaskLedger {
       }
       return {pendingCallbacks:pending, interrupted};
     },true);
+  }
+
+  /** 计划内重启交接成功（commitMatched=true）后自动结案由本次重启触发的原发布任务；异常/失败/未完多分支及待汇总任务一律保留。 */
+  async settlePlannedRestartTask(input: {
+    sourceSeq: number;
+    opsBotId?: string;
+    /** 经消息元数据确证为 opsBotId 网关重启中断（非真实业务失败）的结果消息 seq 集合，用于修复旧进程 SIGTERM 先落 failed 的时序竞态。 */
+    restartInterruptedResultSeqs?: ReadonlySet<number>;
+  }): Promise<Array<{ taskId: BotGroupTaskId; rootSeq: number }>> {
+    const sourceSeq = Math.floor(input.sourceSeq);
+    if (!Number.isSafeInteger(sourceSeq) || sourceSeq <= 0 || !(await this.exists())) return [];
+    const opsBotId = input.opsBotId?.trim() || undefined;
+    const restartInterruptedResultSeqs = input.restartInterruptedResultSeqs;
+    const allowRestartFailedRecovery = Boolean(opsBotId && restartInterruptedResultSeqs && restartInterruptedResultSeqs.size > 0);
+    const isRestartInterruptedFailedIntent = (intent: PersistedDispatchIntent) =>
+      allowRestartFailedRecovery
+      && intent.status === "failed"
+      && intent.targetBotId === opsBotId
+      && intent.resultMessageSeq !== undefined
+      && restartInterruptedResultSeqs!.has(intent.resultMessageSeq);
+    const isPendingSynthesis = (state: PersistedWaveRecord["synthesisState"]) =>
+      state === "waiting" || state === "reserved" || state === "running";
+    return this.write((f) => {
+      const stamp = now();
+      const settled: Array<{ taskId: BotGroupTaskId; rootSeq: number }> = [];
+      for (const t of Object.values(f.tasks)) {
+        if (t.identity.origin !== "human") continue;
+        const canConsiderStatus =
+          t.status === "running"
+          || t.status === "interrupted_by_restart"
+          || (t.status === "failed" && allowRestartFailedRecovery);
+        if (!canConsiderStatus || t.pendingAskSeqs.length > 0 || t.callback) continue;
+        const linked = t.identity.rootSeq === sourceSeq
+          || t.intents.some((i) => i.sourceMessageSeq === sourceSeq || i.steeredMessageSeqs?.includes(sourceSeq));
+        if (!linked) continue;
+
+        const waves = Object.values(t.waves);
+        const restartInterruptedIntentIds = new Set(
+          t.intents.filter(isRestartInterruptedFailedIntent).map((i) => i.intentId),
+        );
+        // 拦截真实失败意图/分支与 attention 挂起波次；仅放行经消息元数据核实为 opsBotId 网关重启中断的意图。
+        if (
+          t.intents.some((i) => i.status === "failed" && !restartInterruptedIntentIds.has(i.intentId))
+          || waves.some((w) =>
+            w.synthesisState === "attention"
+            || Object.values(w.branchResults).some((b) => b.status === "failed" && !restartInterruptedIntentIds.has(b.intentId)),
+          )
+        ) {
+          continue;
+        }
+
+        const activeIntents = t.intents.filter(
+          (i) => inFlight(i) || i.status === "interrupted_by_restart" || restartInterruptedIntentIds.has(i.intentId),
+        );
+        if (activeIntents.length === 0) continue;
+        if (t.status === "failed" && !activeIntents.some((i) => restartInterruptedIntentIds.has(i.intentId))) continue;
+
+        const activeWaveKeys = new Set(activeIntents.map((i) => i.waveKey));
+        if (opsBotId) {
+          if (activeIntents.some((i) => i.targetBotId !== opsBotId)) continue;
+          if (waves.some((w) => w.participantBotIds.some((pid) => pid !== opsBotId && !Object.hasOwn(w.branchResults, pid)))) continue;
+          if (waves.some((w) => isPendingSynthesis(w.synthesisState) && (!activeWaveKeys.has(w.waveKey) || (!!w.synthesizerBotId && w.synthesizerBotId !== opsBotId)))) continue;
+        } else {
+          if (activeIntents.length > 1) continue;
+          const activeBotId = activeIntents[0]!.targetBotId;
+          if (waves.some((w) => w.participantBotIds.some((pid) => pid !== activeBotId && !Object.hasOwn(w.branchResults, pid)))) continue;
+          if (waves.some((w) => isPendingSynthesis(w.synthesisState))) continue;
+        }
+
+        // 写盘前强校验所有波次均可合法收敛至 settled，杜绝 completed + 非 settled 脏态
+        const canAllSettle = waves.every((w) => {
+          if (w.synthesisState === "settled") return true;
+          if (!activeWaveKeys.has(w.waveKey)) return false;
+          const covered = new Set(Object.keys(w.branchResults));
+          for (const intent of activeIntents) {
+            if (intent.waveKey === w.waveKey) covered.add(intent.targetBotId);
+          }
+          return w.participantBotIds.every((pid) => covered.has(pid));
+        });
+        if (!canAllSettle) continue;
+
+        for (const intent of activeIntents) {
+          const recoveredFromRestartFailed = restartInterruptedIntentIds.has(intent.intentId);
+          intent.status = "completed";
+          intent.updatedAt = stamp;
+          const wave = t.waves[intent.waveKey];
+          if (!wave) continue;
+          const prevBranch = wave.branchResults[intent.targetBotId];
+          if (!prevBranch || (recoveredFromRestartFailed && prevBranch.status === "failed" && prevBranch.intentId === intent.intentId)) {
+            wave.branchResults[intent.targetBotId] = { botId: intent.targetBotId, intentId: intent.intentId, status: "completed" };
+          }
+          wave.synthesisState = "settled";
+          wave.revision += 1;
+        }
+        if (t.finalResultSeq !== undefined && restartInterruptedResultSeqs?.has(t.finalResultSeq)) {
+          delete t.finalResultSeq;
+        }
+        t.status = "completed";
+        t.settledAt = stamp;
+        t.updatedAt = stamp;
+        t.revision += 1;
+        settled.push({ taskId: t.identity.taskId, rootSeq: t.identity.rootSeq });
+      }
+      return settled;
+    }, true);
+  }
+
+  /**
+   * 管理员手动结案历史重启中断任务（单条/批量上限 50）。
+   * 单次原子事务内强校验状态、活跃持有与乐观锁，仅将无在途/待拍板/待回调的 interrupted_by_restart 收敛为 cancelled。
+   */
+  async settleInterruptedTasks(input: {
+    mode?: "selected" | "all_safe";
+    taskIds?: string[];
+    expectedRevisions?: Record<string, number>;
+    reason?: string;
+  }): Promise<SettleInterruptedTasksResult> {
+    const mode = input.mode ?? "selected";
+    const expectedRevisions = input.expectedRevisions;
+    const reasonText = input.reason?.trim().slice(0, 120) || "管理员手动结案历史重启中断任务";
+    const selectedIds = mode === "selected"
+      ? [...new Set((input.taskIds ?? []).map((id) => id.trim()).filter(Boolean))]
+      : [];
+    if (mode === "selected") {
+      if (selectedIds.length === 0) {
+        throw new BotGroupValidationError("请选择要清理的历史中断任务", "botgroup_invalid_request", 400);
+      }
+      if (selectedIds.length > MAX_SETTLE_INTERRUPTED_BATCH) {
+        throw new BotGroupValidationError(
+          `单批最多清理 ${MAX_SETTLE_INTERRUPTED_BATCH} 条任务`,
+          "botgroup_invalid_request",
+          400,
+        );
+      }
+    }
+    if (!(await this.exists())) {
+      return {
+        settled: [],
+        skipped: selectedIds.map((taskId) => ({ taskId: taskId as BotGroupTaskId, code: "not_found" })),
+      };
+    }
+
+    return this.write((f) => {
+      const stamp = now();
+      const settled: SettleInterruptedTasksResult["settled"] = [];
+      const skipped: SettleInterruptedTaskSkipItem[] = [];
+      const targetIds: string[] = mode === "all_safe"
+        ? Object.values(f.tasks)
+            .filter((t) => t.status === "interrupted_by_restart")
+            .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.identity.rootSeq - b.identity.rootSeq)
+            .map((t) => t.identity.taskId)
+        : selectedIds;
+
+      for (const rawId of targetIds) {
+        if (mode === "all_safe" && settled.length >= MAX_SETTLE_INTERRUPTED_BATCH) break;
+        const taskId = rawId as BotGroupTaskId;
+        const t = f.tasks[taskId];
+        if (!t) {
+          skipped.push({ taskId, code: "not_found" });
+          continue;
+        }
+        if (t.status !== "interrupted_by_restart") {
+          skipped.push({ taskId, code: "status_changed", currentStatus: t.status, currentRevision: t.revision });
+          continue;
+        }
+        if (t.intents.some(inFlight) || t.pendingAskSeqs.length > 0 || hasActiveCallbackHold(t)) {
+          skipped.push({ taskId, code: "active_hold", currentStatus: t.status, currentRevision: t.revision });
+          continue;
+        }
+        const expected = expectedRevisions?.[taskId];
+        if (expected !== undefined && t.revision !== expected) {
+          skipped.push({ taskId, code: "revision_mismatch", currentStatus: t.status, currentRevision: t.revision });
+          continue;
+        }
+
+        t.status = "cancelled";
+        t.settledAt = stamp;
+        t.updatedAt = stamp;
+        t.attentionReason = reasonText;
+        t.revision += 1;
+        for (const intent of t.intents) {
+          if (intent.status === "interrupted_by_restart") {
+            intent.status = "cancelled";
+            intent.updatedAt = stamp;
+          }
+        }
+        for (const wave of Object.values(t.waves)) {
+          if (wave.synthesisState !== "settled") {
+            wave.synthesisState = "settled";
+            wave.revision += 1;
+          }
+        }
+        settled.push({
+          taskId,
+          rootSeq: t.identity.rootSeq,
+          settledAt: stamp,
+          revision: t.revision,
+        });
+      }
+
+      return { settled, skipped };
+    }, false);
   }
 
   claimCallback(id: BotGroupTaskId, seq: number, recovery: boolean, manual = false) {
@@ -1076,12 +1341,13 @@ export class BotGroupTaskLedger {
 }
 
 export function deliveryScope(t: PersistedTaskRecord, intents = t.intents) {
-  return { ...t.identity, waveKey:intents[0]!.waveKey, sourceThreadId:t.callback?.sourceThreadId,
+  return { ...t.identity, ...(intents[0]?.workId ? {workId:intents[0].workId} : {}), waveKey:intents[0]!.waveKey, sourceThreadId:t.callback?.sourceThreadId,
     intents:Object.fromEntries(intents.map(i=>[i.targetBotId,i.intentId])) as Record<string,string> };
 }
 export function cancelRecord(t: PersistedTaskRecord) {
   // 交棒结果不确定时任务通常已转为 needs_attention，管理员仍需能解除阻塞。
   if (!["running","waiting_user"].includes(t.status) && !t.intents.some(i=>i.status==="uncertain")) return false;
+  closeReceipts(t,"cancelled");
   t.status="cancelled";
   t.settledAt = t.updatedAt = now();
   for (const i of t.intents) if (inFlight(i)) i.status="cancelled";

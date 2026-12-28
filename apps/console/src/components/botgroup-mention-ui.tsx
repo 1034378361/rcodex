@@ -938,7 +938,7 @@ export function BotGroupDelegationCards({
         </button>
         <div className="flex shrink-0 items-center gap-2 text-[11px]">
           {hasWaitingApproval ? (
-            <span className="font-medium text-warning">待审批</span>
+            <span className="font-medium text-warning-foreground">待审批</span>
           ) : hasRunning ? (
             <span className="font-medium text-primary">协作中</span>
           ) : hasQueued ? (
@@ -1176,7 +1176,7 @@ export function BotGroupDelegationCards({
                         </span>
                       ) : item.liveAct ? (
                         item.liveAct.status === "waiting_approval" ? (
-                          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-warning">
+                          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-warning-foreground">
                             <ShieldAlertIcon className="size-3" />
                             <span>待审批</span>
                           </span>
@@ -1270,7 +1270,7 @@ function LiveFocusSilentStatusBadge({ startedAt }: { startedAt?: string }) {
       : ""
   if (silentElapsed) {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-warning">
+      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-warning-foreground">
         <Spinner className="size-3" />
         <span>等待响应 · {silentElapsed}</span>
       </span>
@@ -1491,7 +1491,7 @@ export function BotGroupLiveWorkCards({
             </div>
 
             {waitingCount > 0 ? (
-              <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs font-medium text-warning">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs font-medium text-warning-foreground">
                 <ShieldAlertIcon className="size-3.5 shrink-0" />
                 <span className="truncate">
                   敏感操作待你审批 · {waitingActivities.map((a) => a.botName).join(" · ")}
@@ -1610,7 +1610,7 @@ export function BotGroupLiveWorkCards({
                         />
                         <span>{act.botName}</span>
                         {isWait ? (
-                          <ShieldAlertIcon className="size-3 text-warning" />
+                          <ShieldAlertIcon className="size-3 text-warning-foreground" />
                         ) : (
                           <span
                             aria-hidden="true"
@@ -1662,7 +1662,7 @@ export function BotGroupLiveWorkCards({
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     {focusIsWaiting ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-warning">
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-warning-foreground">
                         <ShieldAlertIcon className="size-3" />
                         <span>待你审批</span>
                       </span>
@@ -1806,7 +1806,7 @@ export function BotGroupDispatchStatusCapsule({
             <CheckCircle2Icon
               className={cn(
                 "size-3.5 shrink-0",
-                timedOut ? "text-warning" : "text-primary"
+                timedOut ? "text-warning-foreground" : "text-primary"
               )}
             />
           )}

@@ -1,3 +1,8 @@
+import {
+  InitialLoadErrorCard,
+  StaleCacheBanner,
+} from "@/components/ui/stale-cache-banner"
+import { useListSnapshot } from "@/hooks/use-list-snapshot"
 import { BundleProvider, ShareButton } from "@/components/market/community"
 import { copyTextToClipboard } from "@/lib/clipboard-files"
 import { Card } from "@/components/ui/card"
@@ -134,10 +139,25 @@ export function SkillsView({
   onOpenPlugins,
 }: SkillsViewProps) {
   const [tab, setTab] = React.useState<"skills" | "market" | "mcp">("skills")
-  const [skills, setSkills] = React.useState<SkillCenterSkillView[]>([])
-  const [mcpServers, setMcpServers] = React.useState<SkillCenterMcpView[]>([])
+  const {
+    lastGoodData: skills,
+    patch: setSkills,
+    hasLoadedOnce: skillsLoadedOnce,
+    loadError: skillsError,
+    resolve: resolveSkills,
+    reject: rejectSkills,
+  } = useListSnapshot<SkillCenterSkillView>("skills")
+  const {
+    lastGoodData: mcpServers,
+    hasLoadedOnce: mcpLoadedOnce,
+    loadError: mcpError,
+    resolve: resolveMcp,
+    reject: rejectMcp,
+  } = useListSnapshot<SkillCenterMcpView>("mcp")
   const [updates, setUpdates] = React.useState<SkillMarketplaceUpdateItem[]>([])
   const [loading, setLoading] = React.useState(true)
+  const [skillsSyncedAt, setSkillsSyncedAt] = React.useState<number | undefined>()
+  const [mcpSyncedAt, setMcpSyncedAt] = React.useState<number | undefined>()
   const [syncingAll, setSyncingAll] = React.useState(false)
   const [query, setQuery] = React.useState("")
   const [sourceFilter, setSourceFilter] = React.useState<SkillSourceFilter>("all")
@@ -159,20 +179,30 @@ export function SkillsView({
   const loadAll = React.useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
     try {
-      const [skillsResp, mcpResp, updatesResp] = await Promise.all([
-        skillCenterApi.listSkills().catch(() => ({ ok: false, items: [] as SkillCenterSkillView[] })),
-        skillCenterApi.listMcpServers().catch(() => ({ ok: false, items: [] as SkillCenterMcpView[] })),
-        skillMarketplaceApi
-          .listUpdates(false)
-          .catch(() => ({ ok: false, items: [] as SkillMarketplaceUpdateItem[] })),
+      const [skillsResult, mcpResult, updatesResult] = await Promise.allSettled([
+        skillCenterApi.listSkills(),
+        skillCenterApi.listMcpServers(),
+        skillMarketplaceApi.listUpdates(false),
       ])
-      setSkills(Array.isArray(skillsResp.items) ? skillsResp.items : [])
-      setMcpServers(Array.isArray(mcpResp.items) ? mcpResp.items : [])
-      setUpdates(Array.isArray(updatesResp.items) ? updatesResp.items : [])
+      if (skillsResult.status === "fulfilled") {
+        resolveSkills(Array.isArray(skillsResult.value.items) ? skillsResult.value.items : [])
+        setSkillsSyncedAt(Date.now())
+      } else {
+        rejectSkills(skillsResult.reason)
+      }
+      if (mcpResult.status === "fulfilled") {
+        resolveMcp(Array.isArray(mcpResult.value.items) ? mcpResult.value.items : [])
+        setMcpSyncedAt(Date.now())
+      } else {
+        rejectMcp(mcpResult.reason)
+      }
+      if (updatesResult.status === "fulfilled") {
+        setUpdates(Array.isArray(updatesResult.value.items) ? updatesResult.value.items : [])
+      }
     } finally {
       if (!silent) setLoading(false)
     }
-  }, [])
+  }, [resolveSkills, rejectSkills, resolveMcp, rejectMcp])
 
   React.useEffect(() => {
     void loadAll(false)
@@ -429,12 +459,27 @@ export function SkillsView({
                   </div>
                 </div>
 
-                {loading ? (
+                {skillsError && skills.length > 0 && (
+                  <StaleCacheBanner
+                    error={skillsError}
+                    lastSyncedAtMs={skillsSyncedAt}
+                    retrying={loading}
+                    onRetry={() => void loadAll(false)}
+                  />
+                )}
+
+                {loading && !skillsLoadedOnce && !skillsError ? (
                   <div className={catalogGrid}>
                     {[0, 1, 2, 3].map((idx) => (
                       <Skeleton key={idx} className="h-28 rounded-xl" />
                     ))}
                   </div>
+                ) : skillsError && skills.length === 0 ? (
+                  <InitialLoadErrorCard
+                    error={skillsError}
+                    retrying={loading}
+                    onRetry={() => void loadAll(false)}
+                  />
                 ) : skills.length === 0 ? (
                   <Empty className="border-0 tonal-surface py-12">
                     <EmptyHeader>
@@ -640,7 +685,7 @@ export function SkillsView({
 
                             {restrictedRuntimeCount !== null && (
                               <Badge
-                                variant="outline"
+                                variant="secondary"
                                 className="h-5 px-1.5 text-[11px] font-normal text-muted-foreground"
                               >
                                 {`限 ${restrictedRuntimeCount} 引擎`}
@@ -784,13 +829,29 @@ export function SkillsView({
                 />
               </TabsContent>
 
-              <TabsContent value="mcp" className="mt-0">
-                <McpToolsPanel
-                  items={mcpServers}
-                  loading={loading}
-                  onRefresh={() => void loadAll(true)}
-                  onOpenPlugins={onOpenPlugins}
-                />
+              <TabsContent value="mcp" className="mt-0 space-y-3">
+                {mcpError && mcpServers.length > 0 && (
+                  <StaleCacheBanner
+                    error={mcpError}
+                    lastSyncedAtMs={mcpSyncedAt}
+                    retrying={loading}
+                    onRetry={() => void loadAll(false)}
+                  />
+                )}
+                {mcpError && mcpServers.length === 0 && !loading ? (
+                  <InitialLoadErrorCard
+                    error={mcpError}
+                    retrying={loading}
+                    onRetry={() => void loadAll(false)}
+                  />
+                ) : (
+                  <McpToolsPanel
+                    items={mcpServers}
+                    loading={loading && !mcpLoadedOnce}
+                    onRefresh={() => void loadAll(true)}
+                    onOpenPlugins={onOpenPlugins}
+                  />
+                )}
               </TabsContent>
             </div>
           </ScrollArea>

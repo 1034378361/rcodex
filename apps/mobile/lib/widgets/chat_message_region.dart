@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../di/app_scope.dart';
 import '../l10n/app_text.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_theme_tokens.dart';
@@ -123,8 +124,36 @@ class _ChatMessageRegionState extends State<ChatMessageRegion>
 }
 
 /// 只在消息层擦除胶囊下沿的内容，保留壁纸、输入框与系统手势区原色。
+/// 非壁纸场景自动降级为底部 48dp 轻量渐变遮罩，避免键盘动画每帧触发全屏 ShaderMask 离屏合成。
 class _MessageBottomFade extends StatelessWidget {
   const _MessageBottomFade({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final background = AppScope.maybeOf(context)?.chatBackgroundSettings;
+    if (background == null) {
+      return _ShaderBottomFade(child: child);
+    }
+    return ListenableBuilder(
+      listenable: background,
+      child: child,
+      builder: (context, content) {
+        final hasWallpaper = background.hasActiveWallpaperFor(
+          Theme.of(context).brightness,
+        );
+        if (hasWallpaper) {
+          return _ShaderBottomFade(child: content!);
+        }
+        return _OverlayBottomFade(child: content!);
+      },
+    );
+  }
+}
+
+class _ShaderBottomFade extends StatelessWidget {
+  const _ShaderBottomFade({required this.child});
 
   final Widget child;
 
@@ -147,6 +176,50 @@ class _MessageBottomFade extends StatelessWidget {
         ),
       ),
       child: child,
+    );
+  }
+}
+
+class _OverlayBottomFade extends StatelessWidget {
+  const _OverlayBottomFade({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        child,
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: IgnorePointer(
+            child: Builder(
+              builder: (context) {
+                final bottomSafe = AppSystemUi.bottomSafeInset(context);
+                final bg = context.appThemeTokens.pageBackground;
+                final totalHeight = bottomSafe + 48;
+                final fadeStop = totalHeight > 0 ? 24 / totalHeight : 0.5;
+                return SizedBox(
+                  height: totalHeight,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.0, fadeStop, 1.0],
+                        colors: [bg.withValues(alpha: 0), bg, bg],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

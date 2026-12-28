@@ -161,6 +161,17 @@ class MainActivity : FlutterActivity() {
                 "ensureNotificationPermission" -> requestNotificationPermission(result)
                 "getNotificationPermissionStatus" -> result.success(notificationPermissionStatus())
                 "getXiaomiFocusDiagnostics" -> result.success(XiaomiFocusNotifier.diagnostics(this))
+                "openAppSettings" -> {
+                    val opened = runCatching {
+                        val intent = android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package", packageName, null),
+                        ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+                        startActivity(intent)
+                        true
+                    }.getOrDefault(false)
+                    result.success(opened)
+                }
                 else -> result.notImplemented()
             }
         }

@@ -22,6 +22,7 @@ class _BotGroupFilesTestGateway {
   final HttpServer server;
   final List<String> requestedScopes = [];
   String? uploadedMultipartField;
+  Map<String, dynamic>? sentBody;
   List<dynamic>? sentAttachmentsPayload;
 
   static Future<_BotGroupFilesTestGateway> start() async {
@@ -208,7 +209,9 @@ class _BotGroupFilesTestGateway {
       } else if (path == '/botgroups/core-rd/attachments' &&
           req.method == 'POST') {
         final rawBody = await utf8.decodeStream(req);
-        uploadedMultipartField = rawBody.contains('name="files"') ? 'files' : rawBody;
+        uploadedMultipartField = rawBody.contains('name="files"')
+            ? 'files'
+            : rawBody;
         await _json(req, HttpStatus.created, {
           'ok': true,
           'attachments': [
@@ -227,6 +230,7 @@ class _BotGroupFilesTestGateway {
           req.method == 'POST') {
         final rawBody = await utf8.decodeStream(req);
         final decoded = jsonDecode(rawBody) as Map<String, dynamic>;
+        sentBody = decoded;
         sentAttachmentsPayload = decoded['attachments'] as List<dynamic>?;
         await _json(req, HttpStatus.created, {'ok': true});
       } else {
@@ -318,6 +322,43 @@ void main() {
     expect(listing.entries.single.isImage, isTrue);
   });
 
+  test('直达点击在 HTTP 层仅发送六字段，保持选项原文', () async {
+    final gateway = await _BotGroupFilesTestGateway.start();
+    addTearDown(gateway.close);
+    final item = BotGroupCrossGroupPendingAskItem.fromJson({
+      'askId': 'ask',
+      'seq': 7,
+      'options': ['A', '@B。'],
+      'review': {
+        'enabled': true,
+        'revision': 3,
+        'options': [
+          {'optionIndex': 1, 'optionId': 'b', 'to': 'private'},
+        ],
+      },
+    });
+    await const GatewayApi(
+      requestTimeout: Duration(seconds: 2),
+    ).sendBotGroupMessage(
+      gateway.config,
+      'core-rd',
+      content: 'ignored',
+      mentions: ['B'],
+      preferQueue: true,
+      replyToAskId: item.askId,
+      replyToAskSeq: item.seq,
+      selection: item.review?.select(1, item.options),
+    );
+    expect(gateway.sentBody, {
+      'content': '@B。',
+      'replyToAskId': 'ask',
+      'replyToAskSeq': 7,
+      'optionId': 'b',
+      'reviewRevision': 3,
+      'clientRequestId': matches(r'^[a-f0-9]{32}$'),
+    });
+  });
+
   test('BotGroupsGatewayApi 支持上传群附件并发消息携带 attachments', () async {
     final gateway = await _BotGroupFilesTestGateway.start();
     addTearDown(gateway.close);
@@ -351,9 +392,7 @@ void main() {
     expect(gateway.sentAttachmentsPayload?.length, 1);
   });
 
-  testWidgets('BotGroupFilesScreen 支持目录钻取、作用域切换与 Markdown 预览', (
-    tester,
-  ) async {
+  testWidgets('BotGroupFilesScreen 支持目录钻取、作用域切换与 Markdown 预览', (tester) async {
     final gateway = await tester.runAsync(_BotGroupFilesTestGateway.start);
     addTearDown(() => tester.runAsync(gateway!.close));
 
@@ -380,7 +419,10 @@ void main() {
     expect(find.byTooltip('上传文件'), findsOneWidget);
     expect(find.text('summary.md'), findsOneWidget);
     // 目录仅展示进入箭头，不展示下载按钮
-    expect(find.byKey(const ValueKey('botgroup-file-download-docs')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('botgroup-file-download-docs')),
+      findsNothing,
+    );
     expect(
       find.byKey(const ValueKey('botgroup-file-download-summary.md')),
       findsOneWidget,
@@ -391,7 +433,10 @@ void main() {
     await _waitForFinder(tester, find.text('spec.md'));
     await tester.pumpAndSettle();
     expect(find.text('spec.md'), findsOneWidget);
-    expect(find.byKey(const ValueKey('botgroup-files-up-button')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('botgroup-files-up-button')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey('botgroup-files-up-button')));
     await _waitForFinder(tester, find.text('summary.md'));
@@ -403,7 +448,10 @@ void main() {
     await _waitForFinder(tester, find.text('pubspec.yaml'));
     await tester.pumpAndSettle();
     expect(find.text('apps'), findsOneWidget);
-    expect(find.byKey(const ValueKey('botgroup-file-download-apps')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('botgroup-file-download-apps')),
+      findsNothing,
+    );
     expect(
       find.byKey(const ValueKey('botgroup-file-download-pubspec.yaml')),
       findsOneWidget,
@@ -434,9 +482,7 @@ void main() {
     await tester.pump(const Duration(seconds: 11));
   });
 
-  testWidgets('BotGroup 顶栏文件入口、输入栏附件胶囊与消息附件卡片渲染正常', (
-    tester,
-  ) async {
+  testWidgets('BotGroup 顶栏文件入口、输入栏附件胶囊与消息附件卡片渲染正常', (tester) async {
     var openFilesTapped = false;
     var attachTapped = false;
     var submitted = false;
@@ -485,11 +531,7 @@ void main() {
           body: Column(
             children: [
               Expanded(
-                child: ListView(
-                  children: [
-                    BotGroupMessageCard(message: msg),
-                  ],
-                ),
+                child: ListView(children: [BotGroupMessageCard(message: msg)]),
               ),
               BotGroupComposerBar(
                 controller: controller,
@@ -514,10 +556,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const ValueKey('botgroup-app-bar-fade')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('botgroup-app-bar-fade')), findsOneWidget);
     final actionSurface = find.byKey(
       const ValueKey('botgroup-floating-actions-surface'),
     );
@@ -537,7 +576,9 @@ void main() {
     expect(openFilesTapped, isTrue);
 
     expect(
-      find.byKey(const ValueKey('botgroup-msg-attachment-att_1234567890abcdef')),
+      find.byKey(
+        const ValueKey('botgroup-msg-attachment-att_1234567890abcdef'),
+      ),
       findsOneWidget,
     );
     expect(find.text('report.pdf · 2 KB'), findsOneWidget);
@@ -567,30 +608,33 @@ void main() {
     expect(removedIndex, 0);
   });
 
-  test('GatewayApi.resolveBotGroupFileLink 正确解析群文件链接且 415 降级为预览不可用异常', () async {
-    final gateway = await _BotGroupFilesTestGateway.start();
-    addTearDown(() async => gateway.server.close(force: true));
-    const api = GatewayApi();
+  test(
+    'GatewayApi.resolveBotGroupFileLink 正确解析群文件链接且 415 降级为预览不可用异常',
+    () async {
+      final gateway = await _BotGroupFilesTestGateway.start();
+      addTearDown(() async => gateway.server.close(force: true));
+      const api = GatewayApi();
 
-    final resolved = await api.resolveBotGroupFileLink(
-      gateway.config,
-      groupId: 'core-rd',
-      href: 'file:///tmp/prototype.html',
-    );
-    expect(resolved.scope, BotGroupFileScope.deliverables);
-    expect(resolved.relativePath, 'prototype.html');
-    expect(resolved.isTextPreviewable, isTrue);
-
-    await expectLater(
-      api.fetchBotGroupTextFile(
+      final resolved = await api.resolveBotGroupFileLink(
         gateway.config,
         groupId: 'core-rd',
-        scope: BotGroupFileScope.deliverables,
-        path: 'binary.bin',
-      ),
-      throwsA(isA<SessionFilePreviewUnavailableException>()),
-    );
-  });
+        href: 'file:///tmp/prototype.html',
+      );
+      expect(resolved.scope, BotGroupFileScope.deliverables);
+      expect(resolved.relativePath, 'prototype.html');
+      expect(resolved.isTextPreviewable, isTrue);
+
+      await expectLater(
+        api.fetchBotGroupTextFile(
+          gateway.config,
+          groupId: 'core-rd',
+          scope: BotGroupFileScope.deliverables,
+          path: 'binary.bin',
+        ),
+        throwsA(isA<SessionFilePreviewUnavailableException>()),
+      );
+    },
+  );
 
   testWidgets('BotGroupMessageCard 内点击群消息文件链接会走 /botgroups/:id/files/resolve', (
     tester,

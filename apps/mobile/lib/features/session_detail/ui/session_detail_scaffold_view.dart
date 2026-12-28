@@ -373,6 +373,6 @@ class _SessionDetailScaffoldState extends State<SessionDetailScaffold> {
 /// 同时仅在键盘显隐真正切换时通知局部订阅者（如图片滚轮），不重建整棵会话树。
 abstract final class SessionKeyboardVisibilityScope {
   static bool maybeOf(BuildContext context) {
-    return AppKeyboardVisibilityScope.maybeVisibleOf(context) ?? false;
+    return AppKeyboardVisibilityScope.isVisibleOf(context);
   }
 }

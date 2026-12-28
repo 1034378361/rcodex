@@ -36,8 +36,28 @@ export function canAutoCallback(task: BotGroupBoardTask, pending: Set<number>) {
     && task.steps.every(step => (step.state === "done" || step.state === "error") && !pending.has(step.seq ?? -1));
 }
 
+export type CrossGroupCallbackInput = {
+  source: NonNullable<BotGroupBoardTask["dispatchedFrom"]>;
+  summary: string;
+  meta: {
+    targetGroupId: string;
+    targetGroupName: string;
+    dispatchId: string;
+    rootMessageSeq: number;
+    finalMessageSeq: number;
+    finalSenderName: string;
+    taskTitle: string;
+    artifacts: TaskBotGroupCallbackArtifactRef[];
+    truncated: boolean;
+    callbackDepth: 1;
+    status: "completed" | "failed";
+    mode: "auto" | "manual";
+  };
+};
+
 export class BotGroupTaskCallbacks {
   receive?: (input: CallbackInput) => Promise<CallbackReceipt>;
+  receiveCrossGroup?: (input: CrossGroupCallbackInput) => Promise<CallbackReceipt>;
   private readonly inFlight = new Map<string, Promise<Result>>();
   constructor(private readonly boards: BotGroupTaskBoardStore, private readonly store: BotGroupStore,
     private readonly busy: (id: string) => boolean) {}
@@ -61,7 +81,8 @@ export class BotGroupTaskCallbacks {
           await this.sendOwned(t,manual.finalMessageSeq,{},true).catch(()=>console.warn("[群回传] 人工回执待核对",groupId));
       }
     }
-    if (!c?.autoCallback || c.status!=="pending_delivery" || !c.finalMessageSeq || !this.receive || !this.protect) return;
+    if (!c?.autoCallback || c.status!=="pending_delivery" || !c.finalMessageSeq) return;
+    if (!this.receiveCrossGroup && (!this.receive || !this.protect)) return;
     return this.sendOwned(t,c.finalMessageSeq,c.manual ? {} : undefined,recovery);
   }
 
@@ -76,7 +97,7 @@ export class BotGroupTaskCallbacks {
     const mode=options?"manual":"auto";
     const run=async():Promise<Result>=>{
       const group=await this.store.getGroup(groupId);
-      if (!group || !this.protect || !this.receive || !t.resultMessageSeqs.includes(seq)) throw invalid();
+      if (!group || !t.resultMessageSeqs.includes(seq)) throw invalid();
       const lookup=async(n:number)=>(await this.store.queryMessages(groupId,{aroundSeq:n,limit:1})).messages.find(m=>m.seq===n);
       const root=await lookup(rootSeq);
       const msg=await lookup(seq);
@@ -84,6 +105,15 @@ export class BotGroupTaskCallbacks {
       if (!root || !source || source.dispatchId!==c.dispatchId || source.sourceBotId!==c.sourceBotId ||
         source.sourceThreadId!==c.sourceThreadId || !msg || msg.meta?.taskId!==taskId ||
         (msg.senderType!=="bot" && msg.meta.handoffTerminal!=="failed")) throw invalid();
+      const isCrossGroup = source.sourceKind === "botgroup";
+      if (isCrossGroup) {
+        if (!this.receiveCrossGroup) throw new BotGroupValidationError("跨群回传服务不可用", "botgroup_callback_unavailable", 503);
+        if (!source.sourceGroupId || source.sourceGroupId === groupId || (source.callbackDepth ?? 0) >= 1) {
+          throw new BotGroupValidationError("跨群回传被防循环保护拦截", "botgroup_callback_depth_exceeded", 400);
+        }
+      } else if (!this.protect || !this.receive) {
+        throw invalid();
+      }
       const pending=(await this.store.getMessageIndex(groupId)).pendingAsks;
       if (pending?.some(a=>t.resultMessageSeqs.includes(a.seq))) throw invalid();
       const claim=await l.claimCallback(taskId,seq,recovery,!!options);
@@ -99,44 +129,86 @@ export class BotGroupTaskCallbacks {
         if (!record || record.claimId!==claim.claimId) throw invalid();
         fn(record);
       });
-      if (recovery && claim.manual && !claim.receiverEpoch) {
-        await update(r=>{r.status="failed";r.lastErrorCode="manual_unconfirmed";delete r.claimId});
-        throw invalid();
-      }
-      let bound;
-      try {
-        bound=await this.protect(c.sourceBotId,claim.resolvedThreadId??c.sourceThreadId,lock,claim.receiverEpoch);
-      } catch(e) {
-        await update(r=>{r.status="failed";r.lastErrorCode="receiver_unavailable";delete r.claimId});
-        throw e;
-      }
-      const {resolvedThreadId,receiverEpoch}=bound;
-      let receipt=bound.receipt;
-      if (!receipt) {
+      let receipt: CallbackReceipt | undefined;
+      let reusedReceipt = false;
+      let resolvedThreadId = c.sourceThreadId;
+      let receiverEpoch: string | undefined;
+      if (isCrossGroup) {
         if (recovery && (claim.manual || claim.recoveryAttempted)) {
           await update(r=>{r.status="failed";r.lastErrorCode="recovery_unconfirmed";delete r.claimId});
           throw invalid();
         }
-        await update(r=>{
-          r.resolvedThreadId=resolvedThreadId;
-          r.receiverEpoch=receiverEpoch;
-          if (recovery) r.recoveryAttempted=true;
-        });
+        if (recovery) {
+          await update(r=>{r.recoveryAttempted=true});
+        }
         const raw=options?.summary?.trim() || msg.content.trim() || "请查看群消息附件";
         try {
-          receipt=await this.receive({source,summary:raw.slice(0,4000),wake:options?options.wakeSourceBot!==false:c.wakeSourceBot,
-            protection:{key:lock,resolvedThreadId,receiverEpoch},
-            meta:{groupId,groupName:group.name,dispatchId:c.dispatchId,rootMessageSeq:rootSeq,finalMessageSeq:seq,
-              finalSenderName:msg.senderName,taskTitle:root.content.slice(0,100),artifacts:callbackArtifacts(msg),truncated:Boolean(msg.truncated)||raw.length>4000,
-              callbackDepth:1,status:t.status==="failed"?"failed":"completed",mode}});
+          receipt=await this.receiveCrossGroup!({
+            source,
+            summary:raw.slice(0,4000),
+            meta:{
+              targetGroupId:groupId,
+              targetGroupName:group.name,
+              dispatchId:c.dispatchId,
+              rootMessageSeq:rootSeq,
+              finalMessageSeq:seq,
+              finalSenderName:msg.senderName,
+              taskTitle:root.content.slice(0,100),
+              artifacts:callbackArtifacts(msg),
+              truncated:Boolean(msg.truncated)||raw.length>4000,
+              callbackDepth:1,
+              status:t.status==="failed"?"failed":"completed",
+              mode,
+            },
+          });
         } catch(e) {
           await update(r=>{r.status="failed";r.lastErrorCode="delivery_failed";delete r.claimId});
           throw e;
         }
+      } else {
+        if (recovery && claim.manual && !claim.receiverEpoch) {
+          await update(r=>{r.status="failed";r.lastErrorCode="manual_unconfirmed";delete r.claimId});
+          throw invalid();
+        }
+        let bound;
+        try {
+          bound=await this.protect!(c.sourceBotId,claim.resolvedThreadId??c.sourceThreadId,lock,claim.receiverEpoch);
+        } catch(e) {
+          await update(r=>{r.status="failed";r.lastErrorCode="receiver_unavailable";delete r.claimId});
+          throw e;
+        }
+        resolvedThreadId = bound.resolvedThreadId;
+        receiverEpoch = bound.receiverEpoch;
+        receipt=bound.receipt;
+        reusedReceipt = Boolean(bound.receipt);
+        if (!receipt) {
+          if (recovery && (claim.manual || claim.recoveryAttempted)) {
+            await update(r=>{r.status="failed";r.lastErrorCode="recovery_unconfirmed";delete r.claimId});
+            throw invalid();
+          }
+          await update(r=>{
+            r.resolvedThreadId=resolvedThreadId;
+            r.receiverEpoch=receiverEpoch;
+            if (recovery) r.recoveryAttempted=true;
+          });
+          const raw=options?.summary?.trim() || msg.content.trim() || "请查看群消息附件";
+          try {
+            receipt=await this.receive!({source,summary:raw.slice(0,4000),wake:options?options.wakeSourceBot!==false:c.wakeSourceBot,
+              protection:{key:lock,resolvedThreadId,receiverEpoch},
+              meta:{groupId,groupName:group.name,dispatchId:c.dispatchId,rootMessageSeq:rootSeq,finalMessageSeq:seq,
+                finalSenderName:msg.senderName,taskTitle:root.content.slice(0,100),artifacts:callbackArtifacts(msg),truncated:Boolean(msg.truncated)||raw.length>4000,
+                callbackDepth:1,status:t.status==="failed"?"failed":"completed",mode}});
+          } catch(e) {
+            await update(r=>{r.status="failed";r.lastErrorCode="delivery_failed";delete r.claimId});
+            throw e;
+          }
+        }
       }
       await l.ackCallback(taskId,claim.claimId!,receipt.callbackMessageId);
-      await this.protect(c.sourceBotId,resolvedThreadId,lock,receiverEpoch,true)
-        .catch(()=>console.warn("[群回传] 保护待释放",groupId));
+      if (!isCrossGroup && receiverEpoch) {
+        await this.protect!(c.sourceBotId,resolvedThreadId,lock,receiverEpoch,true)
+          .catch(()=>console.warn("[群回传] 保护待释放",groupId));
+      }
       const state:BotGroupTaskCallbackState={status:"delivered",mode,lastFinalSeq:seq,deliveredAt:receipt.deliveredAt,
         sourceMessageId:receipt.callbackMessageId,deliveredKeys:[key],receipts:[receipt]};
       // 看板只做投影，写入失败不会撤销台账确认。
@@ -146,7 +218,7 @@ export class BotGroupTaskCallbacks {
           console.warn("[群回传] 看板投影待修复",groupId);
           return state;
         });
-      return {callback:receipt,idempotent:!!bound.receipt,taskCallbackState};
+      return {callback:receipt,idempotent:reusedReceipt,taskCallbackState};
     };
     const job=run();
     this.inFlight.set(lock,job);
@@ -154,7 +226,7 @@ export class BotGroupTaskCallbacks {
   }
 
   schedule(groupId: string) {
-    if (!this.receive || this.busy(groupId)) return;
+    if ((!this.receive && !this.receiveCrossGroup) || this.busy(groupId)) return;
     setImmediate(() => void this.check(groupId).catch(() => console.warn("协作群回传检查失败", groupId)));
   }
 
@@ -232,11 +304,36 @@ export class BotGroupTaskCallbacks {
     }
     let callback: CallbackReceipt;
     try {
-      if (!this.receive) throw new BotGroupValidationError("回传服务不可用", "botgroup_callback_unavailable", 503);
-      callback = await this.receive({ source, summary, wake: mode === "auto" ? source.wakeSourceBot !== false : options.wakeSourceBot !== false,
-        meta: { groupId, groupName: task.groupName, dispatchId: source.dispatchId, rootMessageSeq: task.rootSeq,
-          finalMessageSeq: seq, finalSenderName: step.name, taskTitle: task.title, artifacts, truncated,
-          callbackDepth: 1, status: step.state === "error" || (!options.messageSeq && task.attentionReason === "error_interrupted") ? "failed" : "completed", mode } });
+      if (source.sourceKind === "botgroup") {
+        if (!this.receiveCrossGroup) throw new BotGroupValidationError("跨群回传服务不可用", "botgroup_callback_unavailable", 503);
+        if (!source.sourceGroupId || source.sourceGroupId === groupId || (source.callbackDepth ?? 0) >= 1) {
+          throw new BotGroupValidationError("跨群回传被防循环保护拦截", "botgroup_callback_depth_exceeded", 400);
+        }
+        callback = await this.receiveCrossGroup({
+          source,
+          summary,
+          meta: {
+            targetGroupId: groupId,
+            targetGroupName: task.groupName,
+            dispatchId: source.dispatchId,
+            rootMessageSeq: task.rootSeq,
+            finalMessageSeq: seq,
+            finalSenderName: step.name,
+            taskTitle: task.title,
+            artifacts,
+            truncated,
+            callbackDepth: 1,
+            status: step.state === "error" || (!options.messageSeq && task.attentionReason === "error_interrupted") ? "failed" : "completed",
+            mode,
+          },
+        });
+      } else {
+        if (!this.receive) throw new BotGroupValidationError("回传服务不可用", "botgroup_callback_unavailable", 503);
+        callback = await this.receive({ source, summary, wake: mode === "auto" ? source.wakeSourceBot !== false : options.wakeSourceBot !== false,
+          meta: { groupId, groupName: task.groupName, dispatchId: source.dispatchId, rootMessageSeq: task.rootSeq,
+            finalMessageSeq: seq, finalSenderName: step.name, taskTitle: task.title, artifacts, truncated,
+            callbackDepth: 1, status: step.state === "error" || (!options.messageSeq && task.attentionReason === "error_interrupted") ? "failed" : "completed", mode } });
+      }
     } catch (error) {
       await this.boards.patchTaskCallbackState(groupId, task.id, current => ({
         ...current, status: "failed", mode, lastFinalSeq: seq,

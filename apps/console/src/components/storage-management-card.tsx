@@ -61,7 +61,7 @@ function CleanupReport({ result }: { result: StorageCleanupResponse }) {
   const preview = result.mode === "dry_run"
   return (
     <div
-      className="grid min-w-0 gap-2 rounded-xl bg-muted/50 p-3 text-sm"
+      className="grid min-w-0 gap-2 rounded-[10px] bg-muted/60 p-3 text-sm"
       role="status"
     >
       {preview ? (
@@ -112,7 +112,7 @@ function CleanupReport({ result }: { result: StorageCleanupResponse }) {
   )
 }
 
-export function StorageManagementCard() {
+export function StorageManagementCard({ embedded = false }: { embedded?: boolean } = {}) {
   const { t, dateLocale } = useI18n()
   const [data, setData] = React.useState<StorageSummaryResponse>()
   const [selected, setSelected] = React.useState<StorageCleanupCategory[]>([])
@@ -232,12 +232,16 @@ export function StorageManagementCard() {
   return (
     <section
       aria-busy={busy}
-      className="mx-auto flex max-w-4xl min-w-0 flex-col gap-5 pb-8 text-sm"
+      className={
+        embedded
+          ? "flex w-full min-w-0 flex-col gap-5 text-sm"
+          : "mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-5 pb-8 text-sm"
+      }
     >
       <DiskWarning snapshot={data?.disk} />
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-semibold">存储管理</h2>
+          {!embedded && <h2 className="text-lg font-semibold">存储管理</h2>}
           {data && (
             <div className="text-xs text-muted-foreground">
               {data.scanning
@@ -251,7 +255,7 @@ export function StorageManagementCard() {
           )}
         </div>
         <Button
-          variant="outline"
+          variant="secondary"
           size="sm"
           disabled={locked || scanning}
           onClick={() => {
@@ -269,7 +273,7 @@ export function StorageManagementCard() {
       )}
       {data && (
         <>
-          <div className="grid min-w-0 gap-4 rounded-xl border p-4">
+          <div className="grid min-w-0 gap-4 rounded-2xl bg-card p-4">
             <div className="flex flex-wrap gap-x-12 gap-y-2 text-xs text-muted-foreground">
               <div>
                 rCodex 占用
@@ -383,7 +387,7 @@ export function StorageManagementCard() {
               {preview ? (
                 <>
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     disabled={busy}
                     onClick={() => setResult(undefined)}
                   >
@@ -412,11 +416,11 @@ export function StorageManagementCard() {
               )}
             </div>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-muted/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-card p-4">
             <label className="flex flex-wrap items-center gap-2">
               插件保留版本数
               <select
-                className="rounded-md border bg-background px-2 py-1"
+                className="rounded-[10px] bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring px-2 py-1"
                 value={data.policy.keepPluginVersions}
                 disabled={locked || data.scanning}
                 onChange={(e) =>
@@ -452,7 +456,7 @@ export function StorageManagementCard() {
             {data.policy.autoReclaimWorktrees && <>
               <label className="flex items-center gap-2">
                 闲置满
-                <select className="rounded-md bg-muted px-2 py-1" disabled={locked}
+                <select className="rounded-[10px] bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring px-2 py-1" disabled={locked}
                   value={data.policy.worktreeIdleDays ?? 7}
                   onChange={(e) => void updatePolicy({ worktreeIdleDays: Number(e.target.value) })}>
                   {Array.from(new Set([3, 7, 14, 30, data.policy.worktreeIdleDays ?? 7])).map((days) =>
@@ -463,7 +467,7 @@ export function StorageManagementCard() {
             </>}
           </div>
           {!!data.externalHints?.length && (
-            <details className="min-w-0 rounded-xl border p-4">
+            <details className="min-w-0 rounded-2xl bg-card p-4">
               <summary className="cursor-pointer">外部目录（只读）</summary>
               <ul className="mt-2 divide-y">
                 {data.externalHints.map((item) => (

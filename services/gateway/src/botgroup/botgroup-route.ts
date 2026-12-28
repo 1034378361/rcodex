@@ -1,3 +1,4 @@
+import {parseClick} from "./botgroup-review-decision.js";
 import type http from "node:http";
 import { AiDraftGenerationError } from "../ai-draft-generator.js";
 import { InputRequestError, parseResolveInputBody } from "../structured-input.js";
@@ -287,6 +288,15 @@ export async function handleBotGroupRoute(
       return { status: 201, body: result };
     }
 
+    if (normalized === "/botgroups/pending-asks" && method === "GET") {
+      const rawSort = searchParams.get("sort");
+      if (rawSort !== null && rawSort !== "" && rawSort !== "oldest" && rawSort !== "newest") {
+        throw new BotGroupValidationError("sort 仅支持 oldest 或 newest", "botgroup_invalid_request", 400);
+      }
+      const sort: "oldest" | "newest" = rawSort === "newest" ? "newest" : "oldest";
+      return { status: 200, body: await service.listPendingAsks(sort) };
+    }
+
     if (normalized === "/botgroups/task-board/badge" && method === "GET") {
       const badge = await service.getTaskBoardBadge();
       return { status: 200, body: badge };
@@ -319,6 +329,50 @@ export async function handleBotGroupRoute(
     if (active && method === "GET") {
       const id = assertValidGroupId(decodeURIComponent(active[1]!));
       return {status: 200, body: await service.getUnsettledTasksSummary(id)};
+    }
+
+    const settleInterrupted = normalized.match(/^\/botgroups\/([^/]+)\/tasks\/settle-interrupted$/);
+    if (settleInterrupted && method === "POST") {
+      const id = assertValidGroupId(decodeURIComponent(settleInterrupted[1]!));
+      const body = asRecord(await request.readBody(16 * 1024));
+      const rawMode = body.mode;
+      if (rawMode !== undefined && rawMode !== "selected" && rawMode !== "all_safe") {
+        throw new BotGroupValidationError("清理模式无效，仅支持 selected 或 all_safe", "botgroup_invalid_request", 400);
+      }
+      const mode: "selected" | "all_safe" = rawMode ?? "selected";
+      let taskIds: string[] | undefined;
+      if (body.taskIds !== undefined) {
+        if (!Array.isArray(body.taskIds) || !body.taskIds.every((item) => typeof item === "string")) {
+          throw new BotGroupValidationError("taskIds 必须为字符串数组", "botgroup_invalid_request", 400);
+        }
+        taskIds = body.taskIds;
+      }
+      if (mode === "selected" && (!taskIds || taskIds.length === 0)) {
+        throw new BotGroupValidationError("mode=selected 时必须提供至少 1 个 taskId", "botgroup_invalid_request", 400);
+      }
+      let expectedRevisions: Record<string, number> | undefined;
+      if (body.expectedRevisions !== undefined) {
+        const revObj = asRecord(body.expectedRevisions, "expectedRevisions 必须为对象");
+        expectedRevisions = {};
+        for (const [k, v] of Object.entries(revObj)) {
+          if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) {
+            throw new BotGroupValidationError(`expectedRevisions[${k}] 必须为非负整数`, "botgroup_invalid_request", 400);
+          }
+          expectedRevisions[k] = v;
+        }
+      }
+      let reason: string | undefined;
+      if (body.reason !== undefined) {
+        if (typeof body.reason !== "string") {
+          throw new BotGroupValidationError("reason 必须为字符串", "botgroup_invalid_request", 400);
+        }
+        if ([...body.reason.trim()].length > 120) {
+          throw new BotGroupValidationError("reason 长度不得超过 120 字", "botgroup_invalid_request", 400);
+        }
+        reason = body.reason;
+      }
+      const res = await service.settleInterruptedTasks(id, { mode, taskIds, expectedRevisions, reason });
+      return { status: res.conflict ? 409 : 200, body: res.body };
     }
 
     const todoMatch = normalized.match(/^\/botgroups\/([^/]+)\/todos(?:\/(auto-config|clear-done|todo_[a-f0-9-]{12})(\/dispatch)?)?$/);
@@ -463,6 +517,7 @@ export async function handleBotGroupRoute(
         replyToSeq = body.replyToSeq;
       }
       const result = await service.sendGroupMessage(groupId, {
+        click:parseClick(body),
         content: String(body.content ?? ""),
         mentions: Array.isArray(body.mentions) ? body.mentions.map(String) : undefined,
         senderName: typeof body.senderName === "string" ? body.senderName : undefined,
@@ -478,6 +533,47 @@ export async function handleBotGroupRoute(
         return { status: 200, body: { ok: true, ...result } };
       }
       return { status: 201, body: { ok: true, ...result } };
+    }
+
+    const transferMatch = normalized.match(/^\/botgroups\/([^/]+)\/transfer$/);
+    if (transferMatch && method === "POST") {
+      const sourceGroupId = assertValidGroupId(decodeURIComponent(transferMatch[1]!));
+      const body = asRecord(await request.readBody(64 * 1024));
+      if (typeof body.targetGroupId !== "string" || !body.targetGroupId.trim()) {
+        throw new BotGroupValidationError("必须指定目标协作群 targetGroupId", "botgroup_invalid_request", 400);
+      }
+      if (typeof body.content !== "string") {
+        throw new BotGroupValidationError("转交内容 content 必须为字符串", "botgroup_transfer_invalid_content", 400);
+      }
+      let sourceSeq: number | undefined;
+      if (body.sourceSeq !== undefined && body.sourceSeq !== null) {
+        if (typeof body.sourceSeq !== "number" || !Number.isSafeInteger(body.sourceSeq) || body.sourceSeq <= 0) {
+          throw new BotGroupValidationError("sourceSeq 必须为正整数", "botgroup_invalid_request", 400);
+        }
+        sourceSeq = body.sourceSeq;
+      }
+      if (body.mentions !== undefined && !Array.isArray(body.mentions)) {
+        throw new BotGroupValidationError("mentions 必须为字符串数组", "botgroup_invalid_request", 400);
+      }
+      if (body.autoCallback !== undefined && typeof body.autoCallback !== "boolean") {
+        throw new BotGroupValidationError("autoCallback 必须为布尔值", "botgroup_invalid_request", 400);
+      }
+      if (body.includeArtifacts !== undefined && typeof body.includeArtifacts !== "boolean") {
+        throw new BotGroupValidationError("includeArtifacts 必须为布尔值", "botgroup_invalid_request", 400);
+      }
+      if (body.clientTransferId !== undefined && typeof body.clientTransferId !== "string") {
+        throw new BotGroupValidationError("clientTransferId 必须为字符串", "botgroup_invalid_request", 400);
+      }
+      const { response, idempotent } = await service.transferGroupMessage(sourceGroupId, {
+        targetGroupId: body.targetGroupId.trim(),
+        ...(sourceSeq !== undefined ? { sourceSeq } : {}),
+        content: body.content,
+        ...(Array.isArray(body.mentions) ? { mentions: body.mentions.map(String) } : {}),
+        ...(typeof body.autoCallback === "boolean" ? { autoCallback: body.autoCallback } : {}),
+        ...(typeof body.includeArtifacts === "boolean" ? { includeArtifacts: body.includeArtifacts } : {}),
+        ...(typeof body.clientTransferId === "string" ? { clientTransferId: body.clientTransferId } : {}),
+      });
+      return { status: idempotent ? 200 : 201, body: response };
     }
 
     const askDismissMatch = normalized.match(/^\/botgroups\/([^/]+)\/asks\/([^/]+)\/dismiss$/);

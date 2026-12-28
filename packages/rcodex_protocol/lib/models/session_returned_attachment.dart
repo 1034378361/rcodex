@@ -53,8 +53,7 @@ class SessionReturnedAttachment {
     final rawId = map['id']?.toString().trim() ?? '';
     final rawScope = map['scope']?.toString().trim() ?? '';
     final scope = rawScope == 'taskbot_output' ? 'taskbot_output' : 'workspace';
-    final mimeType =
-        map['mimeType']?.toString().trim().isNotEmpty == true
+    final mimeType = map['mimeType']?.toString().trim().isNotEmpty == true
         ? map['mimeType'].toString().trim()
         : 'application/octet-stream';
     final sizeRaw = map['sizeBytes'];
@@ -123,7 +122,8 @@ class SessionReturnedAttachmentsBatch {
   final int truncatedCount;
 
   bool get isEmpty => attachments.isEmpty;
-  int get totalCount => attachments.length + (truncatedCount > 0 ? truncatedCount : 0);
+  int get totalCount =>
+      attachments.length + (truncatedCount > 0 ? truncatedCount : 0);
   bool get shouldCollapseByDefault =>
       attachments.length > SessionReturnedAttachment.inlineDisplayThreshold ||
       truncatedCount > 0;
@@ -136,11 +136,57 @@ class SessionReturnedAttachmentsBatch {
     if (list.isEmpty) return null;
     final turnIdRaw = payload['turnId']?.toString().trim();
     final truncRaw = payload['truncatedCount'];
-    final truncatedCount = truncRaw is num && truncRaw > 0 ? truncRaw.toInt() : 0;
+    final truncatedCount = truncRaw is num && truncRaw > 0
+        ? truncRaw.toInt()
+        : 0;
     return SessionReturnedAttachmentsBatch(
       turnId: turnIdRaw?.isNotEmpty == true ? turnIdRaw : null,
       attachments: list,
       truncatedCount: truncatedCount,
     );
   }
+}
+
+extension ReturnedFileSource on SessionReturnedAttachment {
+  ({String source, String path})? get fileSource {
+    final path = SessionReturnedAttachment.sanitizeRelativePath(relativePath);
+    if (path == null) return null;
+    if (scope == 'workspace') return (source: 'workspace', path: path);
+    if (scope != 'taskbot_output') return null;
+    return (
+      source: 'home',
+      path: path.startsWith('outputs/') ? path : 'outputs/$path',
+    );
+  }
+}
+
+/// 同名歧义或含目录但不匹配时保留原链接，禁止跨目录猜测。
+String returnedFileHref(String href, List<SessionReturnedAttachment> files) {
+  if (files.isEmpty) return href;
+  final suffix =
+      RegExp(
+        r'(?:#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?|:\d+(?::\d+)?(?:-\d+)?)$',
+        caseSensitive: false,
+      ).firstMatch(href)?.group(0) ??
+      '';
+  final clean = href
+      .substring(0, href.length - suffix.length)
+      .replaceFirst(RegExp(r'^(?:\./)+'), '');
+  if (SessionReturnedAttachment.sanitizeRelativePath(clean) == null ||
+      RegExp(r'^[a-zA-Z][\w+.-]*:').hasMatch(clean)) {
+    return href;
+  }
+  final exact = files
+      .where(
+        (a) =>
+            a.relativePath == clean ||
+            a.fileSource?.path == clean ||
+            (a.scope == 'taskbot_output' && a.relativePath == 'outputs/$clean'),
+      )
+      .toList();
+  final matches = exact.isNotEmpty || clean.contains('/')
+      ? exact
+      : files.where((a) => a.relativePath.split('/').last == clean).toList();
+  final hit = matches.length == 1 ? matches.single.fileSource : null;
+  return hit == null ? href : hit.path + suffix;
 }

@@ -17,6 +17,7 @@ Future<void> showBotGroupAskOverviewSheet(
   required String? question,
   required List<String> options,
   String? senderName,
+  Future<bool> Function(String text, int index)? onOption,
   required BotGroupAskReplyCallback onConfirmReply,
   required ValueChanged<String> onPrefillReply,
   Future<bool> Function()? onDismiss,
@@ -29,6 +30,7 @@ Future<void> showBotGroupAskOverviewSheet(
       question: question,
       options: options,
       senderName: senderName,
+      onOption: onOption,
       onConfirmReply: onConfirmReply,
       onPrefillReply: onPrefillReply,
       onDismiss: onDismiss,
@@ -41,6 +43,7 @@ class _BotGroupAskOverviewSheetBody extends StatefulWidget {
     required this.question,
     required this.options,
     this.senderName,
+    this.onOption,
     required this.onConfirmReply,
     required this.onPrefillReply,
     this.onDismiss,
@@ -49,6 +52,7 @@ class _BotGroupAskOverviewSheetBody extends StatefulWidget {
   final String? question;
   final List<String> options;
   final String? senderName;
+  final Future<bool> Function(String text, int index)? onOption;
   final BotGroupAskReplyCallback onConfirmReply;
   final ValueChanged<String> onPrefillReply;
   final Future<bool> Function()? onDismiss;
@@ -110,7 +114,10 @@ class _BotGroupAskOverviewSheetBodyState
     });
     bool ok = false;
     try {
-      ok = await widget.onConfirmReply(replyText);
+      final key = _customMode ? null : _selected?.key;
+      ok = widget.onOption != null && key != null
+          ? await widget.onOption!(replyText, int.parse(key) - 1)
+          : await widget.onConfirmReply(replyText);
     } catch (_) {
       ok = false;
     }

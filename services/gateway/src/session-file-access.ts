@@ -1,3 +1,4 @@
+import { parseSessionFileLinkHref, type ParsedSessionFileLink, orderedCandidates, verifyRootPath, readonlyRoot } from "./file-access/unified-file-resolver.js";
 import fs from "node:fs/promises";
 import { createHash } from "node:crypto";
 import type { Stats } from "node:fs";
@@ -97,166 +98,8 @@ export interface ResolvedSessionDirectoryLink {
 
 export type ResolvedSessionLinkTarget = ResolvedSessionFileLink | ResolvedSessionDirectoryLink;
 
-export interface ParsedSessionFileLink {
-  relativePath: string;
-  line?: number;
-  column?: number;
-}
+export { parseFileLocationSuffix, parseSessionFileLinkHref, type ParsedSessionFileLink } from "./file-access/unified-file-resolver.js";
 
-type SessionFilePathStyle = "posix" | "win32";
-
-function detectSessionFilePathStyle(workspacePath: string): SessionFilePathStyle {
-  return /^[A-Za-z]:[\\/]/.test(workspacePath) || workspacePath.startsWith("\\\\")
-    ? "win32"
-    : "posix";
-}
-
-function decodeSessionFileHrefPath(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    throw new Error("session_file_link_invalid");
-  }
-}
-
-export function parseFileLocationSuffix(value: string): {
-  path: string;
-  line: number;
-  column?: number;
-} | undefined {
-  const fragmentMatch = value.match(/^(.*)#L([1-9]\d*)(?:C([1-9]\d*))?(?:-L[1-9]\d*(?:C[1-9]\d*)?)?$/i);
-  const suffixMatch = fragmentMatch
-    ? undefined
-    : value.match(/^(.*):([1-9]\d*):([1-9]\d*)$/)
-      ?? value.match(/^(.*):([1-9]\d*)(?:-[1-9]\d*)?$/);
-  const match = fragmentMatch ?? suffixMatch;
-  if (!match || match[1].length === 0) {
-    return undefined;
-  }
-  const line = Number(match[2]);
-  const column = match[3] ? Number(match[3]) : undefined;
-  if (!Number.isSafeInteger(line) || (column !== undefined && !Number.isSafeInteger(column))) {
-    return undefined;
-  }
-  return { path: match[1], line, column };
-}
-
-function toWorkspaceRelativeFilePath(input: {
-  workspacePath: string;
-  filePath: string;
-  pathStyle: SessionFilePathStyle;
-}): string {
-  const pathApi = input.pathStyle === "win32" ? path.win32 : path.posix;
-  const oppositePathApi = input.pathStyle === "win32" ? path.posix : path.win32;
-  const normalizedWorkspace = pathApi.resolve(input.workspacePath);
-  const filePath = input.filePath.trim();
-  if (!filePath || filePath.includes("\0")) {
-    throw new Error("session_file_link_invalid");
-  }
-
-  if (!pathApi.isAbsolute(filePath) && oppositePathApi.isAbsolute(filePath)) {
-    throw new Error("session_file_path_escape");
-  }
-  if (!pathApi.isAbsolute(filePath)) {
-    return normalizeWorkspaceRelativePath(filePath);
-  }
-
-  const relativePath = pathApi.relative(normalizedWorkspace, pathApi.resolve(filePath));
-  if (
-    relativePath === ".."
-    || relativePath.startsWith(`..${pathApi.sep}`)
-    || pathApi.isAbsolute(relativePath)
-  ) {
-    throw new Error("session_file_path_escape");
-  }
-  return normalizeWorkspaceRelativePath(relativePath);
-}
-
-/**
- * 将 Markdown href 转成工作区相对路径候选。候选按“真实文件名优先、行号后缀其次”排序，
- * 避免把合法的 `report:12` 文件误当成 report 文件第 12 行。
- */
-export function parseSessionFileLinkHref(input: {
-  workspacePath: string;
-  href: string;
-  pathStyle?: SessionFilePathStyle;
-}): ParsedSessionFileLink[] {
-  const href = input.href.trim();
-  if (!href) {
-    throw new Error("session_file_link_invalid");
-  }
-  const pathStyle = input.pathStyle ?? detectSessionFilePathStyle(input.workspacePath);
-  const windowsDrivePath = /^[A-Za-z]:[\\/]/.test(href);
-  const location = parseFileLocationSuffix(href);
-  const schemeMatch = href.match(/^([A-Za-z][A-Za-z\d+.-]*):/);
-  if (
-    schemeMatch
-    && schemeMatch[1].toLowerCase() !== "file"
-    && !windowsDrivePath
-    && !location
-  ) {
-    throw new Error("session_file_link_external");
-  }
-
-  if (schemeMatch?.[1].toLowerCase() === "file") {
-    let fileUrl: URL;
-    try {
-      fileUrl = new URL(href);
-    } catch {
-      throw new Error("session_file_link_invalid");
-    }
-    if (fileUrl.hostname && fileUrl.hostname !== "localhost") {
-      throw new Error("session_file_link_invalid");
-    }
-    let filePath = decodeSessionFileHrefPath(fileUrl.pathname);
-    if (pathStyle === "win32" && /^\/[A-Za-z]:\//.test(filePath)) {
-      filePath = filePath.slice(1);
-    }
-    const fragmentLocation = /^#L/i.test(fileUrl.hash) ? parseFileLocationSuffix("file" + fileUrl.hash) : undefined;
-    const suffix = !fileUrl.hash && /:[1-9]\d*-[1-9]\d*$/.test(filePath)
-      ? parseFileLocationSuffix(filePath) : undefined;
-    const relativePath = toWorkspaceRelativeFilePath({
-      workspacePath: input.workspacePath,
-      filePath,
-      pathStyle,
-    });
-    if (suffix) {
-      return [{ relativePath }, {
-        relativePath: toWorkspaceRelativeFilePath({ workspacePath: input.workspacePath, filePath: suffix.path, pathStyle }),
-        line: suffix.line, column: suffix.column,
-      }];
-    }
-    return fragmentLocation
-      ? [{
-          relativePath,
-          line: fragmentLocation.line,
-          column: fragmentLocation.column,
-        }]
-      : [{ relativePath }];
-  }
-
-  const decodedHref = decodeSessionFileHrefPath(href);
-  const decodedLocation = parseFileLocationSuffix(decodedHref);
-  const candidates: ParsedSessionFileLink[] = [{
-    relativePath: toWorkspaceRelativeFilePath({
-      workspacePath: input.workspacePath,
-      filePath: decodedHref,
-      pathStyle,
-    }),
-  }];
-  if (decodedLocation) {
-    candidates.push({
-      relativePath: toWorkspaceRelativeFilePath({
-        workspacePath: input.workspacePath,
-        filePath: decodedLocation.path,
-        pathStyle,
-      }),
-      line: decodedLocation.line,
-      column: decodedLocation.column,
-    });
-  }
-  return candidates;
-}
 
 async function resolveSafeSessionPath(input: {
   workspacePath: string;
@@ -267,24 +110,15 @@ async function resolveSafeSessionPath(input: {
   const relativePath = normalizeWorkspaceRelativePath(input.relativePath, {
     allowRoot: input.allowRoot,
   });
-  const absolutePath = path.resolve(input.workspacePath, relativePath || ".");
-  if (!isPathWithinAllowedRoots(absolutePath, [input.workspacePath])) {
-    throw new Error("session_file_path_escape");
-  }
-
-  // 逐级 lstat，防止工作区内任一级符号链接跳转到未授权目录。
-  let currentPath = input.workspacePath;
-  for (const segment of relativePath.split("/").filter(Boolean)) {
-    currentPath = path.join(currentPath, segment);
-    const stats = await fs.lstat(currentPath).catch(() => undefined);
-    if (!stats) {
-      throw new Error(input.notFoundCode);
-    }
-    if (stats.isSymbolicLink()) {
-      throw new Error("session_file_symlink_not_allowed");
-    }
-  }
-
+  const absolutePath = await verifyRootPath(input.workspacePath, relativePath, (reason) => {
+    if (reason === "missing") return new Error(input.notFoundCode);
+    if (reason === "symlink") return new Error("session_file_symlink_not_allowed");
+    return new SessionFileAccessError(
+      "受安全策略保护，无法打开此路径",
+      "session_sensitive_path_forbidden",
+      403,
+    );
+  });
   return { absolutePath, relativePath };
 }
 
@@ -496,6 +330,8 @@ export async function resolveSessionDownloadFile(input: {
 export async function resolveSessionFileLink(input: {
   session: RemoteSession;
   href: string;
+  messageId?: string;
+  loadAttachments?: (messageId:string)=>Promise<readonly import("./protocol.js").SessionReturnedAttachment[]>;
   allowedFilesystemRoots: string[];
   worktreePath?: string;
   builtinReadonlyRoots?: readonly string[];
@@ -506,8 +342,22 @@ export async function resolveSessionFileLink(input: {
   let externalReadonlyRoot: string | undefined;
   let candidates: ParsedSessionFileLink[];
   try {
-    candidates = parseSessionFileLinkHref({ workspacePath, href: input.href });
+    candidates = await orderedCandidates(
+      input.href.trim(),
+      [{ scope: "workspace", directory: workspacePath, aliases: ["workspace"] }],
+      async () => {
+        if (!input.messageId || !input.loadAttachments || workspacePath !== sessionRoot) return [];
+        const items = await input.loadAttachments(input.messageId);
+        return items
+          .filter((a) => a.scope === "workspace")
+          .map((a) => ({ scope: "workspace", relativePath: a.relativePath }));
+      },
+    );
+    if (!candidates.length) throw new Error("session_file_path_escape");
   } catch (error) {
+    if (error instanceof Error && error.message==="invalid_document_path") {
+      throw new SessionFileAccessError("invalid_document_path","session_file_path_escape",403);
+    }
     if (!(error instanceof Error) || error.message !== "session_file_path_escape") throw error;
     const absCandidates = parseAbsoluteFileReference(input.href);
     const root = path.parse(workspacePath).root;
@@ -532,14 +382,7 @@ export async function resolveSessionFileLink(input: {
     try {
       workspacePath = await resolveLinkedFileWorkspace({ ...input, absolutePath });
     } catch {
-      const sortedBuiltin = [...new Set((input.builtinReadonlyRoots ?? []).map((r) => path.resolve(r)))]
-        .sort((a, b) => b.length - a.length);
-      const sortedAllowed = [...new Set(input.allowedFilesystemRoots.map((r) => path.resolve(r)))]
-        .sort((a, b) => b.length - a.length);
-      const matchedRoot =
-        sortedBuiltin.find((r) => isPathWithinAllowedRoots(absolutePath, [r]))
-        ?? sortedAllowed.find((r) => isPathWithinAllowedRoots(absolutePath, [r]));
-
+      const matchedRoot = readonlyRoot(absolutePath,input)?.directory;
       if (!matchedRoot) {
         const rawStat = await fs.lstat(absolutePath).catch(() => undefined);
         if (!rawStat) {

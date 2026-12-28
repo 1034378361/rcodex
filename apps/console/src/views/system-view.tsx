@@ -37,7 +37,7 @@ import {
   refreshGatewayUpdateState,
   useGatewayUpdateState,
 } from "@/lib/gateway-update-state"
-import { useTheme } from "@/lib/theme"
+import { THEME_ACCENT_OPTIONS, useTheme } from "@/lib/theme"
 
 const QUOTA_BAR_STORAGE_KEY = "rcodexConsoleQuotaBar"
 export const QUOTA_BAR_CHANGE_EVENT = "rcodex:quota-bar-change"
@@ -61,7 +61,8 @@ export function SystemView({
   openAccountRequest?: number
   onSelectView?: (view: DevExternalViewId) => void
 }) {
-  const { mode } = useTheme()
+  const { mode, accent, customAccent } = useTheme()
+  const [voiceSummary, setVoiceSummary] = React.useState<string | undefined>(undefined)
   const initialHash = React.useMemo(
     () => resolveDevSettingsHash(typeof window !== "undefined" ? window.location.hash : ""),
     []
@@ -245,13 +246,33 @@ export function SystemView({
     }
   }
 
-  const sectionSummaries = React.useMemo(
-    () => ({
-      general: "研发模式",
-      appearance: mode === "dark" ? "暗色" : mode === "light" ? "浅色" : "跟随系统",
-    }),
-    [mode]
-  )
+  const sectionSummaries = React.useMemo(() => {
+    const modeLabel = mode === "dark" ? "暗色" : mode === "light" ? "浅色" : "跟随系统"
+    const accentLabel =
+      accent === "custom"
+        ? `自定义 ${customAccent.toUpperCase()}`
+        : THEME_ACCENT_OPTIONS.find((opt) => opt.id === accent)?.label ?? "极简石墨"
+    const rawVer = updatePresentation.currentVersion || fallbackVersion
+    const ver = rawVer ? `v${rawVer.replace(/^v/, "")}` : ""
+    return {
+      general: ver ? `研发模式 · ${ver}` : "研发模式",
+      appearance: `${modeLabel} · ${accentLabel}`,
+      ...(voiceSummary ? { voice: voiceSummary } : {}),
+      about: updatePresentation.hasUpdateIndicator
+        ? "有更新"
+        : ver
+          ? `已是最新 · ${ver}`
+          : undefined,
+    }
+  }, [
+    accent,
+    customAccent,
+    fallbackVersion,
+    mode,
+    updatePresentation.currentVersion,
+    updatePresentation.hasUpdateIndicator,
+    voiceSummary,
+  ])
 
   return (
     <>
@@ -288,6 +309,7 @@ export function SystemView({
               window.location.hash = "#providers?tab=voice"
             }}
             onOpenSkills={() => onSelectView?.("plugins")}
+            onSummaryChange={setVoiceSummary}
           />
         )}
 
@@ -298,7 +320,7 @@ export function SystemView({
         {section === "security" && (
           <div className="flex flex-col gap-6">
             <div data-settings-anchor="security-main" className="rounded-2xl">
-              <SystemSecurityPanel />
+              <SystemSecurityPanel embedded />
             </div>
             <div data-settings-anchor="telemetry" className="rounded-2xl">
               <TelemetrySettingsCard editAccount={() => commitNavigation("account")} />
@@ -309,7 +331,7 @@ export function SystemView({
         {section === "components" && (
           <div data-settings-anchor="components-main" className="flex flex-col gap-5 rounded-2xl">
             <SandboxBrowserSettingsCard surface="dev" />
-            <SystemComponentsPanel />
+            <SystemComponentsPanel embedded onOpenVoice={() => handleSelectSection("voice")} />
           </div>
         )}
 
@@ -319,13 +341,13 @@ export function SystemView({
 
         {section === "proxy" && (
           <div data-settings-anchor="proxy-main" className="rounded-2xl">
-            <NetworkProxyPanel />
+            <NetworkProxyPanel embedded />
           </div>
         )}
 
         {section === "nodes" && (
           <div data-settings-anchor="nodes-main" className="rounded-2xl">
-            <RemoteNodesPanel />
+            <RemoteNodesPanel embedded />
           </div>
         )}
 
@@ -345,7 +367,7 @@ export function SystemView({
 
         {section === "storage" && (
           <div data-settings-anchor="storage-main" className="flex flex-col gap-6 rounded-2xl">
-            <StorageManagementCard />
+            <StorageManagementCard embedded />
             <SettingsPackBackupCard variant="dev" />
           </div>
         )}

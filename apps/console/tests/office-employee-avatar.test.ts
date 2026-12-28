@@ -24,9 +24,9 @@ test("OfficeEmployeeAvatar 复用共享 BotAvatar 并全量覆盖办公真实员
 
   const targetFiles = [
     "office-bot-picker.tsx",
-    "views/office-employee-switcher.tsx",
+    "views/office-task-header.tsx",
     "views/office-employee-chat-bubble.tsx",
-    "views/office-groups-view.tsx",
+    "views/office-groups-message-list.tsx",
     "views/office-group-dialogs.tsx",
     "views/office-briefings-view.tsx",
     "office-handoff-widgets.tsx",
@@ -92,7 +92,7 @@ test("办公协作群接入研发同款原子 @ 胶囊编辑器与全部专家�
   assert.deepEqual(serialized.handles, ["event-ops", "all"])
 
   // 3. 办公协作群接入原子编辑器与用户气泡胶囊渲染，且编辑器不再耦合重型 botgroup-mention-ui
-  const groupsSrc = readOffice("views/office-groups-view.tsx")
+  const groupsSrc = ["views/office-groups-view.tsx", "views/office-groups-composer.tsx", "views/office-groups-message-list.tsx", "views/office-groups-actions.ts"].map(readOffice).join("\n")
   assert.ok(groupsSrc.includes("BotGroupMentionComposerInput"))
   assert.ok(groupsSrc.includes('allLabel="全部专家"'))
   assert.ok(groupsSrc.includes("renderOfficeUserMessageWithMentions"))

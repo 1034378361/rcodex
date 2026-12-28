@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../di/app_scope.dart';
 import 'session_split_pane.dart';
+import 'needs_badge.dart';
 import '../l10n/app_text.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_theme_tokens.dart';
@@ -114,6 +115,9 @@ class SessionWindowShellState extends State<SessionWindowShell> {
         : (width * .8).clamp(300.0, 340.0);
     return Scaffold(
       key: widget.scaffoldKey,
+      // 抽屉壳层不消费键盘高度，避免整页与全屏环境背景/阅读栏在键盘动画期间逐帧缩放重绘；
+      // 各子页自带内层 Scaffold 负责局部键盘避让。
+      resizeToAvoidBottomInset: false,
       drawerScrimColor: closing
           ? Colors.transparent
           : Colors.black.withValues(alpha: dark ? 0.56 : .34),
@@ -178,23 +182,26 @@ class SessionMenuIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final visible = AppPaneMetricsScope.maybeOf(context)?.railVisible;
-    return AnimatedSwitcher(
-      duration: AppMotion.resolve(context, const Duration(milliseconds: 160)),
-      transitionBuilder: (child, animation) => FadeTransition(
-        opacity: animation,
-        child: ScaleTransition(
-          scale: Tween(begin: .92, end: 1.0).animate(animation),
-          child: child,
+    return NeedsBadgeScope.wrap(
+      context,
+      AnimatedSwitcher(
+        duration: AppMotion.resolve(context, const Duration(milliseconds: 160)),
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween(begin: .92, end: 1.0).animate(animation),
+            child: child,
+          ),
         ),
-      ),
-      child: Icon(
-        switch (visible) {
-          null => Icons.menu_rounded,
-          true => Icons.view_sidebar_outlined,
-          false => Icons.last_page_rounded,
-        },
-        size: 20,
-        key: ValueKey(visible),
+        child: Icon(
+          switch (visible) {
+            null => Icons.menu_rounded,
+            true => Icons.view_sidebar_outlined,
+            false => Icons.last_page_rounded,
+          },
+          size: 20,
+          key: ValueKey(visible),
+        ),
       ),
     );
   }

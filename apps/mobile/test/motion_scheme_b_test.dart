@@ -412,7 +412,7 @@ void main() {
     var liveSheetOpened = 0;
     var submitted = 0;
     const members = [
-      BotGroupMemberModel(botId: 'b1', role: 'dev', handle: 'dev', name: '前端'),
+      BotGroupMemberModel(botId: 'b1', handle: 'dev', name: '前端'),
     ];
     const activities = [
       BotGroupLiveActivityModel(
@@ -464,7 +464,7 @@ void main() {
     tester,
   ) async {
     const members = [
-      BotGroupMemberModel(botId: 'b1', role: 'dev', handle: 'dev', name: '前端'),
+      BotGroupMemberModel(botId: 'b1', handle: 'dev', name: '前端'),
     ];
     const activities = [
       BotGroupLiveActivityModel(

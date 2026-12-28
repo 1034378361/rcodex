@@ -1,3 +1,4 @@
+import { isHtmlExt } from "./office-html.js";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
@@ -15,6 +16,16 @@ import {
   type ExtractedPptxElementsDeck,
   type PptSlideElementsResponse,
 } from "./pptx-element-extractor.js";
+
+// HTML 由客户端隔离预览，禁止从图片、表格或分页接口旁路读取原文。
+function rejectHtmlConversion(record: DeliverableInternalRecord): void {
+  if (isHtmlExt(record.ext)) {
+    throw new OfficeActionError({
+      statusCode: 415, errorCode: "UNSUPPORTED_FORMAT",
+      userMessage: "请通过网页预览打开此文件。", retryable: false,
+    });
+  }
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -570,6 +581,13 @@ export class PreviewRenderEngine {
   }
 
   async getManifest(record: DeliverableInternalRecord): Promise<PreviewManifest> {
+    if (isHtmlExt(record.ext)) {
+      return {
+        artifactId: record.artifactId, versionHash: record.versionHash,
+        renderMode: "degraded_structured", renderStatus: "ready",
+        totalPages: 1, readyPages: [], outline: [],
+      };
+    }
     if (record.category === "image") {
       return {
         artifactId: record.artifactId,
@@ -1001,6 +1019,7 @@ export class PreviewRenderEngine {
     record: DeliverableInternalRecord,
     params: { sheet?: string; rowStart?: number; rowCount?: number; colStart?: number; colCount?: number },
   ): Promise<ExcelSliceResponse> {
+    rejectHtmlConversion(record);
     const [libreOfficeAvailable, workbook] = await Promise.all([
       this.checkLibreOffice(),
       this.parseExcelWorkbook(record),
@@ -1057,7 +1076,7 @@ export class PreviewRenderEngine {
         boxes: lines.map((text, idx) => ({ x: 60, y: 80 + idx * 48, w: 840, h: 36, text })),
       };
     }
-    if (record.category === "doc") {
+    if (record.category === "doc" && !isHtmlExt(record.ext)) {
       const parsed = await this.parseWordStructured(record);
       const lines = parsed.text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 120);
       return {
@@ -1130,6 +1149,7 @@ export class PreviewRenderEngine {
     pageNo: number,
     tier: "thumb" | "hd",
   ): Promise<{ data: Buffer; contentType: string; etag: string }> {
+    rejectHtmlConversion(record);
     if (!Number.isInteger(pageNo) || pageNo < 1 || pageNo > PREVIEW_MAX_RENDER_PAGES) {
       throw new OfficeActionError({
         statusCode: 400,
@@ -1260,6 +1280,7 @@ export class PreviewRenderEngine {
     contentType: string;
     headers: Record<string, string | number>;
   }> {
+    rejectHtmlConversion(record);
     const stat = await fs.stat(record.storageFilePath);
     const etag = `"${record.versionHash}-${options.tier ?? "original"}"`;
     const contentType = record.category === "pdf" ? "application/pdf" : mimeForImageExt(record.ext);

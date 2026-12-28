@@ -80,7 +80,8 @@ test("办公对话与协作群消息流默认瞬时贴底、含 loading 守卫�
 
   assert.ok(taskSrc.includes("useOfficeChatScroll"))
   assert.ok(taskSrc.includes("loading: chatLoading"))
-  assert.ok(taskSrc.includes("ref={chatScroll.contentRef}"))
+  assert.match(taskSrc, /const \{[^}]*\bcontentRef\b[^}]*\} = useOfficeChatScroll\(/)
+  assert.ok(taskSrc.includes("ref={contentRef}"))
   assert.ok(!taskSrc.includes('scrollIntoView({ block: "end", behavior: "smooth" })'))
   assert.ok(taskSrc.includes("回到底部"))
 

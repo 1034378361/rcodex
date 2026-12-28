@@ -1,24 +1,24 @@
 {
   "channel": "stable",
-  "publishedAt": "2026-12-26T15:56:00Z",
+  "publishedAt": "2026-12-28T03:58:00Z",
   "gateway": {
-    "latestVersion": "2.2.8",
+    "latestVersion": "2.2.9",
     "npmPackage": "@rcodex-lab/gateway",
     "installCommand": "npm install -g @rcodex-lab/gateway",
     "upgradeDocUrl": "https://dl.rcodex.org/rcodex/deploy.html",
     "releaseHighlights": [
-      "协作群角色模型简化升级：统一收敛为「唯一群负责人」与「可修改工作区文件」权限，兼容自动迁移旧版配置",
-      "全端互动体验增强：支持普通会话/智能体/协作群统一引用回复与回跳、结构化附件卡片预览，以及运行中默认排队追问与确认打断",
-      "移动端与控制台打磨：新增 Token 用量顶部导航与时间轨视觉改版、排行榜与成就馆入口（按统计开关展示）、折叠屏可选双栏分屏、办公模式抽屉拖拽调宽及同群实时工作态势防撞车提示",
-      "稳定性与构建安全加固：修复排队立即发送原子性与待办池草稿并发防重入，放宽 AI 创建超时并补齐等待秒数反馈，修复 Android 打包 XDG_CONFIG_HOME 抢读异签并增加指纹强校验"
+      "新增「待我处理」汇总中心：统一收拢各会话与协作群的审批和拍板事项，手机端及时提醒，电脑端支持 Alt + I 快速呼出",
+      "全端语音输入与朗读升级：支持按住说话与实时转文字，手机上滑可锁手继续说，电脑端补齐本机语音引导、长文朗读不截断与自然中文音色",
+      "局域网扫码登录与办公在线预览：同局域网可用手机 App 扫码登录电脑网页端；办公模式支持 HTML 安全隔离预览与 Markdown 默认渲染及源码切换",
+      "协作群直达、文件统一解析与体验修复：拍板卡片默认零配置直达成员，修复部分文件附件打不开与跨群转发问题，升级排行榜重启同步补偿与头像重裁，优化侧栏分组和前台重连速度"
     ],
-    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.8.html"
+    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.9.html"
   },
   "app": {
-    "latestVersion": "2.2.8",
+    "latestVersion": "2.2.9",
     "apkUrl": "https://dl.rcodex.org/rcodex/rCodex-latest.apk",
     "ipaUrl": "https://dl.rcodex.org/rcodex/rCodex-latest.ipa",
-    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.8.html"
+    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.9.html"
   },
   "compatibility": {
     "minAppVersion": "2.0.0",

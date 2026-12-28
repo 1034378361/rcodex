@@ -45,7 +45,7 @@ export interface OfficePendingMentionDownload {
   controller: AbortController
 }
 
-const INGESTABLE_EXT_RE = /\.(docx?|xlsx?|csv|pptx?|pdf|txt|md|png|jpe?g|webp|gif|bmp)$/i
+const INGESTABLE_EXT_RE = /\.(docx?|xlsx?|csv|pptx?|pdf|txt|md|html?|png|jpe?g|webp|gif|bmp)$/i
 export const OFFICE_MAX_INGEST_BYTES = 20 * 1024 * 1024
 
 export function isIngestableOfficeFile(file: File): boolean {

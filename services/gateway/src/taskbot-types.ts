@@ -11,6 +11,7 @@ import type {
   SessionReasoningEffort,
 } from "./session.js";
 import type { BotTurnUsage } from "./session/bot-turn-usage.js";
+import type { MessageDeliverableRef } from "./office/office-types.js";
 import type { TaskBotAvailableSkill, TaskBotSkillBinding } from "./taskbot-skills.js";
 
 export type { BotTurnUsage, TaskBotAvailableSkill, TaskBotSkillBinding };
@@ -252,6 +253,9 @@ export interface TaskBotChatMessage {
   memoryTrace?: MemoryRecallTrace;
   plan?: PlanSnapshot;
   groupDispatches?: TaskBotGroupDispatchProposal[];
+  /** 本回合助手产出的权威结构化成品卡片引用（单条上限 10 条，零宿主机绝对路径）。 */
+  deliverables?: MessageDeliverableRef[];
+  deliverablesTruncated?: boolean;
   /** 办公模式「先出方案」单轮标记（仅正常完成时落盘至助手消息，未开启时省略）。 */
   officePlanMode?: boolean;
   createdAt: string;
@@ -469,6 +473,8 @@ export interface TaskBotChatThreadSummary {
   sessionId?: string;
   /** undefined=继承 bot.workspacePath；null=显式无项目模式；string=规范 projectId */
   boundProjectId?: string | null;
+  /** 任务级只读资料袋绑定（仅存 lfd_xxx ID，严禁赋给 Agent 可写 workspacePath）。 */
+  boundLocalFolderId?: string;
   /** 服务端只读投影的有效记忆项目信息 */
   effectiveMemoryProject?: TaskBotEffectiveMemoryProject;
   /** 单调递增上下文代次，切换/清除项目或重置上下文时递增 */
@@ -556,6 +562,8 @@ export interface TaskBotConfig {
   enabled: boolean;
   /** 若该智能体源自角色模板库，则记录来源模板 ID，供后续建群复用同模板成员匹配。 */
   sourceTemplateId?: string;
+  /** 内置系统角色标记（如 office_default 表示惰性自举的默认办公总助）。 */
+  systemRole?: "office_default";
   /** 创建该智能体时快照固化的独立托管数据根目录（为空时回退 Gateway 默认 dataDir）。 */
   managedDataRoot?: string;
   /** 仅新建未绑定助手使用独立产物目录，旧助手保留历史链接。 */
@@ -836,6 +844,8 @@ export interface CreateTaskBotInput {
   roleTemplateId?: string;
   /** 记录来源角色模板 ID（优先由服务端根据 roleTemplateId 自动写入）。 */
   sourceTemplateId?: string;
+  /** 内置系统角色标记（如 office_default 表示惰性自举的默认办公总助）。 */
+  systemRole?: "office_default";
   /** 随建即写的静态知识库文件（相对 knowledge/ 路径）。 */
   knowledgeFiles?: Array<{ path: string; content: string }>;
   enabled?: boolean;

@@ -1,4 +1,5 @@
 import * as React from "react"
+import { RefreshCwIcon } from "lucide-react"
 import { copyTextToClipboard } from "@/lib/clipboard-files"
 import { reportConsoleClientError } from "@/lib/console-error-reporter"
 import {
@@ -6,6 +7,7 @@ import {
   consoleBuildId,
   extractComponentName,
   hasConsoleDraft,
+  isModuleFailure,
   recoverySummary,
   retryImport,
   trackRetryAttempt,
@@ -320,14 +322,53 @@ function RecoveryCard({
   fallbackActionLabel,
   onFallbackAction,
 }: RecoveryViewProps) {
+  const moduleFailure = isModuleFailure(error)
   const summary = React.useMemo(
     () => recoverySummary(error, scope, component),
     [error, scope, component]
   )
   const [draft] = React.useState(hasConsoleDraft)
   const reload = () => {
-    if ((draft || hasConsoleDraft()) && !window.confirm(t("重新加载会丢失未保存的内容，仍要继续吗？"))) return
+    if (!moduleFailure && (draft || hasConsoleDraft()) && !window.confirm(t("重新加载会丢失未保存的内容，仍要继续吗？"))) return
     window.location.reload()
+  }
+  if (moduleFailure) {
+    return (
+      <section
+        data-recovery-scope={scope}
+        data-recovery-variant="chunk"
+        className={
+          scope === "root"
+            ? "flex min-h-dvh w-full items-center justify-center bg-background p-6 text-foreground"
+            : "flex min-h-[60vh] w-full flex-1 items-center justify-center bg-background p-6 text-foreground"
+        }
+      >
+        <div className="flex w-full max-w-[360px] flex-col items-center gap-3 rounded-2xl border-0 bg-card px-6 py-7 text-center">
+          <div className="flex size-11 items-center justify-center rounded-full bg-info-soft text-info-foreground">
+            <RefreshCwIcon className="size-5" />
+          </div>
+          <h2 role="alert" className="text-[15px] font-semibold text-foreground">
+            {t("服务已更新")}
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            {t("请刷新页面以加载最新界面")}
+          </p>
+          {draft && (
+            <p className="text-[11.5px] text-warning-foreground">
+              {t("刷新前请先复制当前未保存的草稿")}
+            </p>
+          )}
+          <button
+            type="button"
+            autoFocus
+            onClick={reload}
+            className="mt-2 inline-flex h-8 w-full min-w-[132px] items-center justify-center rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:w-auto"
+          >
+            {t("立即刷新")}
+          </button>
+        </div>
+      </section>
+    )
   }
   return (
     <section

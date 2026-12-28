@@ -4,6 +4,7 @@ import { resolve } from "node:path"
 import test from "node:test"
 import { buildOfficeHash, parseShellRoute } from "../src/shells/shell-router.ts"
 import {
+  buildOfficeGroupMemberPayloads,
   extractActiveMentionQuery,
   filterMentionCandidates,
   inferExpertBadge,
@@ -188,10 +189,36 @@ test("协作群 @点名与专家徽章/文案脱敏纯函数", () => {
   )
 })
 
+test("buildOfficeGroupMemberPayloads：不传退役 role，严格保证唯一群负责人并写入 focus", () => {
+  const bots = [
+    { id: "b1", name: "财务助理", description: "负责毛利核查与报表" },
+    { id: "b2", name: "演示专家", description: "制作 git worktree 方案演示稿" },
+  ]
+  const created = buildOfficeGroupMemberPayloads(["b1", "b2", "b1"], bots)
+  assert.equal(created.length, 2)
+  assert.equal(created.filter((m) => m.isLead).length, 1)
+  assert.equal(created[0]?.isLead, true)
+  assert.equal(created[1]?.isLead, false)
+  assert.equal(created[0]?.focus, "负责毛利核查与报表")
+  assert.doesNotMatch(created[1]?.focus ?? "", /git|worktree/i)
+  assert.equal("role" in created[0]!, false)
+  assert.equal("role" in created[1]!, false)
+
+  // 更新群设置时优先保留原负责人
+  const preserved = buildOfficeGroupMemberPayloads(["b1", "b2"], bots, "b2")
+  assert.equal(preserved[0]?.isLead, false)
+  assert.equal(preserved[1]?.isLead, true)
+
+  // 原负责人被移除时顺延首位成员为新负责人
+  const fallback = buildOfficeGroupMemberPayloads(["b1"], bots, "b2")
+  assert.equal(fallback.length, 1)
+  assert.equal(fallback[0]?.isLead, true)
+})
+
 test("视图 H 与 3 处轻量模型选择器静态安全与复用守卫", () => {
-  const shellSrc = readSrc("office/office-shell.tsx")
-  const taskSrc = readSrc("office/views/office-task-view.tsx")
-  const groupSrc = readSrc("office/views/office-groups-view.tsx")
+  const shellSrc = ["office/office-shell.tsx", "office/components/office-home-view.tsx", "office/components/office-home-starter.tsx", "office/components/office-sidebar-ledger.tsx", "office/components/office-sidebar-collapsed.tsx", "office/components/office-start-task.ts", "office/components/office-composer.tsx"].map(readSrc).join("\n")
+  const taskSrc = ["office/views/office-task-view.tsx", "office/views/office-task-header.tsx", "office/views/office-task-send.ts", "office/views/office-task-stream.tsx", "office/views/use-office-task-chat.ts", "office/views/use-office-task-preview.ts", "office/components/office-on-demand-preview-pane.tsx", "office/components/office-composer.tsx"].map(readSrc).join("\n")
+  const groupSrc = ["office/views/office-groups-view.tsx", "office/views/office-groups-header.tsx", "office/views/office-groups-message-list.tsx", "office/views/office-groups-composer.tsx", "office/views/office-groups-actions.ts", "office/views/use-office-groups-data.ts", "office/components/office-on-demand-preview-pane.tsx"].map(readSrc).join("\n")
   const groupDialogsSrc = readSrc("office/views/office-group-dialogs.tsx")
   const settingsPanelsSrc = readSrc("office/views/office-settings-panels.tsx")
   const defaultModelBarSrc = readSrc("office/office-default-model-bar.tsx")
@@ -209,7 +236,7 @@ test("视图 H 与 3 处轻量模型选择器静态安全与复用守卫", () =>
   assert.doesNotMatch(defaultModelBarSrc, /dangerouslySetInnerHTML/)
 
   // 左侧一级导航包含「协作群」并挂载 OfficeGroupsView
-  assert.match(shellSrc, /id:\s*"groups",\s*label:\s*"协作群"/)
+  assert.match(shellSrc, /员工群/)
   assert.match(shellSrc, /<OfficeGroupsView\b/)
 
   // 办公协作群严禁绑定 Git worktree，显式传入 office_doc_only；JSX/运行时文案不含研发字段
@@ -229,8 +256,8 @@ test("视图 H 与 3 处轻量模型选择器静态安全与复用守卫", () =>
   }
 
   // 窄屏 44px 热区与移动端双标签
-  assert.match(groupSrc, /群聊协作/)
-  assert.match(groupSrc, /本群文件/)
+  assert.match(groupSrc, /OfficePreviewToggleButton/)
+  assert.match(groupSrc, /OfficeOnDemandPreviewPane/)
   assert.match(defaultModelBarSrc, /ArrowDown/)
   assert.match(defaultModelBarSrc, /ArrowUp/)
   assert.match(defaultModelBarSrc, /Escape/)
@@ -250,8 +277,8 @@ test("视图 H 与 3 处轻量模型选择器静态安全与复用守卫", () =>
   assert.match(taskSrc, /fetchOfficeDeliverables/)
   assert.match(groupSrc, /uploadBotGroupAttachments/)
   assert.match(groupSrc, /fetchOfficeDeliverables/)
-  assert.match(shellSrc, /label:\s*"数字员工"/)
-  assert.match(shellSrc, /<OfficeBotPicker\b/)
+  assert.match(shellSrc, /数字员工/)
+  assert.match(shellSrc, /<OfficeHomeAssigneeStrip\b/)
   assert.match(shellSrc, /sendTaskBotChat/)
   assert.match(teamSrc, /lazyWithRecovery\([\s\S]*@\/views\/taskbots-view/)
   assert.match(teamSrc, /lazyWithRecovery\([\s\S]*@\/views\/templates-view/)
@@ -259,13 +286,15 @@ test("视图 H 与 3 处轻量模型选择器静态安全与复用守卫", () =>
   const voiceSettingsSrc = readSrc("office/voice/office-voice-settings-panel.tsx")
   assert.match(settingsPanelsSrc, /skillCenterApi\s*\.listSkills/)
   assert.match(settingsPanelsSrc, /memoryV2Api\s*\.listEntries/)
-  assert.match(settingsPanelsSrc, /<OfficeVoiceSettingsPanel\b/)
+  assert.match(readSrc("components/settings/settings-voice-panel.tsx"), /<OfficeVoiceSettingsPanel\b/)
   assert.match(voiceSettingsSrc, /saveOfficeVoiceConfig/)
   assert.match(voiceSettingsSrc, /testOfficeVoiceConnection/)
   assert.match(voiceSettingsSrc, /useModelCatalogState/)
-  assert.match(voiceSettingsSrc, /去添加模型服务/)
-  assert.match(voiceSettingsSrc, /paraformer-realtime-v2/)
-  assert.match(voiceSettingsSrc, /cosyvoice-v2/)
+  assert.match(voiceSettingsSrc, /<VoiceProviderModelPicker/)
+  assert.match(readSrc("office/voice/voice-provider-model-picker.tsx"), /管理模型服务/)
+  const recommendations = readSrc("office/voice/voice-provider-model-helpers.ts")
+  assert.match(recommendations, /paraformer-realtime-v2/)
+  assert.match(recommendations, /cosyvoice-v2/)
   assert.doesNotMatch(voiceSettingsSrc, /voiceApiKeyDraft|voiceVoucherDraft|voiceEndpointDraft/)
   assert.match(readSrc("office/office-api.ts"), /\/office\/voice\/test/)
   assert.match(readSrc("office/office-api.ts"), /asrProviderConfigId/)

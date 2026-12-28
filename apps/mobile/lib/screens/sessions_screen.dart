@@ -1,9 +1,11 @@
+import '../widgets/drawer_canvas.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../di/app_scope.dart';
+import '../features/auth/ui/console_qr_auth_sheet.dart';
 import '../features/sessions/state/sessions_shell_controller.dart';
 import '../features/sessions/ui/session_action_dialogs.dart';
 import '../features/sessions/ui/foreground_approval_sheet.dart';
@@ -27,6 +29,9 @@ import '../models/workspace_session_group.dart';
 import '../routing/app_router.dart';
 import '../theme/app_floating_style.dart';
 import '../theme/app_motion.dart';
+import '../features/sessions/ui/needs_sheet.dart';
+import '../features/sessions/state/needs_input.dart';
+import '../widgets/needs_badge.dart';
 import '../theme/app_system_ui.dart';
 import '../theme/app_theme_tokens.dart';
 import '../theme/app_window_layout.dart';
@@ -53,6 +58,7 @@ import '../widgets/session_drawer_session_tile.dart';
 import '../widgets/session_edge_switcher.dart';
 import '../widgets/session_provider_selector.dart';
 import '../widgets/session_window_shell.dart';
+import '../widgets/stale_cache_banner.dart';
 import '../widgets/taskbots/taskbot_avatar.dart';
 import '../widgets/taskbots/taskbot_create_sheet.dart';
 import '../widgets/taskbots/taskbot_pins.dart';
@@ -65,6 +71,7 @@ import 'settings_screen.dart';
 import 'taskbot_detail_screen.dart';
 import 'token_usage_dashboard_screen.dart';
 
+part '../features/sessions/ui/needs_entry.dart';
 part '../features/sessions/ui/sessions_drawer_shell.dart';
 part '../features/sessions/ui/sessions_drawer_actions.dart';
 part '../features/sessions/ui/sessions_shell_body.dart';
@@ -129,6 +136,11 @@ class _SessionsScreenState extends State<SessionsScreen>
   late TaskBotPins _pins = TaskBotPins();
 
   late final SessionsShellController _shell;
+  String? _needsToast;
+  (String, int)? _groupAnchor;
+  void _locateGroupMessage(String groupId, int seq) {
+    setState(() => _groupAnchor = (groupId, seq));
+  }
   late final _binding = AppScope.read(context).binding;
   @override
   void initState() {
@@ -141,12 +153,19 @@ class _SessionsScreenState extends State<SessionsScreen>
       _binding,
     );
     _shell.initialize();
+    _shell.needs.addListener(_syncNeedsToast);
   }
 
   @override
   void didUpdateWidget(SessionsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final previous = _shell.needs;
     _shell.update(widget);
+    if (previous != _shell.needs) {
+      _clearNeedsToast();
+      _groupAnchor = null;
+      _shell.needs.addListener(_syncNeedsToast);
+    }
   }
 
   @override
@@ -155,6 +174,7 @@ class _SessionsScreenState extends State<SessionsScreen>
   @override
   void dispose() {
     _binding.removeObserver(this);
+    _clearNeedsToast();
     _shell.dispose();
     _pins.dispose();
     _scrollController.dispose();

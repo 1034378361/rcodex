@@ -130,10 +130,15 @@ type WeChatQrState =
  * - 飞书前置检测插件就绪态；企微前端+后端双重地址白名单拦截且不清空原输入。
  */
 export function OfficeChannelsPanel({
+  embedded,
   onOpenSkills,
 }: {
+  embedded?: "dev" | "office"
   onOpenSkills?: () => void
 }) {
+  const cardSurface = embedded
+    ? embedded === "office" ? "bg-[var(--office-card)]" : "bg-card"
+    : "office-card-surface"
   const [channels, setChannels] = React.useState<OfficeChannelPublicItem[]>([])
   const [feishuPluginReady, setFeishuPluginReady] = React.useState(false)
   const [loading, setLoading] = React.useState(true)
@@ -497,11 +502,11 @@ export function OfficeChannelsPanel({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="office-serif text-[20px] font-semibold tracking-[-0.015em] text-[var(--office-fg)]">
+    <div className="flex w-full min-w-0 flex-col gap-4">
+      <div className={cn("flex items-center gap-3", embedded ? "justify-end empty:hidden" : "justify-between")}>
+        {!embedded && <h2 className="office-serif text-[20px] font-semibold tracking-[-0.015em] text-[var(--office-fg)]">
           消息通知
-        </h2>
+        </h2>}
         {channels.length > 0 && (
           <DropdownMenu>
             <DropdownMenuTrigger className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[var(--office-primary)] px-4 text-xs font-semibold text-[var(--office-primary-fg)] hover:opacity-90 max-sm:min-h-[44px]">
@@ -530,7 +535,7 @@ export function OfficeChannelsPanel({
       </div>
 
       {loading ? (
-        <div className="office-card-surface flex items-center justify-center gap-2 rounded-[20px] py-14 text-xs text-[var(--office-fg-muted)]">
+        <div className={cn("flex items-center justify-center gap-2 rounded-2xl py-14 text-xs text-[var(--office-fg-muted)]", cardSurface)}>
           <Spinner className="size-4" />
           <span>正在读取消息通道…</span>
         </div>
@@ -559,7 +564,7 @@ export function OfficeChannelsPanel({
             return (
               <div
                 key={card.kind}
-                className="office-card-surface flex flex-col gap-3 rounded-[20px] px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+                className={cn("flex flex-col gap-3 rounded-2xl px-5 py-4 sm:flex-row sm:items-center sm:justify-between", cardSurface)}
               >
                 <div className="flex min-w-0 items-center gap-3.5">
                   <ChannelBadge kind={card.kind} />
@@ -621,7 +626,7 @@ export function OfficeChannelsPanel({
             return (
               <div
                 key={item.id}
-                className="office-card-surface flex flex-col gap-3 rounded-[20px] px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+                className={cn("flex flex-col gap-3 rounded-2xl px-5 py-4 sm:flex-row sm:items-center sm:justify-between", cardSurface)}
               >
                 <div className="flex min-w-0 items-center gap-3.5">
                   <ChannelBadge kind={item.kind} />
@@ -887,7 +892,7 @@ export function OfficeChannelsPanel({
                 value={feishuName}
                 onChange={(e) => setFeishuName(e.target.value)}
                 placeholder="例如：飞书办公助手"
-                className="h-9 rounded-[10px] border border-[var(--office-hairline-strong)] bg-[var(--office-muted)] px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-sm:min-h-[44px]"
+                className="h-9 rounded-[10px] border-0 bg-[var(--office-muted)] px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-sm:min-h-[44px]"
               />
             </label>
 
@@ -899,7 +904,7 @@ export function OfficeChannelsPanel({
                 value={feishuAppId}
                 onChange={(e) => setFeishuAppId(e.target.value)}
                 placeholder="粘贴飞书应用的 App ID"
-                className="h-9 rounded-[10px] border border-[var(--office-hairline-strong)] bg-[var(--office-muted)] px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-sm:min-h-[44px]"
+                className="h-9 rounded-[10px] border-0 bg-[var(--office-muted)] px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-sm:min-h-[44px]"
               />
             </label>
 
@@ -915,7 +920,7 @@ export function OfficeChannelsPanel({
                       ? "已安全保存，留空则保持不变"
                       : "粘贴飞书应用的 App Secret"
                   }
-                  className="h-9 w-full rounded-[10px] border border-[var(--office-hairline-strong)] bg-[var(--office-muted)] pr-10 pl-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-sm:min-h-[44px]"
+                  className="h-9 w-full rounded-[10px] border-0 bg-[var(--office-muted)] pr-10 pl-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-sm:min-h-[44px]"
                 />
                 <button
                   type="button"
@@ -1022,7 +1027,7 @@ export function OfficeChannelsPanel({
                 value={wecomName}
                 onChange={(e) => setWecomName(e.target.value)}
                 placeholder="例如：运营日报群"
-                className="h-9 w-full min-w-0 rounded-[10px] border border-[var(--office-hairline-strong)] bg-[var(--office-muted)] px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-sm:min-h-[44px]"
+                className="h-9 w-full min-w-0 rounded-[10px] border-0 bg-[var(--office-muted)] px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-sm:min-h-[44px]"
               />
             </label>
 
@@ -1042,10 +1047,10 @@ export function OfficeChannelsPanel({
                     : "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..."
                 }
                 className={cn(
-                  "h-9 w-full min-w-0 rounded-[10px] border bg-[var(--office-muted)] px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-sm:min-h-[44px]",
+                  "h-9 w-full min-w-0 rounded-[10px] bg-[var(--office-muted)] px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-sm:min-h-[44px]",
                   wecomError
-                    ? "border-[var(--destructive)]"
-                    : "border-[var(--office-hairline-strong)]"
+                    ? "border border-[var(--destructive)]"
+                    : "border-0"
                 )}
               />
               {wecomError ? (

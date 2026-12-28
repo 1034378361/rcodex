@@ -14,6 +14,7 @@ import '../widgets/settings_ui.dart';
 import '../widgets/settings_surface.dart';
 import '../widgets/token_usage_drawer_summary.dart';
 import '../features/providers/state/codex_account_usage_controller.dart';
+import '../features/providers/ui/subscription_expiry_badge.dart';
 part '../features/providers/ui/codex_account_usage_cards.dart';
 part '../features/providers/ui/codex_usage_labels.dart';
 
@@ -135,6 +136,27 @@ class _CodexAccountUsageScreenState extends State<CodexAccountUsageScreen> {
                   title: context.tr('套餐'),
                   value: _planLabel(usage.planType!),
                 ),
+              ],
+              if (usage.accountType == null ||
+                  usage.accountType == 'chatgpt') ...[
+                if (resolveSubscriptionExpiry(
+                      _c.subscriptionActiveUntil ??
+                          usage.subscriptionActiveUntil,
+                      isEnglish:
+                          Localizations.localeOf(context).languageCode == 'en',
+                      valueOnly: true,
+                    )
+                    case final expiry?) ...[
+                  const SettingsItemGap(),
+                  SettingsInfoRow(
+                    icon: Icons.event_outlined,
+                    title: context.tr('会员到期'),
+                    trailing: SubscriptionExpiryText(
+                      display: expiry,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ],
               ],
               const SettingsItemGap(),
               SettingsInfoRow(

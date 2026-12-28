@@ -1,3 +1,4 @@
+import '../../features/taskbots/ui/taskbot_tag_editor.dart';
 import 'dart:convert';
 import '../../routing/app_router.dart';
 import '../../features/taskbots/state/taskbot_access.dart';
@@ -31,6 +32,7 @@ Future<TaskBotModel?> showTaskBotSettingsSheet(
   showDragHandle: false,
   builder: (_) => TaskBotSettingsForm(
     bot: bot,
+    loadBots: () => gatewayApi.fetchTaskBots(config),
     loadGroups: () => gatewayApi.fetchBotGroups(config),
     onLoad: () => gatewayApi.fetchTaskBot(config, bot.id),
     onSave: (changes) =>
@@ -59,6 +61,7 @@ class TaskBotSettingsForm extends StatefulWidget {
   const TaskBotSettingsForm({
     super.key,
     required this.bot,
+    this.loadBots,
     this.loadGroups,
     this.onLoad,
     required this.onSave,
@@ -66,6 +69,7 @@ class TaskBotSettingsForm extends StatefulWidget {
   });
 
   final Future<List<BotGroupModel>> Function()? loadGroups;
+  final Future<List<TaskBotModel>> Function()? loadBots;
   final TaskBotModel bot;
   final Future<TaskBotModel> Function()? onLoad;
   final Future<TaskBotModel> Function(Map<String, dynamic>) onSave;
@@ -83,6 +87,7 @@ class _TaskBotSettingsFormState extends State<TaskBotSettingsForm> {
   late String? _permission = _baseline.permissionMode;
   late TaskBotGroupDispatchPolicy _policy =
       _baseline.groupDispatchPolicy ?? const TaskBotGroupDispatchPolicy();
+  late List<String> _tags = _baseline.tags;
   late bool _enabled = _baseline.enabled;
   bool _saving = false;
   bool _picking = false;
@@ -93,6 +98,8 @@ class _TaskBotSettingsFormState extends State<TaskBotSettingsForm> {
   bool get _busy => _saving || _picking || _loading;
 
   Map<String, dynamic> get _changes => {
+    if (jsonEncode(_tags) != jsonEncode(_baseline.tags))
+      "tags": _tags.isEmpty ? null : _tags,
     if (_name.text.trim() != _baseline.name.trim()) 'name': _name.text.trim(),
     if (_description.text.trim() != _baseline.description.trim())
       'description': _description.text.trim(),
@@ -126,6 +133,7 @@ class _TaskBotSettingsFormState extends State<TaskBotSettingsForm> {
       if (!mounted) return;
       setState(() {
         _baseline = bot;
+        _tags = bot.tags;
         _policy = bot.groupDispatchPolicy ?? const TaskBotGroupDispatchPolicy();
         _name.text = bot.name;
         _description.text = bot.description;
@@ -225,6 +233,26 @@ class _TaskBotSettingsFormState extends State<TaskBotSettingsForm> {
                   counterText: '',
                 ),
                 onChanged: (_) => setState(() => _error = null),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.tr('标签')),
+                subtitle: Text(
+                  _tags.isEmpty ? context.tr('未分类') : _tags.join(' · '),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: !editable
+                    ? null
+                    : () async {
+                        final result = await editBotTags(
+                          context,
+                          _tags,
+                          widget.loadBots,
+                        );
+                        if (mounted && result != null) {
+                          setState(() => _tags = result);
+                        }
+                      },
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,

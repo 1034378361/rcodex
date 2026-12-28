@@ -64,7 +64,7 @@ const STATUS_STYLES = {
     label: "待拍板",
     marker: "border border-warning bg-warning/20",
     pill: "border-dashed border-warning/50 bg-warning/10",
-    text: "text-amber-700 dark:text-amber-300",
+    text: "text-warning-foreground",
   },
   skipped: { label: "跳过", marker: "bg-muted-foreground", pill: "border-border bg-muted", text: "text-muted-foreground" },
 } satisfies Record<InteractionFlowNodeStatus, { label: string; marker: string; pill: string; text: string }>

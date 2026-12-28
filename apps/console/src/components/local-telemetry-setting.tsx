@@ -9,7 +9,13 @@ import { getActiveRemoteNode, subscribeRemoteNodeSelection } from "@/lib/remote-
 
 const endpoint = "/console-api/system/local-telemetry"
 
-export function LocalTelemetrySetting({ refreshSignal }: { refreshSignal: number }) {
+export function LocalTelemetrySetting({
+  refreshSignal,
+  embedded = false,
+}: {
+  refreshSignal: number
+  embedded?: boolean
+}) {
   const { t } = useI18n()
   const node = React.useSyncExternalStore(subscribeRemoteNodeSelection, getActiveRemoteNode)
   const [enabled, setEnabled] = React.useState<boolean>()
@@ -46,11 +52,17 @@ export function LocalTelemetrySetting({ refreshSignal }: { refreshSignal: number
   }
 
   return (
-    <div className="flex items-start justify-between gap-4 rounded-xl bg-muted/35 p-5">
+    <div
+      className={
+        embedded
+          ? "flex items-start justify-between gap-4 px-5 py-4"
+          : "flex items-start justify-between gap-4 rounded-2xl bg-card p-5"
+      }
+    >
       <div className="flex min-w-0 gap-3">
         <ActivityIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <div>
-          <h3 className="text-sm font-semibold">{t("采集本机 CLI 用量")}</h3>
+          <h3 className="text-sm font-medium">{t("采集本机 CLI 用量")}</h3>
           <p className="mt-1 text-xs text-muted-foreground">{t("Token Pulse 将显示本机 Codex、Claude Code 和 Antigravity 的模型与用量，不保存对话内容。")}</p>
           {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
         </div>

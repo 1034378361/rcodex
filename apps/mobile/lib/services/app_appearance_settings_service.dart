@@ -1,3 +1,4 @@
+import '../theme/app_theme_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -158,6 +159,16 @@ class AppAppearanceSettingsService extends ChangeNotifier {
   AppIconPreset _appIconPreset = AppIconPreset.vermilionLight;
   AppMotionStylePreset _motionStylePreset = AppMotionStylePreset.vivid;
 
+  AppAccentPreset _accent = AppAccentPreset.graphite;
+  AppAccentPreset get accentPreset => _accent;
+  Future<void> saveAccent(AppAccentPreset value) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (await prefs.setString('app_accent_preset', value.name)) {
+      _accent = value;
+      notifyListeners();
+    }
+  }
+
   AppThemePreset get themePreset => _themePreset;
   AppTextScalePreset get textScalePreset => _textScalePreset;
   AppLocalePreset get localePreset => _localePreset;
@@ -170,6 +181,13 @@ class AppAppearanceSettingsService extends ChangeNotifier {
     _enterToSend = await loadEnterToSend();
     _wideSplitSidebarEnabled = await loadWideSplitSidebarEnabled();
     _themePreset = await loadThemePreset();
+    final name = (await SharedPreferences.getInstance()).get(
+      'app_accent_preset',
+    );
+    _accent = AppAccentPreset.values.firstWhere(
+      (v) => v.name == name,
+      orElse: () => AppAccentPreset.graphite,
+    );
     _textScalePreset = await loadTextScalePreset();
     _localePreset = await loadLocalePreset();
     _appIconPreset = await loadAppIconPreset();

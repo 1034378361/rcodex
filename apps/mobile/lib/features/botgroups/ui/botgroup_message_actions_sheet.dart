@@ -32,12 +32,18 @@ Future<void> showMessageLongPressMenu(
   )
   returnReply,
   required ValueChanged<BotGroupMessageModel> mention,
-  required Future<bool> Function(String, {int? askSeq, String? askId})
+  required Future<bool> Function(
+    String, {
+    int? askSeq,
+    String? askId,
+    BotGroupSelection? selection,
+  })
   sendAskReply,
   required Future<bool> Function(int) dismissAsk,
   required void Function(String, {PendingAskReplyTarget? askTarget}) prefill,
   required bool Function() current,
   ValueChanged<MessageQuoteRef>? onQuote,
+  VoidCallback? onTransfer,
 }) async {
   if (msg.kind == 'stage_event') return;
   tick();
@@ -96,6 +102,16 @@ Future<void> showMessageLongPressMenu(
                 );
               },
             ),
+          if (onTransfer != null && hasText)
+            ListTile(
+              minTileHeight: 48,
+              leading: const Icon(Icons.forward_to_inbox_rounded),
+              title: Text(context.tr('转交他群')),
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                if (current()) onTransfer();
+              },
+            ),
           if (hasText)
             ListTile(
               leading: const Icon(Icons.copy_rounded),
@@ -132,6 +148,17 @@ Future<void> showMessageLongPressMenu(
                         : context.tr('请回复确认此问题'),
                     options: msg.askUserOptions,
                     senderName: msg.senderName,
+                    onOption: msg.review == null
+                        ? null
+                        : (text, index) => sendAskReply(
+                            text,
+                            askSeq: msg.seq,
+                            askId: msg.id,
+                            selection: msg.review!.select(
+                              index,
+                              msg.askUserOptions,
+                            ),
+                          ),
                     onConfirmReply: (text) =>
                         sendAskReply(text, askSeq: msg.seq, askId: msg.id),
                     onPrefillReply: (text) {

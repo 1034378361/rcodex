@@ -353,7 +353,70 @@ extension _BotGroupDetailInteractions on _BotGroupDetailPresentation {
         detailOutbound.setActiveQuote(quote);
         _composerFocusNode.requestFocus();
       },
+      onTransfer: () {
+        if (!chat.isCurrent()) return;
+        unawaited(_openTransferMessageSheet(msg));
+      },
     );
+  }
+
+  Future<void> _openTransferMessageSheet(BotGroupMessageModel msg) async {
+    final epoch = activeGroupEpoch;
+    final sourceGroup = detailChat.group;
+    final result = await showBotGroupTransferSheet(
+      context,
+      config: widget.config,
+      gatewayApi: widget.gatewayApi,
+      sourceGroup: sourceGroup,
+      message: msg,
+    );
+    if (result == null || !mounted || !context.mounted || epoch != activeGroupEpoch) {
+      return;
+    }
+    final targetName = result.targetGroupName.isNotEmpty
+        ? result.targetGroupName
+        : context.tr('目标群');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('${context.tr('已转交至')} $targetName'),
+        action: SnackBarAction(
+          label: context.tr('去查看'),
+          onPressed: () {
+            unawaited(_openGroupById(result.targetGroupId, fallbackName: targetName));
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openGroupById(String groupId, {String fallbackName = ''}) async {
+    try {
+      final groups = await widget.gatewayApi.fetchBotGroups(widget.config);
+      if (!mounted || !context.mounted) return;
+      final match = groups.where((g) => g.id == groupId).firstOrNull;
+      if (match == null) {
+        AppToast.showError(context, context.tr('无法打开目标协作群'));
+        return;
+      }
+      await AppRouter.pushPage<void>(
+        context,
+        (_) => BotGroupDetailScreen(
+          config: widget.config,
+          initialGroup: match,
+          availableBots: widget.availableBots,
+          gatewayApi: widget.gatewayApi,
+        ),
+      );
+    } catch (_) {
+      if (mounted && context.mounted) {
+        AppToast.showError(
+          context,
+          fallbackName.isNotEmpty
+              ? '${context.tr('无法打开')} $fallbackName'
+              : context.tr('无法打开目标协作群'),
+        );
+      }
+    }
   }
 
   Future<void> _openEditGroup() async {

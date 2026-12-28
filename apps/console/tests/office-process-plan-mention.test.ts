@@ -162,10 +162,38 @@ test("成果库 @ 引用守卫：去重、20 MB 拦截与邮箱忽略", () => {
 test("透明执行与成果快引全量接线与安全性能守卫", () => {
   const sessionsApi = read("src/lib/sessions-api.ts")
   const gatewayApi = read("src/lib/gateway-api.ts")
-  const taskView = read("src/office/views/office-task-view.tsx")
+  const taskView = [
+    "src/office/views/office-task-view.tsx",
+    "src/office/views/office-task-header.tsx",
+    "src/office/views/office-task-send.ts",
+    "src/office/views/office-task-stream.tsx",
+    "src/office/views/use-office-task-chat.ts",
+    "src/office/views/use-office-task-preview.ts",
+    "src/office/components/office-on-demand-preview-pane.tsx",
+    "src/office/components/office-composer.tsx",
+    "src/office/components/office-artifact-card.tsx",
+  ].map(read).join("\n")
   const employeeBubble = read("src/office/views/office-employee-chat-bubble.tsx")
-  const groupsView = read("src/office/views/office-groups-view.tsx")
-  const shell = read("src/office/office-shell.tsx")
+  const groupsView = [
+    "src/office/views/office-groups-view.tsx",
+    "src/office/views/office-groups-header.tsx",
+    "src/office/views/office-groups-message-list.tsx",
+    "src/office/views/office-groups-composer.tsx",
+    "src/office/views/office-groups-actions.ts",
+    "src/office/views/use-office-groups-data.ts",
+    "src/office/components/office-on-demand-preview-pane.tsx",
+    "src/office/components/office-artifact-card.tsx",
+  ].map(read).join("\n")
+  const shell = [
+    "src/office/office-shell.tsx",
+    "src/office/components/office-home-view.tsx",
+    "src/office/components/office-home-starter.tsx",
+    "src/office/components/office-shell-header.tsx",
+    "src/office/components/office-sidebar-ledger.tsx",
+    "src/office/components/office-sidebar-collapsed.tsx",
+    "src/office/components/office-start-task.ts",
+    "src/office/components/office-composer.tsx",
+  ].map(read).join("\n")
   const attachments = read("src/office/office-attachments.tsx")
   const mentionHook = read("src/office/use-office-deliverable-mention.ts")
   const processCard = read("src/office/office-process-card.tsx")
@@ -175,7 +203,7 @@ test("透明执行与成果快引全量接线与安全性能守卫", () => {
   assert.ok(taskView.includes("OfficeProcessCard"), "OfficeTaskView 须使用 OfficeProcessCard")
   assert.ok(employeeBubble.includes("OfficePlanConfirmBar"), "OfficeEmployeeChatBubble 须使用 OfficePlanConfirmBar")
   assert.ok(taskView.includes("OfficeDeliverableMentionPanel"), "OfficeTaskView 须支持 @ 引用成果")
-  assert.ok(shell.includes("OfficePlanModeToggle"), "OfficeShell 首页须接入先出方案开关")
+  assert.ok(shell.includes("OfficeModeSegmentPill"), "OfficeShell 首页须接入先出计划分段切换")
   assert.ok(shell.includes("OfficeDeliverableMentionPanel"), "OfficeShell 首页须支持 @ 引用成果")
   assert.ok(groupsView.includes("OfficeUnifiedMentionPanel"), "OfficeGroupsView 须接入双分组融合 @ 面板")
   assert.ok(attachments.includes("max-sm:min-h-[44px] max-sm:min-w-[44px]"), "附件移除/取消钮移动端热区须 >= 44px")

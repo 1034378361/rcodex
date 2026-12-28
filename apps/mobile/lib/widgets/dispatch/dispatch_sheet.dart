@@ -1,3 +1,4 @@
+import 'package:rcodex_protocol/models/session_returned_attachment.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -15,6 +16,24 @@ import '../motion/neon_shimmer_text.dart';
 import 'dispatch_common.dart';
 
 part 'dispatch_sheet_sections.dart';
+
+List<TaskBotGroupDispatchAttachmentSource> manualDispatchFiles(TaskBotChatMessage message) {
+  final refs = <String, TaskBotGroupDispatchAttachmentSource>{};
+  for (final att in message.attachments) {
+    final id = att.id.trim();
+    if (id.isNotEmpty) {
+      refs['chat:$id'] = TaskBotGroupDispatchAttachmentSource('chat_attachment', attachmentId: id);
+    }
+  }
+  if (message.role == 'assistant') {
+    for (final att in message.returnedAttachments) {
+      final file = att.fileSource;
+      if (file == null) continue;
+      refs['${file.source}:${file.path}'] = TaskBotGroupDispatchAttachmentSource(file.source, path: file.path);
+    }
+  }
+  return refs.values.toList();
+}
 
 class DispatchSession {
   DispatchSession(this.api, this.config, this.botId, this.threadId);
@@ -159,15 +178,8 @@ class _DispatchQuickForwardSheetState
   late final String _initialContent =
       widget.proposal?.content ?? widget.message.content;
   late final Set<String> _mentions = {...?widget.proposal?.mentions};
-  late final List<TaskBotGroupDispatchAttachmentSource> _files = [
-    ...?widget.proposal?.attachments,
-    if (widget.proposal == null)
-      for (final a in widget.message.attachments)
-        TaskBotGroupDispatchAttachmentSource(
-          'chat_attachment',
-          attachmentId: a.id,
-        ),
-  ];
+  late final List<TaskBotGroupDispatchAttachmentSource> _files =
+      widget.proposal?.attachments.toList() ?? manualDispatchFiles(widget.message);
 
   bool _dirty = false;
   bool _sending = false;

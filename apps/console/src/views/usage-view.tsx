@@ -416,7 +416,6 @@ export function UsageView() {
         {personal && <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">
           <div className="max-w-full overflow-x-auto">
             <ToggleGroup
-              variant="outline"
               size="sm"
               spacing={0}
               value={[period]}
@@ -448,7 +447,7 @@ export function UsageView() {
           </Button>
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             disabled={loading}
             onClick={() => void loadAnalytics(period, true)}
           >
@@ -493,7 +492,7 @@ export function UsageView() {
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <Card size="sm">
                 <CardHeader>
-                  <CardDescription>当前周期用量</CardDescription>
+                  <CardTitle className="text-sm">当前周期用量</CardTitle>
                   <CardAction>
                     <ActivityIcon className="size-4 text-muted-foreground" />
                   </CardAction>
@@ -516,7 +515,7 @@ export function UsageView() {
 
               <Card size="sm">
                 <CardHeader>
-                  <CardDescription>历史累计用量</CardDescription>
+                  <CardTitle className="text-sm">历史累计用量</CardTitle>
                   <CardAction>
                     <DatabaseIcon className="size-4 text-muted-foreground" />
                   </CardAction>
@@ -536,7 +535,7 @@ export function UsageView() {
 
               <Card size="sm">
                 <CardHeader>
-                  <CardDescription>缓存命中率</CardDescription>
+                  <CardTitle className="text-sm">缓存命中率</CardTitle>
                   <CardAction>
                     <LayersIcon className="size-4 text-muted-foreground" />
                   </CardAction>
@@ -596,7 +595,7 @@ export function UsageView() {
 
               <Card size="sm">
                 <CardHeader>
-                  <CardDescription>估算费用与会话</CardDescription>
+                  <CardTitle className="text-sm">估算费用与会话</CardTitle>
                   <CardAction>
                     <CoinsIcon className="size-4 text-muted-foreground" />
                   </CardAction>
@@ -704,10 +703,10 @@ export function UsageView() {
                           setShowRawSeries((prev) => (prev && !showEffectiveSeries ? true : !prev))
                         }
                         className={cn(
-                          "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors",
+                          "inline-flex items-center gap-1.5 rounded-[10px] px-2 py-1 text-[11px] focus-visible:ring-2 focus-visible:ring-ring font-medium transition-colors",
                           showRawSeries
-                            ? "border-border bg-muted/60 text-foreground"
-                            : "border-dashed border-border/70 text-muted-foreground hover:text-foreground"
+                            ? "bg-muted text-foreground"
+                            : "bg-muted/40 text-muted-foreground hover:text-foreground"
                         )}
                       >
                         <span
@@ -726,10 +725,10 @@ export function UsageView() {
                           setShowEffectiveSeries((prev) => (prev && !showRawSeries ? true : !prev))
                         }
                         className={cn(
-                          "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors",
+                          "inline-flex items-center gap-1.5 rounded-[10px] px-2 py-1 text-[11px] focus-visible:ring-2 focus-visible:ring-ring font-medium transition-colors",
                           showEffectiveSeries
-                            ? "border-border bg-muted/60 text-foreground"
-                            : "border-dashed border-border/70 text-muted-foreground hover:text-foreground"
+                            ? "bg-muted text-foreground"
+                            : "bg-muted/40 text-muted-foreground hover:text-foreground"
                         )}
                       >
                         <span
@@ -795,7 +794,6 @@ export function UsageView() {
             <Card className="flex flex-col">
               <CardHeader>
                 <CardTitle>构成与分布</CardTitle>
-                <CardDescription>Token 构成、来源与模型源占比</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-1 flex-col gap-5">
                 {initialSkeleton ? (
@@ -952,10 +950,9 @@ export function UsageView() {
           {/* 第 4 层：多维排行榜与上下文压力 */}
           <Card>
             <Tabs defaultValue="models">
-              <CardHeader>
+              <CardHeader className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle>消耗排行与上下文压力</CardTitle>
-                <CardDescription>按模型、工作区、模型源与单会话维度查看主要消耗来源</CardDescription>
-                <CardAction>
+                <CardAction className="min-w-0 max-w-full overflow-x-auto">
                   <TabsList>
                     <TabsTrigger value="models">模型</TabsTrigger>
                     <TabsTrigger value="workspaces">工作区</TabsTrigger>
@@ -1055,7 +1052,7 @@ export function UsageView() {
                                       row.tone === "risk"
                                         ? "destructive"
                                         : row.tone === "attention"
-                                          ? "outline"
+                                          ? "warning"
                                           : "secondary"
                                     }
                                     data-i18n-ignore="true"

@@ -1,4 +1,8 @@
 import { Empty } from "@/components/ui/empty"
+import {
+  InitialLoadErrorCard,
+  StaleCacheBanner,
+} from "@/components/ui/stale-cache-banner"
 import type { SpeedResult } from "@/lib/model-speed"
 import * as React from "react"
 import {
@@ -41,7 +45,6 @@ import {
   QuickConnectPresetDialog,
   type QuickConnectResult,
 } from "@/components/provider-preset-quick-dialog"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { ConfirmAlertDialog } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -1295,7 +1298,7 @@ export function ProvidersView({
             <div className="flex min-h-[35px] items-center gap-2.5">
               <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">模型服务</h1>
               <Badge
-                variant="outline"
+                variant="secondary"
                 className="h-5.5 gap-1.5 px-2.5 text-xs font-normal text-muted-foreground tabular-nums"
               >
                 <span
@@ -1338,7 +1341,6 @@ export function ProvidersView({
             {/* 分组胶囊（375px 单行横滑 ≥44px 热区，零毛玻璃） */}
             <div className="max-sm:w-full max-sm:overflow-x-auto max-sm:office-no-scrollbar max-sm:office-scroll-fade-x">
               <ToggleGroup
-                variant="outline"
                 size="sm"
                 spacing={0}
                 aria-label="筛选模型源类型"
@@ -1482,16 +1484,12 @@ export function ProvidersView({
           })()}
 
           <VoucherRedeemCard onProviderChanged={(providerId) => void refreshVoucherProvider(providerId)} />
-          {loadError && (
-            <Alert variant="destructive">
-              <AlertTitle>加载失败</AlertTitle>
-              <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-                <span>{loadError}</span>
-                <Button type="button" size="xs" variant="secondary" onClick={() => void loadAll()}>
-                  重试
-                </Button>
-              </AlertDescription>
-            </Alert>
+          {loadError && providers.length > 0 && (
+            <StaleCacheBanner
+              error={loadError}
+              retrying={loading || refreshing}
+              onRetry={() => void loadAll({ silent: true })}
+            />
           )}
 
           {/* 区域 A：我的模型源 */}
@@ -1542,6 +1540,12 @@ export function ProvidersView({
                   </div>
                 ))}
               </div>
+            ) : loadError && providers.length === 0 ? (
+              <InitialLoadErrorCard
+                error={loadError}
+                retrying={loading || refreshing}
+                onRetry={() => void loadAll()}
+              />
             ) : providers.length === 0 ? (
               <Empty className="tonal-surface gap-1 rounded-xl border-0 px-6 py-8">
                 <p className="text-sm font-medium text-foreground">暂未接入任何模型源</p>

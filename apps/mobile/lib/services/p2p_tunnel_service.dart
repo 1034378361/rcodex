@@ -36,7 +36,7 @@ class P2pTunnelService extends ChangeNotifier {
     this.keepaliveInterval = const Duration(seconds: 15),
     this.pongTimeout = const Duration(seconds: 5),
     this.maxMissedPongs = 3,
-    this.fastProbeTimeout = const Duration(milliseconds: 1500),
+    this.fastProbeTimeout = const Duration(milliseconds: 800),
     this.arqTickInterval = const Duration(milliseconds: 20),
     this.delayedAckInterval = const Duration(milliseconds: 10),
     this.initialRtoMs = 250,
@@ -260,8 +260,13 @@ class P2pTunnelService extends ChangeNotifier {
     return Future<void>.value();
   }
 
-  /// 前台恢复快速探活（1.5s 超时）：
-  /// - 若已连接：立即发 PING 并限 1.5s 内收到 PONG，超时立即断开并切回 Relay 后后台重连；
+  Future<void> waitForPendingResumeProbe() async {
+    final pending = _fastProbeInFlight;
+    if (pending != null) await pending;
+  }
+
+  /// 前台恢复快速探活（800ms 超时）：
+  /// - 若已连接：立即发 PING 并限 800ms 内收到 PONG，超时立即断开并切回 Relay 后后台重连；
   /// - 若已熔断：仅在退后台 >= 5 分钟时清零计数重测，否则保持静默 Relay；
   /// - 若处于等待重连或未连接：立即发起一轮连接。
   Future<bool> handleAppResumed(AuthConfig config) async {

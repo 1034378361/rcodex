@@ -56,6 +56,8 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
     AuthConfig config, {
     required String botId,
     required String href,
+    String? messageId,
+    String? threadId,
   }) async {
     final encoded = Uri.encodeComponent(botId);
     final response = await _withResolvedConfig(
@@ -64,7 +66,11 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
         GatewayEndpoint.buildHttpUri(
           effectiveConfig,
           '/taskbots/$encoded/workspace-files/resolve',
-          queryParameters: {'href': href},
+          queryParameters: {
+            'href': href,
+            if (messageId?.trim().isNotEmpty == true) 'messageId': messageId!.trim(),
+            if (threadId?.trim().isNotEmpty == true) 'threadId': threadId!.trim(),
+          },
         ),
         headers: _headers(effectiveConfig),
       ),
@@ -296,6 +302,7 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
     AuthConfig config, {
     required String sessionId,
     required String href,
+    String? messageId,
   }) async {
     final response = await _withResolvedConfig(
       config,
@@ -303,7 +310,10 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
         GatewayEndpoint.buildHttpUri(
           effectiveConfig,
           '/sessions/$sessionId/files/resolve',
-          queryParameters: {'href': href},
+          queryParameters: {
+            'href': href,
+            if (messageId?.trim().isNotEmpty == true) 'messageId': messageId!.trim(),
+          },
         ),
         headers: _headers(effectiveConfig),
       ),
@@ -378,6 +388,7 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
     AuthConfig config, {
     required String groupId,
     required String href,
+    int? messageSeq,
   }) async {
     final encoded = Uri.encodeComponent(groupId);
     final response = await _withResolvedConfig(
@@ -386,7 +397,10 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
         GatewayEndpoint.buildHttpUri(
           effectiveConfig,
           '/botgroups/$encoded/files/resolve',
-          queryParameters: {'href': href},
+          queryParameters: {
+            'href': href,
+            if (messageSeq != null && messageSeq > 0) 'messageSeq': '$messageSeq',
+          },
         ),
         headers: _headers(effectiveConfig),
       ),

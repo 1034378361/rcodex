@@ -1,3 +1,4 @@
+import { isSensitiveReferencedFilePath } from "../botgroup/botgroup-referenced-file-path.js";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -127,7 +128,7 @@ const MIME_AND_KIND_BY_EXT: Record<
 /** 判定 POSIX 相对路径是否命中敏感凭据或垃圾噪音黑名单。 */
 export function isBlockedReturnedAttachmentPath(relativePosixPath: string): boolean {
   const normalized = relativePosixPath.replace(/\\/g, "/").replace(/^\/+/, "");
-  if (!normalized || normalized.includes("\0")) return true;
+  if (!normalized || normalized.includes("\0") || isSensitiveReferencedFilePath(normalized)) return true;
   const segments = normalized.split("/").filter(Boolean);
   if (segments.length === 0) return true;
   // 防止用户刚上传的输入附件反吐为助手返回附件
@@ -156,13 +157,14 @@ export function isBlockedReturnedAttachmentPath(relativePosixPath: string): bool
 export async function validatePathWithinRootReal(
   rootPath: string,
   candidatePath: string,
-): Promise<{ realRoot: string; realFile: string; relativePath: string; sizeBytes: number } | undefined> {
+): Promise<{ realRoot: string; realPath: string; realFile: string; relativePath: string; sizeBytes: number } | undefined> {
   if (!rootPath || !candidatePath || candidatePath.includes("\0")) return undefined;
   const rawSegments = candidatePath.replace(/\\/g, "/").split("/");
   if (rawSegments.includes("..")) return undefined;
 
   let realRoot: string;
   try {
+    if ((await fs.lstat(rootPath)).isSymbolicLink()) return undefined;
     realRoot = await fs.realpath(rootPath);
   } catch {
     return undefined;
@@ -182,7 +184,7 @@ export async function validatePathWithinRootReal(
     return undefined;
   }
   // 真实路径强边界校验：必须严格位于 rootReal + path.sep 之下（拦截软链逃逸与前缀混淆）
-  if (!realFile.startsWith(rootPrefix)) return undefined;
+  if (realFile !== resolvedCandidate || !realFile.startsWith(rootPrefix)) return undefined;
 
   const relPosix = path.relative(realRoot, realFile).split(path.sep).join("/");
   if (!relPosix || relPosix.startsWith("..") || path.isAbsolute(relPosix)) return undefined;
@@ -195,7 +197,7 @@ export async function validatePathWithinRootReal(
     return undefined;
   }
   if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_RETURNED_ATTACHMENT_BYTES) return undefined;
-  return { realRoot, realFile, relativePath: relPosix, sizeBytes: stat.size };
+  return { realRoot, realPath: realFile, realFile, relativePath: relPosix, sizeBytes: stat.size };
 }
 
 function buildAttachmentMeta(
@@ -289,6 +291,7 @@ async function scanTaskBotOutputsShallow(
 ): Promise<string[]> {
   let realRoot: string;
   try {
+    if ((await fs.lstat(outputsDir)).isSymbolicLink()) return [];
     realRoot = await fs.realpath(outputsDir);
   } catch {
     return [];
@@ -361,7 +364,7 @@ export async function collectSessionReturnedAttachments(input: {
     for (const candidate of [...shallowFiles, ...directCandidates]) {
       const checked = await validatePathWithinRootReal(input.taskbotOutputsDir, candidate);
       if (!checked) continue;
-      const key = `taskbot_output:${checked.relativePath}`;
+      const key = checked.realPath;
       if (!validMap.has(key)) {
         validMap.set(key, buildAttachmentMeta("taskbot_output", checked.relativePath, checked.sizeBytes));
       }
@@ -373,7 +376,7 @@ export async function collectSessionReturnedAttachments(input: {
     for (const candidate of directCandidates) {
       const checked = await validatePathWithinRootReal(input.workspacePath, candidate);
       if (!checked) continue;
-      const key = `workspace:${checked.relativePath}`;
+      const key = checked.realPath;
       if (!validMap.has(key)) {
         validMap.set(key, buildAttachmentMeta("workspace", checked.relativePath, checked.sizeBytes));
       }

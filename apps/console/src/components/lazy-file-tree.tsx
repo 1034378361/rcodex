@@ -14,6 +14,11 @@ import {
   type LazyTreeEntry,
 } from "@/lib/lazy-file-tree"
 import { cn } from "@/lib/utils"
+import {
+  SIDEBAR_ITEM_ACTIVE_CLASS,
+  SIDEBAR_ITEM_BASE_CLASS,
+  SIDEBAR_ITEM_INACTIVE_CLASS,
+} from "@/lib/sidebar-item-style"
 
 function TreeIndentGuides({ depth }: { depth: number }) {
   const visualDepth = Math.min(depth, MAX_VISUAL_TREE_DEPTH)
@@ -33,6 +38,7 @@ function TreeIndentGuides({ depth }: { depth: number }) {
 export interface LazyFileTreeProps<T extends LazyTreeEntry> {
   rows: FlatLazyTreeRow<T>[]
   selectedPath?: string
+  sidebar?: boolean
   uploadDir?: string
   hoverDir?: string
   highlight?: string
@@ -55,6 +61,7 @@ export interface LazyFileTreeProps<T extends LazyTreeEntry> {
  */
 export function LazyFileTree<T extends LazyTreeEntry>({
   rows,
+  sidebar = false,
   selectedPath, uploadDir, hoverDir, highlight, onSelectDir, emptyUpload,
   onToggleDir,
   onSelectFile,
@@ -225,8 +232,13 @@ export function LazyFileTree<T extends LazyTreeEntry>({
             aria-selected={isSelected}
             aria-level={depth + 1}
             className={cn(
-              "group flex items-center gap-1 rounded-lg transition-colors",
-              highlight === entry.path ? "bg-primary/15 ring-1 ring-primary/50" : isSelected ? "bg-accent text-accent-foreground" : "hover:bg-accent/55"
+              "group flex items-center gap-1",
+              sidebar ? SIDEBAR_ITEM_BASE_CLASS : "rounded-lg transition-colors",
+              highlight === entry.path
+                ? "bg-primary/15 ring-1 ring-primary/50"
+                : sidebar
+                  ? isSelected ? SIDEBAR_ITEM_ACTIVE_CLASS : SIDEBAR_ITEM_INACTIVE_CLASS
+                  : isSelected ? "bg-accent text-accent-foreground" : "hover:bg-accent/55"
             )}
           >
             <button

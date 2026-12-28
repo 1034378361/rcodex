@@ -25,9 +25,9 @@ test("requestBlob 支持可选 extraHeaders 以承载 Range 分片 ZIP 下载", 
 test("attach-batch 按 folderId 分组调用，保留草稿、标红失效芯片且零成果库污染", () => {
   const api = readOffice("local-folders/office-local-folders-api.ts")
   const attachments = readOffice("office-attachments.tsx")
-  const shell = readOffice("office-shell.tsx")
-  const task = readOffice("views/office-task-view.tsx")
-  const groups = readOffice("views/office-groups-view.tsx")
+  const shell = ["office-shell.tsx", "components/office-start-task.ts", "components/office-home-view.tsx", "components/office-composer.tsx"].map(readOffice).join("\n")
+  const task = ["views/office-task-view.tsx", "views/office-task-send.ts", "components/office-composer.tsx"].map(readOffice).join("\n")
+  const groups = ["views/office-groups-view.tsx", "views/office-groups-actions.ts", "views/office-groups-composer.tsx"].map(readOffice).join("\n")
   const sendMenu = readOffice("local-folders/office-local-file-send-menu.tsx")
 
   assert.ok(api.includes("/attach-batch"))
@@ -47,7 +47,7 @@ test("attach-batch 按 folderId 分组调用，保留草稿、标红失效芯片
   assert.ok(task.includes("stat.skippedCount > 0"))
   assert.ok(task.includes("attachments.setLocalFileErrors"))
   assert.ok(groups.includes("stat.skippedCount > 0"))
-  assert.ok(groups.includes("groupAttachments.setLocalFileErrors"))
+  assert.ok(groups.includes(".setLocalFileErrors"))
   assert.ok(sendMenu.includes("fileRefs"))
   assert.ok(sendMenu.includes("去聘用并保留已选文件"))
 })

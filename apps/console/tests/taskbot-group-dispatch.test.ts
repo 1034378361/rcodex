@@ -385,7 +385,12 @@ test("选群浮窗连续渲染、缓存刷新、超时重试", async (t) => {
   const render = (open: boolean, cachedGroups?: typeof items) => act(async () => {
     root.render(createElement(TaskBotGroupDispatchPopover, {
       open, botId: "a", loadGroups, cachedGroups,
-      target: open ? { draftKey: "k", content: "消息", anchorEl } : null,
+      target: open ? { draftKey: "k", content: "消息", anchorEl,
+        returnedAttachments: [
+          { scope: "taskbot_output", relativePath: "v1/plan.html" },
+          { scope: "workspace", relativePath: "source.md" },
+        ],
+      } : null,
       onOpenChange() {}, onGroupsLoaded() {},
     }))
   })
@@ -426,6 +431,16 @@ test("选群浮窗连续渲染、缓存刷新、超时重试", async (t) => {
     assert.ok(wake.hasAttribute("data-disabled"))
     const input = buildDispatchToGroupInput({ groupId:"g", content:"ok", mentions:[], attachments:[], autoCallback:false, wakeSourceBot:true })
     assert.equal(input.wakeSourceBot,false)
+  })
+  await t.test("手动转发可逐项移除返回附件", async () => {
+    const adjust = [...document.querySelectorAll("button")].find(el => el.textContent?.includes("微调内容"))
+    assert.ok(adjust)
+    await act(async () => adjust.click())
+    const remove = document.querySelector<HTMLButtonElement>('[aria-label="移除附件 plan.html"]')
+    assert.ok(remove)
+    await act(async () => remove.click())
+    assert.equal(document.querySelector('[aria-label="移除附件 plan.html"]'), null)
+    assert.ok(document.querySelector('[aria-label="移除附件 source.md"]'))
   })
   await render(false)
   const { GroupCallbackReceipt, CallbackBadge } = await server.ssrLoadModule("/src/components/group-callback-receipt.tsx")

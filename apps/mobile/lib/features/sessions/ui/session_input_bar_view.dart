@@ -17,6 +17,7 @@ import '../../../widgets/running_mascot_indicator.dart';
 import '../../../widgets/unified_chat_composer_shell.dart';
 
 import '../../../di/app_scope.dart';
+import 'package:rcodex_protocol/models/auth_config.dart';
 import '../state/quick_prompt_controller.dart';
 part 'quick_prompt_manager_sheet.dart';
 
@@ -52,6 +53,7 @@ class SessionInputBar extends StatefulWidget {
     this.storageService,
     this.onDockHeightChanged,
     this.applyBottomSafeInset = true,
+    this.voiceAuthConfig,
   });
 
   final TextEditingController controller;
@@ -85,6 +87,7 @@ class SessionInputBar extends StatefulWidget {
   final PromptStorage? storageService;
   final ValueChanged<double>? onDockHeightChanged;
   final bool applyBottomSafeInset;
+  final AuthConfig? voiceAuthConfig;
 
   @override
   State<SessionInputBar> createState() => _SessionInputBarState();
@@ -205,6 +208,8 @@ class _SessionInputBarState extends State<SessionInputBar> {
       pendingWorkspaceFileRefs: pendingWorkspaceFileRefs,
       onRemoveWorkspaceFileRef: onRemoveWorkspaceFileRef,
       sendTooltip: actionLabel,
+      voiceAuthConfig: widget.voiceAuthConfig,
+      voiceContextMode: 'chat_local',
       fadeKey: const ValueKey('session-input-bottom-fade'),
       surfaceKey: const ValueKey('session-input-surface'),
       textFieldKey: const ValueKey('session-composer-text-field'),
@@ -270,55 +275,76 @@ class _SessionInputBarState extends State<SessionInputBar> {
                                   listenable: AppScope.of(
                                     context,
                                   ).chatBackgroundSettings,
-                                  builder: (context, _) => DecoratedBox(
-                                    decoration: AppFloatingStyle.floatingChip(
-                                      tokens,
-                                      circular: true,
-                                    ),
-                                    child: IconButton(
-                                      tooltip: context.tr('管理常用指令'),
-                                      onPressed: _openQuickPromptManager,
-                                      constraints:
-                                          const BoxConstraints.tightFor(
-                                            width: 36,
-                                            height: 36,
+                                  builder: (context, _) {
+                                    final isDark =
+                                        Theme.of(context).brightness ==
+                                        Brightness.dark;
+                                    return SizedBox(
+                                      width: 40,
+                                      height: 44,
+                                      child: Center(
+                                        child: DecoratedBox(
+                                          key: const ValueKey(
+                                            'session-quick-prompt-manage',
                                           ),
-                                      padding: EdgeInsets.zero,
-                                      visualDensity: VisualDensity.compact,
-                                      style: ButtonStyle(
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.padded,
-                                        foregroundColor:
-                                            WidgetStateProperty.resolveWith(
-                                              (states) =>
-                                                  states.contains(
-                                                    WidgetState.disabled,
-                                                  )
-                                                  ? tokens.textMuted.withValues(
-                                                      alpha: 0.42,
-                                                    )
-                                                  : tokens.textSecondary,
+                                          decoration:
+                                              AppFloatingStyle.subtleChip(
+                                                tokens,
+                                                circular: true,
+                                              ),
+                                          child: IconButton(
+                                            tooltip: context.tr('管理常用指令'),
+                                            onPressed: _openQuickPromptManager,
+                                            constraints:
+                                                const BoxConstraints.tightFor(
+                                                  width: 28,
+                                                  height: 28,
+                                                ),
+                                            padding: EdgeInsets.zero,
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            style: ButtonStyle(
+                                              tapTargetSize:
+                                                  MaterialTapTargetSize.padded,
+                                              foregroundColor:
+                                                  WidgetStateProperty.resolveWith(
+                                                    (states) =>
+                                                        states.contains(
+                                                          WidgetState.disabled,
+                                                        )
+                                                        ? tokens.textMuted
+                                                              .withValues(
+                                                                alpha: 0.42,
+                                                              )
+                                                        : tokens.textSecondary,
+                                                  ),
+                                              overlayColor:
+                                                  WidgetStatePropertyAll(
+                                                    tokens.primary.withValues(
+                                                      alpha: isDark
+                                                          ? 0.10
+                                                          : 0.06,
+                                                    ),
+                                                  ),
+                                              shape:
+                                                  const WidgetStatePropertyAll(
+                                                    CircleBorder(),
+                                                  ),
                                             ),
-                                        overlayColor: WidgetStatePropertyAll(
-                                          tokens.surfaceSoft.withValues(
-                                            alpha: 0.72,
+                                            icon: const Icon(
+                                              Icons.tune_rounded,
+                                              size: 15,
+                                            ),
                                           ),
                                         ),
-                                        shape: const WidgetStatePropertyAll(
-                                          CircleBorder(),
-                                        ),
                                       ),
-                                      icon: const Icon(
-                                        Icons.tune_rounded,
-                                        size: 18,
-                                      ),
-                                    ),
-                                  ),
+                                    );
+                                  },
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 4),
                         ],
                       ),
                     )
@@ -331,7 +357,7 @@ class _SessionInputBarState extends State<SessionInputBar> {
         Container(
           key: const ValueKey('session-input-status-strip'),
           width: double.infinity,
-          margin: const EdgeInsets.only(bottom: AppLayoutTokens.spaceSm),
+          margin: const EdgeInsets.only(bottom: 6),
           decoration: BoxDecoration(
             color: Colors.transparent,
             borderRadius: AppLayoutTokens.controlRadius,
@@ -384,6 +410,7 @@ class _QuickPromptChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return ListenableBuilder(
       listenable: AppScope.of(context).chatBackgroundSettings,
       builder: (context, _) => Semantics(
@@ -394,7 +421,7 @@ class _QuickPromptChip extends StatelessWidget {
           child: Center(
             widthFactor: 1,
             child: DecoratedBox(
-              decoration: AppFloatingStyle.floatingChip(tokens),
+              decoration: AppFloatingStyle.subtleChip(tokens),
               child: Material(
                 key: ValueKey('session-quick-prompt-chip-$prompt'),
                 type: MaterialType.transparency,
@@ -404,17 +431,17 @@ class _QuickPromptChip extends StatelessWidget {
                   onTap: enabled ? onTap : null,
                   customBorder: const StadiumBorder(),
                   overlayColor: WidgetStatePropertyAll(
-                    tokens.surfaceSoft.withValues(alpha: 0.72),
+                    tokens.primary.withValues(alpha: isDark ? 0.10 : 0.06),
                   ),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(
-                      minHeight: 32,
-                      maxHeight: 32,
-                      maxWidth: 180,
+                      minHeight: 28,
+                      maxHeight: 28,
+                      maxWidth: 176,
                     ),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      // widthFactor 让短话术按内容收缩，长话术仍受 180px 上限保护。
+                      padding: const EdgeInsets.symmetric(horizontal: 11),
+                      // widthFactor 让短话术按内容收缩，长话术仍受 176px 上限保护。
                       child: Align(
                         widthFactor: 1,
                         alignment: Alignment.center,
@@ -422,13 +449,13 @@ class _QuickPromptChip extends StatelessWidget {
                           prompt,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: enabled
-                                    ? tokens.textSecondary
-                                    : tokens.textMuted,
-                                fontWeight: FontWeight.w600,
-                              ),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: enabled
+                                ? tokens.textSecondary
+                                : tokens.textMuted,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
                     ),

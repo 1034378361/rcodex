@@ -107,9 +107,15 @@ export class SessionStore {
 
   listDrafts() { return Array.from(this.drafts.values()); }
 
+  private readonly active = new Map<string, RemoteSession>();
+  activeSessions() { return this.active.values(); }
+
   private setSession(id: string, session: RemoteSession) {
     const normalized = withMidTurnInputMode(session);
     this.sessions.set(id, normalized);
+    if (!normalized.pendingFirstTurn && ["starting", "running", "waiting-approval"].includes(normalized.status)) {
+      this.active.set(id, normalized);
+    } else this.active.delete(id);
     if (normalized.pendingFirstTurn) this.drafts.set(id, normalized);
     else this.drafts.delete(id);
   }
@@ -184,6 +190,7 @@ export class SessionStore {
   deleteSession(sessionId: string): boolean {
     const deleted = this.sessions.delete(sessionId);
     if (deleted) {
+      this.active.delete(sessionId);
       this.drafts.delete(sessionId);
       this.notifyChange();
     }
@@ -202,6 +209,7 @@ export class SessionStore {
       if (!existing) continue;
       if (isStillEligible && !isStillEligible(existing)) continue;
       if (this.sessions.delete(id)) {
+        this.active.delete(id);
         this.drafts.delete(id);
         removed += 1;
       }

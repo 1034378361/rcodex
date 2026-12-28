@@ -14,7 +14,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In iOS, build-name is used as CFBundleShortVersionString while build-number is used as CFBundleVersion.
 # Read more about iOS versioning at
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
-version: 2.2.8+612262355
+version: 2.2.9+612281158
 
 environment:
   sdk: ^3.12.0
@@ -40,6 +40,8 @@ dependencies:
   pub_semver: ^2.2.0
   package_info_plus: ^8.3.0
   path: ^1.9.1
+  path_provider: ^2.1.5
+  record: ^6.1.2
   shared_preferences: ^2.5.3
   stream_channel: ^2.1.4
   url_launcher: ^6.3.2

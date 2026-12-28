@@ -72,6 +72,7 @@ export interface TaskBotGroupDispatchDialogTarget {
   messageId?: string
   content: string
   attachments?: TaskBotAttachment[]
+  returnedAttachments?: import("@/lib/session-returned-attachments").SessionReturnedAttachment[]
   proposalAttachments?: TaskBotGroupDispatchAttachmentSource[]
 }
 
@@ -190,7 +191,7 @@ export function TaskBotGroupDispatchPopover({
     const initialRefs =
       Array.isArray(target.proposalAttachments)
         ? [...target.proposalAttachments]
-        : buildChatAttachmentDispatchRefs(target.attachments)
+        : buildChatAttachmentDispatchRefs(target.attachments, target.returnedAttachments)
     const restored = savedDraft?.dirty ? savedDraft : null
     setAutoCallback(restored?.autoCallback ?? true)
     setWakeSourceBot(restored?.wakeSourceBot ?? true)

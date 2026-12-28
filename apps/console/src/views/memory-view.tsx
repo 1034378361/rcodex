@@ -1,3 +1,8 @@
+import {
+  InitialLoadErrorCard,
+  StaleCacheBanner,
+} from "@/components/ui/stale-cache-banner"
+import { useListSnapshot } from "@/hooks/use-list-snapshot"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Empty } from "@/components/ui/empty"
 import * as React from "react"
@@ -19,6 +24,7 @@ import {
   RotateCcwIcon,
   SearchIcon,
   SettingsIcon,
+  StethoscopeIcon,
   Trash2Icon,
   UserIcon,
   UsersIcon,
@@ -42,7 +48,7 @@ import {
 import { GatewayApiError } from "@/lib/gateway-api"
 import { MemoryEntryDrawer } from "@/components/memory-governance/memory-entry-drawer"
 import { MemoryRepoMapPanel } from "@/components/memory-governance/memory-repo-map-panel"
-import { MemoryStaleConflictView } from "@/components/memory-governance/memory-stale-conflict-view"
+import { MemoryHygienePanel } from "@/components/memory-governance/memory-hygiene-panel"
 import { ConfirmAlertDialog } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -165,14 +171,55 @@ export function MemoryView() {
     "active",
   )
 
-  const [entries, setEntries] = React.useState<MemoryEntrySummary[]>([])
+  const entriesScope = React.useMemo(
+    () =>
+      JSON.stringify([
+        domainFilter,
+        selectedProjectId,
+        selectedGroupId,
+        selectedBotId,
+        botSubScope,
+        rules ? "pinned" : native ? "active" : entryStatusFilter,
+        debouncedQuery,
+        sortBy,
+      ]),
+    [
+      domainFilter,
+      selectedProjectId,
+      selectedGroupId,
+      selectedBotId,
+      botSubScope,
+      rules,
+      native,
+      entryStatusFilter,
+      debouncedQuery,
+      sortBy,
+    ],
+  )
+  const {
+    lastGoodData: entries,
+    patch: setEntries,
+    hasLoadedOnce: entriesLoadedOnce,
+    loadError: entriesError,
+    resolve: resolveEntries,
+    reject: rejectEntries,
+  } = useListSnapshot<MemoryEntrySummary>(entriesScope)
+  const [entriesSyncedAt, setEntriesSyncedAt] = React.useState<number | undefined>()
   const [entriesCursor, setEntriesCursor] = React.useState<string | null>(null)
   const [entriesTotal, setEntriesTotal] = React.useState(0)
   const [searchMode, setSearchMode] = React.useState<"semantic" | "keyword">("keyword")
   const [entriesLoading, setEntriesLoading] = React.useState(false)
   const [entriesLoadingMore, setEntriesLoadingMore] = React.useState(false)
 
-  const [trashItems, setTrashItems] = React.useState<MemoryEntrySummary[]>([])
+  const {
+    lastGoodData: trashItems,
+    patch: setTrashItems,
+    hasLoadedOnce: trashLoadedOnce,
+    loadError: trashError,
+    resolve: resolveTrash,
+    reject: rejectTrash,
+  } = useListSnapshot<MemoryEntrySummary>("trash")
+  const [trashSyncedAt, setTrashSyncedAt] = React.useState<number | undefined>()
   const [trashCursor, setTrashCursor] = React.useState<string | null>(null)
   const [trashLoading, setTrashLoading] = React.useState(false)
 
@@ -342,17 +389,25 @@ export function MemoryView() {
           limit: 30,
         }, controller.signal)
         if (controller.signal.aborted) return
-        setEntries((prev) => (append ? [...prev, ...res.items] : res.items))
+        if (append) {
+          setEntries((prev) => [...prev, ...res.items])
+        } else {
+          resolveEntries(res.items)
+        }
+        setEntriesSyncedAt(Date.now())
         setEntriesCursor(res.nextCursor)
         setEntriesTotal(res.totalEstimate)
         setSearchMode(res.effectiveSearchMode)
       } catch (error) {
         if (controller.signal.aborted) return
-        toast.add({
-          title: "加载记忆列表失败",
-          description: error instanceof Error ? error.message : String(error),
-          type: "error",
-        })
+        if (!append) rejectEntries(error)
+        else {
+          toast.add({
+            title: "加载更多记忆失败",
+            description: error instanceof Error ? error.message : String(error),
+            type: "error",
+          })
+        }
       } finally {
         if (!controller.signal.aborted) {
           setEntriesLoading(false)
@@ -366,17 +421,20 @@ export function MemoryView() {
       domainFilter,
       entryStatusFilter,
       native,
+      rejectEntries,
+      resolveEntries,
       rules,
       selectedBotId,
       selectedGroupId,
       selectedProjectId,
+      setEntries,
       sortBy,
     ],
   )
 
   React.useEffect(() => {
     if (mode && (activeTab === "entries" || rules)) {
-      setEntries([])
+      // 同 scope 刷新严禁清空上一帧缓存，仅切新 scope 时由 useListSnapshot 自动隔离。
       setEntriesCursor(null)
       void loadEntries()
     }
@@ -397,19 +455,27 @@ export function MemoryView() {
         limit: 30,
       }, controller.signal)
       if (controller.signal.aborted) return
-      setTrashItems((prev) => (append ? [...prev, ...res.items] : res.items))
+      if (append) {
+        setTrashItems((prev) => [...prev, ...res.items])
+      } else {
+        resolveTrash(res.items)
+      }
+      setTrashSyncedAt(Date.now())
       setTrashCursor(res.nextCursor)
     } catch (error) {
       if (controller.signal.aborted) return
-      toast.add({
-        title: "加载回收站失败",
-        description: error instanceof Error ? error.message : String(error),
-        type: "error",
-      })
+      if (!append) rejectTrash(error)
+      else {
+        toast.add({
+          title: "加载更多回收站失败",
+          description: error instanceof Error ? error.message : String(error),
+          type: "error",
+        })
+      }
     } finally {
       if (!controller.signal.aborted) setTrashLoading(false)
     }
-  }, [])
+  }, [rejectTrash, resolveTrash, setTrashItems])
 
   React.useEffect(() => {
     if (activeTab === "trash") {
@@ -612,8 +678,9 @@ export function MemoryView() {
     }
   }
 
+  const [hygieneTotal, setHygieneTotal] = React.useState<number | null>(null)
   const staleAndConflictCount =
-    (status?.counts.stale ?? 0) + (status?.counts.conflicts ?? 0)
+    hygieneTotal ?? (status?.counts.stale ?? 0) + (status?.counts.conflicts ?? 0)
   const pendingApprovalCount = status?.counts.pendingApprovals ?? 0
   const trashCount = status?.counts.trash ?? 0
 
@@ -657,7 +724,7 @@ export function MemoryView() {
             <RailItem
               active={activeTab === "stale_conflicts"}
               icon={AlertTriangleIcon}
-              label="冲突与过期"
+              label="体检与清理"
               badge={staleAndConflictCount > 0 ? staleAndConflictCount : undefined}
               badgeVariant="warning"
               onClick={() => setActiveTab("stale_conflicts")}
@@ -845,6 +912,24 @@ export function MemoryView() {
                 <span>本地记忆</span>
               </Badge>
             )}
+            {local && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setActiveTab("stale_conflicts")
+                  refreshAll()
+                }}
+              >
+                <StethoscopeIcon data-icon="inline-start" className="size-3.5" />
+                <span>记忆体检</span>
+                {staleAndConflictCount > 0 && (
+                  <span className="ml-1 rounded-full bg-warning-soft px-1.5 py-0.5 text-[11px] font-medium text-warning-foreground tabular-nums">
+                    {staleAndConflictCount}
+                  </span>
+                )}
+              </Button>
+            )}
             <Button variant="ghost" size="icon-sm" aria-label="系统组件" onClick={() => { window.location.hash = "system/components" }}>
               <SettingsIcon />
             </Button>
@@ -884,7 +969,7 @@ export function MemoryView() {
               />
               <MobilePill
                 active={activeTab === "stale_conflicts"}
-                label={`异常${staleAndConflictCount > 0 ? ` (${staleAndConflictCount})` : ""}`}
+                label={`体检与清理${staleAndConflictCount > 0 ? ` (${staleAndConflictCount})` : ""}`}
                 onClick={() => setActiveTab("stale_conflicts")}
               />
             </>
@@ -1140,13 +1225,15 @@ export function MemoryView() {
             )}
 
             {activeTab === "stale_conflicts" && (
-              <MemoryStaleConflictView
+              <MemoryHygienePanel
                 refreshTick={refreshTick}
                 projectId={domainFilter === "project" ? selectedProjectId || undefined : undefined}
                 onOpenEntry={(entry) => {
                   setDrawerEntry(entry)
                   setDrawerOpen(true)
                 }}
+                onOpenTrash={() => setActiveTab("trash")}
+                onTotalChange={setHygieneTotal}
                 onMutated={refreshAll}
               />
             )}
@@ -1295,11 +1382,25 @@ export function MemoryView() {
                 </div>
 
                 {/* 记忆条目列表（3行信息密度 + 常驻三点菜单） */}
-                {entriesLoading ? (
+                {entriesError && entries.length > 0 && (
+                  <StaleCacheBanner
+                    error={entriesError}
+                    lastSyncedAtMs={entriesSyncedAt}
+                    retrying={entriesLoading}
+                    onRetry={() => void loadEntries()}
+                  />
+                )}
+                {entriesLoading && !entriesLoadedOnce && !entriesError ? (
                   <div className="flex items-center justify-center py-16 gap-2 text-xs text-muted-foreground">
                     <Spinner />
                     <span>正在加载记忆条目…</span>
                   </div>
+                ) : entriesError && entries.length === 0 ? (
+                  <InitialLoadErrorCard
+                    error={entriesError}
+                    retrying={entriesLoading}
+                    onRetry={() => void loadEntries()}
+                  />
                 ) : entries.length === 0 ? (
                   <Empty className="tonal-surface border-0 flex flex-col items-center justify-center py-14 text-center gap-3">
                       <BrainCircuitIcon className="size-8 text-muted-foreground/60" />
@@ -1467,11 +1568,25 @@ export function MemoryView() {
                   </div>
                 </div>
 
-                {trashLoading ? (
+                {trashError && trashItems.length > 0 && (
+                  <StaleCacheBanner
+                    error={trashError}
+                    lastSyncedAtMs={trashSyncedAt}
+                    retrying={trashLoading}
+                    onRetry={() => void loadTrash()}
+                  />
+                )}
+                {trashLoading && !trashLoadedOnce && !trashError ? (
                   <div className="flex items-center justify-center py-14 gap-2 text-xs text-muted-foreground">
                     <Spinner />
                     <span>正在加载回收站…</span>
                   </div>
+                ) : trashError && trashItems.length === 0 ? (
+                  <InitialLoadErrorCard
+                    error={trashError}
+                    retrying={trashLoading}
+                    onRetry={() => void loadTrash()}
+                  />
                 ) : trashItems.length === 0 ? (
                   <Empty className="tonal-surface border-0 flex flex-col items-center justify-center py-14 text-center gap-2">
                       <CheckCircle2Icon className="size-7 text-muted-foreground/50" />
@@ -1486,7 +1601,7 @@ export function MemoryView() {
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-sm font-medium truncate">{item.title}</span>
                               <MemoryScopeBadge scope={item.scope} />
-                              <Badge variant="outline" className="text-[11px]">
+                              <Badge variant="secondary" className="font-mono text-[11px] tabular-nums">
                                 {formatMemoryCountdown(item.purgeAt)}
                               </Badge>
                             </div>
@@ -1699,7 +1814,7 @@ function MobilePill({
         "shrink-0 rounded-full px-3 py-1 text-xs font-medium transition-colors",
         active
           ? "bg-primary text-primary-foreground"
-          : "bg-background text-muted-foreground border-border hover:text-foreground",
+          : "bg-muted/60 text-muted-foreground hover:text-foreground",
       )}
     >
       {label}

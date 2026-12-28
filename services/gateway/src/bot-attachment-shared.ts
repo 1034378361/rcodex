@@ -464,6 +464,9 @@ export async function copyLocalFileAsBotAttachment(options: {
   const rawMimeType = options.mimeType?.trim() || "application/octet-stream";
 
   await fs.mkdir(attachmentsDir, { recursive: true });
+  if ((await fs.lstat(attachmentsDir)).isSymbolicLink()) {
+    throw createError("附件目录不能是符号链接", `${errorPrefix}_attachment_forbidden`, 403);
+  }
   let handle: fs.FileHandle;
   try {
     handle = await fs.open(
@@ -505,11 +508,18 @@ export async function copyLocalFileAsBotAttachment(options: {
     const { bytesRead } = await handle.read(headerBuf, 0, 32, 0);
     const headerBytes = bytesRead > 0 ? headerBuf.subarray(0, bytesRead) : undefined;
 
-    const readStream = handle.createReadStream({ start: 0, autoClose: true });
+    // 源文件可能在复制中增长。最多多读一个字节，发现越限即走整批回滚。
+    const readStream = handle.createReadStream({ start: 0, end: maxFileBytes, autoClose: true });
     closed = true;
     const writeStream = createWriteStream(targetAbsolutePath, { flags: "wx" });
     createdPaths.push(targetAbsolutePath);
     await pipeline(readStream, writeStream);
+    if (writeStream.bytesWritten > maxFileBytes) {
+      throw createError("附件大小超出限制", "attachment_too_large", 413);
+    }
+    if (writeStream.bytesWritten !== stats.size) {
+      throw createError("源文件在复制过程中发生变化", `${errorPrefix}_attachment_changed`, 409);
+    }
 
     const resolvedMimeType = kind === "image"
       ? (resolveImageAttachmentMimeType(safeName, rawMimeType, headerBytes) ?? rawMimeType)

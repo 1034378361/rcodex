@@ -1,4 +1,4 @@
-import { TrophyIcon } from "lucide-react"
+import { PencilIcon, TrophyIcon } from "lucide-react"
 import { Alert, AlertDescription } from "./ui/alert"
 import { Spinner } from "./ui/spinner"
 import { useState, type ReactNode } from "react"
@@ -14,6 +14,7 @@ import {
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { toast } from "@/components/ui/toast"
+import { AccountAvatarPickerDialog } from "./account-avatar-picker-dialog"
 import { AccountUserAvatar } from "./account-user-avatar"
 import {
   useAccountProfile,
@@ -81,6 +82,8 @@ export function LeaderboardProfileDialog({
     displayName === DEFAULT_ACCOUNT_DISPLAY_NAME ? "" : displayName
   const [draft, setDraft] = useState<string | null>(null)
   const name = draft ?? initial
+  const [picker, setPicker] = useState<"picker" | "crop-current">()
+  const [cropVersion, setCropVersion] = useState<number>()
   const [saving, setSaving] = useState(false)
   const [error, fail] = useState("")
   const [touched, touch] = useState(false)
@@ -115,11 +118,13 @@ export function LeaderboardProfileDialog({
       close(true)
       notifyLeaderboardChange()
       if (profile.avatarMode === "custom") {
-        void syncCustomAvatar(profile).catch(() => {
+        void syncCustomAvatar(profile).catch((error) => {
           if (!signal.aborted)
             toast.add({
               type: "warning",
-              title: t("榜单头像同步失败，请重新上传"),
+              title: error instanceof Error && error.message === "crop_required"
+                ? t("请手动裁剪榜单头像")
+                : t("榜单头像同步失败，请重新上传"),
             })
         })
       }
@@ -138,7 +143,7 @@ export function LeaderboardProfileDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !saving) close(false)
+        if (!open && !saving && !picker) close(false)
       }}
     >
       <DialogContent className="sm:max-w-md">
@@ -185,7 +190,24 @@ export function LeaderboardProfileDialog({
               : "flex min-w-0 items-center gap-3 rounded-xl bg-muted/65 px-3.5 py-3"
           }
         >
-          <AccountUserAvatar size="lg" />
+          <button
+            type="button"
+            aria-label={t("更换头像")}
+            disabled={saving}
+            className="relative inline-flex shrink-0 cursor-pointer rounded-xl focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => setPicker("picker")}
+            onLoadCapture={(event) => {
+              const img = event.target
+              if (profile?.avatarMode === "custom" && img instanceof HTMLImageElement) {
+                setCropVersion(Math.abs(img.naturalWidth - img.naturalHeight) > 1 ? profile.avatarVersion : undefined)
+              }
+            }}
+          >
+            <AccountUserAvatar size="lg" />
+            <span className="absolute -right-1 -bottom-1 rounded-full bg-secondary p-1 text-secondary-foreground ring-2 ring-background">
+              <PencilIcon className="size-3" aria-hidden="true" />
+            </span>
+          </button>
           {showInput ? (
             <Field className="min-w-0" data-invalid={touched && invalid}>
               <FieldLabel htmlFor="rank-name">{t("榜单昵称")}</FieldLabel>
@@ -248,6 +270,21 @@ export function LeaderboardProfileDialog({
             </>
           )}
         </div>
+        {profile?.avatarMode === "custom" && cropVersion === profile.avatarVersion && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            {t("请手动裁剪榜单头像")}
+            <Button type="button" size="sm" variant="secondary" disabled={saving} onClick={() => setPicker("crop-current")}>
+              {t("调整裁剪")}
+            </Button>
+          </div>
+        )}
+        {picker && (
+          <AccountAvatarPickerDialog
+            open
+            initialMode={picker}
+            onOpenChange={(next) => { if (!next) setPicker(undefined) }}
+          />
+        )}
         <DialogFooter>
           <Button
             variant="outline"

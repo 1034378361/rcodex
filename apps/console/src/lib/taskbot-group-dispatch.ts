@@ -1,3 +1,4 @@
+import { returnedFileSource, type SessionReturnedAttachment } from "./session-returned-attachments.ts"
 import type {
   BotGroupDispatchTargetMember,
   BotGroupDispatchTargetSummary,
@@ -55,15 +56,19 @@ export function buildDisplayDispatchAttachments(
 }
 
 export function buildChatAttachmentDispatchRefs(
-  attachments?: readonly TaskBotAttachment[]
+  attachments?: readonly TaskBotAttachment[],
+  returned?: readonly SessionReturnedAttachment[]
 ): TaskBotGroupDispatchAttachmentSource[] {
-  if (!Array.isArray(attachments) || attachments.length === 0) return []
-  return attachments
-    .filter((item) => typeof item.id === "string" && item.id.trim().length > 0)
-    .map((item) => ({
-      source: "chat_attachment" as const,
-      attachmentId: item.id,
-    }))
+  const refs = new Map<string, TaskBotGroupDispatchAttachmentSource>()
+  for (const att of attachments ?? []) {
+    const id = att.id?.trim()
+    if (id) refs.set("chat:" + id, { source: "chat_attachment", attachmentId: id })
+  }
+  for (const att of returned ?? []) {
+    const ref = returnedFileSource(att)
+    if (ref) refs.set(ref.source + ":" + ref.path, ref)
+  }
+  return [...refs.values()]
 }
 
 /**

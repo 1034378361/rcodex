@@ -89,6 +89,7 @@ Widget taskBotDetailComposer({
       return TaskBotComposerBar(
         controller: inputController,
         hintText: composerHint,
+        voiceAuthConfig: outbound.config,
         enabled: !outbound.sending && !models.savingModel,
         submitting: outbound.sending,
         canInterrupt: canInterrupt,

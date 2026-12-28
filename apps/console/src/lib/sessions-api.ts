@@ -2155,9 +2155,11 @@ export const sessionsApi = {
     sessionId: string,
     href: string,
     worktreePath?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    messageId?: string
   ) => {
     const qs = new URLSearchParams({ href })
+    if (messageId?.trim()) qs.set("messageId", messageId.trim())
     if (worktreePath) qs.set("worktreePath", worktreePath)
     const resp = await requestJson<{
       file: {

@@ -24,6 +24,7 @@ import 'memory_center_screen.dart';
 import 'provider_quota_summary_screen.dart';
 import 'version_upgrade_screen.dart';
 import 'schedules_screen.dart';
+import '../features/auth/ui/console_qr_auth_sheet.dart';
 import '../features/settings/state/settings_home_controller.dart';
 import '../features/usage/leaderboard/data/leaderboard_repository.dart';
 import '../features/usage/leaderboard/state/public_profile_controller.dart';
@@ -220,6 +221,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _openApprovalRules() {
     return _push(ApprovalRulesScreen(config: _c.config));
+  }
+
+  void _openScanQr() {
+    unawaited(
+      openLoggedInQrScanner(
+        context,
+        currentNamespace: _c.namespace,
+        namespaceRepository: widget.namespaceRepository,
+        storageService: widget.storageService,
+        onNamespaceChanged: _c.handleNamespaceChanged,
+        connectionLabel: _statusPillLabel(),
+        lastRefreshAt: widget.lastRefreshAt,
+      ),
+    );
   }
 
   void _exitDemoMode() {

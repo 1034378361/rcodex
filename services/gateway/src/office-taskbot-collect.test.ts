@@ -154,6 +154,21 @@ test("POST /office/deliverables/import-taskbot-file: 幂等导入、防穿越拦
         },
       );
 
+    for (const fileName of ["index.html", "page.HTM"]) {
+      await fs.writeFile(path.join(outputsDir, fileName), "<script>" + fileName + "</script>");
+      const imported = await callImport({
+        botId: bot.id, scope: "workspace", relativePath: "outputs/" + fileName, displayName: "<b>标题</b>",
+      });
+      assert.equal(imported?.statusCode, 201);
+      const item = imported.body.item as { ext: string; snippetPreview: string };
+      assert.equal(item.ext, fileName.split(".")[1].toLowerCase());
+      assert.equal(item.snippetPreview, fileName + "（1 KB）");
+    }
+    const oversized = path.join(outputsDir, "large.HTM");
+    await fs.writeFile(oversized, "");
+    await fs.truncate(oversized, 20 * 1024 * 1024 + 1);
+    assert.equal((await callImport({ botId: bot.id, scope: "workspace", relativePath: "outputs/large.HTM" }))?.statusCode, 413);
+
     // 1. 首次导入 -> 201 + reused: false + 真实员工名 + 零物理路径泄露
     const first = await callImport({
       botId: bot.id,

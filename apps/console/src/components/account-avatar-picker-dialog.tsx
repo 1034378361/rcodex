@@ -15,10 +15,12 @@ import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import {
   GatewayApiError,
+  requestBlob,
   seedAvatarBlobUrl,
   type TaskBotAvatar,
   type TaskBotPresetAvatar,
 } from "@/lib/gateway-api"
+import { useI18n } from "@/lib/i18n"
 import { platformApi } from "@/lib/platform-api"
 import {
   MAX_ACCOUNT_AVATAR_BYTES,
@@ -102,10 +104,13 @@ async function renderCroppedSquareBlob(crop: CropSourceState): Promise<Blob> {
 export function AccountAvatarPickerDialog({
   open,
   onOpenChange,
+  initialMode = "picker",
 }: {
+  initialMode?: "picker" | "crop-current"
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useI18n()
   const { profile } = useAccountProfile()
   const { presets, loading: loadingPresets } = useAccountPresetAvatars(open)
   const [busy, setBusy] = React.useState(false)
@@ -119,23 +124,56 @@ export function AccountAvatarPickerDialog({
     originY: number
   } | null>(null)
 
-  const clearCrop = React.useCallback(() => {
-    setCropState((prev) => {
-      if (prev?.url) URL.revokeObjectURL(prev.url)
-      return null
-    })
+  const mediaUrl = profile?.avatarMode === "custom" ? resolveAccountAvatarMediaUrl(profile) : ""
+  const canAdjust = mediaUrl.startsWith("/account/avatar/")
+  const [selection, select] = React.useState<File | "current" | null>()
+  const source = selection === undefined && initialMode === "crop-current" ? "current" : selection
+  const currentUrl = source === "current" && canAdjust ? mediaUrl : ""
+  const loadingImage = !!source && !cropState
+
+  function clearCrop() {
+    select(null)
+    setCropState(null)
     dragRef.current = null
-  }, [])
+  }
 
   React.useEffect(() => {
-    if (!open) clearCrop()
-  }, [open, clearCrop])
-
-  React.useEffect(() => {
-    return () => {
-      if (cropState?.url) URL.revokeObjectURL(cropState.url)
+    if (!open) {
+      select(undefined)
+      setCropState(null)
+      dragRef.current = null
+      return
     }
-  }, [cropState?.url])
+    if (!source) return
+    const controller = new AbortController()
+    const { signal } = controller
+    let url = ""
+    async function load(input: File | "current") {
+      if (input === "current" && !currentUrl) throw new Error("invalid_avatar")
+      const blob = input === "current" ? await requestBlob(currentUrl, "image/*", signal) : input
+      if (signal.aborted) return
+      if (!validateAvatarFile(blob).ok) throw new Error("invalid_image")
+      url = URL.createObjectURL(blob)
+      const img = new Image()
+      img.src = url
+      await img.decode()
+      if (signal.aborted) return
+      setCropState({
+        url, width: img.naturalWidth, height: img.naturalHeight,
+        zoom: 1, offsetX: 0, offsetY: 0, mimeType: blob.type,
+      })
+    }
+    setCropState(null)
+    void load(source).catch(() => {
+      if (signal.aborted) return
+      select(null)
+      toast.add({ title: t("无法读取所选图片"), type: "error" })
+    })
+    return () => {
+      controller.abort()
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [open, source, currentUrl, t])
 
   const currentAvatar = React.useMemo<TaskBotAvatar | null>(() => {
     if (!profile || profile.avatarMode !== "preset") return null
@@ -189,27 +227,7 @@ export function AccountAvatarPickerDialog({
       toast.add({ title: check.message, type: "error" })
       return
     }
-    const url = URL.createObjectURL(file)
-    const img = new Image()
-    img.onload = () => {
-      setCropState((prev) => {
-        if (prev?.url) URL.revokeObjectURL(prev.url)
-        return {
-          url,
-          width: Math.max(1, img.naturalWidth || CROP_VIEWPORT_SIZE),
-          height: Math.max(1, img.naturalHeight || CROP_VIEWPORT_SIZE),
-          zoom: 1,
-          offsetX: 0,
-          offsetY: 0,
-          mimeType: file.type || "image/png",
-        }
-      })
-    }
-    img.onerror = () => {
-      URL.revokeObjectURL(url)
-      toast.add({ title: "无法识别该图片文件", type: "error" })
-    }
-    img.src = url
+    select(file)
   }
 
   async function handleConfirmCropUpload() {
@@ -235,7 +253,7 @@ export function AccountAvatarPickerDialog({
         }
         setGlobalAccountProfile(resp.profile)
         // 榜单缩略图异步同步，失败不回退已经保存的个人头像。
-        void syncCustomAvatar(resp.profile, croppedBlob).catch(() => {
+        void syncCustomAvatar(resp.profile, { source: croppedBlob }).catch(() => {
           toast.add({ type: "warning", title: "榜单头像同步失败，请重新上传" })
         })
       }
@@ -286,7 +304,7 @@ export function AccountAvatarPickerDialog({
           <div className="flex flex-col items-center gap-4 py-2">
             <div
               style={{ width: CROP_VIEWPORT_SIZE, height: CROP_VIEWPORT_SIZE }}
-              className="relative cursor-grab overflow-hidden rounded-2xl border border-border bg-muted/40 select-none active:cursor-grabbing"
+              className="relative touch-none cursor-grab overflow-hidden rounded-2xl bg-muted/40 select-none active:cursor-grabbing"
               onPointerDown={(e) => {
                 e.currentTarget.setPointerCapture(e.pointerId)
                 dragRef.current = {
@@ -332,6 +350,10 @@ export function AccountAvatarPickerDialog({
                 }}
                 className="pointer-events-none absolute top-1/2 left-1/2 max-w-none"
               />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-full shadow-[0_0_0_100vmax_var(--office-scrim)] inset-ring inset-ring-background/80"
+              />
             </div>
 
             <div className="flex w-full max-w-xs items-center gap-2.5">
@@ -361,10 +383,19 @@ export function AccountAvatarPickerDialog({
               <ZoomInIcon className="size-4 shrink-0 text-muted-foreground" />
             </div>
           </div>
+        ) : loadingImage ? (
+          <div className="flex items-center justify-center py-8" aria-busy="true">
+            <Spinner />
+          </div>
         ) : (
           <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between rounded-xl border border-dashed border-border/80 bg-muted/25 px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/25 px-3.5 py-2.5">
               <span className="text-xs font-medium">上传自定义图片</span>
+              {canAdjust && (
+                <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => select("current")}>
+                  {t("调整裁剪")}
+                </Button>
+              )}
               <Button
                 type="button"
                 size="sm"

@@ -40,6 +40,8 @@ Future<void> openTaskBotFileByHref(
   required String botId,
   required AuthConfig? config,
   required GatewayApi gatewayApi,
+  String? messageId,
+  String? threadId,
   String? namespaceId,
   MarkdownSessionFileSaver? fileSaver,
   MarkdownSessionImagePreviewOpener? imagePreviewOpener,
@@ -60,6 +62,8 @@ Future<void> openTaskBotFileByHref(
       final file = await gatewayApi.resolveTaskBotFileLink(
         config,
         botId: botId,
+        messageId: messageId,
+        threadId: threadId,
         href: href,
       );
       if (!loading.isCurrent || !context.mounted) return;

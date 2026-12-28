@@ -76,6 +76,8 @@ export interface GatewayConfig {
   voucherRelayBaseUrl?: string;
   /** GATEWAY_USAGE_REPORT=off/false/0 时强制关闭匿名使用统计。 */
   usageReportDisabled?: boolean;
+  /** 仅在明确位于受信任本机反代后时，允许校验私网 X-Real-IP 开放局域网扫码登录。 */
+  consoleQrTrustLocalProxy: boolean;
   eventHistoryRetention: {
     retentionDays: number;
     maxBackupBytes: number;
@@ -511,6 +513,7 @@ export function loadGatewayConfig(
     relay,
     voucherRelayBaseUrl: env.GATEWAY_VOUCHER_RELAY_BASE_URL?.trim() || undefined,
     usageReportDisabled: /^(off|false|0|no|disabled)$/i.test(env.GATEWAY_USAGE_REPORT?.trim() ?? ""),
+    consoleQrTrustLocalProxy: parseStrictBooleanEnv(env.RCODEX_CONSOLE_QR_TRUST_LOCAL_PROXY),
     eventHistoryRetention: {
       retentionDays: parseNonNegativeIntegerEnv(
         env.GATEWAY_EVENT_HISTORY_RETENTION_DAYS,
@@ -532,6 +535,11 @@ export function loadGatewayConfig(
       dryRun: env.GATEWAY_EVENT_HISTORY_RETENTION_DRY_RUN?.trim().toLowerCase() === "true",
     },
   };
+}
+
+function parseStrictBooleanEnv(value: string | undefined): boolean {
+  const normalized = value?.trim().toLowerCase();
+  return normalized === "true" || normalized === "1";
 }
 
 function parseLegacyMemoryMode(raw: string | undefined): LegacyMemoryMode {

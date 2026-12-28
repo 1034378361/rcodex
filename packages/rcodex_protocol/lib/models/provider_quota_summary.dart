@@ -198,6 +198,7 @@ class ProviderQuotaSummaryItem {
     this.resetCreditsAvailable,
     this.email,
     this.planType,
+    this.subscriptionActiveUntil,
     this.windows = const [],
     this.balance,
     this.antigravity,
@@ -222,6 +223,7 @@ class ProviderQuotaSummaryItem {
   final int? resetCreditsAvailable;
   final String? email;
   final String? planType;
+  final String? subscriptionActiveUntil;
   final List<ProviderQuotaRateLimitWindow> windows;
   final ProviderQuotaBalanceSnapshot? balance;
   final ProviderQuotaAntigravitySnapshot? antigravity;
@@ -269,6 +271,8 @@ class ProviderQuotaSummaryItem {
       error: failure,
       email: email,
       planType: planType,
+      subscriptionActiveUntil:
+          subscriptionActiveUntil ?? old?.subscriptionActiveUntil,
       windows: windows.isEmpty ? old?.windows ?? windows : windows,
       balance: balance ?? old?.balance,
       antigravity: antigravity?.groups.isNotEmpty == true
@@ -369,6 +373,9 @@ class ProviderQuotaSummaryItem {
       resetCreditsAvailable: resolvedResetCreditsAvailable,
       email: _optionalString(snapshot['email']),
       planType: _optionalString(snapshot['planType']),
+      subscriptionActiveUntil: _optionalString(
+        snapshot['subscriptionActiveUntil'],
+      ),
       windows: kind == 'rate-limits'
           ? rawWindows
                 .whereType<Map>()

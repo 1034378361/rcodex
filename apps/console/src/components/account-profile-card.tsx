@@ -97,7 +97,7 @@ export function AccountProfileCard({
         )}
         <Card
           className={cn(
-            "tonal-form gap-4 px-4 sm:flex-row sm:items-center sm:justify-between",
+            "tonal-form rounded-2xl border-0 shadow-none gap-4 px-4 sm:flex-row sm:items-center sm:justify-between",
             cardClassName
           )}
         >

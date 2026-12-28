@@ -7,7 +7,7 @@ import '../models/botgroup.dart';
 import '../models/remote_session.dart';
 import '../models/taskbot.dart';
 import '../utils/app_haptics.dart';
-import '../theme/app_floating_style.dart';
+
 import '../theme/app_motion.dart';
 import '../theme/app_theme_tokens.dart';
 
@@ -206,44 +206,38 @@ class DrawerCategoryTabs extends StatelessWidget {
     final isDark =
         ThemeData.estimateBrightnessForColor(tokens.pageBackground) ==
         Brightness.dark;
-    final baseSurface = isDark
-        ? (tokens.surfaceRaised != tokens.surface
-              ? tokens.surfaceRaised
-              : Color.lerp(tokens.surface, Colors.white, 0.055)!)
-        : tokens.surface;
-    final trackDecoration = AppFloatingStyle.floatingChip(tokens);
-    final thumbDecoration = BoxDecoration(
-      color: isDark
-          ? Color.lerp(baseSurface, tokens.primary, 0.16)!
-          : tokens.primarySoft,
-      borderRadius: BorderRadius.circular(999),
-      boxShadow: isDark
-          ? [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.22),
-                blurRadius: 4,
-                offset: const Offset(0, 1),
-              ),
-            ]
-          : null,
+    final trackDecoration = BoxDecoration(
+      color: (isDark ? Colors.white : Colors.black).withValues(
+        alpha: isDark ? .065 : .055,
+      ),
+      borderRadius: BorderRadius.circular(13),
     );
-
+    final thumbDecoration = BoxDecoration(
+      color: tokens.drawerGlass.withValues(alpha: isDark ? .92 : .94),
+      borderRadius: BorderRadius.circular(10),
+      boxShadow: [
+        BoxShadow(
+          color: tokens.shadow.withValues(alpha: isDark ? .22 : .08),
+          blurRadius: 4,
+          offset: const Offset(0, 1),
+        ),
+      ],
+    );
     return SizedBox(
       key: const ValueKey('drawer-category-tabs'),
       height: 44,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final segmentWidth = ((constraints.maxWidth - 8) / 3).clamp(
+          final segmentWidth = ((constraints.maxWidth - 6) / 3).clamp(
             48.0,
             double.infinity,
           );
           return Stack(
             alignment: Alignment.center,
             children: [
-              // 复用 AppFloatingStyle.floatingChip(tokens)（44dp 高、1dp 统一柔边、双层软影），无渐变金属滑块。
               Container(
                 key: const ValueKey('drawer-category-tab-track'),
-                height: 44,
+                height: 40,
                 padding: const EdgeInsets.all(3),
                 decoration: trackDecoration,
                 child: AnimatedAlign(
@@ -256,7 +250,7 @@ class DrawerCategoryTabs extends StatelessWidget {
                   child: Container(
                     key: const ValueKey('drawer-category-tab-thumb'),
                     width: segmentWidth,
-                    height: 36,
+                    height: 34,
                     decoration: thumbDecoration,
                   ),
                 ),
@@ -321,7 +315,7 @@ class _DrawerTabSegmentButton extends StatelessWidget {
     final tokens = context.appThemeTokens;
     // 当前已选中 Tab 隐藏外置提醒点降噪，突出未选中 Tab 的待处理提醒。
     final showAlertDot = !selected && tone != DrawerTabAlertTone.none;
-    final selectedForeground = isDark ? tokens.textPrimary : tokens.primary;
+    final selectedForeground = tokens.textPrimary;
     final iconColor = selected
         ? selectedForeground
         : tokens.textSecondary.withValues(alpha: 0.85);
@@ -434,11 +428,10 @@ class _TabStatusDotState extends State<_TabStatusDot>
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    const size = 6.0;
+    const size = 5.0;
     final color = switch (widget.tone) {
       DrawerTabAlertTone.warning => tokens.warning,
-      DrawerTabAlertTone.running =>
-        widget.isDark ? tokens.motion.opticalAccent : tokens.primary,
+      DrawerTabAlertTone.running => tokens.brandAccent,
       DrawerTabAlertTone.unread => tokens.info,
       DrawerTabAlertTone.none => Colors.transparent,
     };

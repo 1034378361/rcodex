@@ -2,6 +2,8 @@
  * PATROL-80：普通会话与智能体单聊结构化「返回附件」契约、安全校验与折叠策略。
  */
 
+export type FileLinkContext = { messageId?: string; threadId?: string; messageSeq?: number }
+
 export type ReturnedAttachmentScope = "workspace" | "taskbot_output"
 export type ReturnedAttachmentKind =
   | "image"
@@ -142,4 +144,27 @@ export function formatReturnedAttachmentSize(bytes: number): string {
     return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`
   }
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+export function returnedFileSource(att: SessionReturnedAttachment) {
+  const path = sanitizeReturnedAttachmentPath(att.relativePath)
+  if (!path) return
+  if (att.scope === "workspace") return { source: "workspace" as const, path }
+  if (att.scope === "taskbot_output") {
+    return { source: "home" as const, path: path.startsWith("outputs/") ? path : "outputs/" + path }
+  }
+}
+
+// 仅改写同条消息内可唯一定位的相对链接，行列定位仍交给网关处理。
+export function returnedFileHref(href: string, files?: readonly SessionReturnedAttachment[]): string {
+  if (!files?.length) return href
+  const suffix = href.match(/(?:#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?|:\d+(?::\d+)?(?:-\d+)?)$/i)?.[0] ?? ""
+  const clean = href.slice(0, href.length - suffix.length).replace(/^(?:\.\/)+/, "")
+  if (!sanitizeReturnedAttachmentPath(clean) || /^[a-z][\w+.-]*:/i.test(clean)) return href
+  const exact = files.filter(a => a.relativePath === clean || returnedFileSource(a)?.path === clean ||
+    (a.scope === "taskbot_output" && a.relativePath === "outputs/" + clean))
+  const matches = exact.length || clean.includes("/") ? exact
+    : files.filter(a => a.relativePath.split("/").pop() === clean)
+  const hit = matches.length === 1 && returnedFileSource(matches[0])
+  return hit ? hit.path + suffix : href
 }

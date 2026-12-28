@@ -96,6 +96,16 @@ import UserNotifications
         self.ensureNotificationPermission(result: result)
       case "getNotificationPermissionStatus":
         self.getNotificationPermissionStatus(result: result)
+      case "openAppSettings":
+        DispatchQueue.main.async {
+          guard let url = URL(string: UIApplication.openSettingsURLString) else {
+            result(false)
+            return
+          }
+          UIApplication.shared.open(url, options: [:]) { opened in
+            result(opened)
+          }
+        }
       default:
         result(FlutterMethodNotImplemented)
       }

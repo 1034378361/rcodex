@@ -1,3 +1,4 @@
+import type { FileLinkContext } from "@/lib/session-returned-attachments"
 import { ConsoleErrorBoundary } from "@/components/console-error-boundary"
 import { appendQuotedPath, recordRecentChatTarget, usePendingChatQuote } from "@/lib/pending-chat-quote"
 import { useListSnapshot } from "@/hooks/use-list-snapshot"
@@ -259,6 +260,12 @@ import {
   resolveSessionTurnPrompt,
 } from "@/lib/session-attachment-input"
 import { cn } from "@/lib/utils"
+import {
+  SIDEBAR_ITEM_ACTIVE_CLASS,
+  SIDEBAR_ITEM_BASE_CLASS,
+  SIDEBAR_ITEM_INACTIVE_CLASS,
+  SIDEBAR_RAIL_SURFACE_CLASS,
+} from "@/lib/sidebar-item-style"
 import {
   buildSessionTimeline,
   sessionsApi,
@@ -567,7 +574,7 @@ export function SessionsView({
   )
 
   const createSessionHrefSource = React.useCallback(
-    (sessionId: string, href: string, label: string): FileViewerSource => {
+    (sessionId: string, href: string, label: string, context?: FileLinkContext): FileViewerSource => {
       const cleanPath = href
         .replace(/^file:\/\//i, "")
         .replace(/#L\d+(?:C\d+)?$/i, "")
@@ -576,17 +583,17 @@ export function SessionsView({
       let resolvedPromise: Promise<Awaited<ReturnType<typeof sessionsApi.resolveSessionFileLink>>> | null = null
       const ensureResolved = () => {
         if (!resolvedPromise) {
-          resolvedPromise = sessionsApi.resolveSessionFileLink(sessionId, href)
+          resolvedPromise = sessionsApi.resolveSessionFileLink(sessionId, href, undefined, undefined, context?.messageId)
         }
         return resolvedPromise
       }
       return {
-        sourceKey: `session-href:${sessionId}:${href}`,
+        sourceKey: `session-href:${sessionId}:${context?.messageId ?? ""}:${href}`,
         fileName,
         displayPath: cleanPath || label,
         sizeBytes: null,
         resolveDesktopTarget: async () => {
-          const file = await sessionsApi.resolveSessionFileLink(sessionId, href)
+          const file = await sessionsApi.resolveSessionFileLink(sessionId, href, undefined, undefined, context?.messageId)
           return {
             kind: "session", sessionId, path: file.relativePath, worktreePath: file.worktreePath,
             fileName: file.displayName || fileName, revisionKey: file.modifiedAt,
@@ -634,7 +641,7 @@ export function SessionsView({
         },
         statSize: async (signal) => {
           try {
-            const file = await sessionsApi.resolveSessionFileLink(sessionId, href, undefined, signal)
+            const file = await sessionsApi.resolveSessionFileLink(sessionId, href, undefined, signal, context?.messageId)
             return file.size
           } catch {
             return null
@@ -700,7 +707,7 @@ export function SessionsView({
   const { runAccess: runSessionFileAccess, accessDialog: sessionFileAccessDialog } =
     useExternalFileAccess(active ? selectedId : undefined)
 
-  const handleOpenSessionFileLink = React.useCallback((href: string, label: string) => {
+  const handleOpenSessionFileLink = React.useCallback((href: string, label: string, context?: FileLinkContext) => {
     const sid = selectedIdRef.current
     if (!sid) return
     const cleanPath = href
@@ -711,7 +718,7 @@ export function SessionsView({
 
     runSessionFileAccess({
       fileName: displayFileName,
-      resolve: (signal) => sessionsApi.resolveSessionFileLink(sid, href, undefined, signal),
+      resolve: (signal) => sessionsApi.resolveSessionFileLink(sid, href, undefined, signal, context?.messageId),
       onResolved: async (file) => {
         if (selectedIdRef.current !== sid) return
         const dirRoute = classifyResolvedDirectoryTarget(file)
@@ -807,10 +814,10 @@ export function SessionsView({
   }, [active, selectedId, detail?.workspacePath, setHostWorkspaceContext, handleOpenSessionFileLink])
 
   const renderSessionMarkdownFileLink = React.useCallback(
-    ({ href, label, button }: { href: string; label: string; button: React.ReactElement }) => {
+    ({ href, label, button, context }: { context?: FileLinkContext; href: string; label: string; button: React.ReactElement }) => {
       const sid = selectedIdRef.current
       if (!sid) return button
-      const src = createSessionHrefSource(sid, href, label)
+      const src = createSessionHrefSource(sid, href, label, context)
       return (
         <FileContextMenu inline source={src} onOpen={(req) => openViewerModal(src, req)}>
           {button}
@@ -3213,7 +3220,8 @@ export function SessionsView({
       {/* 左侧会话目录（窄屏选中会话或新建草稿后收起，避免 360px 视口横向溢出） */}
       <aside
         className={cn(
-          "flex w-full shrink-0 flex-col border-r border-border/60 bg-sidebar/40 md:w-72",
+          "flex w-full shrink-0 flex-col border-r border-border/60 md:w-72",
+          SIDEBAR_RAIL_SURFACE_CLASS,
           mobileShowDetail && (activeSession || isCreateDraftActive) ? "hidden md:flex" : "flex"
         )}
       >
@@ -3315,7 +3323,7 @@ export function SessionsView({
               className="flex w-full items-center justify-between gap-2 rounded-lg border border-warning-border bg-warning-soft px-2.5 py-1.5 text-left text-xs font-medium text-warning-foreground transition-colors hover:brightness-98"
             >
               <span className="flex min-w-0 items-center gap-1.5">
-                <ShieldAlertIcon className="size-3.5 shrink-0 text-warning" />
+                <ShieldAlertIcon className="size-3.5 shrink-0 text-warning-foreground" />
                 <span className="truncate tabular-nums">
                   {totalPendingApprovals} 项待审批（{pendingApprovalSessions.length} 个会话）
                 </span>
@@ -3467,10 +3475,9 @@ export function SessionsView({
                             <div
                               key={item.id}
                               className={cn(
-                                "group flex items-center gap-1 rounded-lg transition-colors",
-                                active
-                                  ? "bg-accent text-accent-foreground"
-                                  : "text-foreground/85 hover:bg-accent/55"
+                                "group flex items-center gap-1",
+                                SIDEBAR_ITEM_BASE_CLASS,
+                                active ? SIDEBAR_ITEM_ACTIVE_CLASS : SIDEBAR_ITEM_INACTIVE_CLASS
                               )}
                             >
                               <button
@@ -3479,7 +3486,7 @@ export function SessionsView({
                                   openSessionTab(item.id)
                                   setMobileShowDetail(true)
                                 }}
-                                className="flex min-w-0 flex-1 flex-col gap-1 px-2 py-1.5 text-left"
+                                className="flex min-w-0 flex-1 flex-col gap-1 px-2.5 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset rounded-[10px]"
                               >
                                 <div className="flex items-center gap-1.5">
                                   {running && <Spinner className="size-3 shrink-0" />}
@@ -3491,7 +3498,12 @@ export function SessionsView({
                                   )}
                                   <span
                                     data-i18n-ignore="true"
-                                    className="min-w-0 flex-1 truncate text-[13px] font-medium"
+                                    className={cn(
+                                      "min-w-0 flex-1 truncate text-[13px]",
+                                      active
+                                        ? "font-semibold text-foreground"
+                                        : "font-medium text-foreground/80"
+                                    )}
                                   >
                                     {sessionTitle(item)}
                                   </span>
@@ -4206,7 +4218,7 @@ export function SessionsView({
                                 size="sm"
                                 className="items-start border-warning-border border-l-[3px] border-l-warning bg-warning-soft"
                               >
-                                <ItemMedia variant="icon" className="mt-0.5 text-warning">
+                                <ItemMedia variant="icon" className="mt-0.5 text-warning-foreground">
                                   <ShieldAlertIcon />
                                 </ItemMedia>
                                 <ItemContent className="min-w-0 gap-2">

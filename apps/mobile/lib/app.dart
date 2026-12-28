@@ -105,20 +105,22 @@ class _RemoteVibeCodingAppState extends State<RemoteVibeCodingApp> {
             ),
           );
         },
-        theme: AppDensityTokens(_appearanceSettingsService.displayDensity)
-            .apply(
-              _appearanceSettingsService.themePreset ==
-                      AppThemePreset.professionalLight
-                  ? AppThemeFactory.professionalLight()
-                  : AppThemeFactory.warmPaper(),
-            ),
-        darkTheme: AppDensityTokens(_appearanceSettingsService.displayDensity)
-            .apply(
-              _appearanceSettingsService.themePreset ==
-                      AppThemePreset.developerDark
-                  ? AppThemeFactory.developerDark()
-                  : AppThemeFactory.warmCharcoal(),
-            ),
+        theme: _appearanceSettingsService.accentPreset.apply(
+          AppDensityTokens(_appearanceSettingsService.displayDensity).apply(
+            _appearanceSettingsService.themePreset ==
+                    AppThemePreset.professionalLight
+                ? AppThemeFactory.professionalLight()
+                : AppThemeFactory.warmPaper(),
+          ),
+        ),
+        darkTheme: _appearanceSettingsService.accentPreset.apply(
+          AppDensityTokens(_appearanceSettingsService.displayDensity).apply(
+            _appearanceSettingsService.themePreset ==
+                    AppThemePreset.developerDark
+                ? AppThemeFactory.developerDark()
+                : AppThemeFactory.warmCharcoal(),
+          ),
+        ),
         themeMode: _appearanceSettingsService.themePreset.themeMode,
         // 语言偏好为空时跟随系统；系统语言不受支持时由 Flutter 回退到中文模板。
         locale: _appearanceSettingsService.resolvedLocale,

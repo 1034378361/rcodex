@@ -80,12 +80,14 @@ export function failureReasonFromSessionEvents(entries: readonly SessionTimeline
   return turnError ?? stderr;
 }
 
+export const GATEWAY_RESTART_FAILURE_REASON = "网关重启中断了本轮执行，请确认任务状态后重试。";
+
 export function resolveSessionFailureReason(
   terminal: Pick<RemoteSession, "interruptionReason" | "resumeFailureReason">,
   turnEvents: readonly SessionTimelineEntry[],
 ): string | undefined {
   if (terminal.interruptionReason === "gateway_restart") {
-    return "网关重启中断了本轮执行，请确认任务状态后重试。";
+    return GATEWAY_RESTART_FAILURE_REASON;
   }
   return terminal.resumeFailureReason || failureReasonFromSessionEvents(turnEvents);
 }

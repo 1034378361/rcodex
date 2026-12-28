@@ -128,7 +128,7 @@ export function MessagePlanArchiveBar({
           {summary.archiveTone === "completed" ? (
             <CheckCircle2Icon className="size-3.5 shrink-0 text-success" />
           ) : summary.archiveTone === "interrupted" ? (
-            <ListChecksIcon className="size-3.5 shrink-0 text-warning" />
+            <ListChecksIcon className="size-3.5 shrink-0 text-warning-foreground" />
           ) : (
             <ListChecksIcon className="size-3.5 shrink-0 text-muted-foreground" />
           )}

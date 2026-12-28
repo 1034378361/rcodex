@@ -1,3 +1,4 @@
+import { SANDBOX_DOWNLOAD_HEADERS } from "./office-html.js";
 import path from "node:path";
 import type { DeliverablesIndex } from "./deliverables-index.js";
 import type { OfficeDeliverablesZipService } from "./office-deliverables-zip-service.js";
@@ -91,6 +92,7 @@ export async function handleOfficeDeliverablesBatchRoutes(
     const baseHeaders: Record<string, string | number> = {
       "Accept-Ranges": "bytes",
       "Content-Disposition": buildSafeContentDisposition(rec.fileName),
+      ...SANDBOX_DOWNLOAD_HEADERS,
       "Cache-Control": "private, no-store",
     };
     if (range) {

@@ -191,7 +191,34 @@ test("BotGroupListSidebar 与 BotGroupAvatarStack 满足窄轨视觉 Token、Too
     sidebarSource,
     /transition-\[width\] duration-200 ease-\[var\(--handoff-ease-out\)\] motion-reduce:transition-none/
   )
-  assert.match(sidebarSource, /h-5 w-\[3px\] bg-primary/)
+  // 展开和折叠态共享亮暗纸面浮卡。
+  const styleSource = fs.readFileSync(path.join(CONSOLE_ROOT, "src/lib/sidebar-item-style.ts"), "utf8")
+  const sessionsSource = fs.readFileSync(path.join(CONSOLE_ROOT, "src/views/sessions-view.tsx"), "utf8")
+  const taskbotsSource = fs.readFileSync(path.join(CONSOLE_ROOT, "src/views/taskbots-view.tsx"), "utf8")
+  assert.match(styleSource, /bg-sidebar\/55 dark:bg-sidebar\/40/)
+  assert.match(styleSource, /rounded-\[10px\]/)
+  assert.match(styleSource, /bg-card text-foreground/)
+  assert.match(styleSource, /dark:bg-secondary\/95/)
+  assert.match(sidebarSource, /const itemSurfaceRing = active \? "ring-card dark:ring-secondary" : "ring-sidebar"/)
+  assert.match(sidebarSource, /SIDEBAR_ITEM_ACTIVE_CLASS/)
+  assert.match(sessionsSource, /SIDEBAR_ITEM_ACTIVE_CLASS/)
+  assert.match(taskbotsSource, /SIDEBAR_ITEM_ACTIVE_CLASS/)
+  for (const rel of [
+    "lib/sidebar-item-style.ts",
+    "components/botgroup-list-sidebar.tsx",
+    "components/lazy-file-tree.tsx",
+    "components/settings/settings-appearance-panel.tsx",
+    "office/components/office-sidebar-ledger.tsx",
+    "views/sessions-view.tsx",
+    "views/taskbots-view.tsx",
+    "views/automation-view.tsx",
+    "views/local-files-view.tsx",
+  ]) {
+    const source = fs.readFileSync(path.join(CONSOLE_ROOT, "src", rel), "utf8")
+    assert.doesNotMatch(source, /SIDEBAR_ITEM_INDICATOR_CLASS|w-\[2\.5px\]/, rel)
+  }
+  assert.doesNotMatch(sidebarSource, /border-foreground\/12/)
+  assert.doesNotMatch(sidebarSource, /w-\[3px\]/)
   assert.match(sidebarSource, /<BotGroupAvatarStack[\s\S]*?frameless/)
   assert.doesNotMatch(sidebarSource, /border-primary\/45 ring-1 ring-primary\/20/)
   assert.match(avatarSource, /!frameless && "border border-border\/60 bg-muted\/60"/)
@@ -210,13 +237,19 @@ test("BotGroupListSidebar 与 BotGroupAvatarStack 满足窄轨视觉 Token、Too
   for (const rel of [
     "src/views/taskbots-view.tsx",
     "src/views/automation-view.tsx",
-    "src/views/system-view.tsx",
+    "src/views/local-files-view.tsx",
     "src/views/usage-view.tsx",
   ]) {
     const viewText = fs.readFileSync(path.join(CONSOLE_ROOT, rel), "utf8")
     assert.match(viewText, /<SidebarTrigger[^>]*md:hidden/, `${rel} 应在桌面端隐藏重复 SidebarTrigger`)
   }
 
+  const mobileNav = fs.readFileSync(path.join(CONSOLE_ROOT, "src/components/settings/settings-shell-mobile-nav.tsx"), "utf8")
+  assert.match(mobileNav, /md:hidden[\s\S]*showMobileSidebarTrigger && <SidebarTrigger/)
+  for (const name of ["automation", "local-files"]) {
+    const source = fs.readFileSync(path.join(CONSOLE_ROOT, "src/views", name + "-view.tsx"), "utf8")
+    assert.match(source, /SIDEBAR_ITEM_ACTIVE_CLASS : SIDEBAR_ITEM_INACTIVE_CLASS|SIDEBAR_ITEM_ACTIVE_CLASS, "font-medium"\] : SIDEBAR_ITEM_INACTIVE_CLASS/)
+  }
   assert.match(avatarSource, /ring-2 motion-reduce:animate-none/)
   assert.match(viewSource, /<BotGroupListSidebar/)
 })
@@ -227,7 +260,7 @@ test("群列表展开和窄轨共用状态色，暗色石墨运行用信息色�
 
   assert.match(sidebarSource, /const hasAttention = railBadge\.kind === "attention"/)
   assert.match(sidebarSource, /const isRunning = railBadge\.kind === "running"/)
-  assert.match(sidebarSource, /hasAttention\s*\? "font-semibold text-warning"\s*: isRunning\s*\? "font-medium text-primary dark-graphite:text-info-foreground"/)
+  assert.match(sidebarSource, /hasAttention\s*\? "font-semibold text-warning-foreground"\s*: isRunning\s*\? "font-medium text-primary dark-graphite:text-info-foreground"/)
   assert.equal(sidebarSource.match(/busy=\{isRunning\}/g)?.length, 2)
   assert.match(sidebarSource, /: isRunning \? \(\s*<Badge\s+variant="outline"\s+data-testid=\{`sidebar-botgroup-running-\$\{group\.id\}`\}/)
   assert.match(sidebarSource, /liveText \|\| runningLabel\s*:\s*scheduleText/)
@@ -261,7 +294,9 @@ test("Console 群列表与拍板卡支持待拍板汇总回显、主题主色选
   assert.match(sidebarSource, /askUserCount > 0\s*\?\s*askUserSummaryText\s*:\s*waitingApprovalCount > 0/)
 
   // 拍板卡选项跟随主题 primary 且支持「自定义输入」原地填写发送
-  assert.match(askCardSource, /border-primary\/25 bg-primary\/\[0\.03\]/)
+  assert.match(askCardSource, /bg-muted\/60 hover:bg-muted/)
+  assert.match(askCardSource, /!resolved && "border-l-\[3px\] border-l-primary"/)
+  assert.match(askCardSource, /ring-inset ring-primary\/60/)
   assert.match(askCardSource, /data-testid="botgroup-ask-custom-option-btn"/)
   assert.match(askCardSource, /data-testid="botgroup-ask-custom-input"/)
   assert.match(askCardSource, /data-testid="botgroup-ask-custom-send-btn"/)

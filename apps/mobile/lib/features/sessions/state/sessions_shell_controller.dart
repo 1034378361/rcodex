@@ -39,6 +39,7 @@ import '../../../utils/app_haptics.dart';
 
 import 'hidden_session_selection_controller.dart';
 import 'relay_notice_policy.dart';
+import 'needs_input.dart';
 import 'session_creation_controller.dart';
 import 'session_home_feed.dart';
 import 'session_mutation_controller.dart';
@@ -232,7 +233,9 @@ class SessionsShellController extends ChangeNotifier {
     prefs.dispose();
   }
 
+  late NeedsInput needs;
   void initialize() {
+    _bindNeeds();
     if (input.config.isDemo) {
       DemoModeConfig.setDemoActive(true);
     }
@@ -258,32 +261,11 @@ class SessionsShellController extends ChangeNotifier {
     _bindSocket();
   }
 
-  Future<void> _checkAppUpdateOnStartup() async {
-    final generation = namespaceGeneration;
-    await _dependencies.appUpdate.checkOnStartup(
-      input.config,
-      namespaceId: input.namespace.id,
-    );
-    if (!active ||
-        generation != namespaceGeneration ||
-        !_dependencies.appUpdate.shouldShowAutoDialog) {
-      return;
-    }
-    _scheduler.addPostFrameCallback((_) {
-      if (!active ||
-          generation != namespaceGeneration ||
-          !_dependencies.appUpdate.shouldShowAutoDialog) {
-        return;
-      }
-
-      _view.showUpdate();
-    });
-  }
-
   @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    needs.dispose();
     _relayNoticeGraceTimer?.cancel();
     _relayNoticeGraceTimer = null;
     _view.dismissRelay();
@@ -319,6 +301,8 @@ class SessionsShellController extends ChangeNotifier {
 
     // 先让旧空间的网络回调失效，再拆除依赖并绑定新的数据源。
     namespaceGeneration += 1;
+    needs.dispose();
+    _bindNeeds();
     _openingCatalogRequestId = null;
     _disposeSessionState();
     catalog.dispose();

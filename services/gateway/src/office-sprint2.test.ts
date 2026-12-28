@@ -685,3 +685,47 @@ test("BE-3 Wave A: 会话/协作群新产出办公四大件自动扫描入库、
     assert.equal(versions[0]?.versionNum, 2);
   });
 });
+
+test("HTML 原件入库、摘要防注入、下载隔离与 20 MB 上限", async () => {
+  await withTempDir(async dir => {
+    const bootstrapStore = new OfficeBootstrapStore(dir);
+    const deps = {
+      bootstrapStore, packService: new OfficePackService(bootstrapStore),
+      deliverablesIndex: new DeliverablesIndex(dir),
+      previewEngine: new PreviewRenderEngine(dir, { checkLibreOffice: async () => assert.fail("HTML 不应调用 Office") }),
+    };
+    const request = { authorized: true, searchParams: new URLSearchParams(), readBody: async () => ({}) };
+    const ingest = (fileName: string, data: Buffer) => handleOfficeRoutes({
+      ...request, method: "POST", pathname: "/office/deliverables/ingest",
+      readBody: async () => ({ fileName, contentBase64: data.toString("base64"), snippetPreview: "<script>unsafe()</script>" }),
+    }, deps);
+    const get = (pathname: string, headers = {}) => handleOfficeRoutes({ ...request, method: "GET", pathname, headers }, deps);
+    const data = Buffer.from("<html><script>hello()</script></html>");
+    for (const fileName of ["设计.html", "报告.HTM"]) {
+      const result = await ingest(fileName, data);
+      assert.equal(result?.statusCode, 201);
+      const item = result.body.item as { artifactId: string; snippetPreview: string; downloadUrl: string };
+      assert.equal(item.snippetPreview, fileName + "（1 KB）");
+      const preview = "/office/deliverables/" + item.artifactId + "/preview/";
+      const manifest = await get(preview + "manifest");
+      assert.equal(manifest?.statusCode, 200);
+      assert.doesNotMatch(JSON.stringify(manifest.body), /script|unsafe/);
+      assert.equal((await get(preview + "image"))?.statusCode, 415);
+      const full = await get(item.downloadUrl);
+      assert.equal(full?.statusCode, 200);
+      assert.deepEqual(full.rawBody?.data, data);
+      const partial = await get(item.downloadUrl, { range: "bytes=0-6" });
+      assert.equal(partial?.statusCode, 206);
+      const cached = await get(item.downloadUrl, { ifNoneMatch: full.rawBody?.headers?.ETag });
+      assert.equal(cached?.statusCode, 304);
+      for (const response of [full, partial, cached]) {
+        assert.equal(response.rawBody?.contentType, "text/html; charset=utf-8");
+        const headers = response.rawBody?.headers;
+        assert.match(String(headers?.["Content-Disposition"]), /^attachment;/);
+        assert.equal(headers?.["X-Content-Type-Options"], "nosniff");
+        assert.equal(headers?.["Content-Security-Policy"], "sandbox");
+      }
+    }
+    assert.equal((await ingest("large.html", Buffer.alloc(20 * 1024 * 1024 + 1)))?.statusCode, 413);
+  });
+});

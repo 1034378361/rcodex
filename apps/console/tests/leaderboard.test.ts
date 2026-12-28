@@ -1,4 +1,5 @@
 import {
+  avatarThumbnail,
   avatarProxyPath,
   isRaster,
   publicProfilePatch,
@@ -256,4 +257,179 @@ test("仅明确联动授权时携带开启统计参数，非法昵称不产生�
     enableTelemetry: true,
   })
   assert.equal("enableTelemetry" in publicProfilePatch("小熊", "小熊")!, false)
+})
+
+import { setGlobalAccountProfile } from "../src/lib/account-profile-state.ts"
+import { GatewayApiError } from "../src/lib/gateway-api.ts"
+import { leaderboardApi } from "../src/lib/leaderboard-api.ts"
+import {
+  onLeaderboardChange,
+  repairMissingAvatar,
+  syncCustomAvatar,
+} from "../src/lib/leaderboard-profile.ts"
+
+const png = new Blob([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10)], {
+  type: "image/png",
+})
+const jpeg = new Blob([Uint8Array.of(255, 216, 255)], { type: "image/jpeg" })
+const account = {
+  username: "test",
+  displayName: "test",
+  avatarMode: "custom" as const,
+  avatarVersion: 1,
+}
+
+function mockCanvas(
+  t: import("node:test").TestContext,
+  encode: (type: string, quality?: number) => Blob | null,
+  height = 320
+) {
+  const ctx = {
+    drawImage() {},
+    globalCompositeOperation: "",
+    fillStyle: "",
+    fillRect() {
+      assert.equal(this.globalCompositeOperation, "destination-over")
+      assert.equal(this.fillStyle, "#fff")
+    },
+  }
+  const canvas = {
+    width: 0,
+    height: 0,
+    getContext: () => ctx,
+    toBlob(done: BlobCallback, type: string, quality?: number) {
+      assert.equal(canvas.width, 96)
+      assert.equal(canvas.height, 96)
+      if (type === "image/jpeg") assert.equal(ctx.fillStyle, "#fff")
+      done(encode(type, quality))
+    },
+  }
+  Object.assign(globalThis, {
+    document: { createElement: () => canvas },
+    createImageBitmap: async () => ({ width: 320, height, close() {} }),
+  })
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, "document")
+    Reflect.deleteProperty(globalThis, "createImageBitmap")
+  })
+}
+
+test("缩略图拒绝格式回落、伪魔数及超限输出，依次降质至 JPEG 或 PNG", async (t) => {
+  const calls: string[] = []
+  let acceptJpeg = true
+  mockCanvas(t, (type, q) => {
+    calls.push(type + " " + q)
+    if (type === "image/webp") return png
+    if (type === "image/jpeg") {
+      if (q === 0.82) return new Blob([jpeg, new Uint8Array(32766)], { type })
+      if (q === 0.5 && acceptJpeg) return jpeg
+      return new Blob([png], { type })
+    }
+    return png
+  })
+  assert.equal(await avatarThumbnail(png), jpeg)
+  const order = [
+    "image/webp 0.82",
+    "image/webp 0.65",
+    "image/jpeg 0.82",
+    "image/jpeg 0.65",
+    "image/jpeg 0.5",
+  ]
+  assert.deepEqual(calls, order)
+  calls.length = 0
+  acceptJpeg = false
+  assert.equal(await avatarThumbnail(png), png)
+  assert.deepEqual(calls, [...order, "image/png undefined"])
+})
+
+test("预热不读公开资料，仅对 profile_busy 重试一次，成功刷新一次", async (t) => {
+  mockCanvas(t, () => jpeg)
+  setGlobalAccountProfile(account)
+  t.after(() => setGlobalAccountProfile(null))
+  let refresh = 0
+  t.after(onLeaderboardChange(() => refresh++))
+  let attempts = 0
+  t.mock.method(leaderboardApi, "avatar", async (blob: Blob) => {
+    assert.equal(blob, jpeg)
+    attempts++
+    if (attempts === 1) throw new GatewayApiError("busy", 429, "profile_busy")
+    if (attempts > 2)
+      throw new GatewayApiError("changed", 409, "avatar_changed")
+  })
+  await syncCustomAvatar(account, { source: png })
+  await assert.rejects(syncCustomAvatar(account, { source: png }), /changed/)
+  assert.equal(attempts, 3)
+  assert.equal(refresh, 1)
+})
+
+test("仅公开且缺图时补传，同一账号版本即使失败也只尝试一次", async (t) => {
+  setGlobalAccountProfile(account)
+  t.after(() => setGlobalAccountProfile(null))
+  const me = { publicOptIn: true, avatarMode: "custom", avatarHash: null }
+  const board = { telemetryEnabled: true, me }
+  await repairMissingAvatar({ ...board, telemetryEnabled: false })
+  await repairMissingAvatar({ ...board, me: { ...me, publicOptIn: false } })
+  await repairMissingAvatar({ ...board, me: { ...me, avatarHash: "existing" } })
+  // 测试账号没有本地头像地址，只有真正发起补传时才会触发校验错误。
+  await assert.rejects(repairMissingAvatar(board), /invalid_avatar/)
+  await repairMissingAvatar(board)
+  setGlobalAccountProfile({ ...account, avatarVersion: 2 })
+  await assert.rejects(
+    repairMissingAvatar({
+      ...board,
+      me: { ...me, avatarMode: "default", avatarHash: "old" },
+    }),
+    /invalid_avatar/
+  )
+  setGlobalAccountProfile({ ...account, username: "second" })
+  await assert.rejects(repairMissingAvatar(board), /invalid_avatar/)
+})
+
+test("并发进榜仅获取一次本地头像，补传成功后刷新一次", async (t) => {
+  mockCanvas(t, () => jpeg)
+  setGlobalAccountProfile({
+    ...account,
+    avatarVersion: 3,
+    avatarUrl: "/account/avatar/test",
+  })
+  t.after(() => setGlobalAccountProfile(null))
+  const read = t.mock.method(globalThis, "fetch", async () => new Response(png))
+  const put = t.mock.method(leaderboardApi, "avatar", async () => ({}))
+  let refresh = 0
+  t.after(onLeaderboardChange(() => refresh++))
+  const board = {
+    telemetryEnabled: true,
+    me: { publicOptIn: true, avatarMode: "custom", avatarHash: null },
+  }
+  await Promise.all([repairMissingAvatar(board), repairMissingAvatar(board)])
+  await repairMissingAvatar(board)
+  assert.equal(read.mock.callCount(), 1)
+  assert.equal(put.mock.callCount(), 1)
+  assert.equal(refresh, 1)
+})
+
+test("方形存量图可直接缩放", async (t) => {
+  mockCanvas(t, () => jpeg)
+  assert.equal(await avatarThumbnail(png, { requireSquare: true }), jpeg)
+})
+
+test("存量长图要求手裁，进榜静默跳过且同版本只检查一次", async (t) => {
+  mockCanvas(t, () => assert.fail("不应编码长图"), 240)
+  await assert.rejects(avatarThumbnail(png, { requireSquare: true }), /crop_required/)
+  setGlobalAccountProfile({
+    ...account,
+    avatarVersion: 4,
+    avatarUrl: "/account/avatar/test",
+  })
+  t.after(() => setGlobalAccountProfile(null))
+  const read = t.mock.method(globalThis, "fetch", async () => new Response(png))
+  const put = t.mock.method(leaderboardApi, "avatar", async () => ({}))
+  const board = {
+    telemetryEnabled: true,
+    me: { publicOptIn: true, avatarMode: "default", avatarHash: null },
+  }
+  await repairMissingAvatar(board)
+  await repairMissingAvatar(board)
+  assert.equal(read.mock.callCount(), 1)
+  assert.equal(put.mock.callCount(), 0)
 })

@@ -332,6 +332,7 @@ export interface OfficialCodexAccountSlot {
   email?: string
   planType?: string
   accountType?: string
+  subscriptionActiveUntil?: string
   isDefault?: boolean
   isActive?: boolean
   loggedIn?: boolean
@@ -348,6 +349,7 @@ export interface OfficialCodexAccountState {
   email?: string
   planType?: string
   accountLabel?: string
+  subscriptionActiveUntil?: string
   activeAccountId?: string
   autoFailoverEnabled?: boolean
   accounts?: OfficialCodexAccountSlot[]
@@ -512,6 +514,7 @@ export interface QuotaSummaryItem {
   cooldowns?: AccountCooldownView[]
   snapshot?: {
     planType?: string
+    subscriptionActiveUntil?: string
     error?: string
     email?: string
     accountId?: string
@@ -1073,6 +1076,7 @@ export interface SystemComponentsResponse {
   ok: boolean
   components: {
     openViking: OpenVikingComponentSnapshot
+    localVoice?: import("./local-voice-component").VoiceSnapshot
   }
 }
 

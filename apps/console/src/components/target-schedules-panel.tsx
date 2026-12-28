@@ -571,14 +571,14 @@ function ScheduleCard({
   return (
     <div
       className={cn(
-        "flex flex-col gap-2.5 rounded-xl border p-4 transition-colors",
+        "flex flex-col gap-2.5 rounded-2xl border-0 p-4 shadow-none transition-colors",
         running
-          ? "border-success/40 bg-success/5"
+          ? "bg-success-soft"
           : item.status === "active"
-            ? "border-border/70 bg-card/70"
+            ? "bg-card"
             : item.status === "paused"
-              ? "border-border/60 bg-muted/25"
-              : "border-border/50 bg-muted/20"
+              ? "bg-muted/60"
+              : "bg-muted/40"
       )}
     >
       {/* L1：任务名称、状态 Badge、触发频率与快捷操作 */}
@@ -729,7 +729,6 @@ function ScheduleFormFields({
       <Field>
         <FieldLabel>触发方式</FieldLabel>
         <ToggleGroup
-          variant="outline"
           size="sm"
           spacing={0}
           aria-label="触发方式"
@@ -811,7 +810,6 @@ function ScheduleFormFields({
         <Field>
           <FieldLabel>结果投递</FieldLabel>
           <ToggleGroup
-            variant="outline"
             size="sm"
             spacing={0}
             aria-label="结果投递"
@@ -851,11 +849,11 @@ function ScheduleFormFields({
                   key={member.botId}
                   type="button"
                   size="xs"
-                  variant="outline"
+                  variant="secondary"
                   aria-pressed={active}
                   className={cn(
                     active
-                      ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
+                      ? "bg-primary/10 text-primary hover:bg-primary/15"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                   onClick={() =>
@@ -885,11 +883,11 @@ function ScheduleFormFields({
                   key={ch.id}
                   type="button"
                   size="xs"
-                  variant="outline"
+                  variant="secondary"
                   aria-pressed={active}
                   className={cn(
                     active
-                      ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
+                      ? "bg-primary/10 text-primary hover:bg-primary/15"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                   onClick={() =>
@@ -941,7 +939,7 @@ function ScheduleListBody({
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
-              className="flex flex-col gap-2.5 rounded-xl border border-border/50 bg-card/50 p-4"
+              className="flex flex-col gap-2.5 rounded-2xl bg-card p-4"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -956,7 +954,7 @@ function ScheduleListBody({
           ))}
         </div>
       ) : state.loadError ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-5 py-8 text-center">
+        <div className="flex flex-col items-center justify-center gap-3 rounded-2xl bg-destructive-soft [overflow-wrap:anywhere] px-5 py-8 text-center">
           <AlertCircleIcon className="size-5 text-destructive" />
           <div className="flex flex-col gap-1">
             <div className="text-sm font-medium text-foreground">操作失败</div>
@@ -965,7 +963,7 @@ function ScheduleListBody({
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="secondary"
             onClick={() => void state.load()}
           >
             <RefreshCwIcon className="size-3.5" />
@@ -973,7 +971,7 @@ function ScheduleListBody({
           </Button>
         </div>
       ) : state.schedules.length === 0 ? (
-        <Empty className="border border-border/70 bg-muted/20 py-10">
+        <Empty className="rounded-2xl border-0 bg-muted/60 py-10">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <CalendarClockIcon />
@@ -1210,7 +1208,7 @@ export function TargetSchedulesListSection({
             <DialogFooter className="shrink-0 border-t border-border/70 bg-background/95 px-5 py-3">
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 disabled={state.saving}
                 onClick={() => {
                   state.resetForm()

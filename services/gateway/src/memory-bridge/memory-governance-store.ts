@@ -176,6 +176,8 @@ export function toFrontmatterMeta(record: MemoryEntryIndexRecord): MemoryFrontma
     status: record.status,
     ...(record.pinned ? { pinned: true } : {}),
     ...(record.applicability ? { applicability: record.applicability } : {}),
+    ...(record.compactAbstract ? { compactAbstract: record.compactAbstract } : {}),
+    ...(record.compactAbstractSourceHash ? { compactAbstractSourceHash: record.compactAbstractSourceHash } : {}),
     ...(record.projectId ? { projectId: record.projectId } : {}),
     ...(record.botId ? { botId: record.botId } : {}),
     ...(record.groupId ? { groupId: record.groupId } : {}),
@@ -468,6 +470,12 @@ export class MemoryGovernanceStore {
       status: (parsed.meta.status ?? "active") as MemoryStatus,
       pinned: Boolean(parsed.meta.pinned),
       ...(parsed.meta.applicability ? { applicability: parsed.meta.applicability } : {}),
+      ...(parsed.meta.compactAbstract && parsed.meta.compactAbstractSourceHash === sha256Hex(parsed.body.trim())
+        ? {
+            compactAbstract: parsed.meta.compactAbstract,
+            compactAbstractSourceHash: parsed.meta.compactAbstractSourceHash,
+          }
+        : {}),
       abstract: summarizeText(parsed.body, 280),
       overview: summarizeText(parsed.body, 900),
       relatedPaths: parsed.meta.relatedPaths ?? [],
@@ -577,11 +585,22 @@ export class MemoryGovernanceStore {
       if (expectedVersion !== undefined && this.byId.get(record.id)?.version !== expectedVersion) {
         throw new MemoryGovernanceError("条目已变更，请刷新后重试", "memory_version_conflict", 409);
       }
+      const bodyHash = sha256Hex(contentBody.trim());
+      const keepCompact = Boolean(
+        record.compactAbstract?.trim() && record.compactAbstractSourceHash === bodyHash,
+      );
       const stored: MemoryEntryIndexRecord = {
         ...record,
         abstract: summarizeText(contentBody, 280),
         overview: summarizeText(contentBody, 900),
       };
+      if (keepCompact) {
+        stored.compactAbstract = record.compactAbstract!.trim();
+        stored.compactAbstractSourceHash = bodyHash;
+      } else {
+        delete stored.compactAbstract;
+        delete stored.compactAbstractSourceHash;
+      }
       if (stored.status !== "stale") {
         delete stored.staleVerifiedCommit;
         delete stored.staleVerifiedAt;
@@ -611,11 +630,22 @@ export class MemoryGovernanceStore {
       if (expectedVersion !== undefined && (this.byUri.get(oldUri)?.version !== expectedVersion || this.byUri.has(nextRecord.uri))) {
         throw new MemoryGovernanceError("条目已变更，请刷新后重试", "memory_version_conflict", 409);
       }
+      const bodyHash = sha256Hex(contentBody.trim());
+      const keepCompact = Boolean(
+        nextRecord.compactAbstract?.trim() && nextRecord.compactAbstractSourceHash === bodyHash,
+      );
       const stored: MemoryEntryIndexRecord = {
         ...nextRecord,
         abstract: summarizeText(contentBody, 280),
         overview: summarizeText(contentBody, 900),
       };
+      if (keepCompact) {
+        stored.compactAbstract = nextRecord.compactAbstract!.trim();
+        stored.compactAbstractSourceHash = bodyHash;
+      } else {
+        delete stored.compactAbstract;
+        delete stored.compactAbstractSourceHash;
+      }
       const markdown = formatMemoryMarkdownWithFrontmatter(
         toFrontmatterMeta(stored),
         stored.title,

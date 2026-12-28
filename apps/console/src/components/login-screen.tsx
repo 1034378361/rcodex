@@ -8,11 +8,13 @@ import {
   EyeOffIcon,
   LanguagesIcon,
   MoonIcon,
+  QrCodeIcon,
   RefreshCwIcon,
   SunIcon,
   TerminalIcon,
 } from "lucide-react"
 import { LoginBrandShowcase } from "@/components/login-brand-showcase"
+import { LoginQrPanel } from "@/components/login-qr-panel"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -31,7 +33,7 @@ import { useTheme } from "@/lib/theme"
 import { extractAccessToken } from "@/lib/token-input"
 import { cn } from "@/lib/utils"
 
-type LoginMode = "token" | "password"
+type LoginMode = "token" | "password" | "qr"
 
 function readRetryAfterSec(err: unknown): number {
   if (!(err instanceof GatewayApiError) || err.status !== 429) return 0
@@ -78,6 +80,7 @@ export function LoginScreen({
   const { resolved, cycleMode } = useTheme()
 
   const [mode, setMode] = React.useState<LoginMode>("token")
+  const [qrSupported, setQrSupported] = React.useState(false)
   const [cliOpen, setCliOpen] = React.useState(false)
   const [cliCopied, setCliCopied] = React.useState(false)
   const [tokenInput, setTokenInput] = React.useState("")
@@ -144,6 +147,48 @@ export function LoginScreen({
       void refreshCaptcha()
     }
   }, [mode, verifyingHash, refreshCaptcha])
+
+  // 非直登链接场景下探测是否允许局域网/本机扫码登录（公网/中继静默返回 false）。
+  React.useEffect(() => {
+    if (verifyingHash) return
+    const controller = new AbortController()
+    let active = true
+    void gatewayApi
+      .consoleQrCapabilities(controller.signal)
+      .then((res) => {
+        if (active && res?.supported === true) {
+          setQrSupported(true)
+        }
+      })
+      .catch(() => {
+        // 探测失败或被取消时静默保持隐藏，不影响令牌与密码登录。
+      })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [verifyingHash])
+
+  const handleQrUnavailable = React.useCallback(() => {
+    setQrSupported(false)
+    setMode("token")
+    setError("当前网络仅支持令牌登录")
+  }, [])
+
+  const handleQrCooldown = React.useCallback((seconds: number) => {
+    setCooldownSec(seconds)
+    setError("")
+  }, [])
+
+  function switchMode(next: LoginMode) {
+    setError("")
+    setMode(next)
+    if (next === "token") {
+      window.requestAnimationFrame(() => {
+        tokenInputRef.current?.focus()
+      })
+    }
+  }
 
   function showExtractedFlash() {
     setExtractedVisible(true)
@@ -267,7 +312,11 @@ export function LoginScreen({
   )
 
   const alertBannerText =
-    cooldownSec > 0 ? `尝试过于频繁，请 ${cooldownSec} 秒后重试` : error
+    cooldownSec > 0
+      ? mode === "qr"
+        ? `操作过于频繁，请 ${cooldownSec} 秒后重试`
+        : `尝试过于频繁，请 ${cooldownSec} 秒后重试`
+      : error
   const alertIsWarning = cooldownSec > 0
 
   return (
@@ -338,7 +387,11 @@ export function LoginScreen({
                   <BrandBranchMark size={22} />
                 </div>
                 <h1 className="text-[22px] leading-tight font-semibold tracking-tight text-foreground">
-                  {mode === "token" ? "连接工作台" : "账号密码登录"}
+                  {mode === "qr"
+                    ? "扫码登录"
+                    : mode === "token"
+                      ? "连接工作台"
+                      : "账号密码登录"}
                 </h1>
               </div>
 
@@ -462,21 +515,43 @@ export function LoginScreen({
                     </span>
                   </div>
 
-                  <Button
-                    type="submit"
-                    disabled={submitting || !tokenInput.trim() || cooldownSec > 0}
-                    className="mt-2 h-[46px] w-full rounded-xl text-sm font-medium"
-                  >
-                    {submitting && <Spinner data-icon="inline-start" />}
-                    <span>
-                      {cooldownSec > 0
-                        ? `请 ${cooldownSec} 秒后重试`
-                        : submitting
-                          ? "登录中…"
-                          : "登录"}
-                    </span>
-                  </Button>
+                  <div className="mt-2 flex flex-col gap-2.5">
+                    <Button
+                      type="submit"
+                      disabled={submitting || !tokenInput.trim() || cooldownSec > 0}
+                      className="h-[46px] w-full rounded-xl text-sm font-medium"
+                    >
+                      {submitting && <Spinner data-icon="inline-start" />}
+                      <span>
+                        {cooldownSec > 0
+                          ? `请 ${cooldownSec} 秒后重试`
+                          : submitting
+                            ? "登录中…"
+                            : "登录"}
+                      </span>
+                    </Button>
+
+                    {qrSupported && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => switchMode("qr")}
+                        className="h-[44px] w-full rounded-xl text-sm font-medium motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200"
+                      >
+                        <QrCodeIcon data-icon="inline-start" className="size-4" />
+                        <span>手机 App 扫码登录</span>
+                      </Button>
+                    )}
+                  </div>
                 </form>
+              ) : mode === "qr" ? (
+                <LoginQrPanel
+                  cooldownSec={cooldownSec}
+                  onCooldown={handleQrCooldown}
+                  onUnavailable={handleQrUnavailable}
+                  onSuccess={onSuccess}
+                  onError={setError}
+                />
               ) : (
                 <form onSubmit={handlePasswordSubmit} className="flex flex-col gap-4">
                   <FieldGroup>
@@ -593,17 +668,36 @@ export function LoginScreen({
                 </form>
               )}
 
-              <div className="mt-6 flex justify-center border-t border-border/70 pt-4.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError("")
-                    setMode((prev) => (prev === "token" ? "password" : "token"))
-                  }}
-                  className="rounded-lg px-3 py-1.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-[#F5F4F1] hover:text-foreground dark:hover:bg-[#242427]"
-                >
-                  {mode === "token" ? "使用账号密码登录" : "使用访问令牌登录"}
-                </button>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-x-1 gap-y-1 border-t border-border/70 pt-4.5">
+                {mode === "qr" ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => switchMode("token")}
+                      className="rounded-lg px-3 py-1.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      使用访问令牌登录
+                    </button>
+                    <span aria-hidden="true" className="text-border select-none">
+                      ·
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => switchMode("password")}
+                      className="rounded-lg px-3 py-1.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      使用账号密码登录
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => switchMode(mode === "token" ? "password" : "token")}
+                    className="rounded-lg px-3 py-1.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-[#F5F4F1] hover:text-foreground dark:hover:bg-[#242427]"
+                  >
+                    {mode === "token" ? "使用账号密码登录" : "使用访问令牌登录"}
+                  </button>
+                )}
               </div>
             </>
           )}

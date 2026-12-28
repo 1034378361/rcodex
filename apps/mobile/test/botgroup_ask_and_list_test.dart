@@ -7,6 +7,49 @@ import 'package:remote_vibecoding_mobile/widgets/botgroups/botgroup_ask_user_car
 import 'package:remote_vibecoding_mobile/widgets/botgroups/botgroup_drawer_tile.dart';
 
 void main() {
+  testWidgets('直达卡仅在确认时按下标绑定同名选项', (tester) async {
+    final item = BotGroupPendingAskItem.fromJson({
+      'messageId': 'ask',
+      'seq': 7,
+      'options': ['确认', '确认'],
+      'review': {
+        'enabled': true,
+        'revision': 3,
+        'options': [
+          {'optionIndex': 0, 'optionId': 'a'},
+          {'optionIndex': 1, 'optionId': 'b'},
+        ],
+      },
+    });
+    final bodies = <Map<String, dynamic>>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeFactory.warmPaper(),
+        home: Scaffold(
+          body: BotGroupAskUserCard(
+            question: '请选择',
+            options: item.options,
+            resolved: false,
+            onConfirmReply: (_) async => fail('不应发送普通消息'),
+            onOption: (_, index) async {
+              final selection = item.review!.select(index, item.options);
+              bodies.add(selection.body(item.messageId, item.seq));
+              return true;
+            },
+            onPrefillReply: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('botgroup-ask-option-2')));
+    await tester.pumpAndSettle();
+    expect(bodies, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('botgroup-ask-inline-send-btn')));
+    await tester.pumpAndSettle();
+    expect(bodies.single['optionId'], 'b');
+    expect(bodies.single.length, 6);
+  });
+
   testWidgets('拍板卡选项条目采用轻透质感与主题主色单选态，无实心底砖与右箭头', (tester) async {
     final theme = AppThemeFactory.developerDark();
     final tokens = theme.extension<AppThemeTokens>()!;

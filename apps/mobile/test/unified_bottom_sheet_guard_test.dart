@@ -78,7 +78,6 @@ void main() {
             botId: 'b1',
             handle: 'fe',
             name: '前端研发',
-            role: 'dev',
           ),
         ],
         tracesBySession: {},

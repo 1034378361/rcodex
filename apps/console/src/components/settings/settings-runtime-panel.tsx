@@ -349,8 +349,20 @@ export function SettingsRuntimePanel({
                 限制 Antigravity / DevEco Code 同时运行数，调低不影响进行中的对话
               </span>
             </div>
-            <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-              当前 {runtimeSettings.acpMaxProcesses} 路
+            <span className="flex shrink-0 items-center gap-2">
+              <span
+                className={cn(
+                  "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium",
+                  runtimeSettings.source === "default"
+                    ? "bg-muted text-muted-foreground"
+                    : "bg-[var(--success-soft)] text-[var(--success-foreground)]"
+                )}
+              >
+                {runtimeSettings.source === "default" ? "默认" : "已自定义"}
+              </span>
+              <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                当前 {runtimeSettings.acpMaxProcesses} 路
+              </span>
             </span>
           </div>
 

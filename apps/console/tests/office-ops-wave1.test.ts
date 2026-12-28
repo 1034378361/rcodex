@@ -91,15 +91,44 @@ test("Wave 1 成果库标签筛选 0 标签零噪点与继续流转安全门禁"
 })
 
 test("Wave 1 对话存成果、引用追问与 TaskBotsView 零破坏透传", () => {
-  const taskView = read("src/office/views/office-task-view.tsx")
-  const groupsView = read("src/office/views/office-groups-view.tsx")
+  const taskView = [
+    "src/office/views/office-task-view.tsx",
+    "src/office/views/office-task-header.tsx",
+    "src/office/views/office-task-send.ts",
+    "src/office/views/office-task-stream.tsx",
+    "src/office/views/office-employee-chat-bubble.tsx",
+    "src/office/views/use-office-task-chat.ts",
+    "src/office/views/use-office-task-preview.ts",
+    "src/office/components/office-on-demand-preview-pane.tsx",
+    "src/office/components/office-composer.tsx",
+    "src/office/components/office-artifact-card.tsx",
+  ].map(read).join("\n")
+  const groupsView = [
+    "src/office/views/office-groups-view.tsx",
+    "src/office/views/office-groups-header.tsx",
+    "src/office/views/office-groups-message-list.tsx",
+    "src/office/views/office-groups-composer.tsx",
+    "src/office/views/office-groups-actions.ts",
+    "src/office/views/use-office-groups-data.ts",
+    "src/office/components/office-on-demand-preview-pane.tsx",
+    "src/office/components/office-artifact-card.tsx",
+  ].map(read).join("\n")
   const preview =
     read("src/office/preview/office-deliverable-preview-stage.tsx") +
     "\n" +
     read("src/office/preview/office-preview-header-bar.tsx")
   const teamView = read("src/office/views/office-team-view.tsx")
   const taskbots = read("src/views/taskbots-view.tsx")
-  const shell = read("src/office/office-shell.tsx")
+  const shell = [
+    "src/office/office-shell.tsx",
+    "src/office/components/office-home-view.tsx",
+    "src/office/components/office-home-starter.tsx",
+    "src/office/components/office-shell-header.tsx",
+    "src/office/components/office-sidebar-ledger.tsx",
+    "src/office/components/office-sidebar-collapsed.tsx",
+    "src/office/components/office-start-task.ts",
+    "src/office/components/office-composer.tsx",
+  ].map(read).join("\n")
 
   for (const [name, src] of [
     ["office-task-view.tsx", taskView],

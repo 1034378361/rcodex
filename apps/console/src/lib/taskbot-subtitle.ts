@@ -16,7 +16,7 @@ export function hasRunningAutomation(bot: TaskBot) {
 
 export function taskBotSubtitle(bot: TaskBot, isEnglish: boolean) {
   const stats = bot.stats ?? {}
-  const pending = (text: string) => ({ text, tone: "text-warning font-medium" })
+  const pending = (text: string) => ({ text, tone: "text-warning-foreground font-medium" })
   if (bot.enabled) {
     const active = clean(bot.activeSummary, isEnglish)
     const approvals = stats.pendingApprovalCount ?? 0

@@ -13,6 +13,9 @@ import {
 } from "./taskbot-avatar-media.js";
 import { TASKBOT_PRESET_AVATARS } from "./taskbot-preset-avatars.js";
 import type { TaskBotService } from "./taskbot-service.js";
+import { validateBindableLocalFolder } from "./office/office-local-folder-binding.js";
+import type { OfficeLocalFoldersStore } from "./office/office-local-folders-store.js";
+import { OfficeActionError } from "./office/office-types.js";
 import { handleTaskBotModelGroupRoute } from "./taskbot-model-group-route.js";
 import type { TaskBotModelGroupService } from "./taskbot-model-group-service.js";
 import type { TemplateApplyService } from "./templates/template-apply-service.js";
@@ -57,6 +60,7 @@ export interface TaskBotRouteDeps {
   service: TaskBotService;
   modelGroupService?: TaskBotModelGroupService;
   templateApplyService?: TemplateApplyService;
+  localFoldersStore?: OfficeLocalFoldersStore;
   validateWorkspacePath?: (workspacePath: string) => void;
   rateLimiter?: TaskBotRateLimiter;
 }
@@ -777,6 +781,59 @@ export async function handleTaskBotAdminRoute(
       const botId = assertValidBotId(decodeURIComponent(primaryChatProjectsMatch[1]!));
       const items = await deps.service.listAuthorizedChatProjects(botId);
       return { status: 200, body: { ok: true, items } };
+    }
+
+    const localFolderBindingMatch = pathname.match(
+      /^\/taskbots\/([^/]+)\/(?:chat|chats\/([^/]+))\/local-folder$/,
+    );
+    if (localFolderBindingMatch && method === "PATCH") {
+      const botId = assertValidBotId(decodeURIComponent(localFolderBindingMatch[1]!));
+      const threadId = localFolderBindingMatch[2]
+        ? assertValidThreadId(decodeURIComponent(localFolderBindingMatch[2]!))
+        : "primary";
+      const body = asRecord(await request.readBody(8 * 1024));
+      if (!Object.prototype.hasOwnProperty.call(body, "folderId")) {
+        throw new TaskBotValidationError(
+          "请提供 folderId（解除绑定传 null）",
+          "taskbot_invalid_local_folder",
+          400,
+        );
+      }
+      let validated;
+      try {
+        validated = await validateBindableLocalFolder(deps.localFoldersStore, body.folderId);
+      } catch (error) {
+        if (error instanceof OfficeActionError) {
+          return { status: error.statusCode, body: error.toResponseBody() };
+        }
+        throw error;
+      }
+      // 严禁将本地目录赋给 Agent 可写 workspacePath，仅保存 lfd_xxx 只读资料袋绑定 ID。
+      const targetThread = await deps.service.store.getChatThread(botId, threadId)
+        ?? (threadId === "primary" ? await deps.service.store.getOrCreatePrimaryChatThread(botId) : undefined);
+      if (!targetThread) {
+        throw new TaskBotValidationError("找不到指定的对话线程", "taskbot_chat_not_found", 404);
+      }
+      const updatedThread = await deps.service.store.updateChatThread(botId, targetThread.id, (current) => {
+        const next = { ...current };
+        if (validated.folderId) {
+          next.boundLocalFolderId = validated.folderId;
+        } else {
+          delete next.boundLocalFolderId;
+        }
+        return next;
+      });
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          thread: updatedThread,
+          ...(validated.folderId ? { boundLocalFolderId: validated.folderId } : {}),
+          boundLocalFolderStatus: validated.status,
+          ...(validated.alias ? { boundLocalFolderAlias: validated.alias } : {}),
+          ...(validated.pathLabel ? { boundLocalFolderPathLabel: validated.pathLabel } : {}),
+        },
+      };
     }
 
     const primaryChatProjectBindingMatch = pathname.match(

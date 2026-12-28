@@ -208,9 +208,55 @@ export async function handleMemoryGovernanceRoute(
       }
     }
 
+    if (pathname === "/memory/v2/hygiene/checkup" && method === "GET") {
+      const rawScope = searchParams.get("scope") || undefined;
+      if (rawScope && !VALID_SCOPES.has(rawScope)) {
+        throw new MemoryGovernanceError("记忆域 scope 参数不合法", "memory_invalid_params", 400);
+      }
+      return {
+        statusCode: 200,
+        body: await service.getHygieneCheckup({
+          projectId: searchParams.get("projectId")?.trim() || undefined,
+          scope: rawScope as MemoryScope | undefined,
+          limitPerCategory: optionalInt(searchParams.get("limitPerCategory")),
+        }),
+      };
+    }
+
+    if (pathname === "/memory/v2/entries/batch-pinned-action" && method === "POST") {
+      const body = asRecord(await request.readBody(64 * 1024));
+      if (body.action !== "unpin" && body.action !== "apply_compact" && body.action !== "apply_applicability") {
+        throw new MemoryGovernanceError("action 仅支持 unpin | apply_compact | apply_applicability", "memory_invalid_params", 400);
+      }
+      if (!Array.isArray(body.items) || body.items.length === 0) {
+        throw new MemoryGovernanceError("items 必须为非空数组", "memory_invalid_params", 400);
+      }
+      if (body.items.length > 50) {
+        throw new MemoryGovernanceError("单批操作条目不能超过 50 条", "batch_limit_exceeded", 400);
+      }
+      const items = body.items.map((raw) => {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+          return { id: "", expectedVersion: 0 };
+        }
+        const obj = raw as Record<string, unknown>;
+        return {
+          id: typeof obj.id === "string" ? obj.id.trim() : "",
+          expectedVersion: typeof obj.expectedVersion === "number" ? obj.expectedVersion : 0,
+          ...(typeof obj.compactAbstract === "string" ? { compactAbstract: obj.compactAbstract } : {}),
+          ...(obj.applicability && typeof obj.applicability === "object" && !Array.isArray(obj.applicability)
+            ? { applicability: obj.applicability as import("./memory-governance-types.js").MemoryRuleApplicability }
+            : {}),
+        };
+      });
+      return {
+        statusCode: 200,
+        body: await service.batchPinnedAction({ action: body.action, items }),
+      };
+    }
+
     if (pathname === "/memory/v2/entries/batch-forget" && method === "POST") {
       const body = asRecord(await request.readBody(32 * 1024));
-      const entryIds = stringList(body.entryIds, 20);
+      const entryIds = stringList(body.entryIds, 50);
       if (entryIds.length === 0) {
         throw new MemoryGovernanceError("entryIds 不能为空", "memory_invalid_params", 400);
       }
@@ -226,7 +272,7 @@ export async function handleMemoryGovernanceRoute(
 
     if (pathname === "/memory/v2/entries/batch-restore" && method === "POST") {
       const body = asRecord(await request.readBody(32 * 1024));
-      const entryIds = stringList(body.entryIds, 20);
+      const entryIds = stringList(body.entryIds, 50);
       if (entryIds.length === 0) {
         throw new MemoryGovernanceError("entryIds 不能为空", "memory_invalid_params", 400);
       }
@@ -477,14 +523,23 @@ export async function handleMemoryGovernanceRoute(
         if (typeof v !== "number" || !Number.isFinite(v)) return undefined;
         return Math.max(0, Math.min(max, Math.trunc(v)));
       };
+      const governResult = await bridge.autoGovernor.runAll({
+        projectId: typeof body.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : undefined,
+        cleanupOnly: body.cleanupOnly === true,
+        maxConflictLlm: clampLimit(body.maxConflictLlm, 50),
+        maxStaleLlm: clampLimit(body.maxStaleLlm, 50),
+      });
+      const autoHygiene = body.cleanupOnly === true
+        ? undefined
+        : await bridge.autoHygiene
+            .runAutoHygiene({ trigger: "manual" })
+            .catch(() => undefined);
       return {
         statusCode: 200,
-        body: await bridge.autoGovernor.runAll({
-          projectId: typeof body.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : undefined,
-          cleanupOnly: body.cleanupOnly === true,
-          maxConflictLlm: clampLimit(body.maxConflictLlm, 50),
-          maxStaleLlm: clampLimit(body.maxStaleLlm, 50),
-        }),
+        body: {
+          ...governResult,
+          ...(autoHygiene ? { autoHygiene } : {}),
+        },
       };
     }
 

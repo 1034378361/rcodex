@@ -92,6 +92,7 @@ class GatewaySocket {
     }
 
     final generation = ++_connectionGeneration;
+    _resumeFlight = null;
     final previousController = _eventController;
     final previousTransport = _takeTransport();
     _cancelReconnect();
@@ -125,6 +126,61 @@ class GatewaySocket {
     );
 
     return controller.stream;
+  }
+
+  String? _activeEffectiveBaseUrl;
+  String? get activeEffectiveBaseUrl => _activeEffectiveBaseUrl;
+  int get connectionGeneration => _connectionGeneration;
+  Future<bool>? _resumeFlight;
+  Completer<bool>? _pendingPong;
+  String? _pingId;
+
+  Future<bool> ensureAliveOrReconnect({
+    Duration probeTimeout = const Duration(milliseconds: 600),
+  }) {
+    final pending = _resumeFlight;
+    if (pending != null) return pending;
+    final result = Completer<bool>();
+    _resumeFlight = result.future;
+    _probeOrReconnect(probeTimeout)
+        .whenComplete(() {
+          if (identical(_resumeFlight, result.future)) _resumeFlight = null;
+        })
+        .then(result.complete, onError: result.completeError);
+    return result.future;
+  }
+
+  Future<bool> _probeOrReconnect(Duration timeout) async {
+    if (_isConnected && _demoSubscription != null) return true;
+    final channel = _channel;
+    final generation = _connectionGeneration;
+    if (_isConnected && channel != null && _reconnectTimer == null) {
+      final pong = _pendingPong = Completer<bool>();
+      try {
+        _pingId = _createViewId('resume');
+        channel.sink.add(
+          jsonEncode({
+            'type': 'ping',
+            'requestId': _pingId,
+            'payload': <String, dynamic>{},
+            'timestamp': DateTime.now().toUtc().toIso8601String(),
+          }),
+        );
+        if (await pong.future.timeout(timeout, onTimeout: () => false)) {
+          return identical(channel, _channel) && _isConnected;
+        }
+      } catch (_) {
+        // 写入已失效的传输与未收到响应走同一路径。
+      } finally {
+        if (identical(_pendingPong, pong)) {
+          _pendingPong = null;
+          _pingId = null;
+        }
+      }
+    }
+    // 探活期间可能已经切换会话或由隧道监听器重建连接。
+    if (generation == _connectionGeneration) await reconnect();
+    return false;
   }
 
   Future<void> reconnect() async {
@@ -229,6 +285,7 @@ class GatewaySocket {
         await channel.sink.close();
         return;
       }
+      _activeEffectiveBaseUrl = effectiveConfig.baseUrl;
       _pathTracker?.reportSuccess(
         original: request.config,
         effective: effectiveConfig,
@@ -246,6 +303,13 @@ class GatewaySocket {
           }
           try {
             final decoded = jsonDecode(event as String) as Map<String, dynamic>;
+            final pong = _pendingPong;
+            if (pong != null &&
+                decoded['type'] == 'pong' &&
+                decoded['requestId'] == _pingId) {
+              if (!pong.isCompleted) pong.complete(true);
+              return;
+            }
             controller.add(GatewayEvent.fromJson(decoded));
           } catch (_) {
             // 单条异常消息不能打断后续实时事件，也不能把健康连接误标为离线。
@@ -325,6 +389,9 @@ class GatewaySocket {
       demoSubscription: _demoSubscription,
       channel: _channel,
     );
+    _activeEffectiveBaseUrl = null;
+    final pong = _pendingPong;
+    if (pong != null && !pong.isCompleted) pong.complete(false);
     _subscription = null;
     _demoSubscription = null;
     _channel = null;

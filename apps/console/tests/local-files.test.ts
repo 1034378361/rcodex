@@ -138,7 +138,7 @@ test("appendQuotedPath 保留用户已有草稿不覆盖", () => {
 
 test("本地文件视图源码契约：导航归位、只读边界、非破坏移除、SVG 禁 innerHTML", () => {
   const appShell = fs.readFileSync(path.join(SRC_ROOT, "components/app-shell.tsx"), "utf8")
-  const app = fs.readFileSync(path.join(SRC_ROOT, "App.tsx"), "utf8")
+  const app = fs.readFileSync(path.join(SRC_ROOT, "shells/dev-shell.tsx"), "utf8")
   const view = fs.readFileSync(path.join(SRC_ROOT, "views/local-files-view.tsx"), "utf8")
   const preview = fs.readFileSync(path.join(SRC_ROOT, "components/local-files/local-file-preview.tsx"), "utf8")
   const dialogs = fs.readFileSync(path.join(SRC_ROOT, "components/local-files/local-file-dialogs.tsx"), "utf8")

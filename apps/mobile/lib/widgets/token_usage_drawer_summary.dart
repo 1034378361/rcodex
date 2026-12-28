@@ -62,16 +62,38 @@ class TokenUsageDrawerSummary extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: radius,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.alphaBlend(
+              tokens.brandAccent.withValues(alpha: dark ? .11 : .065),
+              tokens.drawerGlass.withValues(alpha: dark ? .78 : .88),
+            ),
+            dark
+                ? tokens.drawerEnd.withValues(alpha: .68)
+                : Colors.white.withValues(alpha: .70),
+          ],
+        ),
+        border: Border.all(
+          width: .8,
+          color: Colors.white.withValues(alpha: dark ? .11 : .86),
+        ),
         boxShadow: [
           BoxShadow(
-            color: tokens.shadow.withValues(alpha: dark ? .24 : .055),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
+            color: tokens.shadow.withValues(alpha: dark ? .24 : .04),
+            blurRadius: dark ? 6 : 2,
+            offset: const Offset(0, 1),
+          ),
+          BoxShadow(
+            color: tokens.shadow.withValues(alpha: dark ? .28 : .055),
+            blurRadius: dark ? 22 : 18,
+            offset: Offset(0, dark ? 8 : 6),
           ),
         ],
       ),
       child: Material(
-        color: cardColor,
+        color: Colors.transparent,
         borderRadius: radius,
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -85,15 +107,8 @@ class TokenUsageDrawerSummary extends StatelessWidget {
                 key: const ValueKey('drawer-token-usage-zone'),
                 onTap: pending ? null : onTap,
                 child: Container(
-                  constraints: BoxConstraints(
-                    minHeight: showZoneB ? 74 : 76,
-                  ),
-                  padding: EdgeInsets.fromLTRB(
-                    12,
-                    10,
-                    10,
-                    showZoneB ? 10 : 11,
-                  ),
+                  constraints: BoxConstraints(minHeight: showZoneB ? 74 : 76),
+                  padding: EdgeInsets.fromLTRB(12, 10, 10, showZoneB ? 10 : 11),
                   child: LayoutBuilder(
                     builder: (context, box) {
                       final compact = large || box.maxWidth < 232;
@@ -174,7 +189,7 @@ class TokenUsageDrawerSummary extends StatelessWidget {
               fontSize: 15.5,
               color: total == 0 && amount == 0
                   ? tokens.textMuted
-                  : tokens.primary,
+                  : tokens.brandAccentText,
             ),
           )
         else if (total > 0)
@@ -194,13 +209,13 @@ class TokenUsageDrawerSummary extends StatelessWidget {
               width: 22,
               height: 22,
               decoration: BoxDecoration(
-                color: tokens.primarySoft,
+                color: tokens.brandAccentSoft,
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Icon(
                 Icons.data_usage_rounded,
                 size: 13.5,
-                color: tokens.primary,
+                color: tokens.brandAccentText,
               ),
             ),
             const SizedBox(width: 6),
@@ -253,7 +268,7 @@ class TokenUsageDrawerSummary extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: tokens.primary,
+                    color: tokens.brandAccentText,
                   ),
                 ),
               ),
@@ -306,10 +321,12 @@ class TokenUsageDrawerSummary extends StatelessWidget {
                             )
                               total == 0 ? 0 : points[i].tokens,
                           ],
-                    primary: pending ? skeleton : tokens.primary,
+                    primary: pending ? skeleton : tokens.brandAccent,
                     normal: pending
                         ? skeleton
-                        : tokens.primary.withValues(alpha: dark ? 0.36 : 0.28),
+                        : tokens.brandAccent.withValues(
+                            alpha: dark ? 0.36 : 0.28,
+                          ),
                     empty: tokens.textMuted.withValues(alpha: .20),
                   ),
                 ),
@@ -618,9 +635,9 @@ class _LeaderboardRankPill extends StatelessWidget {
           )
         : (
             dark
-                ? Color.lerp(cardColor, tokens.primary, 0.13)!
-                : tokens.primarySoft,
-            dark ? tokens.textPrimary : tokens.primary,
+                ? Color.lerp(cardColor, tokens.brandAccentText, 0.13)!
+                : tokens.brandAccentSoft,
+            dark ? tokens.textPrimary : tokens.brandAccentText,
           );
     final baseStyle = TextStyle(
       fontSize: 11.5,

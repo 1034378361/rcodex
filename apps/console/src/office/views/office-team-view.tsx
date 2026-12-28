@@ -34,6 +34,8 @@ import {
   OfficeDeliverablePreviewStage,
   type OfficePreviewTabItem,
 } from "@/office/preview/office-deliverable-preview-stage"
+import { taskHtmlSource, type OfficeHtmlSource } from "@/lib/office-html-preview"
+import { OfficeHtmlPreview } from "@/office/preview/office-html-preview"
 import { invalidateOfficeMentionCache } from "@/office/use-office-deliverable-mention"
 import type { OfficeSettingsSection } from "@/office/views/office-settings-view"
 import { isBotPinned, type BotPin } from "@/lib/taskbot-pin"
@@ -98,6 +100,7 @@ export function OfficeTeamView({
   } | null>(null)
   const [previewOpen, setPreviewOpen] = React.useState(false)
   const [previewLoading, setPreviewLoading] = React.useState(false)
+  const [htmlSource, setHtmlSource] = React.useState<OfficeHtmlSource | null>(null)
   const [previewItem, setPreviewItem] = React.useState<OfficePreviewTabItem | null>(null)
   const [availableTags, setAvailableTags] = React.useState<OfficeTagCount[]>([])
   const previewReqSeqRef = React.useRef(0)
@@ -114,6 +117,12 @@ export function OfficeTeamView({
         return
       }
       const seq = ++previewReqSeqRef.current
+      const html = taskHtmlSource(req)
+      setHtmlSource(html)
+      if (html) {
+        setPreviewOpen(false)
+        return
+      }
       setPreviewOpen(true)
       setPreviewLoading(true)
       setPreviewItem(null)
@@ -261,8 +270,30 @@ export function OfficeTeamView({
   return (
     <div
       data-office-slot="office-team"
-      className="flex min-h-0 w-full flex-1 flex-col overflow-hidden"
+      style={
+        {
+          "--background": "var(--office-bg)",
+          "--foreground": "var(--office-fg)",
+          "--card": "var(--office-card)",
+          "--card-foreground": "var(--office-fg)",
+          "--popover": "var(--office-card)",
+          "--popover-foreground": "var(--office-fg)",
+          "--muted": "var(--office-muted)",
+          "--muted-foreground": "var(--office-fg-muted)",
+          "--secondary": "var(--office-secondary)",
+          "--secondary-foreground": "var(--office-fg)",
+          "--accent": "var(--office-muted)",
+          "--accent-foreground": "var(--office-fg)",
+          "--border": "var(--office-hairline)",
+          "--input": "var(--office-hairline-strong)",
+          "--sidebar": "var(--office-sidebar)",
+          "--sidebar-foreground": "var(--office-fg)",
+          "--sidebar-border": "var(--office-hairline)",
+        } as React.CSSProperties
+      }
+      className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[var(--office-bg)] text-[var(--office-fg)]"
     >
+      {htmlSource && <OfficeHtmlPreview source={htmlSource} onClose={() => setHtmlSource(null)} />}
       {/* 极简顶部双标签栏（无套娃边框、零横向跳动） */}
       <div className="flex shrink-0 items-center gap-5 border-b border-[var(--office-hairline)] px-4 sm:px-7">
         {(

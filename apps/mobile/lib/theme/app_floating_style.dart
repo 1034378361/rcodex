@@ -348,4 +348,79 @@ abstract final class AppFloatingStyle {
 
   static BoxDecoration panel(AppThemeTokens tokens) =>
       surface(tokens, radius: AppLayoutTokens.panelRadius);
+
+  /// Tier 0 轻透附属材质：零阴影、轻透底、极克制 0.5dp 轮廓，专供输入框上方元信息行与快捷轻签。
+  static BoxDecoration subtleMetaStrip(
+    AppThemeTokens tokens, {
+    bool circular = false,
+    BorderRadius radius = const BorderRadius.all(Radius.circular(999)),
+    Color? tintAccent,
+    bool interactiveHairline = false,
+  }) {
+    final isDark = _isDark(tokens);
+    final hasWallpaper = _hasWallpaper(isDark);
+    final Color fill;
+    final Border? border;
+
+    if (tintAccent != null) {
+      final baseTint = Color.alphaBlend(
+        tintAccent.withValues(alpha: isDark ? 0.14 : 0.10),
+        isDark ? tokens.pageBackground : tokens.surface,
+      );
+      final double alpha = switch ((isDark, hasWallpaper)) {
+        (false, false) => 0.78,
+        (false, true) => 0.82,
+        (true, false) => 0.72,
+        (true, true) => 0.62,
+      };
+      fill = baseTint.withValues(alpha: alpha);
+      border = Border.all(
+        width: 0.5,
+        color: tintAccent.withValues(alpha: isDark ? 0.22 : 0.18),
+      );
+    } else if (!isDark && !hasWallpaper) {
+      fill = tokens.surface.withValues(alpha: interactiveHairline ? 0.72 : 0.64);
+      border = interactiveHairline
+          ? Border.all(width: 0.5, color: tokens.border.withValues(alpha: 0.55))
+          : null;
+    } else if (!isDark && hasWallpaper) {
+      fill = tokens.surface.withValues(alpha: 0.78);
+      border = Border.all(
+        width: 0.5,
+        color: tokens.shadow.withValues(alpha: 0.08),
+      );
+    } else if (isDark && !hasWallpaper) {
+      fill = tokens.surface.withValues(alpha: 0.64);
+      border = interactiveHairline
+          ? Border.all(width: 0.5, color: Colors.white.withValues(alpha: 0.06))
+          : null;
+    } else {
+      // 暗色壁纸用 pageBackground 替代 surfaceRaised，告别 96% 黑砖并保留文字可读性。
+      fill = tokens.pageBackground.withValues(alpha: 0.54);
+      border = Border.all(
+        width: 0.5,
+        color: Colors.white.withValues(alpha: 0.08),
+      );
+    }
+
+    return BoxDecoration(
+      color: fill,
+      shape: circular ? BoxShape.circle : BoxShape.rectangle,
+      borderRadius: circular ? null : radius,
+      border: border,
+      boxShadow: const [],
+    );
+  }
+
+  /// Tier 0 可交互轻签/圆钮快捷入口，零阴影、带 0.5dp 极细轮廓线。
+  static BoxDecoration subtleChip(
+    AppThemeTokens tokens, {
+    bool circular = false,
+    Color? tintAccent,
+  }) => subtleMetaStrip(
+    tokens,
+    circular: circular,
+    tintAccent: tintAccent,
+    interactiveHairline: true,
+  );
 }

@@ -23,6 +23,7 @@ import { matchSessionChildRoute } from "../session-child-route.js";
 export const NO_STORE_HEADERS: http.OutgoingHttpHeaders = { "Cache-Control": "no-store" };
 
 export const PROTECTED_PREFIXES = [
+  "/needs-input",
   "/app/push/",
   "/sessions",
   "/memory",

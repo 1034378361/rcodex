@@ -1,3 +1,4 @@
+import { isHtmlExt, SANDBOX_DOWNLOAD_HEADERS } from "./office-html.js";
 import path from "node:path";
 import type { BotGroupService } from "../botgroup/botgroup-service.js";
 import type { TaskBotService } from "../taskbot-service.js";
@@ -268,6 +269,7 @@ export async function handleOfficeLocalFoldersRoutes(
       ETag: etag,
       "Accept-Ranges": "bytes",
       "Content-Disposition": buildSafeContentDisposition(target.fileName),
+      ...(isHtmlExt(target.ext) && SANDBOX_DOWNLOAD_HEADERS),
       "Cache-Control": "private, no-store",
     };
     if (request.headers?.ifNoneMatch && request.headers.ifNoneMatch === etag) {

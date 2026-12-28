@@ -1,3 +1,8 @@
+import {
+  InitialLoadErrorCard,
+  StaleCacheBanner,
+} from "@/components/ui/stale-cache-banner"
+import { useListSnapshot } from "@/hooks/use-list-snapshot"
 import { MetaText, StatusDot } from "@/components/ui/tag-meta"
 import * as React from "react"
 import {
@@ -80,6 +85,12 @@ import { toast } from "@/components/ui/toast"
 import { getConsoleDateLocale, useI18n } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import {
+  SIDEBAR_ITEM_ACTIVE_CLASS,
+  SIDEBAR_ITEM_BASE_CLASS,
+  SIDEBAR_ITEM_INACTIVE_CLASS,
+  SIDEBAR_RAIL_SURFACE_CLASS,
+} from "@/lib/sidebar-item-style"
+import {
   platformApi,
   type ChannelPluginItem,
   type NotificationChannelItem,
@@ -127,13 +138,32 @@ function formatDateTime(iso?: string): string {
 export function AutomationView() {
   const { t } = useI18n()
   const catalog = useModelCatalog()
-  const [schedules, setSchedules] = React.useState<ScheduleItem[]>([])
+  const {
+    lastGoodData: schedules,
+    hasLoadedOnce: schedulesLoadedOnce,
+    loadError: schedulesError,
+    resolve: resolveSchedules,
+    reject: rejectSchedules,
+  } = useListSnapshot<ScheduleItem>("schedules")
+  const [schedulesSyncedAt, setSchedulesSyncedAt] = React.useState<number | undefined>()
   const [channels, setChannels] = React.useState<NotificationChannelItem[]>([])
   const [plugins, setPlugins] = React.useState<ChannelPluginItem[]>([])
   const [scheduleOptions, setScheduleOptions] = React.useState<ScheduleOptionsResponse>({})
-  const [runs, setRuns] = React.useState<ScheduleRunItem[]>([])
-  const [loading, setLoading] = React.useState(true)
   const [selection, setSelection] = React.useState<Selection>({ kind: "channels" })
+  const selectedSchedule =
+    selection.kind === "schedule"
+      ? schedules.find((s) => s.id === selection.id) ?? null
+      : null
+  const selectedScheduleId = selectedSchedule?.id ?? ""
+  const {
+    lastGoodData: runs,
+    hasLoadedOnce: runsLoadedOnce,
+    loadError: runsError,
+    resolve: resolveRuns,
+    reject: rejectRuns,
+  } = useListSnapshot<ScheduleRunItem>(selectedScheduleId || "__none__")
+  const [runsSyncedAt, setRunsSyncedAt] = React.useState<number | undefined>()
+  const [loading, setLoading] = React.useState(true)
   const [actionBusy, setActionBusy] = React.useState(false)
   const [channelBusyId, setChannelBusyId] = React.useState("")
   const [pluginBusyId, setPluginBusyId] = React.useState("")
@@ -181,32 +211,27 @@ export function AutomationView() {
     try {
       const [schedResp, chResp, plugResp, optResp] = await Promise.all([
         platformApi.listSchedules(),
-        platformApi.listNotificationChannels().catch(() => ({ ok: true, channels: [] })),
-        platformApi.listChannelPlugins().catch(() => ({ ok: true, plugins: [] })),
-        platformApi.getScheduleOptions().catch(() => ({})),
+        platformApi.listNotificationChannels().catch(() => null),
+        platformApi.listChannelPlugins().catch(() => null),
+        platformApi.getScheduleOptions().catch(() => null),
       ])
       const nextScheds = schedResp.items || []
-      setSchedules(nextScheds)
-      setChannels(chResp.channels || [])
-      setPlugins(plugResp.plugins || [])
-      setScheduleOptions(optResp || {})
+      resolveSchedules(nextScheds)
+      setSchedulesSyncedAt(Date.now())
+      if (chResp) setChannels(chResp.channels || [])
+      if (plugResp) setPlugins(plugResp.plugins || [])
+      if (optResp) setScheduleOptions(optResp)
       setSelection((prev) => {
         if (prev.kind === "schedule" && nextScheds.some((s) => s.id === prev.id)) return prev
         if (nextScheds.length > 0) return { kind: "schedule", id: nextScheds[0].id }
         return { kind: "channels" }
       })
     } catch (err) {
-      if (!silent) {
-        toast.add({
-          title: "加载自动化配置失败",
-          description: err instanceof Error ? err.message : "请稍后重试",
-          type: "error",
-        })
-      }
+      rejectSchedules(err)
     } finally {
       if (!silent) setLoading(false)
     }
-  }, [])
+  }, [rejectSchedules, resolveSchedules])
 
   React.useEffect(() => {
     void loadAll()
@@ -214,33 +239,36 @@ export function AutomationView() {
 
   // 当存在正在运行的定时任务时自动 4 秒刷新运行态和执行历史
   const hasRunningSchedule = React.useMemo(() => schedules.some(isScheduleRunning), [schedules])
-  const selectedSchedule =
-    selection.kind === "schedule"
-      ? schedules.find((s) => s.id === selection.id) ?? null
-      : null
-  const selectedScheduleId = selectedSchedule?.id ?? ""
+
+  const loadRuns = React.useCallback(
+    async (scheduleId: string) => {
+      if (!scheduleId) return
+      try {
+        const resp = await platformApi.listScheduleRuns(scheduleId)
+        resolveRuns(resp.items || [])
+        setRunsSyncedAt(Date.now())
+      } catch (err) {
+        rejectRuns(err)
+      }
+    },
+    [rejectRuns, resolveRuns]
+  )
 
   React.useEffect(() => {
     if (!hasRunningSchedule) return
     const timer = window.setInterval(() => {
       void loadAll(true)
       if (selectedScheduleId) {
-        platformApi
-          .listScheduleRuns(selectedScheduleId)
-          .then((resp) => setRuns(resp.items || []))
-          .catch(() => undefined)
+        void loadRuns(selectedScheduleId)
       }
     }, 4000)
     return () => window.clearInterval(timer)
-  }, [hasRunningSchedule, loadAll, selectedScheduleId])
+  }, [hasRunningSchedule, loadAll, loadRuns, selectedScheduleId])
 
   React.useEffect(() => {
     if (!selectedScheduleId) return
-    platformApi
-      .listScheduleRuns(selectedScheduleId)
-      .then((resp) => setRuns(resp.items || []))
-      .catch(() => setRuns([]))
-  }, [selectedScheduleId])
+    void loadRuns(selectedScheduleId)
+  }, [loadRuns, selectedScheduleId])
 
   function openCreateSchedule() {
     const first = catalog.find((p) => p.enabled) ?? catalog[0]
@@ -364,7 +392,8 @@ export function AutomationView() {
       })
       await loadAll()
       const runResp = await platformApi.listScheduleRuns(selectedSchedule.id)
-      setRuns(runResp.items || [])
+      resolveRuns(runResp.items || [])
+      setRunsSyncedAt(Date.now())
     } catch (err) {
       toast.add({
         title: "操作失败",
@@ -495,9 +524,9 @@ export function AutomationView() {
   }
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 overflow-hidden">
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden md:flex-row">
       {/* 左侧目录：定时任务 + 通知渠道 */}
-      <aside className="flex w-64 shrink-0 flex-col border-r border-border/60 bg-sidebar/40">
+      <aside className={cn("flex h-2/5 min-h-0 w-full shrink-0 flex-col md:h-auto md:w-64 md:border-r md:border-border/60", SIDEBAR_RAIL_SURFACE_CLASS)}>
         <div className="flex h-[52px] border-b border-border/60 shrink-0 items-center justify-between px-3">
           <div className="flex items-center gap-1.5">
             <SidebarTrigger className="-ml-1 md:hidden" />
@@ -537,7 +566,29 @@ export function AutomationView() {
                 <div className="px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
                   定时任务 ({schedules.length})
                 </div>
-                {schedules.length === 0 ? (
+                {schedulesError && schedules.length > 0 && (
+                  <div className="px-1.5 pb-1.5">
+                    <StaleCacheBanner
+                      error={schedulesError}
+                      lastSyncedAtMs={schedulesSyncedAt}
+                      retrying={loading}
+                      onRetry={() => void loadAll(false)}
+                    />
+                  </div>
+                )}
+                {schedulesError && schedules.length === 0 ? (
+                  <InitialLoadErrorCard
+                    error={schedulesError}
+                    retrying={loading}
+                    onRetry={() => void loadAll(false)}
+                    className="py-6"
+                  />
+                ) : !schedulesLoadedOnce && schedules.length === 0 ? (
+                  <div className="flex flex-col gap-2 px-2 py-1">
+                    <Skeleton className="h-10 w-full rounded-lg" />
+                    <Skeleton className="h-10 w-full rounded-lg" />
+                  </div>
+                ) : schedules.length === 0 ? (
                   <p className="px-2.5 py-2 text-xs text-muted-foreground">暂无定时任务</p>
                 ) : (
                   schedules.map((s) => {
@@ -550,11 +601,11 @@ export function AutomationView() {
                         type="button"
                         onClick={() => setSelection({ kind: "schedule", id: s.id })}
                         className={cn(
-                          "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
-                          active
-                            ? "bg-accent text-accent-foreground"
-                            : "text-foreground/85 hover:bg-accent/55"
+                          "flex w-full items-center gap-2 px-2.5 py-2 text-left",
+                          SIDEBAR_ITEM_BASE_CLASS,
+                          active ? SIDEBAR_ITEM_ACTIVE_CLASS : SIDEBAR_ITEM_INACTIVE_CLASS
                         )}
+                        aria-pressed={active}
                       >
                         <span
                           className={cn(
@@ -598,11 +649,11 @@ export function AutomationView() {
                   type="button"
                   onClick={() => setSelection({ kind: "channels" })}
                   className={cn(
-                    "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
-                    selection.kind === "channels"
-                      ? "bg-accent text-accent-foreground"
-                      : "text-foreground/85 hover:bg-accent/55"
+                    "flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left",
+                    SIDEBAR_ITEM_BASE_CLASS,
+                    selection.kind === "channels" ? SIDEBAR_ITEM_ACTIVE_CLASS : SIDEBAR_ITEM_INACTIVE_CLASS
                   )}
+                  aria-pressed={selection.kind === "channels"}
                 >
                   <div className="flex items-center gap-2">
                     <BellIcon className="size-4 text-muted-foreground" />
@@ -619,13 +670,13 @@ export function AutomationView() {
       {/* 右侧详情区 */}
       <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         {selectedSchedule ? (
-          <ScrollArea className="min-h-0 flex-1 px-6 py-6">
+          <ScrollArea className="min-h-0 flex-1 px-4 py-6 md:px-6" viewportClassName="[&>div]:max-w-full [&>div]:!block">
             <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 pb-8">
               <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2.5">
+                <div className="flex min-w-0 max-w-full flex-col gap-1 [overflow-wrap:anywhere]">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <CalendarClockIcon className="size-5 text-muted-foreground" />
-                    <h2 className="text-lg font-semibold">{selectedSchedule.name}</h2>
+                    <h2 className="min-w-0 text-lg font-semibold">{selectedSchedule.name}</h2>
                     {isScheduleRunning(selectedSchedule) ? (
                       <StatusDot tone="success">正在执行中</StatusDot>
                     ) : selectedSchedule.status === "active" ? (
@@ -756,7 +807,25 @@ export function AutomationView() {
 
               <div className="flex flex-col gap-3">
                 <h3 className="text-sm font-semibold">最近执行记录（{runs.length}）</h3>
-                {runs.length === 0 ? (
+                {runsError && runs.length > 0 && (
+                  <StaleCacheBanner
+                    error={runsError}
+                    lastSyncedAtMs={runsSyncedAt}
+                    onRetry={() => void loadRuns(selectedSchedule.id)}
+                  />
+                )}
+                {runsError && runs.length === 0 ? (
+                  <InitialLoadErrorCard
+                    error={runsError}
+                    onRetry={() => void loadRuns(selectedSchedule.id)}
+                    className="py-8"
+                  />
+                ) : !runsLoadedOnce && runs.length === 0 ? (
+                  <div className="flex flex-col gap-2 py-2">
+                    <Skeleton className="h-10 w-full rounded-lg" />
+                    <Skeleton className="h-10 w-full rounded-lg" />
+                  </div>
+                ) : runs.length === 0 ? (
                   <p className="text-sm text-muted-foreground">暂无执行历史</p>
                 ) : (
                   <Table>
@@ -829,7 +898,7 @@ export function AutomationView() {
             </div>
           </ScrollArea>
         ) : (
-          <ScrollArea className="min-h-0 flex-1 px-6 py-6">
+          <ScrollArea className="min-h-0 flex-1 px-4 py-6 md:px-6" viewportClassName="[&>div]:max-w-full [&>div]:!block">
             <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 pb-8">
               <div>
                 <h2 className="text-lg font-semibold">通知渠道与插件</h2>

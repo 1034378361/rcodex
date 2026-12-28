@@ -749,7 +749,7 @@ test("BotGroupService buildPublicView 与发言落盘保留真实模型及推理
     assert.equal(devMsg.senderModel, "claude-haiku-4-5");
     assert.equal(devMsg.senderReasoningEffort, undefined);
   } finally {
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 
@@ -871,7 +871,7 @@ test("BotGroupService 群列表与群摘要接口稳定返回 pendingAsk 与单�
     assert.equal(clearedSnapshots[0]?.pendingAskQuestion, undefined);
   } finally {
     service?.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 
@@ -931,7 +931,7 @@ test("BotGroupService 发送群消息未传 senderName 时自动读取账号昵�
     await service.waitForIdle();
   } finally {
     service?.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 
@@ -1049,7 +1049,7 @@ test("BotGroupService.listGroups 消除跨群与跨成员 N+1 读取并保持成
     assert.equal(getBotCalls.get("ops-shared"), 1);
   } finally {
     service?.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 
@@ -1223,7 +1223,7 @@ test("BotGroupService 放开同 Bot 跨群并行并同时受单 Bot 3 与全局 
       releaseCallbacks.shift()?.();
     }
     service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 
@@ -1372,7 +1372,7 @@ test("BotGroupService 同群双研发共享同目录并行、跨 direct 群同�
   } finally {
     for (const release of gateByTitle.values()) release();
     service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 
@@ -1491,7 +1491,7 @@ test("BotGroupService 严格在跨群物理目录写锁内部抓取 captureGitWr
   } finally {
     releaseGroupA?.();
     service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 
@@ -2236,6 +2236,7 @@ test("enforced 重启只提醒一次、在途接口只读鉴权、重启回执�
   const response = await query(true,"/api");
   assert.deepEqual(response?.body,{ok:true,groupId:g.id,taskIsolationMode:"enforced",tasks:[{
     taskId:task.identity.taskId,rootSeq:root.seq,origin:"human",status:"interrupted_by_restart",completedBranches:2,unfinishedBranches:0,waitingSynthesis:true,
+    revision:snapshot.tasks[task.identity.taskId]!.revision,canManualSettle:true,
   }]});
   assert.deepEqual(await ledger.read(),snapshot);
   const restarted = new BotGroupService({store,taskBotStore:env.taskBotStore,sessions:env.sessions});
@@ -2287,7 +2288,7 @@ test("任务隔离缺省启用、环境应急降级、显式群设置优先且�
   }
 });
 
-for (const reset of [false,true]) test("默认隔离阻止不确定交付，允许管理员" + (reset ? "重置" : "强打断"), async t => {
+for (const reset of [false,true]) test("默认隔离仅冻结不确定任务，允许管理员" + (reset ? "重置" : "强打断"), async t => {
   const env = await setupEnv(() => "已处理");
   t.after(env.cleanup);
   const {service} = env;
@@ -2304,9 +2305,10 @@ for (const reset of [false,true]) test("默认隔离阻止不确定交付，允�
     delete task.settledAt;
   });
   const content = "@lead 开始下一项";
-  await assert.rejects(service.sendGroupMessage(g.id,{content}),
-    {code:"botgroup_ledger_unavailable",statusCode:503,message:/强制打断.*重置/});
-  assert.equal(env.sessions.calls.length,1);
+  await service.sendGroupMessage(g.id,{content});
+  await service.waitForIdle();
+  assert.equal(env.sessions.calls.length,2);
+  assert.equal((await ledger.getTask(id))?.intents[0]?.status,"uncertain");
   if (reset) await service.resetGroupContext(g.id);
   await service.sendGroupMessage(g.id,{content,forceInterrupt:!reset});
   await service.waitForIdle();
@@ -2317,7 +2319,7 @@ for (const reset of [false,true]) test("默认隔离阻止不确定交付，允�
   assert.equal(old?.intents[0]?.status,"cancelled");
   await service.sendGroupMessage(g.id,{content:"@lead 常规消息恢复"});
   await service.waitForIdle();
-  assert.equal(env.sessions.calls.length,3);
+  assert.equal(env.sessions.calls.length,4);
 });
 
 test("长分支汇总两次退避后保留证据，授权重试只执行汇总且防重复", async t => {

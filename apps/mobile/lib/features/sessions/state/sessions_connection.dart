@@ -1,6 +1,43 @@
 part of 'sessions_shell_controller.dart';
 
 extension SessionsConnection on SessionsShellController {
+  void _bindNeeds() {
+    needs = NeedsInput(gatewayApi, input.config, (item) {
+      if (!_view.routeVisible || home.sessionCreateDraftOpen) return false;
+      final t = item['target'] as Need;
+      if (home.selectedBotGroup != null) {
+        return t['groupId'] == home.selectedBotGroup?.id;
+      }
+      if (home.selectedTaskBot != null) {
+        return t['botId'] == home.selectedTaskBot?.id;
+      }
+      return t['sessionId'] != null && t['sessionId'] == home.selectedSessionId;
+    });
+    unawaited(needs.refresh());
+  }
+
+  Future<void> _checkAppUpdateOnStartup() async {
+    final generation = namespaceGeneration;
+    await _dependencies.appUpdate.checkOnStartup(
+      input.config,
+      namespaceId: input.namespace.id,
+    );
+    if (!active ||
+        generation != namespaceGeneration ||
+        !_dependencies.appUpdate.shouldShowAutoDialog) {
+      return;
+    }
+    _scheduler.addPostFrameCallback((_) {
+      if (!active ||
+          generation != namespaceGeneration ||
+          !_dependencies.appUpdate.shouldShowAutoDialog) {
+        return;
+      }
+
+      _view.showUpdate();
+    });
+  }
+
   GatewayConnectionPathSnapshot _matchingConnectionPath() {
     return _connectionPathTracker.matches(input.config)
         ? _connectionPathTracker.value
@@ -91,12 +128,16 @@ extension SessionsConnection on SessionsShellController {
       return;
     }
 
+    unawaited(needs.refresh());
     // App 回到前台说明用户已经重新建立交互上下文，立即尝试刷新桌面小组件与账号资料，
     // 避免小组件或个人头像/昵称停留在后台前的旧缓存状态。
     if (_shouldTrackP2pLifecycle) {
-      unawaited(p2pTunnel.handleAppResumed(input.config));
+      unawaited(
+        _gatewaySocket.resumeAfterTunnel(p2pTunnel, input.config, lead: true),
+      );
+    } else {
+      unawaited(_gatewaySocket.ensureAliveOrReconnect());
     }
-    unawaited(_gatewaySocket.reconnect());
     unawaited(_widgetRefreshService.refreshNow());
     unawaited(_dependencies.accountProfile.refreshIfStale(input.config));
     unawaited(home.loadSessions());
@@ -136,10 +177,9 @@ extension SessionsConnection on SessionsShellController {
     if ((becameConnected &&
             connectionPath.kind != GatewayConnectionPathKind.lanDirect) ||
         leftConnected) {
-      unawaited(_gatewaySocket.reconnect());
-      if (detailGatewaySocket.hasActiveTarget) {
-        unawaited(detailGatewaySocket.reconnect());
-      }
+      final url = p2pTunnel.activeLocalBaseUrlFor(input.config);
+      unawaited(_gatewaySocket.switchTunnelEndpoint(url));
+      unawaited(detailGatewaySocket.switchTunnelEndpoint(url));
       if (becameConnected) {
         unawaited(_widgetRefreshService.refreshNow());
       }
@@ -158,6 +198,7 @@ extension SessionsConnection on SessionsShellController {
       }
       final wasConnected = _socketConnected;
       _socketConnected = online;
+      if (online != wasConnected) needs.connection(online);
       if (!online && wasConnected) {
         socketDisconnected = true;
       }
@@ -190,6 +231,11 @@ extension SessionsConnection on SessionsShellController {
         return;
       }
 
+      if (event.type == 'needs-input-updated' && event.payload != null) {
+        needs.event(event.payload!);
+        return;
+      }
+      if (event.type == 'gateway-ready') unawaited(needs.refresh());
       _widgetRefreshService.requestRefreshForEvent(event);
       _dependencies.apnsPush.sessionActivity(input.namespace, event);
       if (event.type == 'botgroup-update') {
@@ -245,10 +291,12 @@ extension SessionsConnection on SessionsShellController {
         if (event.type == 'approval-requested') {
           // 授权声音提醒需要覆盖后台和锁屏场景，前台弹窗仍只在页面可见时展示。
           unawaited(_soundCueService.playForEvent(event));
-          _showForegroundApprovalAlert(
-            approval,
-            sessionId: event.sessionId ?? approval.sessionId,
-          );
+          if (!needs.loaded) {
+            _showForegroundApprovalAlert(
+              approval,
+              sessionId: event.sessionId ?? approval.sessionId,
+            );
+          }
         } else {
           _foregroundApprovalAlertService.clearAlert(approval.id);
           if (active) _change(() {});

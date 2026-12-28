@@ -12,6 +12,7 @@ class CodexAccountUsageController extends ViewController {
   final GatewayApi gatewayApi;
   CodexAccountUsageModel? usage;
   ProviderUsageModel? providerUsage;
+  String? subscriptionActiveUntil;
   bool loading = true;
   String? accountError;
   String? providerError;
@@ -32,12 +33,42 @@ class CodexAccountUsageController extends ViewController {
     final providerFuture = _capture(
       () => gatewayApi.fetchProviderUsage(config, refresh: refresh),
     );
+    final quotaFuture = _capture(
+      () => gatewayApi.fetchProviderQuotaSummary(config, refresh: refresh),
+    );
     final accountResult = await accountFuture;
     final providerResult = await providerFuture;
+    final quotaResult = await quotaFuture;
     if (!mounted || request != _request) return;
+    String? resolvedUntil = accountResult.data?.subscriptionActiveUntil;
+    if (resolvedUntil == null && quotaResult.data != null) {
+      final items = quotaResult.data!.items;
+      final activeMatch = items
+          .where(
+            (i) =>
+                i.kind == 'rate-limits' &&
+                i.isActive == true &&
+                (i.subscriptionActiveUntil?.isNotEmpty ?? false),
+          )
+          .firstOrNull;
+      final anyMatch =
+          activeMatch ??
+          items
+              .where(
+                (i) =>
+                    i.kind == 'rate-limits' &&
+                    (i.subscriptionActiveUntil?.isNotEmpty ?? false),
+              )
+              .firstOrNull;
+      resolvedUntil = anyMatch?.subscriptionActiveUntil;
+    }
     update(() {
       if (accountResult.data != null) usage = accountResult.data;
       if (providerResult.data != null) providerUsage = providerResult.data;
+      if (resolvedUntil != null ||
+          (accountResult.data != null && quotaResult.data != null)) {
+        subscriptionActiveUntil = resolvedUntil;
+      }
       accountError = accountResult.error;
       providerError = providerResult.error;
       loading = false;

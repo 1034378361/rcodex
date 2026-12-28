@@ -61,9 +61,9 @@ test("预览舞台保留依赖不变量、透传连看适配器并解耦发送�
 
 test("3 处发送流与成果库 Tab 均走统一免上传直转且零成果库污染", () => {
   const api = readOffice("local-folders/office-local-folders-api.ts")
-  const shell = readOffice("office-shell.tsx")
-  const task = readOffice("views/office-task-view.tsx")
-  const groups = readOffice("views/office-groups-view.tsx")
+  const shell = ["office-shell.tsx", "components/office-start-task.ts", "components/office-home-view.tsx", "components/office-composer.tsx"].map(readOffice).join("\n")
+  const task = ["views/office-task-view.tsx", "views/office-task-send.ts", "components/office-composer.tsx"].map(readOffice).join("\n")
+  const groups = ["views/office-groups-view.tsx", "views/office-groups-actions.ts", "views/office-groups-composer.tsx"].map(readOffice).join("\n")
   const assets = readOffice("views/office-assets-view.tsx")
   const sendDialog = readOffice("local-folders/office-local-file-send-menu.tsx")
 

@@ -79,11 +79,39 @@ test("Office 四格式直出、新成品平静感知与职场精选市场接线�
   const widgets = read("src/office/office-handoff-widgets.tsx")
   const briefings = read("src/office/views/office-briefings-view.tsx")
   const preview = read("src/office/preview/office-deliverable-preview-stage.tsx")
-  const taskView = read("src/office/views/office-task-view.tsx")
-  const groupsView = read("src/office/views/office-groups-view.tsx")
+  const taskView = [
+    "src/office/views/office-task-view.tsx",
+    "src/office/views/office-task-header.tsx",
+    "src/office/views/office-task-send.ts",
+    "src/office/views/office-task-stream.tsx",
+    "src/office/views/use-office-task-chat.ts",
+    "src/office/views/use-office-task-preview.ts",
+    "src/office/components/office-on-demand-preview-pane.tsx",
+    "src/office/components/office-composer.tsx",
+    "src/office/components/office-artifact-card.tsx",
+  ].map(read).join("\n")
+  const groupsView = [
+    "src/office/views/office-groups-view.tsx",
+    "src/office/views/office-groups-header.tsx",
+    "src/office/views/office-groups-message-list.tsx",
+    "src/office/views/office-groups-composer.tsx",
+    "src/office/views/office-groups-actions.ts",
+    "src/office/views/use-office-groups-data.ts",
+    "src/office/components/office-on-demand-preview-pane.tsx",
+    "src/office/components/office-artifact-card.tsx",
+  ].map(read).join("\n")
   const teamView = read("src/office/views/office-team-view.tsx")
   const templatesView = read("src/views/templates-view.tsx")
-  const shell = read("src/office/office-shell.tsx")
+  const shell = [
+    "src/office/office-shell.tsx",
+    "src/office/components/office-home-view.tsx",
+    "src/office/components/office-home-starter.tsx",
+    "src/office/components/office-shell-header.tsx",
+    "src/office/components/office-sidebar-ledger.tsx",
+    "src/office/components/office-sidebar-collapsed.tsx",
+    "src/office/components/office-start-task.ts",
+    "src/office/components/office-composer.tsx",
+  ].map(read).join("\n")
 
   assert.ok(api.includes("outputFormat") && api.includes("formatNote"))
   assert.ok(widgets.includes("当前内容未检测到表格，将按条目整理为单表"))
@@ -91,11 +119,11 @@ test("Office 四格式直出、新成品平静感知与职场精选市场接线�
   assert.ok(widgets.includes("OfficeDeliverableChip"))
   assert.ok(briefings.includes("OfficeSaveDeliverableDialog"))
   assert.ok(preview.includes("新生成") && preview.includes("查看最新"))
-  assert.ok(taskView.includes("新文件 +") && taskView.includes("OfficeEmployeeChatBubble"))
-  assert.ok(groupsView.includes("OfficeDeliverableChip") && groupsView.includes("newBannerCount"))
+  assert.ok(taskView.includes("OfficePreviewToggleButton") && taskView.includes("OfficeEmployeeChatBubble"))
+  assert.ok((groupsView.includes("OfficeDeliverableChip") || groupsView.includes("OfficeArtifactCardList")) && groupsView.includes("newBannerCount"))
   assert.ok(teamView.includes('defaultScope="office"'))
   assert.ok(templatesView.includes("职场精选") && templatesView.includes("全部市场"))
-  assert.ok(shell.includes("OfficeHomePromptRow") && shell.includes("OfficePromptLibraryModal"))
+  assert.ok(shell.includes("OfficeStarterShowcase") && shell.includes("OfficePromptLibraryModal"))
 
   const files = [
     "src/office/office-deliverable-format-helpers.ts",

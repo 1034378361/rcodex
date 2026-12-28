@@ -29,6 +29,60 @@ export const OFFICE_DEFAULT_VOICE_ID = "Cherry";
 export const OFFICE_DEFAULT_OPENAI_ASR_MODEL = "whisper-1";
 export const OFFICE_DEFAULT_OPENAI_TTS_MODEL = "tts-1";
 export const OFFICE_DEFAULT_OPENAI_VOICE_ID = "alloy";
+export const MESSAGE_DELIVERABLE_MAX_REFS = 10;
+export const OFFICE_TURN_COLLECT_TIMEOUT_MS = 1_500;
+
+export type MessageDeliverableCategory = "doc" | "sheet" | "ppt" | "pdf" | "image";
+export type OfficeLocalFolderBindingStatus = "available" | "unavailable" | "unbound";
+export type OfficeTaskProgressStatus = "running" | "waiting" | "unread" | "failed" | "idle";
+
+/** 对话内权威结构化成品卡片引用（零绝对路径 / 零 storageFilePath）。 */
+export interface MessageDeliverableRef {
+  artifactId: string;
+  versionGroupId: string;
+  versionNum: number;
+  displayTitle: string;
+  fileName: string;
+  category: MessageDeliverableCategory;
+  ext: string;
+  sizeBytes: number;
+  isPrecisionRevised?: boolean;
+  thumbReady?: boolean;
+}
+
+/** 清理并限制单条消息关联的成品引用（上限 10 条，严禁透出宿主机路径）。 */
+export function capMessageDeliverableRefs(
+  refs: readonly MessageDeliverableRef[],
+  max = MESSAGE_DELIVERABLE_MAX_REFS,
+): { deliverables: MessageDeliverableRef[]; truncated: boolean } {
+  const limit = Math.max(1, Math.min(MESSAGE_DELIVERABLE_MAX_REFS, Math.floor(max)));
+  const seen = new Set<string>();
+  const clean: MessageDeliverableRef[] = [];
+  let truncated = false;
+  for (const ref of refs) {
+    if (!ref || !ref.artifactId || seen.has(ref.artifactId)) continue;
+    if (clean.length >= limit) {
+      truncated = true;
+      break;
+    }
+    seen.add(ref.artifactId);
+    const safeFileName = path.basename(ref.fileName.replace(/\\/g, "/")).replace(/[\r\n\x00]/g, "").trim() || "未命名文件";
+    const safeTitle = stripPathsForUser(ref.displayTitle || safeFileName).slice(0, 120) || safeFileName;
+    clean.push({
+      artifactId: ref.artifactId,
+      versionGroupId: ref.versionGroupId,
+      versionNum: ref.versionNum,
+      displayTitle: safeTitle,
+      fileName: safeFileName,
+      category: ref.category,
+      ext: ref.ext.replace(/^\./, "").toLowerCase(),
+      sizeBytes: ref.sizeBytes,
+      ...(ref.isPrecisionRevised ? { isPrecisionRevised: true } : {}),
+      ...(ref.thumbReady ? { thumbReady: true } : {}),
+    });
+  }
+  return { deliverables: clean, truncated };
+}
 
 /** 第一方内建办公四件套能力插件稳定 ID（办公默认全开、研发默认全关）。 */
 export const BUILTIN_CAPABILITY_PLUGIN_IDS = [

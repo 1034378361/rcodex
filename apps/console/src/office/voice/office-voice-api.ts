@@ -1,4 +1,10 @@
-import { requestBlob, requestJson, requestPostBlob } from "@/lib/gateway-api"
+import {
+  GatewayApiError,
+  isAbortError,
+  requestBlob,
+  requestJson,
+  requestPostBlob,
+} from "@/lib/gateway-api"
 
 /**
  * Sprint 3 云语音接口客户端（严格对齐 services/gateway/src/office/office-sprint3-routes.ts）。
@@ -31,6 +37,7 @@ export interface OfficeVoiceTranscribeResult {
   rawTranscript?: string
   userMessage?: string
   errorCode?: string
+  httpStatus?: number
 }
 
 export async function transcribeOfficeVoice(params: {
@@ -48,16 +55,26 @@ export async function transcribeOfficeVoice(params: {
       signal: params.signal,
     })
   } catch (err) {
-    if (params.signal?.aborted) {
+    if (params.signal?.aborted || isAbortError(err)) {
       return { ok: false, errorCode: "ABORTED", userMessage: "已取消识别" }
+    }
+    if (err instanceof GatewayApiError) {
+      const msg = err.message && !/HTTP\s*[45]\d{2}/i.test(err.message) ? err.message : ""
+      return {
+        ok: false,
+        httpStatus: err.status,
+        errorCode: err.code || undefined,
+        userMessage: msg || "识别未成功，录音已暂存可重试",
+      }
     }
     const message = err instanceof Error ? err.message : ""
     return {
       ok: false,
+      errorCode: "NETWORK_ERROR",
       userMessage:
         message && !/HTTP\s*[45]\d{2}/i.test(message)
           ? message
-          : "语音识别失败，录音已暂存本机可重试",
+          : "识别未成功，录音已暂存可重试",
     }
   }
 }

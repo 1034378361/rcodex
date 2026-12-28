@@ -204,3 +204,21 @@ test("跨会话越权下载 403、软链/穿越下载 403、不存在 404 与单
   assert.equal(ok.relativePath, "doc-01.md");
   assert.ok(ok.etag.length > 0);
 });
+
+test("A1 msg_604481b4-5 工作区包含输出目录时只返回两个物理文件", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "returned-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const outputs = path.join(root, "outputs");
+  fs.mkdirSync(outputs);
+  const files = ["page.html", "plan.md"].map((name) => path.join(outputs, name));
+  for (const file of files) fs.writeFileSync(file, "test");
+  const result = await collectSessionReturnedAttachments({
+    sessionId: "s",
+    turnId: "msg_604481b4-5",
+    workspacePath: root,
+    taskbotOutputsDir: outputs,
+    changedFilePaths: files,
+  });
+  assert.equal(result?.attachments.length, 2);
+  assert.ok(result.attachments.every((a) => a.scope === "taskbot_output"));
+});

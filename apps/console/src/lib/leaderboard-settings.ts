@@ -52,13 +52,20 @@ export async function isRaster(blob: Blob) {
   }
 }
 
-export async function avatarThumbnail(source: Blob) {
+export async function avatarThumbnail(
+  source: Blob,
+  options?: { requireSquare?: boolean }
+) {
   if (!(await isRaster(source))) throw new Error("invalid_image")
   const image = await createImageBitmap(source)
+  if (options?.requireSquare && Math.abs(image.width - image.height) > 1) {
+    image.close()
+    throw new Error("crop_required")
+  }
   const canvas = document.createElement("canvas")
   canvas.width = canvas.height = 96
+  const context = canvas.getContext("2d")
   try {
-    const context = canvas.getContext("2d")
     if (!context) throw new Error("canvas_unavailable")
     const edge = Math.min(image.width, image.height)
     context.drawImage(
@@ -75,18 +82,30 @@ export async function avatarThumbnail(source: Blob) {
   } finally {
     image.close()
   }
-  // 仅发送重新编码的像素，不携带原图元数据。部分浏览器会自动回落 PNG。
-  for (const type of ["image/webp", "image/png"]) {
+  // 只编码像素，丢弃原图元数据。浏览器不支持指定格式时可能返回 PNG。
+  async function encode(type: string, quality?: number) {
     const thumb = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, type, 0.82)
+      canvas.toBlob(resolve, type, quality)
     )
-    if (
-      thumb &&
+    return thumb?.type === type &&
       thumb.size <= 32768 &&
-      ["image/webp", "image/png"].includes(thumb.type) &&
       (await isRaster(thumb))
-    )
-      return thumb
+      ? thumb
+      : null
   }
+  for (const quality of [0.82, 0.65]) {
+    const thumb = await encode("image/webp", quality)
+    if (thumb) return thumb
+  }
+  // JPEG 不支持透明通道，在已有像素背后铺底，避免透明区域变黑。
+  context.globalCompositeOperation = "destination-over"
+  context.fillStyle = "#fff"
+  context.fillRect(0, 0, 96, 96)
+  for (const quality of [0.82, 0.65, 0.5]) {
+    const thumb = await encode("image/jpeg", quality)
+    if (thumb) return thumb
+  }
+  const png = await encode("image/png")
+  if (png) return png
   throw new Error("thumbnail_unavailable")
 }

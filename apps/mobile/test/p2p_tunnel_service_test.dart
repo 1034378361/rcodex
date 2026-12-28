@@ -6,6 +6,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:web_socket_channel/io.dart';
+import 'package:remote_vibecoding_mobile/services/gateway_socket.dart';
+import 'package:remote_vibecoding_mobile/services/local_storage_service.dart';
 import 'package:remote_vibecoding_mobile/models/auth_config.dart';
 import 'package:remote_vibecoding_mobile/services/gateway_api.dart';
 import 'package:remote_vibecoding_mobile/services/gateway_connection_path_tracker.dart';
@@ -18,15 +21,13 @@ import 'package:remote_vibecoding_mobile/services/p2p_tunnel_service.dart';
 const _localStun = [P2pStunServer(host: '127.0.0.1')];
 
 class _OfferStubGatewayApi extends GatewayApi {
-  const _OfferStubGatewayApi({
-    required this.onOffer,
-    this.onClose,
-  });
+  const _OfferStubGatewayApi({required this.onOffer, this.onClose});
 
   final Future<Map<String, dynamic>> Function(
     AuthConfig config,
     Map<String, dynamic> payload,
-  ) onOffer;
+  )
+  onOffer;
   final Future<void> Function(AuthConfig config, String sessionId)? onClose;
 
   @override
@@ -82,7 +83,8 @@ class _MockGatewayTunnelPeer {
   bool closed = false;
 
   /// 当客户端 TCP 流收到完整 HTTP 请求后，由测试回调自定义响应负载。
-  Future<Uint8List> Function(int streamId, Uint8List requestBytes)? onHttpStream;
+  Future<Uint8List> Function(int streamId, Uint8List requestBytes)?
+  onHttpStream;
 
   void start() {
     _sub = udpSocket.listen((event) {
@@ -173,9 +175,7 @@ class _MockGatewayTunnelPeer {
           // 模拟首次丢包，等待快速重传或 ARQ 补传。
           return;
         }
-        if (reorderC2gStreamData &&
-            streamSeq == 1 &&
-            _heldForReorder == null) {
+        if (reorderC2gStreamData && streamSeq == 1 && _heldForReorder == null) {
           _heldForReorder = frame;
           return;
         }
@@ -202,7 +202,10 @@ class _MockGatewayTunnelPeer {
     P2pTunnelFrame frame,
   ) async {
     var expected = expectedSeqByStream[streamId] ?? 1;
-    final ooo = oooByStream.putIfAbsent(streamId, () => <int, P2pTunnelFrame>{});
+    final ooo = oooByStream.putIfAbsent(
+      streamId,
+      () => <int, P2pTunnelFrame>{},
+    );
     final builder = receivedPayloadByStream.putIfAbsent(
       streamId,
       () => BytesBuilder(),
@@ -255,7 +258,9 @@ class _MockGatewayTunnelPeer {
             );
             offset = end;
           }
-          await sendFrame(P2pStreamFinFrame(streamId: streamId, streamSeq: seq));
+          await sendFrame(
+            P2pStreamFinFrame(streamId: streamId, streamSeq: seq),
+          );
         }
       }
     }
@@ -598,7 +603,7 @@ void main() {
     expect(offerCalls, greaterThanOrEqualTo(2));
   });
 
-  test('前台恢复快速探活 1.5s 超时立即断开并切回 Relay', () async {
+  test('前台主控和详情共用探活，同路径复用，超时仅切换一次 Relay', () async {
     final gwUdp = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
     _MockGatewayTunnelPeer? peer;
     const sessionId = '0099887766554433';
@@ -654,12 +659,77 @@ void main() {
     });
 
     await tunnel.ensureConnected(relayConfig);
-    expect(await tunnel.handleAppResumed(relayConfig), isTrue);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    var pings = 0;
+    server.listen((request) async {
+      final peer = await WebSocketTransformer.upgrade(request);
+      peer.listen((data) {
+        final ping = jsonDecode(data as String) as Map<String, dynamic>;
+        pings++;
+        peer.add(jsonEncode({'type': 'pong', 'requestId': ping['requestId']}));
+      });
+    });
+    final tracker = GatewayConnectionPathTracker(p2pTunnelService: tunnel);
+    addTearDown(tracker.dispose);
+    final paths = <String>[];
+    final sockets = List.generate(
+      2,
+      (_) => GatewaySocket(
+        localStorageService: _ResumeStorage(),
+        connectionPathTracker: tracker,
+        resolver: GatewayConnectionResolver(
+          probe: (baseUrl, timeout) async =>
+              GatewayProbeResult(baseUrl: baseUrl, reachable: false),
+          p2pTunnelService: tunnel,
+        ),
+        connector: (uri, {headers, pingInterval, connectTimeout}) {
+          paths.add(uri.host);
+          return IOWebSocketChannel.connect('ws://127.0.0.1:${server.port}');
+        },
+      ),
+    );
+    for (final socket in sockets) {
+      addTearDown(socket.dispose);
+      final ready = socket.connectionState.firstWhere((v) => v);
+      socket.connect(relayConfig).listen((_) {});
+      await ready;
+      await socket.switchTunnelEndpoint(
+        tunnel.activeLocalBaseUrlFor(relayConfig),
+      );
+    }
+    Future<void> resume() async {
+      await Future.wait([
+        sockets.last.resumeAfterTunnel(tunnel, relayConfig),
+        sockets.first.resumeAfterTunnel(tunnel, relayConfig, lead: true),
+      ]);
+    }
+
+    await resume();
+    expect(paths, ['127.0.0.1', '127.0.0.1']);
+    expect(pings, 2);
     expect(tunnel.snapshot.isConnected, isTrue);
 
-    // 切网导致对端不再回 PONG -> 探活超时立即判定断线。
+    // 模拟主控的隧道监听器，确保探活返回时不再触发第二次重建。
+    final switches = <Future<void>>[];
+    void changed() {
+      if (!tunnel.snapshot.isConnected && switches.isEmpty) {
+        switches.addAll(sockets.map((s) => s.switchTunnelEndpoint(null)));
+      }
+    }
+
+    tunnel.addListener(changed);
     peer!.respondToPing = false;
-    expect(await tunnel.handleAppResumed(relayConfig), isFalse);
+    await resume();
+    tunnel.removeListener(changed);
+    await Future.wait(switches);
+    expect(paths, [
+      '127.0.0.1',
+      '127.0.0.1',
+      'relay.rcodex.org',
+      'relay.rcodex.org',
+    ]);
+    expect(pings, 2);
     expect(tunnel.snapshot.state, P2pTunnelState.reconnecting);
     expect(tunnel.snapshot.lastDisconnectedReason, 'resume_probe_timeout');
   });
@@ -756,7 +826,10 @@ void main() {
 
   test('三级选路与运行中 P2P 隧道突然中断时 GatewayApi 自动无感回退 Relay', () async {
     // 启动两个本地 HTTP server 分别模拟「P2P 关闭后故障」与「Relay 兜底成功」。
-    final fallbackServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final fallbackServer = await HttpServer.bind(
+      InternetAddress.loopbackIPv4,
+      0,
+    );
     addTearDown(fallbackServer.close);
     fallbackServer.listen((request) async {
       request.response.statusCode = 200;
@@ -1043,11 +1116,7 @@ void main() {
     await tunnel.disconnect(reason: 'manual_stop');
     await tunnel.ensureConnected(relayConfig);
     expect(tunnel.snapshot.sessionId, 'aa00000000000003');
-    expect(recordedReplaceIds, <String?>[
-      null,
-      'aa00000000000001',
-      null,
-    ]);
+    expect(recordedReplaceIds, <String?>[null, 'aa00000000000001', null]);
   });
 
   test('打洞自动重试达 3 次上限后熔断停止定时器，仅手动/网络重连/后台超 5 分钟可重置', () async {
@@ -1166,7 +1235,8 @@ void main() {
 
     // 等待再次熔断后推进超过 24h，自动解除冷却重测。
     final deadline2 = DateTime.now().add(const Duration(seconds: 2));
-    while (!restarted.snapshot.exhausted && DateTime.now().isBefore(deadline2)) {
+    while (!restarted.snapshot.exhausted &&
+        DateTime.now().isBefore(deadline2)) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     final afterExhaust2 = offerCalls;
@@ -1187,4 +1257,9 @@ class _MemoryP2pCooldownStore implements P2pTunnelCooldownStore {
   Future<void> save(Map<String, P2pCooldownRecord> records) async {
     data = Map<String, P2pCooldownRecord>.of(records);
   }
+}
+
+class _ResumeStorage extends LocalStorageService {
+  @override
+  Future<String> loadClientInstanceId() async => 'resume-test';
 }

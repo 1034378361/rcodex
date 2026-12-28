@@ -11,6 +11,7 @@ import '../widgets/schedules/schedule_auto_refresh.dart';
 import '../widgets/schedules/schedule_ui.dart';
 import '../widgets/schedules/schedule_layout.dart';
 import '../widgets/schedules/schedule_picker_sheet.dart';
+import '../widgets/stale_cache_banner.dart';
 import '../theme/app_theme_tokens.dart';
 import 'schedule_task_screen.dart';
 import 'schedule_run_screen.dart';
@@ -292,18 +293,28 @@ class _SchedulesScreenState extends State<SchedulesScreen>
                                         )
                                       : null,
                                 ),
-                                if (controller.error != null)
-                                  ScheduleHint(
-                                    controller.error!,
-                                    error: true,
+                                if (controller.error != null && count > 0) ...[
+                                  const SizedBox(height: 8),
+                                  StaleCacheBanner(
+                                    error: controller.error,
+                                    retrying: controller.loading,
                                     onRetry: () => controller.load(),
                                   ),
+                                ],
                                 const SizedBox(height: 12),
                               ],
                             );
                           }
                           if (index == count + 1) {
                             return count == 0 &&
+                                    !controller.loading &&
+                                    controller.error != null
+                                ? InitialLoadErrorCard(
+                                    error: controller.error,
+                                    retrying: controller.loading,
+                                    onRetry: () => controller.load(),
+                                  )
+                                : count == 0 &&
                                     !controller.loading &&
                                     controller.error == null
                                 ? ScheduleSection(

@@ -49,6 +49,7 @@ export const SERVER_MESSAGE_TYPES = [
   "input-requested",
   "input-resolved",
   "session-finished",
+  "needs-input-updated",
   "botgroup-update",
   "taskbot-update",
   "plugins.changed",
@@ -412,6 +413,7 @@ export type ServerMessage =
   | ServerEnvelope<"input-requested", InputRequestedPayload>
   | ServerEnvelope<"input-resolved", InputResolvedPayload>
   | ServerEnvelope<"session-finished", SessionFinishedPayload>
+  | ServerEnvelope<"needs-input-updated", import("./needs-input-aggregator.js").NeedsInputUpdatedPayload>
   | ServerEnvelope<"botgroup-update", BotGroupUpdatePayload>
   | ServerEnvelope<"taskbot-update", TaskBotUpdatePayload>
   | ServerEnvelope<"plugins.changed", PluginsChangedPayload>

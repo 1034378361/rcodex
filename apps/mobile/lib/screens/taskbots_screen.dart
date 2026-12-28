@@ -1,3 +1,4 @@
+import '../features/taskbots/ui/taskbot_catalog.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ import '../widgets/botgroups/botgroup_list_panel.dart';
 import '../widgets/taskbots/taskbot_avatar.dart';
 import '../widgets/taskbots/taskbot_drawer_tile.dart';
 import '../widgets/taskbots/taskbot_skeleton_views.dart';
+import '../widgets/stale_cache_banner.dart';
 import 'taskbot_detail_screen.dart';
 import '../features/taskbots/state/taskbots_list_controller.dart';
 import '../routing/app_router.dart';
@@ -48,7 +50,6 @@ class TaskBotsScreen extends StatefulWidget {
 }
 
 class _TaskBotsScreenState extends State<TaskBotsScreen> {
-  final TextEditingController _searchController = TextEditingController();
   final GlobalKey<BotGroupListPanelState> _groupsKey =
       GlobalKey<BotGroupListPanelState>();
 
@@ -82,7 +83,7 @@ class _TaskBotsScreenState extends State<TaskBotsScreen> {
         oldWidget.gatewayApi != widget.gatewayApi) {
       _list.dispose();
       _pins.dispose();
-      _searchController.clear();
+
       _bind();
     }
   }
@@ -91,7 +92,7 @@ class _TaskBotsScreenState extends State<TaskBotsScreen> {
   void dispose() {
     _list.dispose();
     _pins.dispose();
-    _searchController.dispose();
+
     super.dispose();
   }
 
@@ -101,7 +102,6 @@ class _TaskBotsScreenState extends State<TaskBotsScreen> {
     builder: (context, _) => _content(context),
   );
   Widget _content(BuildContext context) {
-    final tokens = context.appThemeTokens;
     final filtered = _list.filteredBots();
 
     return TaskBotAvatarScope(
@@ -177,25 +177,6 @@ class _TaskBotsScreenState extends State<TaskBotsScreen> {
                 ),
               )
             else ...[
-              if (_list.bots.length >= 5)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: _list.search,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                      hintText: context.tr('搜索智能体名称、模型或仓库'),
-                      filled: true,
-                      fillColor: tokens.surfaceSoft,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                ),
               Expanded(
                 child: _list.loading && _list.bots.isEmpty
                     ? const TaskBotListSkeleton()
@@ -206,74 +187,50 @@ class _TaskBotsScreenState extends State<TaskBotsScreen> {
                                 physics: const AlwaysScrollableScrollPhysics(),
                                 padding: const EdgeInsets.all(24),
                                 children: [
-                                  const SizedBox(height: 60),
-                                  Icon(
-                                    Icons.cloud_off_rounded,
-                                    size: 42,
-                                    color: tokens.textMuted,
+                                  const SizedBox(height: 40),
+                                  InitialLoadErrorCard(
+                                    error: _list.error,
+                                    retrying: _list.loading,
+                                    onRetry: _list.refresh,
                                   ),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    _list.error!,
-                                    textAlign: TextAlign.center,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodyMedium
-                                        ?.copyWith(color: tokens.textSecondary),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Center(
-                                    child: FilledButton(
-                                      onPressed: _list.refresh,
-                                      child: Text(context.tr('重试')),
+                                ],
+                              )
+                            : CustomScrollView(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                slivers: [
+                                  if (_list.error != null)
+                                    SliverToBoxAdapter(
+                                      child: StaleCacheBanner(
+                                        error: _list.error,
+                                        retrying: _list.loading,
+                                        onRetry: _list.refresh,
+                                      ),
+                                    ),
+                                  SliverPadding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      10,
+                                      16,
+                                      28,
+                                    ),
+                                    sliver: TaskBotCatalog(
+                                      key: ValueKey(widget.config),
+                                      config: widget.config,
+                                      api: widget.gatewayApi,
+                                      bots: filtered,
+                                      refresh: _list.refresh,
+                                      open: _openBot,
+                                      tile: (bot) =>
+                                          _buildBotCard(context, bot),
                                     ),
                                   ),
+                                  if (filtered.isEmpty)
+                                    SliverToBoxAdapter(
+                                      child: Center(
+                                        child: Text(context.tr('当前还没有智能体')),
+                                      ),
+                                    ),
                                 ],
-                              )
-                            : filtered.isEmpty
-                            ? ListView(
-                                physics: const AlwaysScrollableScrollPhysics(),
-                                padding: const EdgeInsets.all(24),
-                                children: [
-                                  const SizedBox(height: 72),
-                                  Icon(
-                                    Icons.smart_toy_outlined,
-                                    size: 46,
-                                    color: tokens.textMuted,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    _list.keyword.trim().isNotEmpty
-                                        ? context.tr('没有匹配的智能体')
-                                        : context.tr('当前还没有智能体'),
-                                    textAlign: TextAlign.center,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleSmall
-                                        ?.copyWith(fontWeight: FontWeight.w600),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    context.tr('可在 Console 中创建智能体'),
-                                    textAlign: TextAlign.center,
-                                    style: Theme.of(context).textTheme.bodySmall
-                                        ?.copyWith(color: tokens.textMuted),
-                                  ),
-                                ],
-                              )
-                            : ListView.separated(
-                                physics: const AlwaysScrollableScrollPhysics(),
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  10,
-                                  16,
-                                  28,
-                                ),
-                                itemCount: filtered.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(height: 8),
-                                itemBuilder: (context, index) =>
-                                    _buildBotCard(context, filtered[index]),
                               ),
                       ),
               ),

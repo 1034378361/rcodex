@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:rcodex_protocol/models/session_returned_attachment.dart';
+
 import 'inline_media.dart';
 import '../../services/inline_image_loader.dart';
 import '../../widgets/inline_image_gallery.dart';
@@ -56,6 +58,10 @@ class MarkdownMessageContent extends StatelessWidget {
     required this.quoteAccentColor,
     this.gatewayConfig,
     this.sessionId,
+    this.messageId,
+    this.threadId,
+    this.messageSeq,
+    this.returnedAttachments = const [],
     this.botGroupId,
     this.taskBotId,
     this.groupImageSessionId,
@@ -83,6 +89,10 @@ class MarkdownMessageContent extends StatelessWidget {
   final Color quoteAccentColor;
   final AuthConfig? gatewayConfig;
   final String? sessionId;
+  final String? messageId;
+  final String? threadId;
+  final int? messageSeq;
+  final List<SessionReturnedAttachment> returnedAttachments;
   final String? botGroupId;
   final String? taskBotId;
   final String? groupImageSessionId;
@@ -134,7 +144,9 @@ class MarkdownMessageContent extends StatelessWidget {
         } else if (normalizedBotId.isNotEmpty) {
           await openTaskBotFileByHref(
             context,
-            normalizedHref,
+            returnedFileHref(normalizedHref, returnedAttachments),
+            messageId: messageId,
+            threadId: threadId,
             botId: normalizedBotId,
             config: gatewayConfig,
             gatewayApi: gatewayApi,
@@ -148,7 +160,7 @@ class MarkdownMessageContent extends StatelessWidget {
             externalLinkFaviconBuilder: externalLinkFaviconBuilder,
           );
         } else {
-          await _openSessionFile(context, normalizedHref);
+          await _openSessionFile(context, returnedFileHref(normalizedHref, returnedAttachments));
         }
       });
       return;

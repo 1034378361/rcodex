@@ -1,3 +1,4 @@
+import { routingCounts } from "./botgroup-routing-trace.js";
 import {
   BOTGROUP_COALESCE_MAX_ITEMS,
   BOTGROUP_COALESCE_MAX_TASK_CHARS,
@@ -14,6 +15,7 @@ import { resolveAutonomousTargetMember } from "./botgroup-autonomous.js";
 
 /** 一期 P0 调度提效可观测指标（纯内存计数，可由服务层与单测直接断言）。 */
 export interface BotGroupSchedulingMetrics {
+  routing: ReturnType<typeof routingCounts>;
   coalescedDeliveryCount: number;
   autoForwardedWaveCount: number;
   autoForwardFallbackCount: number;
@@ -23,6 +25,7 @@ export interface BotGroupSchedulingMetrics {
 
 export function createBotGroupSchedulingMetrics(): BotGroupSchedulingMetrics {
   return {
+    routing: routingCounts(),
     coalescedDeliveryCount: 0,
     autoForwardedWaveCount: 0,
     autoForwardFallbackCount: 0,
@@ -58,6 +61,8 @@ export function canCoalesceDeliveryItems(
   currentTaskChars: number,
 ): boolean {
   if (first.groupId !== head.groupId || first.targetBotId !== head.targetBotId) return false;
+  // 批准范围独占一次执行，不能把追问拼入已封存任务。
+  if (first.scope?.approvalId !== undefined || head.scope?.approvalId !== undefined) return false;
   if (first.isSynthesis || head.isSynthesis) return false;
   if (first.todo || head.todo) return false;
   if (first.recoveryOnly || head.recoveryOnly) return false;
@@ -69,6 +74,7 @@ export function canCoalesceDeliveryItems(
     if (!first.scope || !head.scope) return false;
     if (
       first.scope.taskId !== head.scope.taskId
+      || first.scope.workId !== head.scope.workId
       || first.scope.replyToAskSeq !== head.scope.replyToAskSeq
       || first.scope.origin !== head.scope.origin
       || first.scope.deployHandoffId !== head.scope.deployHandoffId

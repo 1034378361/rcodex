@@ -7,88 +7,93 @@ extension _SessionBars on _SessionDetailScaffoldState {
   ) {
     final showSubagentPanel =
         displaySnapshot != null && !displaySnapshot.isEmpty;
-    return RepaintBoundary(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: AppSystemUi.bottomSafeInset(context)),
-        child: FloatingDockMeasurer(
-          onHeightChanged: _handleDockHeightChanged,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const BrowserCard(),
-              if (showSubagentPanel)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppLayoutTokens.spaceLg,
-                    0,
-                    AppLayoutTokens.spaceLg,
-                    6,
-                  ),
-                  child: SessionSubagentFloatingPanel(
-                    snapshot: displaySnapshot,
-                    onRevealAgent:
-                        widget.loading ||
-                            (widget.errorMessage != null &&
-                                widget.conversationRows.isEmpty)
-                        ? null
-                        : (agent) => widget.positionController.revealAgent
-                              ?.call(agent.id),
-                    gatewayConfig: widget.gatewayConfig,
-                    sessionId: widget.sessionId,
-                    namespaceId: widget.namespaceId,
-                    liveEvents: widget.subagentLiveEvents,
-                  ),
-                ),
-              // 问答已内联在时间线中，此处只为待处理授权保留固定入口条，确保随时可完成授权动作。
-              if (widget.pendingApprovalCount > 0)
-                PendingActionBar(
-                  approvalCount: widget.pendingApprovalCount,
-                  inputRequestCount: 0,
-                  onTap: widget.onOpenPendingActions,
-                ),
-              ?widget.followUpQueueBar,
-              ?widget.quoteDraftBar,
-              ListenableBuilder(
-                listenable: widget.attachments ?? widget.inputController,
-                builder: (context, _) => SessionInputBar(
-                  turnElapsed: widget.turnElapsed,
-                  controller: widget.inputController,
-                  enabled:
-                      widget.canSubmitFollowUp &&
-                      widget.attachments?.picking != true,
-                  submitting: widget.submittingPrompt,
-                  canInterrupt: widget.canInterruptTurn,
-                  interrupting: widget.showInterruptProgress,
-                  statusText: widget.statusText,
-                  elapsedText: widget.elapsedText,
-                  elapsedClock: widget.elapsedClock,
-                  elapsedTextAt: widget.elapsedTextAt,
-                  runtimeConfigControl: widget.runtimeConfigControl,
-                  permissionControl: widget.permissionControl,
-                  fastModeActive: widget.fastModeActive,
-                  ultraModeActive: widget.ultraModeActive,
-                  mascotState: widget.mascotState,
-                  actionLabel: widget.inputActionLabel,
-                  onSubmit: widget.onSubmitFollowUp,
-                  onInterrupt: widget.onInterruptTurn,
-                  pendingAttachments:
-                      widget.attachments?.pendingAttachments ??
-                      widget.pendingAttachments,
-                  pendingWorkspaceFileRefs: widget.session.isAssistant
-                      ? const []
-                      : widget.attachments?.pendingWorkspaceFileRefs ??
-                            widget.pendingWorkspaceFileRefs,
-                  pickingAttachment:
-                      widget.attachments?.picking ?? widget.pickingAttachment,
-                  onOpenAddMenu: widget.onOpenAddActions,
-                  onOpenAddMenuWithContext: widget.onOpenAddActionsWithContext,
-                  onRemoveAttachment: widget.onRemoveAttachment,
-                  onRemoveWorkspaceFileRef: widget.onRemoveWorkspaceFileRef,
-                  applyBottomSafeInset: false,
-                ),
+    final measuredDock = FloatingDockMeasurer(
+      onHeightChanged: _handleDockHeightChanged,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const BrowserCard(),
+          if (showSubagentPanel)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppLayoutTokens.spaceLg,
+                0,
+                AppLayoutTokens.spaceLg,
+                6,
               ),
-            ],
+              child: SessionSubagentFloatingPanel(
+                snapshot: displaySnapshot,
+                onRevealAgent:
+                    widget.loading ||
+                        (widget.errorMessage != null &&
+                            widget.conversationRows.isEmpty)
+                    ? null
+                    : (agent) => widget.positionController.revealAgent
+                          ?.call(agent.id),
+                gatewayConfig: widget.gatewayConfig,
+                sessionId: widget.sessionId,
+                namespaceId: widget.namespaceId,
+                liveEvents: widget.subagentLiveEvents,
+              ),
+            ),
+          // 问答已内联在时间线中，此处只为待处理授权保留固定入口条，确保随时可完成授权动作。
+          if (widget.pendingApprovalCount > 0)
+            PendingActionBar(
+              approvalCount: widget.pendingApprovalCount,
+              inputRequestCount: 0,
+              onTap: widget.onOpenPendingActions,
+            ),
+          ?widget.followUpQueueBar,
+          ?widget.quoteDraftBar,
+          ListenableBuilder(
+            listenable: widget.attachments ?? widget.inputController,
+            builder: (context, _) => SessionInputBar(
+              turnElapsed: widget.turnElapsed,
+              controller: widget.inputController,
+              enabled:
+                  widget.canSubmitFollowUp &&
+                  widget.attachments?.picking != true,
+              submitting: widget.submittingPrompt,
+              canInterrupt: widget.canInterruptTurn,
+              interrupting: widget.showInterruptProgress,
+              statusText: widget.statusText,
+              elapsedText: widget.elapsedText,
+              elapsedClock: widget.elapsedClock,
+              elapsedTextAt: widget.elapsedTextAt,
+              runtimeConfigControl: widget.runtimeConfigControl,
+              permissionControl: widget.permissionControl,
+              fastModeActive: widget.fastModeActive,
+              ultraModeActive: widget.ultraModeActive,
+              mascotState: widget.mascotState,
+              actionLabel: widget.inputActionLabel,
+              onSubmit: widget.onSubmitFollowUp,
+              onInterrupt: widget.onInterruptTurn,
+              pendingAttachments:
+                  widget.attachments?.pendingAttachments ??
+                  widget.pendingAttachments,
+              pendingWorkspaceFileRefs: widget.session.isAssistant
+                  ? const []
+                  : widget.attachments?.pendingWorkspaceFileRefs ??
+                        widget.pendingWorkspaceFileRefs,
+              pickingAttachment:
+                  widget.attachments?.picking ?? widget.pickingAttachment,
+              onOpenAddMenu: widget.onOpenAddActions,
+              onOpenAddMenuWithContext: widget.onOpenAddActionsWithContext,
+              onRemoveAttachment: widget.onRemoveAttachment,
+              onRemoveWorkspaceFileRef: widget.onRemoveWorkspaceFileRef,
+              applyBottomSafeInset: false,
+              voiceAuthConfig: widget.gatewayConfig,
+            ),
           ),
+        ],
+      ),
+    );
+    // 将 bottomSafeInset 订阅下沉到局部 Builder，避免键盘起落期间触发整棵 SessionDetailScaffold 重建。
+    return RepaintBoundary(
+      child: Builder(
+        builder: (context) => Padding(
+          padding: EdgeInsets.only(bottom: AppSystemUi.bottomSafeInset(context)),
+          child: measuredDock,
         ),
       ),
     );

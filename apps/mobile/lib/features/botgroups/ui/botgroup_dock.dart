@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:rcodex_protocol/models/auth_config.dart';
 import '../../../widgets/session_detail/session_add_sheet.dart';
 import '../../../models/input_request.dart';
 import '../../../widgets/session_detail/input_request_card.dart';
@@ -52,6 +53,7 @@ Widget buildBotGroupDock(
   prefillDraftAndFocus,
   required ValueChanged<InputRequestModel> openInputRequest,
   required ValueChanged<int> focusAsk,
+  AuthConfig? voiceAuthConfig,
 }) {
   final inputs = actions.where((a) => a.isInput).toList(growable: false);
   Widget? buildRuntimeInputCards() {
@@ -186,6 +188,7 @@ Widget buildBotGroupDock(
     },
     onRemoveAttachment: outbound.removeAttachment,
     onSubmit: outbound.sendMessage,
+    voiceAuthConfig: voiceAuthConfig,
   );
   if (chat.messages.isEmpty && pendingAsks.isEmpty) {
     return FloatingBottomOverlayLayout(
@@ -253,6 +256,17 @@ Widget buildBotGroupDock(
                             : context.tr('请回复确认此问题'),
                         options: focusedAsk.options,
                         senderName: focusedAsk.senderName,
+                        onOption: focusedAsk.review == null
+                            ? null
+                            : (text, index) => ask.sendAskReply(
+                                text,
+                                askSeq: focusedAsk.seq,
+                                askId: focusedAsk.messageId,
+                                selection: focusedAsk.review!.select(
+                                  index,
+                                  focusedAsk.options,
+                                ),
+                              ),
                         onConfirmReply: (text) => ask.sendAskReply(
                           text,
                           askSeq: focusedAsk.seq,

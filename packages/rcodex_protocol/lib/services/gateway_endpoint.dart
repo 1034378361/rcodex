@@ -202,6 +202,8 @@ class GatewayEndpoint {
         pathname.startsWith('/nodes/') ||
         pathname == '/auth' ||
         pathname.startsWith('/auth/') ||
+        pathname == '/api/console-qr' ||
+        pathname.startsWith('/api/console-qr/') ||
         pathname == '/healthz' ||
         pathname == '/console-api/connection' ||
         pathname == '/console-api/relay';
@@ -211,6 +213,11 @@ class GatewayEndpoint {
     if (segments.isEmpty) return true;
     final first = segments.first;
     if (first == 'nodes' || first == 'auth' || first == 'healthz') return true;
+    if (segments.length >= 2 &&
+        first == 'api' &&
+        segments[1] == 'console-qr') {
+      return true;
+    }
     if (segments.length >= 2 &&
         first == 'console-api' &&
         (segments[1] == 'connection' || segments[1] == 'relay')) {

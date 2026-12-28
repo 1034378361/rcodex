@@ -116,19 +116,19 @@ export function captureGroupFileScope() {
   return () => sameScope(scope, readScope())
 }
 
-export function invalidateBotGroupFile(groupId: string, href: string) {
-  const key = JSON.stringify([groupId, href])
+export function invalidateBotGroupFile(groupId: string, href: string, messageSeq?: number) {
+  const key = JSON.stringify([groupId, href, messageSeq])
   resolved.delete(key)
   pending.delete(key)
 }
 
-async function resolveFile(groupId: string, href: string, scope: FileScope): Promise<ResolvedBotGroupFile> {
+async function resolveFile(groupId: string, href: string, scope: FileScope, messageSeq?: number): Promise<ResolvedBotGroupFile> {
   if (!cacheScope || !sameScope(cacheScope, scope)) {
     cacheScope = scope
     resolved.clear()
     pending.clear()
   }
-  const key = JSON.stringify([groupId, href])
+  const key = JSON.stringify([groupId, href, messageSeq])
   const cached = resolved.get(key)
   if (cached) {
     resolved.delete(key)
@@ -142,7 +142,7 @@ async function resolveFile(groupId: string, href: string, scope: FileScope): Pro
   if (pending.size >= MAX_PENDING_RESOLVES) throw new Error("文件请求较多，请稍后重试")
 
   // 合并同一文件的动作请求；失败和已过期票据均不能进入缓存。
-  const request = gatewayApi.resolveBotGroupFileLink(groupId, href).then(({ file }) => {
+  const request = gatewayApi.resolveBotGroupFileLink(groupId, href, undefined, messageSeq).then(({ file }) => {
     assertScope(scope)
     // 已失效的在途解析即使迟到也不能覆盖新票据。
     if (pending.get(key) !== request) throw new DOMException("File request superseded", "AbortError")
@@ -243,11 +243,12 @@ function makeResolvedSource(
 
 export type BotGroupFileLink = FileActionSource & {
   href: string
+  messageSeq?: number
   groupId: string
   resolve: () => Promise<{ file: ResolvedBotGroupFile; source: FileViewerSource }>
 }
 
-export function createBotGroupFileLink(groupId: string, href: string, label: string, onLocate?: LocateGroupFile): BotGroupFileLink {
+export function createBotGroupFileLink(groupId: string, href: string, label: string, onLocate?: LocateGroupFile, messageSeq?: number): BotGroupFileLink {
   const cleanPath = href.replace(/^file:\/\//i, "").replace(/#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$/i, "").replace(/:\d+(?::\d+)?(?:-\d+)?$/, "")
   const baseName = cleanPath.split(/[/\\]/).pop() || label || href
   let fileName = baseName
@@ -261,7 +262,7 @@ export function createBotGroupFileLink(groupId: string, href: string, label: str
 
   const resolve = async () => {
     const scope = readScope()
-    const file = await resolveFile(groupId, href, scope)
+    const file = await resolveFile(groupId, href, scope, messageSeq)
     assertScope(scope)
     return {
       file,
@@ -271,6 +272,7 @@ export function createBotGroupFileLink(groupId: string, href: string, label: str
 
   return {
     groupId,
+    messageSeq,
     href,
     fileName,
     displayPath: cleanPath || label,

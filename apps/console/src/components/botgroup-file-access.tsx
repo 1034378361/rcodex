@@ -144,7 +144,7 @@ export function useBotGroupFileAccess(
         fileName: link.fileName,
         resolve: () => link.resolve(),
         onResolved: (resolved) => openResolved(link, resolved, action),
-        onAfterAuthorize: () => invalidateBotGroupFile(link.groupId, link.href),
+        onAfterAuthorize: () => invalidateBotGroupFile(link.groupId, link.href, link.messageSeq),
       })
     },
     [groupId, openResolved, runAccess]

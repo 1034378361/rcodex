@@ -1,18 +1,6 @@
 import * as React from "react"
 import { createPortal } from "react-dom"
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  MicIcon,
-  PlayIcon,
-  RotateCcwIcon,
-  SettingsIcon,
-  SparklesIcon,
-  Trash2Icon,
-  UploadIcon,
-  XIcon,
-} from "lucide-react"
-import { Spinner } from "@/components/ui/spinner"
+import { MicIcon } from "lucide-react"
 import { toast } from "@/components/ui/toast"
 import { fileToBase64 } from "@/office/office-attachments"
 import { autoSetupOfficeVoice } from "@/office/office-api"
@@ -21,12 +9,18 @@ import {
   transcribeOfficeVoice,
 } from "@/office/voice/office-voice-api"
 import {
+  isBrowserSpeechSupported,
+  resolveBrowserSpeechLang,
+  startBrowserSpeechSession,
+  type BrowserSpeechSessionHandle,
+  type BrowserSpeechSupportReason,
+} from "@/office/voice/office-browser-speech"
+import {
   isVoiceMicSupported,
   startOfficeVoiceRecording,
   type OfficeAudioSessionHandle,
 } from "@/office/voice/office-voice-recorder"
 import {
-  formatVoiceDuration,
   OFFICE_VOICE_ACCEPT_ATTR,
   OFFICE_VOICE_MAX_DURATION_SEC,
   OFFICE_VOICE_MIN_DURATION_MS,
@@ -39,6 +33,27 @@ import {
   publishOfficeVoiceConfig,
   useOfficeVoiceStatus,
 } from "@/office/voice/use-office-voice-status"
+import {
+  buildVoiceConfigFingerprint,
+  clearAsrCircuit,
+  consumeAsrDegradeNotice,
+  resolveVoiceCaptureRoute,
+  shouldTripAsrCircuit,
+  tripAsrCircuit,
+} from "@/office/voice/office-voice-circuit-breaker"
+import {
+  useVoiceGuidePosition,
+  VoiceDraftRecoveryBar,
+  VoiceGuideDialogContent,
+  VoiceHoldFloatingCapsule,
+  VoiceLockedRecordingBar,
+  VoiceProcessingBar,
+  VoicePreviewPortal,
+} from "@/office/voice/office-voice-draft-bar"
+import {
+  PTT_MIN_HOLD_MS,
+  useVoicePttGesture,
+} from "@/office/voice/use-voice-ptt-gesture"
 import {
   deleteVoiceDraft,
   listVoiceDrafts,
@@ -54,9 +69,9 @@ interface OfficeVoiceTriggerProps {
   onTranscriptReady?: (text: string, options?: { autoSend?: boolean }) => void
   onOpenVoiceSettings?: () => void
   className?: string
+  triggerClassName?: string
+  labelClassName?: string
 }
-
-const WAVE_WEIGHTS = [0.45, 0.78, 1, 0.82, 0.55, 0.9, 0.42] as const
 
 async function blobToBase64(blob: Blob, fileName = "voice.wav"): Promise<string> {
   const file = new File([blob], fileName, { type: blob.type || "audio/wav" })
@@ -70,16 +85,21 @@ async function blobToBase64(blob: Blob, fileName = "voice.wav"): Promise<string>
  * - 局域网非 HTTPS 环境无缝提供「选择录音文件转写」（≤15 MB），绝不死胡同。
  */
 export function OfficeVoiceTrigger({
-  label = "点击说话",
+  label = "按住说话",
   compact = false,
   onDraftSaved,
   onTranscriptReady,
   onOpenVoiceSettings,
   className,
+  triggerClassName,
+  labelClassName,
 }: OfficeVoiceTriggerProps) {
   const { config: voiceCfg } = useOfficeVoiceStatus()
 
   const [recording, setRecording] = React.useState(false)
+  const [recordingMode, setRecordingMode] = React.useState<"asr" | "browser">("asr")
+  const [liveTranscript, setLiveTranscript] = React.useState("")
+  const [browserFallbackReason, setBrowserFallbackReason] = React.useState<BrowserSpeechSupportReason | null>(null)
   const [elapsedSec, setElapsedSec] = React.useState(0)
   const [micLevel, setMicLevel] = React.useState(0)
   const [silenceWarn, setSilenceWarn] = React.useState(false)
@@ -93,26 +113,34 @@ export function OfficeVoiceTrigger({
 
   const rootRef = React.useRef<HTMLDivElement | null>(null)
   const triggerBtnRef = React.useRef<HTMLButtonElement | null>(null)
+  const lockTargetRef = React.useRef<HTMLDivElement | null>(null)
   const portalRef = React.useRef<HTMLDivElement | null>(null)
   const fileInputRef = React.useRef<HTMLInputElement | null>(null)
-  const [guidePos, setGuidePos] = React.useState<{
-    mobile: boolean
-    left: number
-    top?: number
-    bottom?: number
-    width: number
-  } | null>(null)
+  const closeGuide = React.useCallback(() => setGuideMode(null), [])
+  const guidePos = useVoiceGuidePosition({
+    open: Boolean(guideMode),
+    rootRef,
+    anchorRef: triggerBtnRef,
+    portalRef,
+    onClose: closeGuide,
+  })
   const sessionRef = React.useRef<OfficeAudioSessionHandle | null>(null)
+  const browserSessionRef = React.useRef<BrowserSpeechSessionHandle | null>(null)
   const processAbortRef = React.useRef<AbortController | null>(null)
   const previewAudioRef = React.useRef<HTMLAudioElement | null>(null)
   const previewUrlRef = React.useRef<string | null>(null)
-  const silenceSinceRef = React.useRef<number>(Date.now())
+  const silenceSinceRef = React.useRef(0)
   const stoppingRef = React.useRef(false)
+  const attemptSeqRef = React.useRef(0)
 
+  const [complete, setComplete] = React.useState(false)
+  const deliver = React.useRef(onTranscriptReady)
   const processing = phase !== "idle"
   const asrReady =
     voiceCfg?.voiceStatus?.asrReady ??
     Boolean(voiceCfg?.asrConfigured ?? voiceCfg?.configured)
+  const asrFingerprint = React.useMemo(() => buildVoiceConfigFingerprint(voiceCfg), [voiceCfg])
+  const asrFingerprintRef = React.useRef(asrFingerprint)
   const canAutoSetup = Boolean(voiceCfg?.voiceStatus?.canAutoSetup)
   const directSend = Boolean(voiceCfg?.directSendVoice)
 
@@ -129,61 +157,7 @@ export function OfficeVoiceTrigger({
     }
   }, [])
 
-  // 计算前置拦截浮层的视口防溢出定位（Portal 挂载至 document.body，彻底脱离外层 overflow 裁切）
-  const recomputeGuidePosition = React.useCallback(() => {
-    if (typeof window === "undefined") return
-    const vw = window.innerWidth
-    const vh = window.innerHeight
-    if (vw < 640) {
-      setGuidePos({ mobile: true, left: 12, bottom: 12, width: Math.max(260, vw - 24) })
-      return
-    }
-    const anchor = triggerBtnRef.current ?? rootRef.current
-    if (!anchor) return
-    const rect = anchor.getBoundingClientRect()
-    const panelW = Math.min(320, vw - 24)
-    const left = Math.max(12, Math.min(vw - panelW - 12, rect.right - panelW))
-    const spaceAbove = rect.top - 12
-    const spaceBelow = vh - rect.bottom - 12
-    if (spaceAbove >= 220 || spaceAbove >= spaceBelow) {
-      setGuidePos({ mobile: false, left, bottom: Math.max(12, vh - rect.top + 8), width: panelW })
-    } else {
-      setGuidePos({ mobile: false, left, top: Math.min(vh - 120, rect.bottom + 8), width: panelW })
-    }
-  }, [])
-
-  // 点击外部（兼容 Portal 节点）或按 Esc 关闭引导浮层，并监听视口变化重算位置
-  React.useEffect(() => {
-    if (!guideMode) {
-      setGuidePos(null)
-      return
-    }
-    recomputeGuidePosition()
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node
-      if (
-        !rootRef.current?.contains(target) &&
-        !portalRef.current?.contains(target)
-      ) {
-        setGuideMode(null)
-      }
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setGuideMode(null)
-    }
-    window.addEventListener("resize", recomputeGuidePosition)
-    window.addEventListener("scroll", recomputeGuidePosition, true)
-    document.addEventListener("mousedown", onDown)
-    document.addEventListener("keydown", onKey)
-    return () => {
-      window.removeEventListener("resize", recomputeGuidePosition)
-      window.removeEventListener("scroll", recomputeGuidePosition, true)
-      document.removeEventListener("mousedown", onDown)
-      document.removeEventListener("keydown", onKey)
-    }
-  }, [guideMode, recomputeGuidePosition])
-
-  // 录音秒表与 3 秒静音检测
+  // 录音秒表与 3 秒静音检测（浏览器原生听写无音量采样，跳过静音误报）
   React.useEffect(() => {
     if (!recording) {
       setElapsedSec(0)
@@ -196,12 +170,12 @@ export function OfficeVoiceTrigger({
     const timer = window.setInterval(() => {
       const now = Date.now()
       setElapsedSec(Math.floor((now - startedAt) / 1000))
-      if (now - silenceSinceRef.current >= 3200) {
+      if (recordingMode !== "browser" && now - silenceSinceRef.current >= 3200) {
         setSilenceWarn(true)
       }
     }, 250)
     return () => window.clearInterval(timer)
-  }, [recording])
+  }, [recording, recordingMode])
 
   const cleanupPreviewAudio = React.useCallback(() => {
     if (previewAudioRef.current) {
@@ -216,47 +190,36 @@ export function OfficeVoiceTrigger({
   }, [])
 
   const cancelActiveRecording = React.useCallback(async () => {
+    attemptSeqRef.current += 1
     const active = sessionRef.current
+    const activeSpeech = browserSessionRef.current
     sessionRef.current = null
+    browserSessionRef.current = null
     setRecording(false)
+    setLiveTranscript("")
+    activeSpeech?.cancel()
     if (active) await active.cancel()
   }, [])
 
   const cancelProcessing = React.useCallback(() => {
+    attemptSeqRef.current += 1
+    setLiveTranscript("")
     processAbortRef.current?.abort()
     processAbortRef.current = null
     setPhase("idle")
+    toast.add({ title: "已取消识别", type: "info" })
   }, [])
 
   React.useEffect(() => {
-    const onHidden = () => {
-      if (document.hidden) void cancelActiveRecording()
-    }
-    document.addEventListener("visibilitychange", onHidden)
     return () => {
-      document.removeEventListener("visibilitychange", onHidden)
       cleanupPreviewAudio()
       processAbortRef.current?.abort()
       void cancelActiveRecording()
     }
   }, [cancelActiveRecording, cleanupPreviewAudio])
 
-  // 录音中支持按 Esc 立即取消
-  React.useEffect(() => {
-    if (!recording) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault()
-        void cancelActiveRecording()
-        toast.add({ title: "已取消录音", type: "info" })
-      }
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [recording, cancelActiveRecording])
-
   const runTranscribeAndDispatch = React.useCallback(
-    async (draft: VoiceDraftRecord) => {
+    async (draft: VoiceDraftRecord, opts?: { isRetry?: boolean }) => {
       if (!draft.blob || draft.blob.size === 0) {
         await deleteVoiceDraft(draft.id)
         setFailedDraft(null)
@@ -280,11 +243,17 @@ export function OfficeVoiceTrigger({
         if (ac.signal.aborted) return
         const rawText = (tr.transcript || tr.rawTranscript || "").trim()
         if (!tr.ok || !rawText) {
-          const reason = tr.userMessage || "暂未能识别语音，录音已暂存本机可重试"
+          if (shouldTripAsrCircuit(tr)) {
+            tripAsrCircuit(asrFingerprintRef.current)
+          }
+          const reason = tr.userMessage || "识别未成功，录音已暂存可重试"
           setFailedDraft(draft)
           setFailedReason(reason)
           toast.add({ title: reason, type: "warning" })
           return
+        }
+        if (opts?.isRetry) {
+          clearAsrCircuit()
         }
         setPhase("polishing")
         const dispatched = await dispatchOfficeVoice({
@@ -299,22 +268,25 @@ export function OfficeVoiceTrigger({
           rawText
         ).trim()
         await deleteVoiceDraft(draft.id)
+        if (ac.signal.aborted) return
         setFailedDraft(null)
         setFailedReason("")
         cleanupPreviewAudio()
         if (finalText) {
-          onTranscriptReady?.(finalText, { autoSend: directSend })
+          setComplete(true)
+          deliver.current?.(finalText, { autoSend: directSend })
           toast.add({
             title:
               dispatched?.polishStatus === "degraded_raw"
-                ? "已填入原始识别文字"
-                : "语音已转写并填入",
+                ? "已填入识别文字"
+                : "语音已填入",
             type: "success",
           })
         }
       } catch {
         if (ac.signal.aborted) return
-        const reason = "语音识别异常，录音已暂存本机可重试"
+        tripAsrCircuit(asrFingerprintRef.current)
+        const reason = "识别未成功，录音已暂存可重试"
         setFailedDraft(draft)
         setFailedReason(reason)
         toast.add({ title: reason, type: "warning" })
@@ -325,25 +297,74 @@ export function OfficeVoiceTrigger({
         }
       }
     },
-    [cleanupPreviewAudio, compact, directSend, onTranscriptReady]
+    [cleanupPreviewAudio, compact, directSend]
   )
+
+  const submitBrowserTranscript = React.useCallback(
+    (raw: string) => {
+      const finalText = raw.trim()
+      if (!finalText) {
+        toast.add({ title: "未听到说话内容，请再试一次", type: "info" })
+        return
+      }
+      setComplete(true)
+      deliver.current?.(finalText, { autoSend: directSend })
+      toast.add({ title: "已填入听写文字", type: "success" })
+    },
+    [directSend]
+  )
+
+  const resetPttRef = React.useRef<() => void>(() => {})
+  const markPttReadyRef = React.useRef<() => boolean>(() => false)
 
   const finishRecording = React.useCallback(
     async (autoReachedLimit = false) => {
-      if (stoppingRef.current || !sessionRef.current) return
+      if (stoppingRef.current) return
+      const speechHandle = browserSessionRef.current
+      if (speechHandle) {
+        stoppingRef.current = true
+        const finishId = ++attemptSeqRef.current
+        browserSessionRef.current = null
+        resetPttRef.current()
+        setRecording(false)
+        setPhase("transcribing")
+        try {
+          if (autoReachedLimit) {
+            toast.add({ title: "已达 60 秒上限，正在转文字…", type: "info" })
+          }
+          const raw = await speechHandle.stop()
+          if (finishId === attemptSeqRef.current) submitBrowserTranscript(raw)
+        } finally {
+          setLiveTranscript("")
+          setPhase("idle")
+          stoppingRef.current = false
+        }
+        return
+      }
+      if (!sessionRef.current) {
+        resetPttRef.current()
+        setRecording(false)
+        return
+      }
       stoppingRef.current = true
+      const finishId = ++attemptSeqRef.current
       const handle = sessionRef.current
       sessionRef.current = null
+      resetPttRef.current()
       setRecording(false)
       try {
+        setPhase("transcribing")
         const result = await handle.stop()
-        if (!result) return
-        if (result.durationMs < OFFICE_VOICE_MIN_DURATION_MS && !autoReachedLimit) {
-          toast.add({ title: "说话时间太短，请再试一次", type: "info" })
+        if (!result || finishId !== attemptSeqRef.current) return
+        if (
+          result.durationMs < Math.max(OFFICE_VOICE_MIN_DURATION_MS, PTT_MIN_HOLD_MS) &&
+          !autoReachedLimit
+        ) {
+          toast.add({ title: "按住说话，松手转文字", type: "info" })
           return
         }
         if (autoReachedLimit) {
-          toast.add({ title: "已达单次 60 秒上限，正在自动转写…", type: "info" })
+          toast.add({ title: "已达 60 秒上限，正在转文字…", type: "info" })
         }
         const draft: VoiceDraftRecord = {
           id: `vd-${Date.now().toString(36)}`,
@@ -353,38 +374,104 @@ export function OfficeVoiceTrigger({
           blob: result.blob,
         }
         await saveVoiceDraft(draft)
+        if (finishId !== attemptSeqRef.current) return
         onDraftSaved?.(result.durationSec)
         await runTranscribeAndDispatch(draft)
       } finally {
+        if (finishId === attemptSeqRef.current) {
+          setLiveTranscript("")
+          setPhase("idle")
+        }
         stoppingRef.current = false
       }
     },
-    [onDraftSaved, runTranscribeAndDispatch]
+    [onDraftSaved, runTranscribeAndDispatch, submitBrowserTranscript]
   )
 
-  const handleStartClick = async () => {
-    if (processing) return
-    if (recording) {
-      await finishRecording(false)
-      return
-    }
-
-    // 1. 未配置语音识别时先拦不录，绝不白录半分钟
-    if (voiceCfg && !asrReady) {
-      setGuideMode((prev) => (prev === "unconfigured" ? null : "unconfigured"))
-      return
-    }
-
-    // 2. 局域网非安全上下文无法开麦，弹出「选择录音文件转写」轻浮层
+  const beginCapture = React.useCallback((): boolean => {
+    if (processing || stoppingRef.current) return false
     const micCheck = isVoiceMicSupported()
-    if (!micCheck.supported) {
+    const speechCheck = isBrowserSpeechSupported()
+    const decision = resolveVoiceCaptureRoute({
+      asrReady,
+      fingerprint: asrFingerprintRef.current,
+      micSupported: micCheck.supported,
+      browserSpeechSupported: speechCheck.supported,
+    })
+
+    if (decision.route === "unconfigured_guide") {
+      setBrowserFallbackReason(speechCheck.reason ?? "unsupported")
+      setGuideMode((prev) => (prev === "unconfigured" ? null : "unconfigured"))
+      return false
+    }
+    if (decision.route === "lan_upload") {
       setGuideMode((prev) => (prev === "lan_upload" ? null : "lan_upload"))
-      return
+      return false
     }
 
     setGuideMode(null)
+    setBrowserFallbackReason(null)
     emitOfficeVoiceRecordingStarted()
-    const started = await startOfficeVoiceRecording({
+    setComplete(false)
+    const attemptId = ++attemptSeqRef.current
+
+    if (decision.route === "browser_speech") {
+      setLiveTranscript("")
+      let created: BrowserSpeechSessionHandle | null = null
+      const started = startBrowserSpeechSession({
+        lang: resolveBrowserSpeechLang(voiceCfg?.asrLanguage),
+        maxDurationSec: OFFICE_VOICE_MAX_DURATION_SEC,
+        onTranscript: (text) => { if (attemptId === attemptSeqRef.current) setLiveTranscript(text) },
+        onMaxDuration: () => void finishRecording(true),
+        onError: (err) => {
+          if (created && browserSessionRef.current !== created) return
+          attemptSeqRef.current += 1
+          browserSessionRef.current = null
+          resetPttRef.current()
+          setRecording(false)
+          setLiveTranscript("")
+          created?.cancel()
+          if (!err.silent && err.message) toast.add({ title: err.message, type: "warning" })
+          if (err.shouldSuggestAsr) {
+            setBrowserFallbackReason(null)
+            setGuideMode("unconfigured")
+          }
+        },
+        onEnd: (finalText) => {
+          if (!created || browserSessionRef.current !== created) return
+          browserSessionRef.current = null
+          resetPttRef.current()
+          setRecording(false)
+          setLiveTranscript("")
+          submitBrowserTranscript(finalText)
+        },
+      })
+      if (!started) return false
+      if (decision.degradedFromAsr && consumeAsrDegradeNotice(asrFingerprintRef.current)) {
+        toast.add({ title: "已自动切换实时听写", type: "info" })
+      }
+      created = started
+      browserSessionRef.current = started
+      setRecordingMode("browser")
+      setRecording(true)
+      queueMicrotask(() => {
+        if (attemptId === attemptSeqRef.current) markPttReadyRef.current()
+      })
+      return true
+    }
+
+    // 优先通道：高质量录音 + 服务端/本地识别
+    setRecordingMode("asr")
+    void startOfficeVoiceRecording({
+      preview: {
+        request: async (wav, signal) => {
+          const audioBase64 = await blobToBase64(new Blob([wav], { type: "audio/wav" }))
+          if (signal.aborted || attemptId !== attemptSeqRef.current) return ""
+          const tr = await transcribeOfficeVoice({ audioBase64, mimeType: "audio/wav", signal })
+          return tr.ok ? tr.transcript || tr.rawTranscript || "" : ""
+        },
+        publish: (text) => { if (attemptId === attemptSeqRef.current) setLiveTranscript(text) },
+      },
       maxDurationSec: OFFICE_VOICE_MAX_DURATION_SEC,
       onLevel: (lv) => {
         setMicLevel(lv)
@@ -393,29 +480,89 @@ export function OfficeVoiceTrigger({
           setSilenceWarn(false)
         }
       },
-      onMaxDuration: () => {
-        void finishRecording(true)
-      },
+      onMaxDuration: () => void finishRecording(true),
       onError: (reason) => {
-        if (reason === "insecure_context" || reason === "unsupported") {
-          setGuideMode("lan_upload")
-        } else if (reason === "permission_denied") {
+        if (attemptId !== attemptSeqRef.current) return
+        attemptSeqRef.current += 1
+        resetPttRef.current()
+        setRecording(false)
+        if (reason === "permission_denied") {
           toast.add({
-            title: "未开启麦克风权限，您可在浏览器地址栏允许权限或改用上传录音转写",
+            title: "未开启麦克风权限，请在地址栏允许后重试，或上传录音转写",
             type: "warning",
           })
-          setGuideMode("lan_upload")
-        } else {
-          toast.add({ title: "暂时无法启动麦克风，可尝试上传录音文件转写", type: "warning" })
-          setGuideMode("lan_upload")
+        } else if (reason !== "insecure_context" && reason !== "unsupported") {
+          toast.add({ title: "暂时无法启动麦克风，可上传录音转写", type: "warning" })
         }
+        setGuideMode("lan_upload")
       },
-    })
-    if (started) {
+    }).then((started) => {
+      if (!started) return
+      if (attemptId !== attemptSeqRef.current) {
+        void started.cancel()
+        return
+      }
       sessionRef.current = started
       setRecording(true)
+      if (!markPttReadyRef.current()) {
+        sessionRef.current = null
+        setRecording(false)
+        void started.cancel()
+      }
+    })
+    return true
+  }, [asrReady, finishRecording, processing, submitBrowserTranscript, voiceCfg?.asrLanguage])
+
+  const handlePttCancel = React.useCallback(
+    (reason: "drag_out" | "interrupted" | "manual") => {
+      void cancelActiveRecording()
+      if (reason === "drag_out") toast.add({ title: "已取消录音", type: "info" })
+    },
+    [cancelActiveRecording]
+  )
+
+  const handlePttTooShort = React.useCallback(() => {
+    toast.add({ title: "按住说话，松手转文字", type: "info" })
+  }, [])
+
+  const handlePttFinish = React.useCallback(() => {
+    void finishRecording(false)
+  }, [finishRecording])
+
+  const ptt = useVoicePttGesture({
+    disabled: processing,
+    buttonRef: triggerBtnRef,
+    lockTargetRef,
+    onStart: beginCapture,
+    onFinish: handlePttFinish,
+    onCancel: handlePttCancel,
+    onTooShort: handlePttTooShort,
+  })
+  const { isActive: pttActive, phase: pttPhase, reset: pttReset, markReady: pttMarkReady } = ptt
+  React.useLayoutEffect(() => {
+    deliver.current = onTranscriptReady
+    asrFingerprintRef.current = asrFingerprint
+    resetPttRef.current = pttReset
+    markPttReadyRef.current = pttMarkReady
+  }, [onTranscriptReady, asrFingerprint, pttReset, pttMarkReady])
+
+  // 全程支持 Esc 取消；免手持续态支持 Enter 完成
+  React.useEffect(() => {
+    if (!pttActive && !recording) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault()
+        pttReset()
+        void cancelActiveRecording()
+        toast.add({ title: "已取消录音", type: "info" })
+      } else if (e.key === "Enter" && pttPhase === "locked") {
+        e.preventDefault()
+        void finishRecording(false)
+      }
     }
-  }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [cancelActiveRecording, finishRecording, pttActive, pttPhase, pttReset, recording])
 
   const handleUploadAudioFile = async (file: File) => {
     const errMsg = validateVoiceUploadFile(file)
@@ -495,6 +642,18 @@ export function OfficeVoiceTrigger({
   }
 
   const warnNearLimit = elapsedSec >= OFFICE_VOICE_WARN_DURATION_SEC
+  const isLocked = ptt.phase === "locked"
+  const isHoldingFloating =
+    ptt.phase === "arming" ||
+    ptt.phase === "holding" ||
+    ptt.phase === "cancel_preview" ||
+    ptt.phase === "lock_hover"
+  const isCancelPreview = ptt.phase === "cancel_preview"
+  const activeLabel = isCancelPreview
+    ? "松手取消"
+    : isHoldingFloating
+      ? "松手转文字"
+      : label
 
   return (
     <div ref={rootRef} className={cn("relative inline-flex flex-wrap items-center gap-1.5", className)}>
@@ -510,151 +669,74 @@ export function OfficeVoiceTrigger({
         }}
       />
 
-      {/* 态 1 / 态 2 / 态 3：原地丝滑切换，零布局跳动 */}
-      {recording ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="inline-flex h-9 items-center gap-2.5 rounded-full bg-[var(--office-vermilion-tint)] pr-1.5 pl-3 ring-1 ring-[var(--office-vermilion)]/35 max-sm:min-h-[44px] max-sm:w-full max-sm:justify-between max-sm:rounded-2xl max-sm:px-3"
-        >
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="size-1.5 shrink-0 rounded-full bg-[var(--office-vermilion)]"
-            />
-            <span
-              className={cn(
-                "shrink-0 font-mono text-xs font-semibold tabular-nums",
-                warnNearLimit ? "text-[var(--warning-foreground)]" : "text-[var(--office-fg)]"
-              )}
-            >
-              {warnNearLimit
-                ? `${formatVoiceDuration(elapsedSec)} / 01:00`
-                : formatVoiceDuration(elapsedSec)}
-            </span>
-
-            {/* 实时音量声波柱（仅 transform scaleY 驱动，兼容 prefers-reduced-motion） */}
-            <span aria-hidden="true" className="inline-flex h-4 items-center gap-[3px]">
-              {WAVE_WEIGHTS.map((w, i) => {
-                const scale = Math.max(0.24, Math.min(1, 0.24 + micLevel * w * 0.95))
-                return (
-                  <span
-                    key={i}
-                    style={{ transform: `scaleY(${scale.toFixed(2)})` }}
-                    className={cn(
-                      "h-4 w-[2.5px] origin-center rounded-full bg-[var(--office-vermilion)] transition-transform duration-75 motion-reduce:scale-y-50 motion-reduce:transition-none",
-                      i >= 5 && "max-sm:hidden"
-                    )}
-                  />
-                )
-              })}
-            </span>
-
-            {silenceWarn && (
-              <span className="truncate text-[11.5px] text-[var(--warning-foreground)]">
-                未检测到声音
-              </span>
-            )}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                void cancelActiveRecording()
-                toast.add({ title: "已取消录音", type: "info" })
-              }}
-              aria-label="取消录音"
-              className="inline-flex h-7 items-center rounded-[10px] px-2.5 text-xs font-medium text-[var(--office-fg-secondary)] hover:bg-[var(--office-muted)] max-sm:min-h-[44px]"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              onClick={() => void finishRecording(false)}
-              aria-label="完成录音并转写"
-              className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--office-vermilion-solid)] px-3 text-xs font-semibold text-[var(--office-vermilion-on-solid)] hover:opacity-90 max-sm:min-h-[44px]"
-            >
-              <CheckIcon className="size-3" />
-              <span>完成</span>
-            </button>
-          </div>
-        </div>
+      {/* S5 免手持续态 / S6 识别态 / S0~S4 触发按钮（按住期严禁卸载按钮，防 pointer 捕获中断） */}
+      {isLocked ? (
+        <VoiceLockedRecordingBar
+          elapsedSec={elapsedSec}
+          warnNearLimit={warnNearLimit}
+          recordingMode={recordingMode}
+          micLevel={micLevel}
+          silenceWarn={silenceWarn}
+          onCancel={() => {
+            pttReset()
+            void cancelActiveRecording()
+            toast.add({ title: "已取消录音", type: "info" })
+          }}
+          onFinish={() => void finishRecording(false)}
+        />
       ) : processing ? (
-        <div className="inline-flex h-9 items-center gap-2 rounded-full bg-[var(--office-muted)] pr-1.5 pl-3 text-xs text-[var(--office-fg-secondary)] max-sm:min-h-[44px]">
-          <Spinner className="size-3.5 shrink-0" />
-          <span>{phase === "polishing" ? "整理口语…" : "听写中…"}</span>
-          <button
-            type="button"
-            aria-label="取消识别"
-            onClick={() => {
-              cancelProcessing()
-              toast.add({ title: "已取消识别", type: "info" })
-            }}
-            className="inline-flex size-6 items-center justify-center rounded-[10px] text-[var(--office-fg-muted)] hover:bg-[var(--office-hover)] hover:text-[var(--office-fg)] max-sm:size-11"
-          >
-            <XIcon className="size-3.5" />
-          </button>
-        </div>
+        <VoiceProcessingBar phase={phase} onCancel={cancelProcessing} />
       ) : (
         <button
           ref={triggerBtnRef}
           type="button"
-          onClick={() => void handleStartClick()}
+          {...ptt.handlers}
           aria-expanded={Boolean(guideMode)}
-          title="点击开始语音输入"
+          aria-label="按住说话，按回车或空格键可开启持续录音"
+          title="按住说话，松手转文字"
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-full bg-[var(--office-vermilion-soft)] font-semibold text-[var(--office-vermilion-text)] transition-colors hover:bg-[var(--office-vermilion-solid)] hover:text-[var(--office-vermilion-on-solid)] max-sm:min-h-[44px]",
-            compact ? "h-8 px-3 text-xs" : "h-9 px-3.5 text-xs"
+            "inline-flex touch-none select-none [-webkit-touch-callout:none] items-center justify-center gap-1.5 rounded-full font-semibold transition-colors max-sm:min-h-[44px]",
+            isCancelPreview
+              ? "bg-[var(--destructive-soft)] text-[var(--destructive-foreground)] ring-1 ring-[var(--destructive)]/40"
+              : isHoldingFloating
+                ? "scale-[0.98] bg-[var(--office-vermilion-solid)] text-[var(--office-vermilion-on-solid)] motion-reduce:scale-100"
+                : "bg-[var(--office-vermilion-soft)] text-[var(--office-vermilion-text)] hover:bg-[var(--office-vermilion-solid)] hover:text-[var(--office-vermilion-on-solid)]",
+            compact ? "h-8 px-3 text-xs" : "h-9 px-3.5 text-xs",
+            triggerClassName
           )}
         >
           <MicIcon className="size-3.5 shrink-0" />
-          <span>{label}</span>
+          <span className={labelClassName}>{activeLabel}</span>
         </button>
       )}
 
-      {/* 态 4：失败保音恢复条 */}
-      {!recording && !processing && failedDraft && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] bg-[var(--warning-soft)] px-2.5 py-1 text-xs text-[var(--warning-foreground)]">
-          <span className="max-w-[200px] truncate tabular-nums" title={failedReason || undefined}>
-            {failedReason || `暂存录音 ${failedDraft.durationSec} 秒`}
-          </span>
-          <button
-            type="button"
-            onClick={() => void runTranscribeAndDispatch(failedDraft)}
-            className="inline-flex h-7 items-center gap-0.5 rounded-[10px] px-2 font-semibold hover:bg-black/10 max-sm:min-h-[44px]"
-          >
-            <RotateCcwIcon className="size-3" />
-            <span>重试</span>
-          </button>
-          <button
-            type="button"
-            aria-label={previewPlaying ? "停止试听" : "试听录音"}
-            onClick={handlePlayDraft}
-            className="inline-flex h-7 items-center gap-0.5 rounded-[10px] px-2 hover:bg-black/10 max-sm:min-h-[44px]"
-          >
-            <PlayIcon className="size-3" />
-            <span>{previewPlaying ? "停" : "试听"}</span>
-          </button>
-          {onOpenVoiceSettings && (
-            <button
-              type="button"
-              onClick={onOpenVoiceSettings}
-              className="inline-flex h-7 items-center gap-0.5 rounded-[10px] px-2 hover:bg-black/10 max-sm:min-h-[44px]"
-            >
-              <SettingsIcon className="size-3" />
-              <span>设置</span>
-            </button>
-          )}
-          <button
-            type="button"
-            aria-label="丢弃暂存录音"
-            onClick={() => void handleDiscardDraft()}
-            className="inline-flex size-7 items-center justify-center rounded-[10px] hover:bg-black/10 max-sm:size-11"
-          >
-            <Trash2Icon className="size-3" />
-          </button>
-        </div>
+      <VoicePreviewPortal complete={complete} anchorRef={rootRef} locked={isLocked && recording} processing={processing} text={liveTranscript} />
+      {isHoldingFloating && (
+        <VoiceHoldFloatingCapsule
+          phase={ptt.phase}
+          anchorRef={triggerBtnRef}
+          lockTargetRef={lockTargetRef}
+          showLockTarget={ptt.showLockTarget}
+          elapsedSec={elapsedSec}
+          warnNearLimit={warnNearLimit}
+          recordingMode={recordingMode}
+          micLevel={micLevel}
+          silenceWarn={silenceWarn}
+          liveTranscript={liveTranscript}
+        />
+      )}
+
+      {/* 态 4：失败保音恢复条（新录音期暂隐不删旧草稿） */}
+      {!ptt.isActive && !recording && !processing && failedDraft && (
+        <VoiceDraftRecoveryBar
+          draft={failedDraft}
+          reason={failedReason}
+          playing={previewPlaying}
+          onRetry={() => void runTranscribeAndDispatch(failedDraft, { isRetry: true })}
+          onTogglePlay={handlePlayDraft}
+          onOpenSettings={onOpenVoiceSettings}
+          onDiscard={() => void handleDiscardDraft()}
+        />
       )}
 
       {/* 态 5：前置拦截实底轻浮层（createPortal 挂载 document.body 彻底脱离 overflow 裁切，零毛玻璃） */}
@@ -683,93 +765,26 @@ export function OfficeVoiceTrigger({
               guidePos.mobile && "inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))]"
             )}
           >
-          <div className="flex items-start justify-between gap-2">
-            <h4 className="text-[13.5px] font-semibold">
-              {guideMode === "lan_upload" ? "上传录音转文字" : "尚未开启语音输入"}
-            </h4>
-            <button
-              type="button"
-              aria-label="关闭提示"
-              onClick={() => setGuideMode(null)}
-              className="inline-flex size-6 shrink-0 items-center justify-center rounded-[10px] text-[var(--office-fg-muted)] hover:bg-[var(--office-muted)] max-sm:size-11"
-            >
-              <XIcon className="size-3.5" />
-            </button>
-          </div>
-
-          {guideMode === "lan_upload" ? (
-            <div className="mt-2 flex flex-col gap-3">
-              <p className="text-xs leading-relaxed text-[var(--office-fg-secondary)]">
-                当前网络地址受浏览器安全限制无法直接开麦，可直接选择录音文件转写（支持常见音频，≤ 15 MB）。
-              </p>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-[var(--office-primary)] px-4 text-xs font-semibold text-[var(--office-primary-fg)] hover:opacity-90 max-sm:min-h-[44px]"
-              >
-                <UploadIcon className="size-3.5" />
-                <span>选择录音文件</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setMicHelpOpen((v) => !v)}
-                className="inline-flex items-center gap-1 self-start text-[11.5px] text-[var(--office-fg-muted)] hover:text-[var(--office-fg)] max-sm:min-h-[44px]"
-              >
-                <span>如何直接开启麦克风</span>
-                <ChevronDownIcon
-                  className={cn("size-3 transition-transform", micHelpOpen && "rotate-180")}
-                />
-              </button>
-              {micHelpOpen && (
-                <p className="rounded-[10px] bg-[var(--office-muted)] p-2.5 text-[11.5px] leading-relaxed text-[var(--office-fg-secondary)]">
-                  在本机打开页面，或通过加密域名访问，即可直接点击说话实时录音。
-                </p>
-              )}
-            </div>
-          ) : (
-            <div className="mt-2 flex flex-col gap-3">
-              <p className="text-xs leading-relaxed text-[var(--office-fg-secondary)]">
-                {canAutoSetup
-                  ? "已检测到可用的模型服务，可一键开启语音输入与播报。"
-                  : "请先在「设置 → 模型与语音」中启用支持语音的模型服务。"}
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                {canAutoSetup && (
-                  <button
-                    type="button"
-                    disabled={autoSettingUp}
-                    onClick={() => void handleQuickAutoSetup()}
-                    className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--office-primary)] px-4 text-xs font-semibold text-[var(--office-primary-fg)] hover:opacity-90 disabled:opacity-50 max-sm:min-h-[44px]"
-                  >
-                    {autoSettingUp ? (
-                      <Spinner className="size-3.5" />
-                    ) : (
-                      <SparklesIcon className="size-3.5" />
-                    )}
-                    <span>{autoSettingUp ? "配置中…" : "一键自动配置"}</span>
-                  </button>
-                )}
-                {onOpenVoiceSettings && (
-                  <button
-                    type="button"
-                    onClick={() => {
+            <VoiceGuideDialogContent
+              guideMode={guideMode}
+              uploadLabel="选择录音文件"
+              micHelpOpen={micHelpOpen}
+              onToggleMicHelp={() => setMicHelpOpen((v) => !v)}
+              onPickFile={() => fileInputRef.current?.click()}
+              canAutoSetup={canAutoSetup}
+              autoSettingUp={autoSettingUp}
+              browserFallbackReason={browserFallbackReason}
+              onQuickAutoSetup={() => void handleQuickAutoSetup()}
+              onOpenVoiceSettings={
+                onOpenVoiceSettings
+                  ? () => {
                       setGuideMode(null)
                       onOpenVoiceSettings()
-                    }}
-                    className={cn(
-                      "inline-flex h-9 items-center justify-center gap-1.5 px-4 text-xs font-medium max-sm:min-h-[44px]",
-                      canAutoSetup
-                        ? "rounded-[10px] bg-[var(--office-secondary)] text-[var(--office-fg)] hover:bg-[var(--office-hover)]"
-                        : "w-full rounded-full bg-[var(--office-primary)] font-semibold text-[var(--office-primary-fg)] hover:opacity-90"
-                    )}
-                  >
-                    <SettingsIcon className="size-3.5" />
-                    <span>去语音设置</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
+                    }
+                  : undefined
+              }
+              onClose={() => setGuideMode(null)}
+            />
           </div>,
           document.body
         )}

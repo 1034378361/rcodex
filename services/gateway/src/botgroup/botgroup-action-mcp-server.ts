@@ -17,7 +17,10 @@ const tools = [
           maxItems: BOTGROUP_MAX_DELEGATES_PER_TURN,
           items: {
             type: "object",
-            properties: { to: { type: "string" }, task: { type: "string", maxLength: 4000 } },
+            properties: { review:{type:"object",properties:{
+              mode:{enum:["new","amend"]},title:{type:"string",maxLength:120},
+              workId:{type:"string"},baseRevision:{type:"integer",minimum:1}
+            },required:["mode"],additionalProperties:false}, to: { type: "string" }, task: { type: "string", maxLength: 4000 } },
             required: ["to", "task"],
             additionalProperties: false,
           },
@@ -45,6 +48,12 @@ const tools = [
       type: "object",
       properties: {
         turnId: { type: "string", description: "本轮动作编号" },
+        review:{type:"object",properties:{workId:{type:"string"},revision:{type:"integer",minimum:1},
+          purpose:{const:"final"}},required:["workId","revision","purpose"],additionalProperties:false},
+        nextActions:{type:"array",minItems:1,maxItems:1,items:{type:"object",properties:{
+          optionIndex:{type:"integer",minimum:0,maximum:5},kind:{const:"delegate"},
+          to:{type:"string"},task:{type:"string",maxLength:2000}
+        },required:["optionIndex","kind","to","task"],additionalProperties:false}},
         question: { type: "string", maxLength: 1200 },
         options: { type: "array", minItems: 2, maxItems: 6, items: { type: "string" } },
       },
@@ -76,10 +85,11 @@ export async function runBotGroupActionMcpServer(): Promise<void> {
         body: JSON.stringify({ sessionId, operation: name, arguments: request.params.arguments ?? {} }),
         signal: controller.signal,
       });
-      if (!response.ok) throw new Error(`http_${response.status}`);
+      if (!response.ok && response.status!==409) throw new Error(`http_${response.status}`);
       const raw = await response.text();
       const parsed: unknown = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("invalid_json");
+      if(!response.ok && (parsed as {ok?:unknown}).ok!==false) throw new Error("http_409");
       payload = parsed as { ok?: boolean; [key: string]: unknown };
     } catch (error) {
       payload = { ok: false, error: error instanceof Error ? error.message : "request_failed" };

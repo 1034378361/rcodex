@@ -75,6 +75,9 @@ extension _TaskBotDetailFeed on _TaskBotDetailPresentation {
       ),
       markdown: () => MarkdownMessageContent(
         text: msg.content,
+        messageId: msg.id,
+        threadId: detailView?.thread.id,
+        returnedAttachments: msg.returnedAttachments,
         foregroundColor: tokens.textPrimary,
         codeBackgroundColor: tokens.surfaceSoft,
         quoteAccentColor: tokens.primary,
@@ -305,7 +308,7 @@ extension _TaskBotDetailFeed on _TaskBotDetailPresentation {
           final hasCallbackCopyable = msg.content.trim().isNotEmpty;
           final canForwardCallback =
               hasCallbackCopyable || msg.attachments.isNotEmpty;
-          Widget message = msg.groupCallback == null
+          final Widget message = msg.groupCallback == null
               ? _buildMessageTile(
                   ctx,
                   msg,

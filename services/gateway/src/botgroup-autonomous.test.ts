@@ -1,3 +1,4 @@
+import { BotGroupActionToolRouteService } from "./botgroup/botgroup-action-tool-route.js";
 import { createActionSampler } from "./botgroup/botgroup-action-repair.js";
 import { actionMcpServers, BotGroupActionToolPolicy } from "./botgroup/botgroup-action-tool-policy.js";
 import assert from "node:assert/strict";
@@ -679,6 +680,17 @@ async function verifyActionDelivery(mode: typeof deliveryModes[number]) {
   }
 }
 
+// 受理需要等待台账写入，模拟工具应与实际 HTTP 入口使用相同的异步回执。
+async function submitDelegate(policy: BotGroupActionToolPolicy, sessionId: string, token: string,
+  operation: "botgroup_delegate", args: Record<string, unknown>) {
+  const route = new BotGroupActionToolRouteService(policy);
+  const response = await route.handleDurable(
+    { socket: { remoteAddress: "::1" }, headers: { authorization: "Bearer " + token } } as never,
+    { sessionId, operation, arguments: args },
+  );
+  return response.body;
+}
+
 test("BotGroupService 持久化复用成员原生会话（continueSession + 增量投递 + 事件切片 + 新话题重置 + 失效回落）", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-botgroup-cache-"));
   try {
@@ -757,8 +769,8 @@ test("BotGroupService 持久化复用成员原生会话（continueSession + 增�
           const turnId = input.prompt.match(/turnId=([a-f0-9-]+)/)?.[1];
           const actionServer = actionMcpServers(id).rcodex_botgroup;
           assert.ok(turnId && actionServer, "架构师回合应挂载已鉴权动作工具");
-          const submitted = policy.submit(
-            id,
+          const submitted = await submitDelegate(
+            policy, id,
             actionServer.env.RCODEX_BOTGROUP_ACTION_INTERNAL_TOKEN!,
             "botgroup_delegate",
             { turnId, handoffs: [{ to: "be", task: leadTurn === 1 ? "给出接口实现细节" : "复核超时配置并补充结论" }] },
@@ -3782,7 +3794,7 @@ test("enforced 显式汇总轮回传上一波参与者开新波次（水牛+奶�
         if (input.prompt.includes("专家组并行分析已齐备")) {
           horseSynCalls++;
           answer = "已合并水牛与奶子哥意见，现回传水牛做 Round 2 复审。";
-          const res = policy.submit(id, mcpEnv!.RCODEX_BOTGROUP_ACTION_INTERNAL_TOKEN!, "botgroup_delegate", {
+          const res = await submitDelegate(policy, id, mcpEnv!.RCODEX_BOTGROUP_ACTION_INTERNAL_TOKEN!, "botgroup_delegate", {
             turnId,
             handoffs: [{ to: "buffalo", task: "Round 2 复审" }],
           });
@@ -3790,7 +3802,7 @@ test("enforced 显式汇总轮回传上一波参与者开新波次（水牛+奶�
           assert.equal((res as { status?: string }).status, "accepted");
         } else {
           answer = "先请水牛与奶子哥并行评审。";
-          const res = policy.submit(id, mcpEnv!.RCODEX_BOTGROUP_ACTION_INTERNAL_TOKEN!, "botgroup_delegate", {
+          const res = await submitDelegate(policy, id, mcpEnv!.RCODEX_BOTGROUP_ACTION_INTERNAL_TOKEN!, "botgroup_delegate", {
             turnId,
             handoffs: [
               { to: "buffalo", task: "第一轮架构评审" },

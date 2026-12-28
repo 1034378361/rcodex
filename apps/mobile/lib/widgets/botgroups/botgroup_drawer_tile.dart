@@ -180,7 +180,7 @@ class BotGroupDrawerTile extends StatelessWidget {
         (group.scheduleSummary?.runningCount ?? 0) > 0;
     final rail = SessionRailStyle.of(context);
     final cutoutColor = selected
-        ? rail?.selected ?? tokens.primarySoft
+        ? tokens.paper
         : needsAttention
         ? tokens.warningSoft
         : rail?.background ?? tokens.pageBackground;
@@ -189,33 +189,15 @@ class BotGroupDrawerTile extends StatelessWidget {
         : tokens.warningSoft;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 3),
       child: Semantics(
         selected: selected,
         child: AnimatedContainer(
           duration: AppMotion.resolve(context, AppMotion.standard),
           curve: AppMotion.stateCurve,
-          decoration: BoxDecoration(
-            color: selected
-                ? rail?.selected ?? tokens.primarySoft
-                : needsAttention
-                ? tokens.warningSoft
-                : Colors.transparent,
-            boxShadow:
-                selected &&
-                    rail != null &&
-                    Theme.of(context).brightness == Brightness.light
-                ? [
-                    BoxShadow(
-                      color: tokens.shadow.withValues(alpha: .04),
-                      offset: const Offset(0, 1),
-                      blurRadius: 2,
-                    ),
-                  ]
-                : null,
-            borderRadius: rail != null
-                ? BorderRadius.circular(14)
-                : AppLayoutTokens.controlRadius,
+          decoration: tokens.drawerTile(
+            selected,
+            needsAttention ? tokens.warningSoft : Colors.transparent,
           ),
           child: Material(
             key: ValueKey('drawer-botgroup-tile-${group.id}'),
@@ -225,11 +207,11 @@ class BotGroupDrawerTile extends StatelessWidget {
               borderRadius: AppLayoutTokens.controlRadius,
               onTap: onOpen,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 58),
+                constraints: const BoxConstraints(minHeight: 48),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 9,
+                    horizontal: 10,
+                    vertical: 8.5,
                   ),
                   child: Row(
                     children: [

@@ -834,3 +834,12 @@ test("WP3 P2 回归: 多 @ 三人但模型仅覆盖两人时 Fail-Open 回退全
   assert.deepEqual(decision.targetBotIds, ["bot_ux", "bot_ui", "bot_dev"]);
 });
 
+
+test("批准范围独占队列，前后追问和同一批准均不得合批", () => {
+  const scope: DeliveryScope = { taskId:"g:1",waveKey:"w",origin:"human",replyToAskSeq:7,intents:{} };
+  const approved=makeDeliveryItem({scope:{...scope,approvalId:"approval"}});
+  const extra=makeDeliveryItem({scope,supplement:true});
+  assert.equal(canCoalesceDeliveryItems(approved,extra,1,5),false);
+  assert.equal(canCoalesceDeliveryItems(extra,approved,1,5),false);
+  assert.equal(canCoalesceDeliveryItems(approved,approved,1,5),false);
+});

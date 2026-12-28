@@ -830,7 +830,7 @@ export function ModelPickerPopover({
                       <ZapIcon
                         className={cn(
                           "size-3.5 transition-colors",
-                          fastEnabled ? "fill-warning text-warning" : "text-muted-foreground"
+                          fastEnabled ? "fill-current text-warning-foreground" : "text-muted-foreground"
                         )}
                       />
                       <span className={cn(fastEnabled && "text-foreground")}>Fast</span>
@@ -886,7 +886,7 @@ export function ModelPickerPopover({
                   <ZapIcon
                     className={cn(
                       "size-3.5 transition-colors",
-                      fastEnabled ? "fill-warning text-warning" : "text-muted-foreground"
+                      fastEnabled ? "fill-current text-warning-foreground" : "text-muted-foreground"
                     )}
                   />
                   <span className={cn(fastEnabled && "text-foreground")}>Fast 加速</span>

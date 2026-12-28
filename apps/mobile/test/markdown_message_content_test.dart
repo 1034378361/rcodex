@@ -960,6 +960,7 @@ class _FakeSessionFileGatewayApi extends GatewayApi {
     AuthConfig config, {
     required String sessionId,
     required String href,
+    String? messageId,
   }) async {
     resolvedHref = href;
     final rawPath = href.contains('archive.zip')
@@ -1027,6 +1028,7 @@ class _DelayedHtmlBotGroupFileGatewayApi extends _FakeBotGroupFileGatewayApi {
     AuthConfig config, {
     required String groupId,
     required String href,
+    int? messageSeq,
   }) async {
     resolveCalls += 1;
     return BotGroupResolvedFileModel(
@@ -1063,6 +1065,7 @@ class _FakeBotGroupFileGatewayApi extends GatewayApi {
     AuthConfig config, {
     required String groupId,
     required String href,
+    int? messageSeq,
   }) async {
     resolvedGroupId = groupId;
     resolvedHref = href;
@@ -1166,6 +1169,8 @@ class _FakeTaskBotFileGatewayApi extends GatewayApi {
     AuthConfig config, {
     required String botId,
     required String href,
+    String? messageId,
+    String? threadId,
   }) async {
     resolvedBotId = botId;
     resolvedHref = href;

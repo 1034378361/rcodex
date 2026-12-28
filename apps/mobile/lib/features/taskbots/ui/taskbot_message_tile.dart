@@ -48,7 +48,8 @@ Widget buildTaskBotMessageTile(
 
   Future<void> showMessageActions(TaskBotChatMessage msg) async {
     final hasText = msg.content.trim().isNotEmpty;
-    final hasAttachments = msg.attachments.isNotEmpty;
+    final hasAttachments = msg.attachments.isNotEmpty ||
+        (msg.role == 'assistant' && msg.returnedAttachments.isNotEmpty);
     if (!hasText && !hasAttachments) return;
     tick();
     await showAppModalBottomSheet<void>(
@@ -136,7 +137,9 @@ Widget buildTaskBotMessageTile(
   final tokens = context.appThemeTokens;
   final timeLabel = formatBotGroupMessageClock(msg.createdAt);
   final hasCopyableText = msg.content.trim().isNotEmpty;
-  final canForward = hasCopyableText || msg.attachments.isNotEmpty;
+  final canForward = hasCopyableText ||
+      msg.attachments.isNotEmpty ||
+      (msg.role == 'assistant' && msg.returnedAttachments.isNotEmpty);
   if (msg.isUser) {
     final hasUserHeader =
         msg.taskId != null || timeLabel.isNotEmpty || canForward;

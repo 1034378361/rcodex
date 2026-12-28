@@ -1,10 +1,9 @@
-import 'session_window_shell.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/app_text.dart';
 import '../models/remote_session.dart';
 import '../utils/app_haptics.dart';
-import '../theme/app_floating_style.dart';
+
 import '../theme/app_layout_tokens.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_theme_tokens.dart';
@@ -28,25 +27,17 @@ class SessionDrawerSessionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    final rail = SessionRailStyle.of(context);
+
     final pixelKind = sessionConsolePixelKind(session.status);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 3),
       child: Semantics(
         selected: selected,
         value: session.statusLabel,
         child: AnimatedContainer(
           duration: AppMotion.resolve(context, AppMotion.standard),
           curve: AppMotion.stateCurve,
-          decoration: BoxDecoration(
-            color: selected
-                ? rail?.selected ?? tokens.primarySoft.withValues(alpha: 0.72)
-                : Colors.transparent,
-            boxShadow: selected && rail != null && Theme.of(context).brightness == Brightness.light
-                ? [BoxShadow(color: tokens.shadow.withValues(alpha: .04),offset: const Offset(0,1),blurRadius: 2)]
-                : null,
-            borderRadius: rail != null ? BorderRadius.circular(14) : AppLayoutTokens.panelRadius,
-          ),
+          decoration: tokens.drawerTile(selected, Colors.transparent),
           child: Material(
             color: Colors.transparent,
             borderRadius: AppLayoutTokens.panelRadius,
@@ -60,13 +51,11 @@ class SessionDrawerSessionTile extends StatelessWidget {
                 onShowActions?.call(context);
               },
               child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minHeight: AppFloatingStyle.controlHeight,
-                ),
+                constraints: const BoxConstraints(minHeight: 48),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
+                    horizontal: 10,
+                    vertical: 8.5,
                   ),
                   child: Row(
                     children: [

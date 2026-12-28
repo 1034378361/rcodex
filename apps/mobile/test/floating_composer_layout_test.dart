@@ -206,7 +206,6 @@ void main() {
         botId: 'ui-1',
         handle: 'ui',
         name: 'UI 专家',
-        role: 'specialist',
         provider: 'codex',
         available: true,
       ),

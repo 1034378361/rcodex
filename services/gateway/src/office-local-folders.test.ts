@@ -293,6 +293,28 @@ describe("PRD-22 Console 办公模式本地文件夹直连（Phase 1 后端）",
     }
   });
 
+  it("本地 HTML 仅允许隔离下载原件", async () => {
+    const h = await createLocalFoldersHarness();
+    try {
+      const { folder } = await h.localFoldersStore.addFolder({ path: h.docsDir, alias: "报告" });
+      for (const fileName of ["index.html", "page.HTM"]) {
+        await fs.writeFile(path.join(h.docsDir, fileName), "<html>ok</html>");
+        const response = await handleOfficeRoutes({
+          method: "GET", pathname: "/office/local-folders/" + folder.folderId + "/download",
+          searchParams: new URLSearchParams({ path: fileName }), authorized: true, readBody: async () => ({}),
+        }, h.deps);
+        assert.equal(response?.statusCode, 200);
+        assert.equal(response.rawBody?.contentType, "text/html; charset=utf-8");
+        const headers = response.rawBody?.headers;
+        assert.match(String(headers?.["Content-Disposition"]), /^attachment;/);
+        assert.equal(headers?.["X-Content-Type-Options"], "nosniff");
+        assert.equal(headers?.["Content-Security-Policy"], "sandbox");
+      }
+    } finally {
+      await h.cleanup();
+    }
+  });
+
   it("CSV 切片、.xls 兜底、mtime 变更缓存失效、下载 Range 206、attach 直转与成果库 0 污染", async () => {
     const h = await createLocalFoldersHarness();
     try {

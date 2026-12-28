@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:rcodex_protocol/models/session_returned_attachment.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -416,6 +417,11 @@ void main() {
                   quoteAccentColor: Colors.blue,
                   gatewayConfig: gw!.config,
                   taskBotId: 'analyst-1',
+                  messageId: 'm1',
+                  threadId: 'thread1',
+                  returnedAttachments: SessionReturnedAttachment.parseList([
+                    {'scope': 'taskbot_output', 'relativePath': 'v1/plan.html'},
+                  ]),
                   gatewayApi: api,
                   allowHtmlPreview: true,
                   htmlWebViewBuilder: (_, html) => Text('HTML:$html'),
@@ -467,6 +473,14 @@ void main() {
         expect(gw.lastResolvedBotId, 'analyst-1');
         expect(find.byType(BotGroupHtmlPreviewScreen), findsOneWidget);
         expect(find.textContaining('HTML:<!doctype html>'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        gw.files['outputs/v1/plan.html'] = gw.files['reports/demo.html']!;
+        await pumpMessage('[方案](./plan.html)');
+        await tester.tap(find.text('方案'));
+        await _waitForFinder(tester, find.byType(BotGroupHtmlPreviewScreen));
+        expect(gw.lastResolvedHref, 'outputs/v1/plan.html');
         await tester.pageBack();
         await tester.pumpAndSettle();
 

@@ -761,7 +761,13 @@ export async function fetchOfficeBotGroups(): Promise<OfficeBotGroupPublicItem[]
 export async function createOfficeBotGroup(payload: {
   name: string
   description?: string
-  members: Array<{ botId: string; role: string; handle?: string }>
+  members: Array<{
+    botId: string
+    isLead?: boolean
+    handle?: string
+    focus?: string
+    role?: string
+  }>
 }): Promise<OfficeBotGroupPublicItem | null> {
   const resp = await requestJson<{ ok?: boolean; group?: OfficeBotGroupPublicItem }>(
     "/office/botgroups",

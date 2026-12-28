@@ -346,6 +346,6 @@ test("研发群附件上传、安全预览下载、纯附件发消息与上下�
     assert.equal(forgedResp?.status, 400);
   } finally {
     service.dispose();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 4, retryDelay: 40 });
   }
 });

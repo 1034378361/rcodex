@@ -1,19 +1,20 @@
 import * as React from "react"
 import {
-  AlertCircleIcon,
   ChevronDownIcon,
   KanbanIcon,
-  RefreshCwIcon,
   WorkflowIcon,
 } from "lucide-react"
 
-import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  InitialLoadErrorCard,
+  StaleCacheBanner,
+} from "@/components/ui/stale-cache-banner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { type TaskBoardRange } from "@/lib/gateway-api"
 import {
@@ -25,6 +26,10 @@ import {
   type TaskBoardViewMode,
 } from "@/lib/task-board-model"
 import { cn } from "@/lib/utils"
+import {
+  SettleInterruptedBanner,
+  SettleInterruptedDialog,
+} from "./settle-interrupted-dialog"
 import { TaskBoardMiniCard } from "./task-board-cards"
 import { TaskBoardFlowView } from "./task-board-flow"
 import {
@@ -32,6 +37,7 @@ import {
   TaskBoardDetailPopover,
   type TaskBoardPopoverTarget,
 } from "./task-board-popover"
+import { useSettleInterrupted } from "./use-settle-interrupted"
 import { useTaskBoardData } from "./use-task-board-data"
 
 type MobileColKey = "attention" | "running" | "done"
@@ -61,6 +67,7 @@ export function TaskBoardView({
   const [selectedCol, setMobileCol] = React.useState<MobileColKey | null>(null)
   const [moreGroupsOpen, setMoreGroupsOpen] = React.useState(false)
   const [drillTarget, setDrillTarget] = React.useState<TaskBoardPopoverTarget | null>(null)
+  const [settleDialogOpen, setSettleDialogOpen] = React.useState(false)
 
   React.useEffect(() => {
     if (initialGroupId === undefined || initialGroupId === null) return
@@ -96,7 +103,25 @@ export function TaskBoardView({
   const tasks = React.useMemo(() => data?.tasks ?? [], [data?.tasks])
   const columns = React.useMemo(() => splitBoardColumns(tasks), [tasks])
   const mobileCol = selectedCol ?? (columns.attention.length === 0 && columns.running.length > 0 ? "running" : "attention")
-  const groups = data?.groups ?? []
+  const groups = React.useMemo(() => data?.groups ?? [], [data?.groups])
+  const settleGroupIds = React.useMemo(
+    () => (selectedGroupId ? [selectedGroupId] : groups.map((g) => g.groupId)),
+    [selectedGroupId, groups]
+  )
+  const settleGroupNames = React.useMemo(
+    () => new Map(groups.map((g) => [g.groupId, g.name])),
+    [groups]
+  )
+  const settle = useSettleInterrupted({
+    active,
+    groupIds: settleGroupIds,
+    boardTasks: tasks,
+    groupNames: settleGroupNames,
+    onAfterSettle: async () => {
+      await refresh(true, true)
+      onBadgeSync?.()
+    },
+  })
   const inlineGroups = groups.slice(0, MAX_INLINE_GROUPS)
   const overflowGroups = groups.slice(MAX_INLINE_GROUPS)
   const activeOverflowGroup = overflowGroups.find((g) => g.groupId === selectedGroupId)
@@ -162,25 +187,40 @@ export function TaskBoardView({
         </Badge>
       </div>
 
+      {key === "attention" && (
+        <SettleInterruptedBanner
+          count={settle.eligibleEntries.length}
+          onOpen={() => setSettleDialogOpen(true)}
+        />
+      )}
+
       {items.length === 0 ? (
         <div className="flex flex-1 items-center justify-center py-10 text-xs text-muted-foreground">
-          暂无记录
+          {key === "attention" ? "暂无待关注任务" : "暂无记录"}
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          {items.map((task) => (
-            <TaskBoardMiniCard
-              key={task.id}
-              task={task}
-              selected={selectedTaskId === task.id}
-              busy={busyTaskId === task.id}
-              onSelect={(anchorEl, item) =>
-                setDrillTarget({ kind: "task", anchorEl, task: item })
-              }
-              onQuickMarkDone={(item) => void mutateTask(item, "mark_done")}
-              onJumpToMessage={onJumpToGroupMessage}
-            />
-          ))}
+          {items.map((task) => {
+            const candidate = settle.getCandidateForTask(task)
+            const isSettling = Boolean(
+              candidate && settle.settlingTaskIds.has(candidate.taskId)
+            )
+            return (
+              <TaskBoardMiniCard
+                key={task.id}
+                task={task}
+                selected={selectedTaskId === task.id}
+                busy={busyTaskId === task.id || isSettling}
+                canManualSettle={Boolean(candidate)}
+                onSelect={(anchorEl, item) =>
+                  setDrillTarget({ kind: "task", anchorEl, task: item })
+                }
+                onQuickMarkDone={(item) => void mutateTask(item, "mark_done")}
+                onQuickSettle={(item) => void settle.settleSingle(item)}
+                onJumpToMessage={onJumpToGroupMessage}
+              />
+            )
+          })}
           {hasMore && (
             <Button
               type="button"
@@ -393,22 +433,12 @@ export function TaskBoardView({
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-3 p-4 md:p-6">
-          {errorText && (
-            <Alert variant="destructive" role="alert" className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <AlertCircleIcon className="size-4 shrink-0" />
-                <AlertDescription>数据同步失败</AlertDescription>
-              </div>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={() => void refresh(false)}
-              >
-                <RefreshCwIcon data-icon="inline-start" className="size-3" />
-                重试
-              </Button>
-            </Alert>
+          {errorText && data && (
+            <StaleCacheBanner
+              error={errorText}
+              retrying={loading}
+              onRetry={() => void refresh(false)}
+            />
           )}
 
           {loading && !data ? (
@@ -424,6 +454,12 @@ export function TaskBoardView({
                 </div>
               ))}
             </div>
+          ) : errorText && !data ? (
+            <InitialLoadErrorCard
+              error={errorText}
+              retrying={loading}
+              onRetry={() => void refresh(false)}
+            />
           ) : !hasNonIgnoredTasks ? (
             <Empty className="my-10 border-0">
               <EmptyHeader>
@@ -517,13 +553,24 @@ export function TaskBoardView({
         allTasks={tasks}
         hideGroupBadge={Boolean(selectedGroupId)}
         busyTaskId={busyTaskId}
+        canManualSettleTask={(task) => Boolean(settle.getCandidateForTask(task))}
         onOpenChange={(open) => {
           if (!open) setDrillTarget(null)
         }}
         onMutateTask={mutateTask}
+        onSettleTask={settle.settleSingle}
         onMergeTasks={mergeTasks}
         onUnmerge={unmerge}
         onJumpToMessage={onJumpToGroupMessage}
+      />
+
+      <SettleInterruptedDialog
+        open={settleDialogOpen}
+        entries={settle.eligibleEntries}
+        protectedCount={settle.protectedCount}
+        showGroupName={!selectedGroupId}
+        onOpenChange={setSettleDialogOpen}
+        onConfirm={settle.settleBatch}
       />
     </div>
   )

@@ -31,6 +31,9 @@ import {
   type OfficeScheduleDeliverySummary,
   type OfficeScheduleTargetLookup,
 } from "./office-schedule-adapter.js";
+import { ensureDefaultOfficeAssistant } from "./office-default-assistant.js";
+import { validateBindableLocalFolder } from "./office-local-folder-binding.js";
+import { buildOfficeTasksLedger } from "./office-tasks-service.js";
 import {
   handleOfficeDeliverablesBatchRoutes,
   type OfficeDeliverablesBatchRouteDeps,
@@ -990,6 +993,71 @@ export async function handleOfficeRoutes(
           skillNames: (b.skills ?? []).map((s) => s.name).filter((n): n is string => Boolean(n)),
         }));
       return { statusCode: 200, body: { ok: true, experts } };
+    }
+
+    if (pathname === "/office/default-assistant/ensure" && method === "POST") {
+      if (!deps.taskBotService) {
+        throw new OfficeActionError({
+          statusCode: 503,
+          errorCode: "TASKBOT_SERVICE_UNAVAILABLE",
+          userMessage: "办公助手服务暂不可用。",
+          retryable: true,
+        });
+      }
+      const ensured = await ensureDefaultOfficeAssistant({
+        store: deps.taskBotService.store,
+        unifiedProviderService: deps.unifiedProviderService,
+      });
+      return { statusCode: ensured.created ? 201 : 200, body: ensured };
+    }
+
+    if (pathname === "/office/tasks" && method === "GET") {
+      const ledger = await buildOfficeTasksLedger({
+        taskBotService: deps.taskBotService,
+        botGroupService: deps.botGroupService,
+        deliverablesIndex: deps.deliverablesIndex,
+        localFoldersStore: deps.localFoldersStore,
+        includeAllGroups: searchParams.get("includeAllGroups") === "1",
+      });
+      return { statusCode: 200, body: ledger as unknown as Record<string, unknown> };
+    }
+
+    const groupLocalFolderMatch = pathname.match(/^\/office\/botgroups\/([^/]+)\/local-folder$/);
+    if (groupLocalFolderMatch && method === "PATCH") {
+      if (!deps.botGroupService) {
+        throw new OfficeActionError({
+          statusCode: 503,
+          errorCode: "BOTGROUP_SERVICE_UNAVAILABLE",
+          userMessage: "办公协作群服务暂不可用。",
+          retryable: true,
+        });
+      }
+      const groupId = decodeSegment(groupLocalFolderMatch[1]!);
+      const raw = await request.readBody(8 * 1024);
+      const body = isPlainObject(raw) ? raw : {};
+      if (!Object.prototype.hasOwnProperty.call(body, "folderId")) {
+        throw new OfficeActionError({
+          statusCode: 400,
+          errorCode: "INVALID_LOCAL_FOLDER_ID",
+          userMessage: "请提供 folderId（解除绑定传 null）。",
+          retryable: false,
+        });
+      }
+      const validated = await validateBindableLocalFolder(deps.localFoldersStore, body.folderId);
+      const updated = await deps.botGroupService.updateGroup(groupId, {
+        boundLocalFolderId: validated.folderId ?? null,
+      });
+      return {
+        statusCode: 200,
+        body: {
+          ok: true,
+          groupId: updated.id,
+          ...(validated.folderId ? { boundLocalFolderId: validated.folderId } : {}),
+          boundLocalFolderStatus: validated.status,
+          ...(validated.alias ? { boundLocalFolderAlias: validated.alias } : {}),
+          ...(validated.pathLabel ? { boundLocalFolderPathLabel: validated.pathLabel } : {}),
+        },
+      };
     }
 
     if (pathname === "/office/botgroups" && method === "GET") {

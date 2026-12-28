@@ -1,3 +1,4 @@
+import { isHtmlExt } from "./office-html.js";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -38,6 +39,8 @@ export const PENDING_PRECISION_JOB_TTL_MS = 30 * 60 * 1000;
 export interface PendingPrecisionJob {
   jobId: string;
   sourceSessionId: string;
+  sourceThreadId?: string;
+  sourceMessageId?: string;
   sourceGroupId?: string;
   versionGroupId: string;
   baseArtifactId: string;
@@ -112,6 +115,8 @@ export interface DeliverableInternalRecord {
   taskPromptSnippet?: string;
   contentSummary?: string;
   sourceSessionId: string;
+  sourceThreadId?: string;
+  sourceMessageId?: string;
   sourceGroupId?: string;
   sourceScope?: "workspace" | "deliverables" | "attachments";
   sourceRelativePath?: string;
@@ -132,6 +137,7 @@ export interface DeliverablePublicView {
   versionCount: number;
   versionLabel: string;
   displayTitle: string;
+  fileName?: string;
   category: DeliverableCategory;
   ext: string;
   sizeBytes: number;
@@ -142,6 +148,8 @@ export interface DeliverablePublicView {
   downloadUrl: string;
   snippetPreview: string;
   sourceSessionId: string;
+  sourceThreadId?: string;
+  sourceMessageId?: string;
   sourceGroupId?: string;
   sourceScope?: "workspace" | "deliverables" | "attachments";
   sourceRelativePath?: string;
@@ -308,6 +316,7 @@ export class DeliverablesIndex {
       versionCount,
       versionLabel: resolveDisplayVersionLabel(rec),
       displayTitle: rec.displayTitle,
+      fileName: path.basename(rec.fileName),
       category: rec.category,
       ext: rec.ext,
       sizeBytes: rec.sizeBytes,
@@ -321,6 +330,8 @@ export class DeliverablesIndex {
       downloadUrl: `/office/deliverables/${encodeURIComponent(rec.artifactId)}/download`,
       snippetPreview: stripPathsForUser(rec.snippetPreview),
       sourceSessionId: rec.sourceSessionId,
+      ...(rec.sourceThreadId ? { sourceThreadId: rec.sourceThreadId } : {}),
+      ...(rec.sourceMessageId ? { sourceMessageId: rec.sourceMessageId } : {}),
       ...(rec.sourceGroupId ? { sourceGroupId: rec.sourceGroupId } : {}),
       sourceBotName: rec.sourceBotName,
       versionHash: rec.versionHash,
@@ -342,6 +353,8 @@ export class DeliverablesIndex {
     taskPromptSnippet?: string;
     contentSummary?: string;
     sourceSessionId: string;
+    sourceThreadId?: string;
+    sourceMessageId?: string;
     sourceGroupId?: string;
     sourceScope?: "workspace" | "deliverables" | "attachments";
     sourceRelativePath?: string;
@@ -392,10 +405,15 @@ export class DeliverablesIndex {
       versionHash,
       isStarred: input.isStarred ?? existingLatest?.isStarred ?? false,
       projectTags,
-      snippetPreview: stripPathsForUser(input.snippetPreview ?? "").slice(0, 300),
+      // HTML 只记录原件名称与大小，忽略上传摘要和导入时的自定义标题。
+      snippetPreview: isHtmlExt(ext)
+        ? `${path.basename(input.fileName)}（${Math.max(1, Math.round(sizeBytes / 1024))} KB）`
+        : stripPathsForUser(input.snippetPreview ?? "").slice(0, 300),
       ...(input.taskPromptSnippet ? { taskPromptSnippet: stripPathsForUser(input.taskPromptSnippet).slice(0, 300) } : {}),
       ...(input.contentSummary ? { contentSummary: stripPathsForUser(input.contentSummary).slice(0, 1000) } : {}),
       sourceSessionId: input.sourceSessionId,
+      ...(input.sourceThreadId?.trim() ? { sourceThreadId: input.sourceThreadId.trim().slice(0, 64) } : {}),
+      ...(input.sourceMessageId?.trim() ? { sourceMessageId: input.sourceMessageId.trim().slice(0, 128) } : {}),
       ...(input.sourceGroupId?.trim() ? { sourceGroupId: input.sourceGroupId.trim().slice(0, 128) } : {}),
       ...(input.sourceScope ? { sourceScope: input.sourceScope } : {}),
       ...(input.sourceRelativePath?.trim()
@@ -592,6 +610,7 @@ export class DeliverablesIndex {
     tag?: string;
     sessionId?: string;
     sessionIds?: string[];
+    threadId?: string;
     groupId?: string;
     starredOnly?: boolean;
     page?: number;
@@ -607,6 +626,7 @@ export class DeliverablesIndex {
       ? new Set(query.sessionIds.map((s) => s.trim()).filter(Boolean))
       : undefined;
     const groupId = query.groupId?.trim() || "";
+    const threadId = query.threadId?.trim() || "";
     const page = Math.max(1, Math.floor(query.page ?? 1));
     const pageSize = Math.max(1, Math.min(DELIVERABLES_MAX_PAGE_SIZE, Math.floor(query.pageSize ?? DELIVERABLES_DEFAULT_PAGE_SIZE)));
 
@@ -618,6 +638,7 @@ export class DeliverablesIndex {
       if (cat && cat !== "all" && rec.category !== cat) return false;
       if (sessionId && rec.sourceSessionId !== sessionId) return false;
       if (sessionIdSet && !sessionIdSet.has(rec.sourceSessionId)) return false;
+      if (threadId && (rec.sourceThreadId || "primary") !== threadId) return false;
       if (groupId && rec.sourceGroupId !== groupId) return false;
       if (query.starredOnly && !rec.isStarred) return false;
       if (tagFilter) {
@@ -739,9 +760,43 @@ export class DeliverablesIndex {
     return matched;
   }
 
+  /** 单次 O(N) 聚合各会话与协作群的去重成果数量及最新时间戳（供 /office/tasks 使用，零 N+1）。 */
+  async getCountsSnapshot(): Promise<{
+    bySessionId: Map<string, { count: number; latestAt: string }>;
+    byGroupId: Map<string, { count: number; latestAt: string }>;
+  }> {
+    await this.ensureLoaded();
+    const latestRecords = this.collectLatestByGroup();
+    const bySessionId = new Map<string, { count: number; latestAt: string }>();
+    const byGroupId = new Map<string, { count: number; latestAt: string }>();
+    for (const rec of latestRecords) {
+      if (rec.sourceSessionId) {
+        const prev = bySessionId.get(rec.sourceSessionId);
+        bySessionId.set(rec.sourceSessionId, {
+          count: (prev?.count ?? 0) + 1,
+          latestAt: !prev || rec.updatedAt > prev.latestAt ? rec.updatedAt : prev.latestAt,
+        });
+      }
+      if (rec.sourceGroupId) {
+        const prev = byGroupId.get(rec.sourceGroupId);
+        byGroupId.set(rec.sourceGroupId, {
+          count: (prev?.count ?? 0) + 1,
+          latestAt: !prev || rec.updatedAt > prev.latestAt ? rec.updatedAt : prev.latestAt,
+        });
+      }
+    }
+    return { bySessionId, byGroupId };
+  }
+
   private async ingestVerifiedFiles(
     files: Array<{ realPath: string; fileName: string; ext: string; sizeBytes: number }>,
-    input: { sourceSessionId: string; sourceGroupId?: string; sourceBotName: string },
+    input: {
+      sourceSessionId: string;
+      sourceThreadId?: string;
+      sourceMessageId?: string;
+      sourceGroupId?: string;
+      sourceBotName: string;
+    },
   ): Promise<DeliverablePublicView[]> {
     if (files.length === 0) return [];
     const ingested: DeliverablePublicView[] = [];
@@ -804,6 +859,8 @@ export class DeliverablesIndex {
             versionHash,
             snippetPreview,
             sourceSessionId: input.sourceSessionId,
+            sourceThreadId: input.sourceThreadId,
+            sourceMessageId: input.sourceMessageId,
             sourceGroupId: input.sourceGroupId,
             sourceBotName: input.sourceBotName,
             originLabel,
@@ -824,6 +881,8 @@ export class DeliverablesIndex {
     rootDir: string;
     filePaths: string[];
     sourceSessionId: string;
+    sourceThreadId?: string;
+    sourceMessageId?: string;
     sourceGroupId?: string;
     sourceScope?: "workspace" | "deliverables" | "attachments";
     sourceRelativePath?: string;
@@ -876,6 +935,8 @@ export class DeliverablesIndex {
   async scanAndIngestDirectory(input: {
     dirPath: string;
     sourceSessionId: string;
+    sourceThreadId?: string;
+    sourceMessageId?: string;
     sourceGroupId?: string;
     sourceScope?: "workspace" | "deliverables" | "attachments";
     sourceRelativePath?: string;

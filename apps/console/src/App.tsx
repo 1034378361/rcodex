@@ -59,7 +59,7 @@ const DevShell = lazyWithRecovery(() =>
 
 function ShellFallback({ message }: { message?: string }) {
   return (
-    <div className="flex h-full min-h-screen flex-1 flex-col items-center justify-center gap-2.5 bg-background">
+    <div className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-2.5 bg-background">
       <Spinner className="size-5 text-muted-foreground" />
       {message && <span className="text-xs text-muted-foreground">{message}</span>}
     </div>

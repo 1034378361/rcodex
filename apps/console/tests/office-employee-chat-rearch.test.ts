@@ -58,19 +58,38 @@ test("mapTaskBotStepsToOfficeProcess 归一化状态并强脱敏 Shell/路径/�
 })
 
 test("办公版「对话」零研发味、员工化与研发侧零破坏静态守卫", () => {
-  const taskView = read("src/office/views/office-task-view.tsx")
+  const taskView = [
+    "src/office/views/office-task-view.tsx",
+    "src/office/views/office-task-header.tsx",
+    "src/office/views/office-task-send.ts",
+    "src/office/views/office-task-stream.tsx",
+    "src/office/views/use-office-task-chat.ts",
+    "src/office/views/use-office-task-preview.ts",
+    "src/office/components/office-on-demand-preview-pane.tsx",
+    "src/office/components/office-composer.tsx",
+    "src/office/components/office-artifact-card.tsx",
+  ].map(read).join("\n")
   const bubble = read("src/office/views/office-employee-chat-bubble.tsx")
-  const switcher = read("src/office/views/office-employee-switcher.tsx")
+  const switcher = read("src/office/views/office-task-header.tsx")
   const coldStart = read("src/office/views/office-employee-cold-start.tsx")
   const teamView = read("src/office/views/office-team-view.tsx")
-  const shell = read("src/office/office-shell.tsx")
+  const shell = [
+    "src/office/office-shell.tsx",
+    "src/office/components/office-home-view.tsx",
+    "src/office/components/office-home-starter.tsx",
+    "src/office/components/office-shell-header.tsx",
+    "src/office/components/office-sidebar-ledger.tsx",
+    "src/office/components/office-sidebar-collapsed.tsx",
+    "src/office/components/office-start-task.ts",
+    "src/office/components/office-composer.tsx",
+  ].map(read).join("\n")
   const picker = read("src/office/office-bot-picker.tsx")
   const handoff = read("src/office/office-handoff-widgets.tsx")
   const taskbots = read("src/views/taskbots-view.tsx")
   const devShell = read("src/shells/dev-shell.tsx")
 
   // 员工主对话台核心接线
-  assert.ok(taskView.includes("OfficeEmployeeSwitcher"))
+  assert.ok(taskView.includes("OfficeTaskHeader") && !read("src/office/views/office-task-view.tsx").includes("OfficeEmployeeSwitcher"))
   assert.ok(taskView.includes("OfficeChatColdStartStage"))
   assert.ok(taskView.includes("OfficeEmployeeChatBubble"))
   assert.ok(taskView.includes("fetchOfficeDeliverables({ botId"))
@@ -98,7 +117,7 @@ test("办公版「对话」零研发味、员工化与研发侧零破坏静态�
   // 工作台与转发菜单彻底去掉裸聊「默认助手」
   assert.ok(!stripComments(picker).includes("默认助手"))
   assert.ok(!stripComments(handoff).includes("默认助手"))
-  assert.ok(shell.includes("OfficeHomeColdStartBar"))
+  assert.ok(shell.includes("ensureDefaultOfficeAssistant"))
   assert.ok(!stripComments(shell).includes("sessionsApi"))
 
   // 数字员工档案专注态 & 保留已验收的文件预览能力 & 研发侧零影响
@@ -115,7 +134,7 @@ test("办公版「对话」零研发味、员工化与研发侧零破坏静态�
   for (const [name, raw] of [
     ["office-task-view.tsx", taskView],
     ["office-employee-chat-bubble.tsx", bubble],
-    ["office-employee-switcher.tsx", switcher],
+    ["office-task-header.tsx", switcher],
     ["office-employee-cold-start.tsx", coldStart],
   ] as const) {
     assert.ok(!raw.includes(["backdrop", "blur"].join("-")), `${name} 禁毛玻璃`)

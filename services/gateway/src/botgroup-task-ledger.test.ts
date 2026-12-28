@@ -6,6 +6,9 @@ import path from "node:path";
 import {
   beginDelivery,
   BotGroupTaskLedger,
+  canManualSettleInterruptedTask,
+  MAX_SETTLE_INTERRUPTED_BATCH,
+  summarizeTask,
   type BotGroupTaskLedgerArchiveEntry,
   type BotGroupTaskLedgerOptions,
 } from "./botgroup/botgroup-task-ledger.js";
@@ -328,4 +331,83 @@ test("归档卷写入失败时保留热数据零丢失，并继续放行热台�
   assert.ok(hot.tasks["group:1"], "归档失败时不得删除热任务 group:1");
   assert.ok(hot.tasks["group:2"], "归档失败时不得删除热任务 group:2");
   assert.ok(warnings.some((w) => w.includes("冷归档写入失败")), "应记录冷归档失败告警");
+});
+
+test("A2 settleInterruptedTasks：单条/批量/乐观锁/活跃持有/all_safe 与 50 条上限保护", async (t) => {
+  const l = await setup(t);
+  // 构造 6 条任务：
+  // 1: 安全 interrupted_by_restart
+  // 2: 安全 interrupted_by_restart（测 revision_mismatch）
+  // 3: interrupted_by_restart 但含 pendingAskSeqs（active_hold）
+  // 4: interrupted_by_restart 但含 tracking callback（active_hold）
+  // 5: running（status_changed）
+  // 6: interrupted_by_restart 但含 inFlight intent（active_hold）
+  await l.createTask(identity(1), ["dev"], "src-1");
+  await l.createTask(identity(2), ["dev"], "src-2");
+  await l.createTask(identity(3), ["dev"], "src-3");
+  await l.createTask({ groupId: "group", rootSeq: 4, taskId: "group:4", origin: "dispatch", dispatchId: "d-4" }, ["dev"], "src-4", undefined, {
+    dispatchId: "d-4", sourceBotId: "bot-a", sourceThreadId: "th-1", wakeSourceBot: false, autoCallback: true, status: "tracking", attempts: 0,
+  });
+  await l.createTask(identity(6), ["dev"], "src-6");
+  await l.write((f) => {
+    for (const key of ["group:1", "group:2", "group:3", "group:4", "group:6"] as const) {
+      const task = f.tasks[key]!;
+      task.status = "interrupted_by_restart";
+      for (const i of task.intents) i.status = "interrupted_by_restart";
+    }
+    const t3 = f.tasks["group:3"]!;
+    t3.resultMessageSeqs = [33];
+    t3.pendingAskSeqs = [33];
+    f.tasks["group:6"]!.intents[0]!.status = "dispatched";
+  });
+  await l.createTask(identity(5), ["dev"], "src-5");
+
+  const snap = await l.read();
+  assert.equal(canManualSettleInterruptedTask(snap.tasks["group:1"]!), true);
+  assert.equal(summarizeTask(snap.tasks["group:1"]!).canManualSettle, true);
+  assert.equal(summarizeTask(snap.tasks["group:1"]!).revision, snap.tasks["group:1"]!.revision);
+  assert.equal(canManualSettleInterruptedTask(snap.tasks["group:3"]!), false);
+  assert.equal(canManualSettleInterruptedTask(snap.tasks["group:4"]!), false);
+  assert.equal(canManualSettleInterruptedTask(snap.tasks["group:5"]!), false);
+  assert.equal(canManualSettleInterruptedTask(snap.tasks["group:6"]!), false);
+
+  // 单批超过 50 条硬拦截 400
+  const overLimit = Array.from({ length: MAX_SETTLE_INTERRUPTED_BATCH + 1 }, (_, i) => `group:${i + 100}`);
+  await assert.rejects(
+    l.settleInterruptedTasks({ mode: "selected", taskIds: overLimit }),
+    { code: "botgroup_invalid_request", statusCode: 400 },
+  );
+
+  // 批量 selected：1 成功，2 revision_mismatch，3/4/6 active_hold，5 status_changed，999 not_found
+  const res = await l.settleInterruptedTasks({
+    mode: "selected",
+    taskIds: ["group:1", "group:2", "group:3", "group:4", "group:5", "group:6", "group:999"],
+    expectedRevisions: { "group:2": snap.tasks["group:2"]!.revision + 99 },
+    reason: "批量清理旧中断任务",
+  });
+  assert.deepEqual(res.settled.map((s) => s.taskId), ["group:1"]);
+  assert.ok(res.settled[0]!.settledAt);
+  const skipById = Object.fromEntries(res.skipped.map((s) => [s.taskId, s.code]));
+  assert.equal(skipById["group:2"], "revision_mismatch");
+  assert.equal(skipById["group:3"], "active_hold");
+  assert.equal(skipById["group:4"], "active_hold");
+  assert.equal(skipById["group:5"], "status_changed");
+  assert.equal(skipById["group:6"], "active_hold");
+  assert.equal(skipById["group:999"], "not_found");
+
+  const after1 = await l.getTask("group:1");
+  assert.equal(after1?.status, "cancelled");
+  assert.equal(after1?.attentionReason, "批量清理旧中断任务");
+  assert.ok(after1?.settledAt);
+  assert.equal(after1?.intents[0]?.status, "cancelled");
+  assert.ok(Object.values(after1?.waves ?? {}).every((w) => w.synthesisState === "settled"));
+
+  // all_safe：仅清理剩余安全的 group:2，保护 3/4/5/6
+  const safeRes = await l.settleInterruptedTasks({ mode: "all_safe" });
+  assert.deepEqual(safeRes.settled.map((s) => s.taskId), ["group:2"]);
+  assert.equal((await l.getTask("group:2"))?.status, "cancelled");
+  assert.equal((await l.getTask("group:3"))?.status, "interrupted_by_restart");
+  assert.equal((await l.getTask("group:4"))?.status, "interrupted_by_restart");
+  assert.equal((await l.getTask("group:5"))?.status, "running");
+  assert.equal((await l.getTask("group:6"))?.status, "interrupted_by_restart");
 });

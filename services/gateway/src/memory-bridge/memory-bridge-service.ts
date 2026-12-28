@@ -65,7 +65,18 @@ import {
   type TurnDigestPayload,
   type UpdateOpenVikingConfigInput,
 } from "./memory-bridge-types.js";
+import { COLD_OBSOLETE_AGE_MS } from "./memory-auto-hygiene-types.js";
 import { MemoryAutoGovernor } from "./memory-auto-governor.js";
+import {
+  getEntryLastAccessMs,
+  MemoryPinnedAutoTuner,
+} from "./memory-pinned-auto-tuner.js";
+import {
+  applyRemoteRecallNoiseDefense,
+  MemoryObsoleteSweeper,
+  OpenVikingTombstoneCache,
+} from "./memory-obsolete-sweeper.js";
+import { OpenVikingEntryState } from "./openviking-entry-state.js";
 import { detectMemoryConflict } from "./memory-conflict-detector.js";
 import {
   BACKLOG_AUTO_APPROVED_DECISION_NOTE,
@@ -208,6 +219,9 @@ function getCachedEntrySearchView(entry: MemoryEntryIndexRecord): LocalSearchVie
   return view;
 }
 
+/** 本地兜底检索对长期未访问普通记忆的温和冷衰减系数（仅微降排序分，不丢弃）。 */
+const LOCAL_COLD_MEMORY_SCORE_FACTOR = 0.85;
+
 /** Stage 1 授权子集内本地内存轻量检索（< 5ms / 6,000 条）。 */
 export function searchLocalScopedEntries(
   entries: readonly MemoryEntryIndexRecord[],
@@ -225,6 +239,7 @@ export function searchLocalScopedEntries(
     return { hits: [], exactPathHit: false };
   }
 
+  const nowMs = Date.now();
   const { queryLower, queryPaths, queryTokens } = extractLocalQuerySignals(cleanQuery, opts?.targetPaths);
   const checkPaths = queryPaths.length > 0 || queryLower.includes("/");
   const tokenCount = queryTokens.length;
@@ -284,6 +299,23 @@ export function searchLocalScopedEntries(
     let score = Math.min(1, (exactPathHit ? 0.55 : 0) + tokenScore + kindBoost);
     if (entry.status === "stale") {
       score *= 0.65;
+    } else if (
+      entry.status === "active"
+      && !entry.pinned
+      && entry.tier !== "L3_CONSTITUTION"
+      && !exactPathHit
+    ) {
+      const createdMs = Date.parse(entry.createdAt);
+      const updatedMs = Date.parse(entry.updatedAt);
+      const latestActivityMs = Math.max(
+        Number.isFinite(createdMs) ? createdMs : 0,
+        Number.isFinite(updatedMs) ? updatedMs : 0,
+        getEntryLastAccessMs(entry),
+      );
+      if (latestActivityMs > 0 && nowMs - latestActivityMs >= COLD_OBSOLETE_AGE_MS) {
+        // 普通长期未访问记忆仅温和降权，保持 100% 可召回；命中刷新 lastHitAt 后自然回温。
+        score *= LOCAL_COLD_MEMORY_SCORE_FACTOR;
+      }
     }
     if (exactPathHit) {
       anyExactPathHit = true;
@@ -443,6 +475,9 @@ export class MemoryBridgeService implements MemoryBridge {
   autoGovernor!: MemoryAutoGovernor;
   readonly dreamStore: MemoryDreamStore;
   dreamConsolidator!: MemoryDreamConsolidator;
+  tombstoneCache!: OpenVikingTombstoneCache;
+  pinnedAutoTuner!: MemoryPinnedAutoTuner;
+  autoHygiene!: MemoryObsoleteSweeper;
   readonly repoMapSync: ProjectRepoMapSync;
   private rootApiKey?: string;
   private readonly ovModels: OpenVikingModelConfigService;
@@ -567,6 +602,9 @@ export class MemoryBridgeService implements MemoryBridge {
         onLog: options.onLog,
         canAccessRemoteUri: (uri) => this.canAccessRemoteUri(uri),
         invalidateSearchCache: () => this.invalidateSearchCache(),
+        onRunCompleted: async () => {
+          await this.autoHygiene.runAutoHygiene({ trigger: "dream", skipPinnedTune: true });
+        },
         writeCrystalEntry: async (entryCtx, entryInput) => {
           const written = await this.proposeInternal(entryCtx, entryInput, {
             explicitScope: entryInput.scope,
@@ -584,6 +622,48 @@ export class MemoryBridgeService implements MemoryBridge {
         quietMs: options.batchQuietMs,
         maxTurns: options.batchMaxTurns,
         onFlush: (bucket) => this.distillAndStoreBucket(bucket),
+        onLog: options.onLog,
+      });
+      const entryState = new OpenVikingEntryState(this);
+      this.tombstoneCache = new OpenVikingTombstoneCache(entryState);
+      this.pinnedAutoTuner = new MemoryPinnedAutoTuner({
+        governanceStore: this.governanceStore,
+        client: this.client,
+        getEngineMode: () => this.getActiveEngineMode(),
+        remoteReady: () => this.remoteReady(),
+        canAccessRemoteUri: (uri) => this.canAccessRemoteUri(uri),
+        entryState,
+        providers: options.providers,
+        getDistillSettings: options.getDistillSettings,
+        fetchImpl: options.fetchImpl,
+        onLlmUsage: options.onDistillUsage,
+        invalidateSearchCache: () => this.invalidateSearchCache(),
+        onLog: options.onLog,
+      });
+      this.autoHygiene = new MemoryObsoleteSweeper({
+        governanceStore: this.governanceStore,
+        client: this.client,
+        tombstoneCache: this.tombstoneCache,
+        pinnedTuner: this.pinnedAutoTuner,
+        getEngineMode: () => this.getActiveEngineMode(),
+        remoteReady: () => this.remoteReady(),
+        canAccessRemoteUri: (uri) => this.canAccessRemoteUri(uri),
+        listRemoteRootUris: async () => {
+          const roots = [
+            "viking://resources/projects",
+            "viking://resources/groups",
+            "viking://agent/bots",
+          ];
+          if (this.userNamespace) {
+            roots.push(`viking://user/${this.userNamespace}`);
+          }
+          return roots;
+        },
+        resolveProjectRepoRoot: async (projectId) => {
+          const ov = await this.repoMapSync.getProjectOverview(projectId).catch(() => undefined);
+          return ov?.canonicalRepoRoot;
+        },
+        invalidateSearchCache: () => this.invalidateSearchCache(),
         onLog: options.onLog,
       });
     };
@@ -645,14 +725,27 @@ export class MemoryBridgeService implements MemoryBridge {
       this.autoGovernor.dispose();
       this.dreamConsolidator.dispose();
       this.batchBuffer.dispose();
+      this.autoHygiene.dispose();
     }
-    if (this.native) return;
     if (rebuild) this.resetWorkers();
+    if (this.native) {
+      if (this.autoGovernOnStartup) {
+        this.autoHygiene.startScheduler();
+      }
+      return;
+    }
     if (this.autoGovernOnStartup) {
       // 启动异步限流消化存量 open 冲突与 stale 待核验条目，绝不阻塞 Gateway 端口就绪。
       this.autoGovernor.scheduleStartupDigest(500);
       this.dreamConsolidator.startScheduler();
+      this.autoHygiene.startScheduler();
     }
+  }
+
+  /** 清理指定 URI 的本地 OV 墓碑并失效缓存（供回收站恢复闭环调用）。 */
+  async clearRemoteTombstone(uri: string): Promise<void> {
+    await this.tombstoneCache.clearHidden(uri);
+    this.invalidateSearchCache();
   }
 
   /** 启动加载时幂等消化历史积压的非 bot_soul/bot_skill 待审提案，清空历史存量积压。 */
@@ -931,6 +1024,7 @@ export class MemoryBridgeService implements MemoryBridge {
     this.repoMapSync.dispose();
     this.autoGovernor.dispose();
     this.dreamConsolidator.dispose();
+    this.autoHygiene.dispose();
     this.governanceStore.dispose();
     this.usageStatsStore.dispose();
     this.injectionLedger.clear();
@@ -1227,6 +1321,9 @@ export class MemoryBridgeService implements MemoryBridge {
         if (localMeta && (localMeta.status === "forgotten" || localMeta.status === "superseded")) {
           continue;
         }
+        if (await this.tombstoneCache.isHidden(mapped.uri)) {
+          continue;
+        }
         seen.add(mapped.uri);
         const effectiveStatus = localMeta?.status === "stale" || localMeta?.status === "active"
           ? localMeta.status
@@ -1249,7 +1346,9 @@ export class MemoryBridgeService implements MemoryBridge {
           ...(localMeta?.staleReason ? { staleReason: localMeta.staleReason } : {}),
         });
       }
-      hits.sort((a, b) => b.score - a.score);
+      const defendedHits = applyRemoteRecallNoiseDefense(hits, {
+        query: cleanQuery,
+      });
       if (
         revision !== this.connection.revision
         || startGovRev !== this.governanceStore.getRevision()
@@ -1257,7 +1356,7 @@ export class MemoryBridgeService implements MemoryBridge {
       ) {
         return [];
       }
-      return hits.slice(0, limit);
+      return defendedHits.slice(0, limit);
     };
 
     const runSearch = async (): Promise<{
@@ -1594,7 +1693,7 @@ export class MemoryBridgeService implements MemoryBridge {
       ...(entry.applicability ? { applicability: entry.applicability } : {}),
       categoryHint,
       score,
-      abstract: entry.abstract,
+      abstract: entry.compactAbstract?.trim() || entry.abstract,
       ...(entry.overview ? { overview: entry.overview } : {}),
       ...(entry.relatedPaths.length > 0 ? { relatedPaths: entry.relatedPaths } : {}),
       ...(entry.sourceCommit ? { sourceCommit: entry.sourceCommit } : {}),
@@ -1608,17 +1707,28 @@ export class MemoryBridgeService implements MemoryBridge {
       inapplicable: 0,
     };
 
-    // Tier 1：强制规则（Pinned Top-5 + 未置顶 L3 宪法规则 Top-3），先授权过滤再确定性 applicability 判定
+    // Tier 1：强制规则（有界全量扫描：Pinned ≤ 200 + 未置顶 L3 ≤ 50），先 0-LLM 过滤再分层排序限量（上限 12，超额转 pointerOnly）
+    const MAX_SCOPED_PINNED_SCAN = 200;
+    const MAX_SCOPED_UNPINNED_L3_SCAN = 50;
+    const MAX_ACTIVE_MANDATORY_FULL = 12;
+
     const pinnedEntries = scopedActiveEntries
       .filter((entry) => entry.pinned)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .slice(0, 5);
+      .slice(0, MAX_SCOPED_PINNED_SCAN);
     const unpinnedL3Entries = scopedActiveEntries
       .filter((entry) => !entry.pinned && entry.tier === "L3_CONSTITUTION")
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .slice(0, 3);
-    const mandatoryHits: MemoryHit[] = [];
+      .slice(0, MAX_SCOPED_UNPINNED_L3_SCAN);
+
+    const applicableMandatory: Array<{
+      entry: MemoryEntryIndexRecord;
+      rank: number;
+      lastAccessMs: number;
+    }> = [];
+    const uncertainPointerHits: MemoryHit[] = [];
     let mandatoryCandidatesCount = 0;
+
     for (const entry of [...pinnedEntries, ...unpinnedL3Entries]) {
       mandatoryCandidatesCount += 1;
       const match = evaluateRuleApplicability({
@@ -1631,17 +1741,50 @@ export class MemoryBridgeService implements MemoryBridge {
         continue;
       }
       if (match.verdict === "uncertain_pointer") {
-        mandatoryHits.push(
+        uncertainPointerHits.push(
           toHit(entry, 1.0, "mandatory_rule", { pointerOnly: true, mandatory: false }),
         );
         continue;
       }
-      mandatoryHits.push(
-        toHit(entry, entry.pinned ? 1.5 : 1.35, "mandatory_rule", {
-          mandatory: entry.tier === "L3_CONSTITUTION" || Boolean(entry.applicability),
-        }),
-      );
+      const rank =
+        entry.pinned && entry.applicability?.mode === "conditional" && match.verdict === "matched_full"
+          ? 0
+          : entry.tier === "L3_CONSTITUTION" && match.verdict === "matched_full"
+            ? 1
+            : entry.pinned && entry.applicability?.mode === "always"
+              ? 2
+              : entry.pinned && !entry.applicability
+                ? 3
+                : 4;
+      applicableMandatory.push({
+        entry,
+        rank,
+        lastAccessMs: getEntryLastAccessMs(entry),
+      });
     }
+
+    applicableMandatory.sort((a, b) => {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      if (a.lastAccessMs !== b.lastAccessMs) return b.lastAccessMs - a.lastAccessMs;
+      return b.entry.updatedAt.localeCompare(a.entry.updatedAt);
+    });
+
+    const mandatoryHits: MemoryHit[] = [];
+    for (let i = 0; i < applicableMandatory.length; i += 1) {
+      const { entry } = applicableMandatory[i]!;
+      if (i < MAX_ACTIVE_MANDATORY_FULL) {
+        mandatoryHits.push(
+          toHit(entry, entry.pinned ? 1.5 : 1.35, "mandatory_rule", {
+            mandatory: entry.tier === "L3_CONSTITUTION" || Boolean(entry.applicability),
+          }),
+        );
+      } else {
+        mandatoryHits.push(
+          toHit(entry, 1.0, "mandatory_rule", { pointerOnly: true, mandatory: false }),
+        );
+      }
+    }
+    mandatoryHits.push(...uncertainPointerHits);
 
     // Tier 3：成员经验与成员项目规范（排在直接相关结论之后，防止无条件成员定额挤占语义命中）
     const memberEntries = !pureTrivialConfirm && ctx.botId && ctx.projectId

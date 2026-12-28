@@ -1,3 +1,8 @@
+import type { FileLinkContext } from "@/lib/session-returned-attachments"
+import {
+  InitialLoadErrorCard,
+  StaleCacheBanner,
+} from "@/components/ui/stale-cache-banner"
 import { ConsoleErrorBoundary } from "@/components/console-error-boundary"
 import { ModelSwitchBanner } from "@/components/model-switch-banner"
 import { deriveBotGroupModelSwitchNotice } from "@/lib/model-switch-notice"
@@ -95,6 +100,11 @@ import {
   BotGroupInteractionFlowTrigger,
 } from "@/components/botgroup-interaction-flow"
 import { BotGroupMessageRow, SynthesisRecoveryProvider } from "@/components/botgroup-message-row"
+import {
+  BotGroupTransferDialog,
+  type BotGroupTransferSource,
+} from "@/components/botgroup-transfer-dialog"
+import { useNeedsInbox } from "@/components/global-needs-input"
 import { MessageQuoteDraftBar } from "@/components/message-quote-widgets"
 import {
   clearQuoteDraftForTarget,
@@ -360,6 +370,14 @@ export function BotGroupsView({
   const [loadedGroupId, setLoadedGroupId] = React.useState("")
   const [liveActivities, setLiveActivities] = React.useState<BotGroupLiveActivity[]>([])
   const [loadingFeed, setLoadingFeed] = React.useState(false)
+  const [feedError, setFeedError] = React.useState<{
+    groupId: string
+    message: string
+    error: unknown
+  } | null>(null)
+  const [feedSyncedAtByGroup, setFeedSyncedAtByGroup] = React.useState<Record<string, number>>({})
+  const activeFeedError = feedError?.groupId === selectedGroupId ? feedError : null
+  const activeFeedSyncedAt = selectedGroupId ? feedSyncedAtByGroup[selectedGroupId] : undefined
   const [draft, setDraft] = React.useState("")
   const draftRef = React.useRef(draft)
   React.useLayoutEffect(() => {
@@ -392,6 +410,20 @@ export function BotGroupsView({
   }
   const [pendingAskReply, setPendingAskReply] =
     React.useState<PendingAskReplyTarget | null>(null)
+  const [transferSource, setTransferSource] =
+    React.useState<BotGroupTransferSource | null>(null)
+  const openNeedsInbox = useNeedsInbox()
+  const handleTransferMessageForRow = React.useCallback((msg: BotGroupMessage) => {
+    const grp = activeGroupRef.current
+    if (!grp) return
+    setTransferSource({
+      groupId: grp.id,
+      groupName: grp.name,
+      seq: msg.seq,
+      content: msg.content,
+      attachments: msg.attachments,
+    })
+  }, [])
   const pendingAskHadTextRef = React.useRef(false)
   // 按群保存输入内容、附件与待拍板绑定，切换时不丢弃未发送的编辑。
   const groupDrafts = React.useRef(
@@ -1143,8 +1175,8 @@ export function BotGroupsView({
     setFilesSheetOpen(true)
   }, [])
 
-  const createGroupHrefSource = React.useCallback((groupId: string, href: string, label: string) =>
-    createBotGroupFileLink(groupId, href, label, locateGroupFile), [locateGroupFile])
+  const createGroupHrefSource = React.useCallback((groupId: string, href: string, label: string, context?: FileLinkContext) =>
+    createBotGroupFileLink(groupId, href, label, locateGroupFile, context?.messageSeq), [locateGroupFile])
 
   const openAttachmentViewer = React.useCallback((source: FileViewerSource, action: FileOpenActionRequest) => {
     setPluginViewerModal({
@@ -1234,19 +1266,19 @@ export function BotGroupsView({
   )
 
   const renderGroupFileLink = React.useCallback(
-    ({ href, label, button }: { href: string; label: string; button: React.ReactElement }) => {
+    ({ href, label, button, context }: { context?: FileLinkContext; href: string; label: string; button: React.ReactElement }) => {
       const groupId = activeGroupIdRef.current
       if (!groupId) return button
-      const source = createGroupHrefSource(groupId, href, label)
+      const source = createGroupHrefSource(groupId, href, label, context)
       return <FileContextMenu inline source={source} onOpen={(action) => openGroupFile(source, action)}>{button}</FileContextMenu>
     },
     [createGroupHrefSource, openGroupFile]
   )
 
   /** 保持 Markdown 的点击回调引用稳定，群文件定位在动作触发后执行。 */
-  const handleOpenGroupFileLink = React.useCallback((href: string, label: string) => {
+  const handleOpenGroupFileLink = React.useCallback((href: string, label: string, context?: FileLinkContext) => {
     const groupId = activeGroupIdRef.current
-    if (groupId) openGroupFile(createGroupHrefSource(groupId, href, label))
+    if (groupId) openGroupFile(createGroupHrefSource(groupId, href, label, context))
   }, [createGroupHrefSource, openGroupFile])
 
   const setHostWorkspaceContext = pluginHost?.setWorkspaceContext
@@ -1320,6 +1352,8 @@ export function BotGroupsView({
           setPauseState(null)
         }
         setLoadedGroupId((prev) => (prev === groupId ? prev : groupId))
+        setFeedError((prev) => (prev?.groupId === groupId ? null : prev))
+        setFeedSyncedAtByGroup((prev) => ({ ...prev, [groupId]: Date.now() }))
         if (!silent) {
           latestSeqRef.current = nextLatest
           setInitialMaxSeq(nextLatest)
@@ -1398,13 +1432,8 @@ export function BotGroupsView({
       } catch (err) {
         if (isAbortError(err) || !req.isCurrent()) return
         if (selectedGroupIdRef.current !== groupId) return
-        if (!silent) {
-          toast.add({
-            title: "加载群消息失败",
-            description: err instanceof Error ? err.message : "请稍后重试",
-            type: "error",
-          })
-        }
+        const msg = err instanceof Error ? err.message : "请稍后重试"
+        setFeedError({ groupId, message: msg, error: err })
       } finally {
         if (!silent && req.isCurrent()) {
           if (fullFeedInFlightGroupIdRef.current === groupId) {
@@ -2536,7 +2565,7 @@ export function BotGroupsView({
   }, [messages])
 
   const handleQuickReplyAskUser = React.useCallback(
-    async (replyText: string, targetAsk?: { seq: number; id?: string }) => {
+    async (replyText: string, targetAsk?: { seq: number; id?: string; selection?: import("@/lib/botgroup-review-click").ReviewSelection }) => {
       const group = activeGroupRef.current
       const text = replyText.trim()
       if (!group || !text) return
@@ -2562,6 +2591,7 @@ export function BotGroupsView({
           targetAsk
             ? {
                 replyToAskSeq: targetAsk.seq,
+                selection: targetAsk.selection,
                 ...(targetAsk.id ? { replyToAskId: targetAsk.id } : {}),
               }
             : undefined
@@ -2955,7 +2985,7 @@ export function BotGroupsView({
     []
   )
   const handleQuickReplyAskUserForRow = React.useCallback(
-    (replyText: string, target: { seq: number; id?: string }) => {
+    (replyText: string, target: { seq: number; id?: string; selection?: import("@/lib/botgroup-review-click").ReviewSelection }) => {
       void handleQuickReplyAskUser(replyText, target)
     },
     [handleQuickReplyAskUser]
@@ -3602,6 +3632,7 @@ export function BotGroupsView({
         activeAskUserSummary={activeAskUserSummary}
         onSelectGroup={handleSelectGroupWithGuard}
         onOpenCreateGroup={openCreateGroupDrawer}
+        onOpenPendingAsksInbox={openNeedsInbox}
         onOpenTemplateLibrary={
           onOpenTemplatesView ? () => onOpenTemplatesView({ tab: "blueprints" }) : undefined
         }
@@ -3854,7 +3885,7 @@ export function BotGroupsView({
                                           className={cn(
                                             "truncate",
                                             isWait
-                                              ? "font-medium text-warning"
+                                              ? "font-medium text-warning-foreground"
                                               : liveAct
                                                 ? "font-medium text-primary"
                                                 : "text-muted-foreground/80"
@@ -4308,12 +4339,28 @@ export function BotGroupsView({
                           <MarkerContent>已加载全部历史</MarkerContent>
                         </Marker>
                       ) : null}
-                      {(loadingFeed || !feedOwnedByActiveGroup) && visibleMessages.length === 0 && pendingOutbound.length === 0 ? (
+                      {activeFeedError && (visibleMessages.length > 0 || pendingOutbound.length > 0) && (
+                        <StaleCacheBanner
+                          error={activeFeedError.error}
+                          lastSyncedAtMs={activeFeedSyncedAt}
+                          retrying={loadingFeed}
+                          onRetry={() => void loadGroupFeed(selectedGroupId, visibleMessages.length > 0)}
+                          className="mb-2.5"
+                        />
+                      )}
+                      {(loadingFeed || (!feedOwnedByActiveGroup && !activeFeedError)) && visibleMessages.length === 0 && pendingOutbound.length === 0 ? (
                         <div className="flex flex-col gap-4 py-4">
                           <Skeleton className="h-16 w-2/3 rounded-xl" />
                           <Skeleton className="ml-auto h-12 w-1/2 rounded-xl" />
                           <Skeleton className="h-24 w-3/4 rounded-xl" />
                         </div>
+                      ) : activeFeedError && visibleMessages.length === 0 && pendingOutbound.length === 0 ? (
+                        <InitialLoadErrorCard
+                          error={activeFeedError.error}
+                          retrying={loadingFeed}
+                          onRetry={() => void loadGroupFeed(selectedGroupId, false)}
+                          className="my-auto"
+                        />
                       ) : visibleMessages.length === 0 && pendingOutbound.length === 0 ? (
                         <Empty className="my-auto border-0 py-14">
                           <EmptyHeader>
@@ -4434,6 +4481,7 @@ export function BotGroupsView({
                                     onJumpToMessage={handleJumpToMessage}
                                     onOpenGitSheet={openGitSheetForRow}
                                     onRememberConclusion={handleRememberConclusionForRow}
+                                    onTransferMessage={handleTransferMessageForRow}
                                     onQuoteMessage={(q) => {
                                       setQuoteDrafts((prev) =>
                                         setQuoteDraftForTarget(prev, "botgroup", activeGroup.id, q)
@@ -5260,6 +5308,23 @@ export function BotGroupsView({
           toast.add({ title: "已将标记修改意见填入输入框", type: "success" })
         }}
       />
+
+      <BotGroupTransferDialog
+        open={Boolean(transferSource)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setTransferSource(null)
+        }}
+        source={transferSource}
+        groups={groups}
+        onOpenCreateGroup={openCreateGroupDrawer}
+        onTransferred={(targetGroupId) => {
+          void onRefreshGroups().then(() => {
+            setSelectedGroupId(targetGroupId)
+            setMobileShowDetail(true)
+          })
+        }}
+      />
+
     </div>
   )
 }

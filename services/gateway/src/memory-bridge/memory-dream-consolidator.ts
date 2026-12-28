@@ -85,6 +85,7 @@ export interface MemoryDreamConsolidatorOptions {
     input: MemoryProposalInput & { scope: MemoryScope; sourceRef?: string },
   ) => Promise<MemoryEntryIndexRecord>;
   isSystemBusy?: () => boolean;
+  onRunCompleted?: () => Promise<void>;
   now?: () => number;
   runTimeoutMs?: number;
   writeLlmTimeoutMs?: number;
@@ -379,6 +380,7 @@ export class MemoryDreamConsolidator {
   private readonly invalidateSearchCache: () => void;
   private readonly writeCrystalEntry: MemoryDreamConsolidatorOptions["writeCrystalEntry"];
   private readonly isSystemBusy?: () => boolean;
+  private readonly onRunCompleted?: () => Promise<void>;
   private readonly canAccessRemoteUri: (uri: string) => boolean;
   private readonly now: () => number;
   private readonly runTimeoutMs: number;
@@ -404,6 +406,7 @@ export class MemoryDreamConsolidator {
     this.invalidateSearchCache = options.invalidateSearchCache;
     this.writeCrystalEntry = options.writeCrystalEntry;
     this.isSystemBusy = options.isSystemBusy;
+    this.onRunCompleted = options.onRunCompleted;
     this.now = options.now ?? (() => Date.now());
     this.runTimeoutMs = Math.max(1_000, options.runTimeoutMs ?? DREAM_RUN_TIMEOUT_MS);
     this.writeLlmTimeoutMs = Math.max(1_000, options.writeLlmTimeoutMs ?? DREAM_WRITE_LLM_TIMEOUT_MS);
@@ -1462,6 +1465,9 @@ export class MemoryDreamConsolidator {
 
     if (!dryRun) {
       await this.dreamStore.recordRun(runRecord, similaritySamples);
+      if (runRecord.status !== "failed") {
+        await this.onRunCompleted?.().catch(() => undefined);
+      }
     }
     return runRecord;
   }

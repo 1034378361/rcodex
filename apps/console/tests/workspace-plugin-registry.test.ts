@@ -42,7 +42,7 @@ test("WorkspacePluginRegistry 正确注册办公模式 UI 内建界面插件与�
 })
 
 test("办公壳完整复用 4 大共享底座且零毛玻璃、双 UI 与风格包单一真源归位设置中心", () => {
-  const officeShell = readConsole("office/office-shell.tsx")
+  const officeShell = ["office/office-shell.tsx", "office/components/office-shell-header.tsx", "office/components/office-sidebar-ledger.tsx", "office/components/office-sidebar-collapsed.tsx"].map(readConsole).join("\n")
   const officeSettingsView = readConsole("office/views/office-settings-view.tsx")
   const settingsPanels = readConsole("office/views/office-settings-panels.tsx")
   const devPluginsPanel = readConsole("components/system-plugins-panel.tsx")

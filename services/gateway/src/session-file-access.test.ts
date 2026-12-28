@@ -269,3 +269,28 @@ test("Windows 文件链接和普通路径可解析行列范围起点", () => {
     assert.equal(parsed.column, href.includes("C2") ? 2 : undefined);
   }
 });
+
+test("A2–A4 Session 优先回合附件，无上下文按工作区与别名查找", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "session-fact-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.join(root, "nested"));
+  await fs.writeFile(path.join(root, "nested", "spec.md"), "nested");
+  await fs.writeFile(path.join(root, "spec.md"), "root");
+  const input = { session: session(root), allowedFilesystemRoots: [root], href: "./spec.md" };
+  const hit = await resolveSessionFileLink({
+    ...input,
+    messageId: "t1",
+    loadAttachments: async (id) => {
+      assert.equal(id, "t1");
+      return [
+        { scope: "workspace", relativePath: "nested/spec.md" },
+      ] as import("./protocol.js").SessionReturnedAttachment[];
+    },
+  });
+  assert.equal(hit.relativePath, "nested/spec.md");
+  assert.equal((await resolveSessionFileLink(input)).relativePath, "spec.md");
+  assert.equal(
+    (await resolveSessionFileLink({ ...input, href: "workspace/spec.md" })).relativePath,
+    "spec.md",
+  );
+});

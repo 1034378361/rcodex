@@ -1,3 +1,4 @@
+import { GlobalNeedsInputDrawer, NeedsEntry } from "@/components/global-needs-input"
 import { deriveTaskBoardNavIndicator } from "@/lib/nav-activity"
 import { DiskStatusProvider, DiskWarning } from "@/components/disk-warning"
 import * as React from "react"
@@ -311,7 +312,7 @@ export function AppShell({
   ]
 
   return (
-    <SidebarProvider
+    <GlobalNeedsInputDrawer><SidebarProvider
       open={sidebarOpen}
       onOpenChange={handleOpenChange}
       style={{ "--sidebar-width": "13rem" } as React.CSSProperties}
@@ -346,6 +347,7 @@ export function AppShell({
         </SidebarHeader>
 
         <SidebarContent data-desktop-sidebar-content="true">
+          <NeedsEntry />
           {navGroups.map((group, idx) => (
             <React.Fragment key={group.id}>
               {idx > 0 && (
@@ -587,6 +589,7 @@ export function AppShell({
         </Sidebar>
 
         <SidebarInset className="min-h-0 min-w-0 overflow-hidden bg-background">
+          <div className="flex justify-end px-3 md:hidden"><NeedsEntry compact /></div>
           <DiskStatusProvider>
           <ActiveRemoteNodeBanner />
           <DiskWarning global />
@@ -602,6 +605,6 @@ export function AppShell({
       >
         <AppStatusBar enabled={isQuotaBarVisible} />
       </ConsoleErrorBoundary>
-    </SidebarProvider>
+    </SidebarProvider></GlobalNeedsInputDrawer>
   )
 }

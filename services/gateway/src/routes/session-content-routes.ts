@@ -249,6 +249,19 @@ export async function handleSessionContentRoutes(
           session,
           worktreePath,
           href: parsedUrl.searchParams.get("href") ?? "",
+          messageId: parsedUrl.searchParams.get("messageId") ?? undefined,
+          loadAttachments: async messageId => {
+            // Session 附件事件以 turnId 为锚点，限定单页读取，过旧消息回退工作区。
+            const item = sessionManager.listAgentTimelineItems(session.id, 512)
+              .find(row => row.sessionId === session.id && row.itemId === messageId);
+            const turnId = item?.turnId ?? messageId;
+            const events = await sessionManager.listSessionEventSnapshot(session.id, 512, {});
+            for (const {message} of events) {
+              if (message.type==="session-returned-attachments" && message.sessionId===session.id &&
+                message.payload.sessionId===session.id && message.payload.turnId===turnId) return message.payload.attachments;
+            }
+            return [];
+          },
           allowedFilesystemRoots,
           builtinReadonlyRoots,
           dataDir: config.dataDir,

@@ -32,6 +32,9 @@ interface State extends PublicState {
   sealed?: string;
   sealedTotal?: number;
   cooldown?: number;
+  nextRunAt?: number;
+  intervalMinutes?: number;
+  retryCount?: number;
 }
 
 export class TokenTelemetryScheduler {
@@ -41,6 +44,7 @@ export class TokenTelemetryScheduler {
   private transport: BoardTransport;
   readonly profile: BoardProfile;
   private started = false;
+  private generation = 0;
 
   constructor(private options: Options) {
     if (options.statePath && fs.existsSync(options.statePath)) {
@@ -68,7 +72,7 @@ export class TokenTelemetryScheduler {
       this.clearTimer();
       if (!status.enabled)
         void this.profile.withdraw().catch(() => console.warn("[leaderboard] 公开资料待撤回"));
-      if (this.started) this.schedule();
+      if (this.started) this.schedule("reset");
     });
   }
   private save() {
@@ -89,16 +93,52 @@ export class TokenTelemetryScheduler {
     this.schedule();
     if (!this.status().lockedByEnv) this.profile.resume();
   }
-  private schedule() {
-    if (this.timer || !this.options.reportUrl || !this.status().telemetryEnabled) return;
-    this.timer = setTimeout(
-      () => {
-        this.timer = undefined;
+  private schedule(mode: "restore" | "reset" | "retry" = "restore") {
+    if (!this.started || !this.options.reportUrl || !this.status().telemetryEnabled) return;
+    this.clearTimer();
+    const generation = this.generation;
+    const now = Date.now();
+    const minutes = this.status().tokenReportIntervalMinutes;
+    const interval = minutes * 60000;
+    const state = this.state;
+    let due = state.nextRunAt;
+    if (mode !== "restore" || state.intervalMinutes !== minutes ||
+        !Number.isSafeInteger(due) || !due || due < 0 || due > now + interval + 60000) {
+      // 旧版本只存回执时间，迁移时沿用已过去的时长。
+      const last = Date.parse(state.syncedAt ?? "");
+      const base = mode === "restore" && state.intervalMinutes === undefined &&
+        Number.isFinite(last) && last <= now ? last : now;
+      const retries = Number.isInteger(state.retryCount) ? Math.max(0, state.retryCount!) : 0;
+      state.retryCount = mode === "retry" ? Math.min(retries + 1, 3) : 0;
+      due = state.retryCount
+        ? now + [1, 5, 15][state.retryCount - 1] * 60000 + Math.floor(Math.random() * 10001)
+        : base + interval + Math.floor(Math.random() * 60001);
+      state.nextRunAt = due;
+      state.intervalMinutes = minutes;
+      try {
+        this.save();
+      } catch {
+        console.warn("[token-telemetry] 计划写入失败，本进程仍按计划调度");
+      }
+    }
+    // 过期只补一次，重启期间不把逾期计划改写为完整新周期。
+    const delay = due > now ? due - now : 2000 + Math.floor(Math.random() * 8001);
+    const cooldown = Number.isSafeInteger(state.cooldown) ? Math.min(60000, state.cooldown! - now) : 0;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      if (this.status().syncCooldownRemainingSec) {
         this.schedule();
-        void this.sync(false).catch(() => console.warn("[token-telemetry] 同步未成功，将在下一周期重试"));
-      },
-      this.status().tokenReportIntervalMinutes * 60000 + Math.floor(Math.random() * 60001),
-    );
+        return;
+      }
+      void this.sync(false).then(
+        () => { if (generation === this.generation) this.schedule("reset"); },
+        () => {
+          if (generation !== this.generation) return;
+          console.warn("[token-telemetry] 自动同步失败，将退避重试");
+          this.schedule("retry");
+        },
+      );
+    }, Math.max(delay, cooldown));
     this.timer.unref();
   }
   stop() {
@@ -106,6 +146,8 @@ export class TokenTelemetryScheduler {
     this.clearTimer();
   }
   private clearTimer() {
+    // 旧请求完成时不能覆盖改频、手动同步或停机后的计划。
+    this.generation++;
     clearTimeout(this.timer);
     this.timer = undefined;
   }
@@ -172,7 +214,9 @@ export class TokenTelemetryScheduler {
       if (this.running === running) this.running = undefined;
     });
     this.running = running;
-    return this.running;
+    const result = await running;
+    if (manual) this.schedule("reset");
+    return result;
   }
   private async send(now: number, empty: SyncResult, manual: boolean) {
     const today = tokenDate(now);

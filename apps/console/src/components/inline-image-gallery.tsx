@@ -30,6 +30,8 @@ type Props = {
   owner: Owner
   items: string[]
   openFile?: (url: string, label: string) => void
+  /** 区分办公模式与研发模式，避免在办公模式误读研发开关或派发无监听预览事件。 */
+  previewShell?: "office" | "dev"
 }
 type Loaded = Picture & { url: string }
 export function InlineImageGallery(props: Props) {
@@ -125,12 +127,13 @@ function Frame({
   index,
   show,
   openFile,
+  previewShell = "dev",
 }: Props & { index: number; show?: () => void }) {
   const { t } = useI18n(),
     href = items[index],
     name = fileName(href),
     n = items.length
-  const officePreviewEnabled = useBuiltinCapabilityEnabled("builtin.office-preview", "dev")
+  const officePreviewEnabled = useBuiltinCapabilityEnabled("builtin.office-preview", previewShell)
   const ref = React.useRef<HTMLDivElement>(null)
   const [photo, set] = React.useState<Loaded>()
   const [error, fail] = React.useState(0)
@@ -146,9 +149,14 @@ function Frame({
       : session
         ? ({ sourceKind: "session", sourceId: session } as const)
         : null
-  const canOpenOfficeMarkup = Boolean(
-    officePreviewEnabled && previewOwner && photo && !photo.gif
+  const isOfficeShell = previewShell === "office"
+  const canOpenOfficeStage = Boolean(
+    isOfficeShell && officePreviewEnabled && openFile && photo && !photo.gif
   )
+  const canOpenDevMarkup = Boolean(
+    !isOfficeShell && officePreviewEnabled && previewOwner && photo && !photo.gif
+  )
+  const canOpenExternalPreview = canOpenOfficeStage || canOpenDevMarkup
   const openOfficeMarkupDrawer = React.useCallback(() => {
     if (!previewOwner || !photo) return
     const cleanName = /\.[a-z0-9]{2,5}$/i.test(name) ? name : `${name || "image"}.png`
@@ -286,9 +294,15 @@ function Frame({
             type="button"
             disabled={modal}
             onClick={() => {
-              if (!modal && canOpenOfficeMarkup && !(index === 3 && n > 4)) {
-                openOfficeMarkupDrawer()
-                return
+              if (!modal && !(index === 3 && n > 4)) {
+                if (canOpenOfficeStage && openFile) {
+                  openFile(href, name)
+                  return
+                }
+                if (canOpenDevMarkup) {
+                  openOfficeMarkupDrawer()
+                  return
+                }
               }
               show?.()
             }}
@@ -340,9 +354,9 @@ function Frame({
                 GIF
               </span>
             )}
-            {!modal && canOpenOfficeMarkup && !(index === 3 && n > 4) && (
+            {!modal && canOpenExternalPreview && !(index === 3 && n > 4) && (
               <span className="pointer-events-none absolute right-1.5 bottom-1.5 inline-flex items-center rounded-md bg-background/95 px-2 py-0.5 text-[11px] font-medium text-foreground shadow-xs ring-1 ring-border/70">
-                预览 / 标记
+                {canOpenOfficeStage ? "预览" : "预览 / 标记"}
               </span>
             )}
             {!modal && index === 3 && n > 4 && (

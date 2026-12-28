@@ -1,3 +1,5 @@
+import { BOTGROUP_MAX_ATTACHMENTS_PER_MESSAGE } from "./botgroup-attachment.js";
+import { resolveLocalLink, verifyRootPath, type FileRoot, type FileFact } from "../file-access/unified-file-resolver.js";
 import { imageMetadata, serveImageVariant } from "../image-thumbnail-service.js";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
@@ -9,9 +11,7 @@ import { HttpReadBudget } from "../http-read-budget.js";
 import {
   MAX_SESSION_DIRECTORY_ENTRIES,
   MAX_SESSION_FILE_PREVIEW_BYTES,
-  parseSessionFileLinkHref,
   sessionFileETag,
-  type ParsedSessionFileLink,
   type SessionDownloadFile,
 } from "../session-file-access.js";
 import {
@@ -204,27 +204,13 @@ async function resolveSafeGroupPath(input: {
   } catch {
     throw new BotGroupValidationError("文件路径无效或试图离开群目录", "botgroup_file_path_escape", 403);
   }
-  const absolutePath = path.resolve(input.rootDir, relativePath || ".");
-  if (!isPathWithinAllowedRoots(absolutePath, [input.rootDir])) {
-    throw new BotGroupValidationError("文件路径试图离开群目录", "botgroup_file_path_escape", 403);
-  }
-
-  let currentPath = input.rootDir;
-  for (const segment of relativePath.split("/").filter(Boolean)) {
-    currentPath = path.join(currentPath, segment);
-    const stats = await fs.lstat(currentPath).catch(() => undefined);
-    if (!stats) {
-      throw new BotGroupValidationError("找不到指定的文件或目录", input.notFoundCode, 404);
-    }
-    if (stats.isSymbolicLink()) {
-      throw new BotGroupValidationError(
-        "无法打开符号链接指向的目标",
-        "botgroup_symlink_not_allowed",
-        403,
-      );
-    }
-  }
-
+  const absolutePath = await verifyRootPath(input.rootDir, relativePath, (reason) => {
+    if (reason === "missing")
+      return new BotGroupValidationError("找不到指定的文件或目录", input.notFoundCode, 404);
+    if (reason === "symlink")
+      return new BotGroupValidationError("禁止访问符号链接", "botgroup_symlink_not_allowed", 403);
+    return new BotGroupValidationError("安全策略禁止访问此路径", "botgroup_sensitive_path_forbidden", 403);
+  });
   return { absolutePath, relativePath };
 }
 
@@ -483,6 +469,7 @@ export async function resolveBotGroupFileLink(input: {
   service: BotGroupService;
   groupId: string;
   href: string;
+  messageSeq?: number;
   allowedFilesystemRoots: string[];
 }): Promise<ResolvedBotGroupLinkTarget> {
   const trimmedHref = input.href.trim();
@@ -490,109 +477,65 @@ export async function resolveBotGroupFileLink(input: {
     throw new BotGroupValidationError("文件链接为空", "botgroup_file_link_invalid", 400);
   }
 
-  const scopesToTry: BotGroupFileScope[] = ["workspace", "deliverables", "attachments"];
-  let sawEscape = false;
-  let sawNotFound = false;
-
-  for (const scope of scopesToTry) {
-    let rootDir: string;
-    let resolvedGroup: BotGroupConfig;
-    try {
-      const resolvedRoot = await resolveScopeRoot({
-        service: input.service,
-        groupId: input.groupId,
-        scope,
-        allowedFilesystemRoots: input.allowedFilesystemRoots,
-      });
-      rootDir = resolvedRoot.rootDir;
-      resolvedGroup = resolvedRoot.group;
-    } catch (error) {
-      if (error instanceof BotGroupValidationError && error.code === "botgroup_not_found") {
-        throw error;
-      }
-      continue;
-    }
-
-    let candidates: ParsedSessionFileLink[];
-    try {
-      candidates = parseSessionFileLinkHref({ workspacePath: rootDir, href: trimmedHref });
-    } catch (error) {
-      const code = error instanceof Error ? error.message : "";
-      if (code === "session_file_link_external") {
-        throw new BotGroupValidationError("外部网页链接无需通过群文件接口解析", "botgroup_file_link_external", 400);
-      }
-      if (code === "session_file_path_escape") {
-        // 兼容历史消息中指向主仓库绝对路径的链接：当群已启用隔离 worktree 时映射回对应相对路径。
-        const boundRoot = scope === "workspace" && resolvedGroup.workspacePath?.trim()
-          ? path.resolve(resolvedGroup.workspacePath.trim())
-          : undefined;
-        if (boundRoot && boundRoot !== rootDir) {
-          try {
-            candidates = parseSessionFileLinkHref({ workspacePath: boundRoot, href: trimmedHref });
-          } catch {
-            sawEscape = true;
-            continue;
-          }
-        } else {
-          sawEscape = true;
-          continue;
-        }
-      } else {
-        throw new BotGroupValidationError("文件链接格式无效", "botgroup_file_link_invalid", 400);
-      }
-    }
-
-    // 兼容相对链接带有作用域前缀（deliverables 物理目录名为 workspace/，一并兼容剥离）
-    const expandedCandidates: ParsedSessionFileLink[] = [...candidates];
-    const scopePrefixes = scope === "deliverables" ? ["deliverables/", "workspace/"] : [`${scope}/`];
-    for (const item of candidates) {
-      for (const prefix of scopePrefixes) {
-        if (item.relativePath.startsWith(prefix)) {
-          const stripped = item.relativePath.slice(prefix.length);
-          if (stripped) {
-            expandedCandidates.push({
-              ...item,
-              relativePath: stripped,
-            });
-          }
-        }
-      }
-    }
-
-    for (const candidate of expandedCandidates) {
-      try {
-        const target = await resolveGroupLinkTargetInScope({
-          service: input.service,
-          groupId: input.groupId,
-          scope,
-          relativePath: candidate.relativePath,
-          allowedFilesystemRoots: input.allowedFilesystemRoots,
+  const { group, rootDir: deliverables } = await resolveScopeRoot({ ...input, scope: "deliverables" });
+  const attachments = path.resolve(input.service.store.attachmentsDir(group.id));
+  const roots: FileRoot<BotGroupFileScope>[] = [
+    {
+      scope: group.workspacePath ? "deliverables" : "workspace",
+      directory: deliverables,
+      aliases: ["deliverables", "workspace"],
+    },
+  ];
+  if (
+    group.workspacePath &&
+    isPathWithinAllowedRoots(path.resolve(group.workspacePath), input.allowedFilesystemRoots)
+  ) {
+    const { rootDir } = await resolveScopeRoot({ ...input, scope: "workspace" });
+    roots.push({ scope: "workspace", directory: rootDir, aliases: ["workspace"] });
+    // 历史主仓绝对链接仅取相对部分，读取仍由绑定的隔离工作树执行。
+    if (rootDir !== path.resolve(group.workspacePath))
+      roots.push({ scope: "workspace", directory: path.resolve(group.workspacePath), absoluteOnly: true });
+  }
+  roots.push({ scope: "attachments", directory: attachments, aliases: ["attachments"] });
+  const facts = async (): Promise<FileFact<BotGroupFileScope>[]> => {
+    const seq = input.messageSeq;
+    if (!seq || !Number.isSafeInteger(seq) || seq < 1) return [];
+    const message = (await input.service.store.getMessagesBySeqs(group.id, [seq])).get(seq);
+    const result: FileFact<BotGroupFileScope>[] = [];
+    if (message?.groupId !== group.id) return [];
+    for (const att of message.attachments?.slice(0, BOTGROUP_MAX_ATTACHMENTS_PER_MESSAGE) ?? []) {
+      const meta = await input.service.resolveAttachmentForDownload(group.id, att.id);
+      if (meta)
+        result.push({
+          scope: "attachments",
+          originalName: meta.originalName,
+          relativePath: path.relative(attachments, meta.absolutePath),
         });
-        if (target.entryType === "directory") {
-          return target;
-        }
-        return {
-          ...target,
-          ...(candidate.line ? { line: candidate.line } : {}),
-          ...(candidate.column ? { column: candidate.column } : {}),
-        };
-      } catch (error) {
-        if (error instanceof BotGroupValidationError && error.code === "botgroup_file_not_found") {
-          sawNotFound = true;
-          continue;
-        }
-        throw error;
-      }
     }
-  }
+    return result;
+  };
+  const local = await resolveLocalLink({
+    href: trimmedHref,
+    roots,
+    facts,
+    open: (scope, relativePath) => resolveGroupLinkTargetInScope({ ...input, scope, relativePath }),
+    missing: (error) => error instanceof BotGroupValidationError && error.code === "botgroup_file_not_found",
+    invalid: (kind) => {
+      if (kind === "external")
+        return new BotGroupValidationError("外部网页链接无需解析", "botgroup_file_link_external", 400);
+      if (kind === "escape") return new BotGroupValidationError("文件路径越界", "botgroup_file_forbidden", 403);
+      return new BotGroupValidationError("文件链接格式无效", "botgroup_file_link_invalid", 400);
+    },
+  });
+  if (local.result) return local.result;
+  if (!local.matched)
+    throw new BotGroupValidationError(
+      "该文件不在当前群的工作目录、交付目录或附件目录内",
+      "botgroup_file_path_escape",
+      403,
+    );
+  throw new BotGroupValidationError("在当前群目录中找不到该文件", "botgroup_file_not_found", 404);
 
-  if (sawNotFound) {
-    throw new BotGroupValidationError("在当前群目录中找不到该文件", "botgroup_file_not_found", 404);
-  }
-  if (sawEscape) {
-    throw new BotGroupValidationError("该文件不在当前群的工作目录、交付目录或附件目录内", "botgroup_file_path_escape", 403);
-  }
-  throw new BotGroupValidationError("无法定位该文件", "botgroup_file_not_found", 404);
 }
 
 /**
@@ -692,6 +635,7 @@ export async function handleBotGroupFileRoute(input: {
           service: input.service,
           groupId,
           href,
+          messageSeq: Number(input.searchParams.get("messageSeq")) || undefined,
           allowedFilesystemRoots: input.allowedFilesystemRoots,
         });
         if (resolved.entryType === "directory") {

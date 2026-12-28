@@ -30,6 +30,11 @@ import {
   AuthRateLimiter,
   checkProtectedHttpAuth,
 } from "./auth-rate-limiter.js";
+import {
+  ConsoleQrLoginStore,
+  loadOrCreateGatewayInstanceId,
+} from "./console-qr-login.js";
+import { handleConsoleQrProtectedRoutes } from "./routes/console-qr-login-routes.js";
 import { createGatewayChannelsAndSchedules } from "./bootstrap/gateway-channels-bootstrap.js";
 import { createGatewayConsoleDashboard } from "./bootstrap/gateway-console-dashboard.js";
 import { createGatewayRuntimes } from "./bootstrap/gateway-runtimes-bootstrap.js";
@@ -49,6 +54,7 @@ import { CodexSessionManager } from "./codex-session-manager.js";
 import { loadGatewayConfig } from "./config.js";
 import { VOUCHER_PROVIDER_ID } from "./provider-config.js";
 import { VoucherService } from "./voucher-service.js";
+import { NeedsInputAggregator } from "./needs-input-aggregator.js";
 import { attachConsoleWebSocketServer } from "./console-websocket-server.js";
 import { DeepSeekHarnessExtensionCatalog } from "./deepseek-harness-extension-catalog.js";
 import { ExtensionCenterService } from "./extension-center-service.js";
@@ -122,6 +128,7 @@ import {
   collectSessionOfficeDeliverables,
   OFFICE_AUTO_INGEST_EXTS,
 } from "./office/office-taskbot-collect.js";
+import { sharedOfficeCollectDedupe } from "./office/office-deliverable-collect-service.js";
 import { OfficeAuditLog } from "./office/office-audit-log.js";
 import { OfficeDeliverablesZipService } from "./office/office-deliverables-zip-service.js";
 import { OfficeLocalFoldersService } from "./office/office-local-folders-service.js";
@@ -821,6 +828,11 @@ const sessionImportJobService = new SessionImportJobService((input) =>
 );
 
 const taskBotRateLimiter = new TaskBotRateLimiter(30, 60_000);
+const officeDeliverablesIndex = new DeliverablesIndex(dataDirectoryPath);
+/** 与 TaskBotService / BotGroupService 共享去重实例，避免 session-finished / status 与回合收口重复扫盘。 */
+const shouldTriggerOfficeCollect = (sessionId: string, turnKey: string): boolean =>
+  sharedOfficeCollectDedupe.claim(`${sessionId}:${turnKey}`);
+
 const taskBotService = new TaskBotService({
   resolveAntigravityHomeDir: artifactHomeResolver(config),
   store: taskBotStore,
@@ -828,6 +840,8 @@ const taskBotService = new TaskBotService({
   memoryBridge,
   onRevokeMemorySession: (sessionId) => memoryToolTokenRegistry.revokeSession(sessionId),
   accountFailover: accountFailoverBridge,
+  officeDeliverablesIndex,
+  claimOfficeCollectTurn: (turnKey) => sharedOfficeCollectDedupe.claim(turnKey),
   providers: {
     list: () => runtimes.unifiedProviderService.getAllProviders(),
     get: (id) => runtimes.unifiedProviderService.getStoredSnapshot(id),
@@ -879,25 +893,6 @@ const pushService = (() => {
     return undefined;
   }
 })();
-const officeDeliverablesIndex = new DeliverablesIndex(dataDirectoryPath);
-/** 按 sessionId + turnKey 做 30s 触发去重，避免 session-finished 与紧随其后的 session-status 连发两次扫描。 */
-const recentOfficeCollectTriggers = new Map<string, number>();
-const OFFICE_COLLECT_DEDUPE_TTL_MS = 30_000;
-const shouldTriggerOfficeCollect = (sessionId: string, turnKey: string): boolean => {
-  const now = Date.now();
-  if (recentOfficeCollectTriggers.size > 512) {
-    for (const [k, ts] of recentOfficeCollectTriggers) {
-      if (now - ts >= OFFICE_COLLECT_DEDUPE_TTL_MS) recentOfficeCollectTriggers.delete(k);
-    }
-  }
-  const key = `${sessionId}:${turnKey}`;
-  const prev = recentOfficeCollectTriggers.get(key);
-  if (prev !== undefined && now - prev < OFFICE_COLLECT_DEDUPE_TTL_MS) {
-    return false;
-  }
-  recentOfficeCollectTriggers.set(key, now);
-  return true;
-};
 const triggerOfficeDeliverablesScan = (input: {
   dirPath: string;
   sourceSessionId: string;
@@ -932,6 +927,18 @@ const botGroupService = new BotGroupService({
     get: (id) => runtimes.unifiedProviderService.getStoredSnapshot(id),
   },
   onRouterUsage: stores.recordLightweightUsage,
+  collectTurnDeliverables: async ({ groupId, botName, workspaceDir, startedAtMs, turnKey }) => {
+    if (!sharedOfficeCollectDedupe.claim(turnKey)) return [];
+    return officeDeliverablesIndex.scanAndIngestDirectory({
+      dirPath: workspaceDir,
+      sourceSessionId: `group:${groupId}`,
+      sourceGroupId: groupId,
+      sourceBotName: botName,
+      sinceMs: startedAtMs,
+      allowedExts: OFFICE_AUTO_INGEST_EXTS,
+      maxFiles: 10,
+    }).catch(() => []);
+  },
   onBotTurnCompleted: ({ groupId, botName, workspaceDir, startedAtMs }) => {
     triggerOfficeDeliverablesScan({
       dirPath: workspaceDir,
@@ -1039,6 +1046,36 @@ setCallObserver(request => {
   pluginTelemetryService.requests.record(request);
 });
 setLightweightTelemetryObserver(request => pluginTelemetryService.requests.record(request));
+const inbox = new NeedsInputAggregator({
+  approvals: stores.approvalStore, sessions: stores.sessionStore, manager: sessionManager,
+  groups: botGroupStore, workers: botGroupService, bots: taskBotService,
+}, payload => sessionManager.publishSessionEvent({
+  type: "needs-input-updated", timestamp: payload.updatedAt, payload,
+}));
+// 流式正文不重置尾缘计时器，只有运行数量变化才触发汇总。
+let lastRunningGroups = botGroupService.runningGroupCount();
+let lastRunningThreads = taskBotService.runningThreadCount();
+botGroupService.onGroupUpdate(({ reason }) => {
+  const count = botGroupService.runningGroupCount();
+  if (reason !== "live" || count !== lastRunningGroups) inbox.notify();
+  lastRunningGroups = count;
+});
+taskBotService.onBotUpdate(({ reason }) => {
+  const count = taskBotService.runningThreadCount();
+  if (reason !== "live" || count !== lastRunningThreads) inbox.notify();
+  lastRunningThreads = count;
+});
+sessionManager.onSessionEvent(message => {
+  switch (message.type) {
+    case "approval-requested": case "approval-resolved":
+      return inbox.notify("approval:" + message.payload.approval.id);
+    case "input-requested": case "input-resolved":
+      return inbox.notify("input:" + message.payload.sessionId + ":" + message.payload.request.id);
+    case "session-started": case "session-status": case "session-finished":
+      inbox.notify();
+  }
+});
+
 sessionManager.onSessionEvent((message) => {
   pushService?.session(message, id => sessionManager.getSessionById(id), id => taskBotService.pushOwner(id));
   // 群消息继续隔离，仅向遥测汇入白名单数值字段。
@@ -1302,6 +1339,7 @@ const channels = createGatewayChannelsAndSchedules({
 botGroupService.taskCallbacks.protect = (...args) => taskBotService.protectGroupCallback(...args);
 // 按群顺序核对，不遍历历史聊天，不启动旧业务回合。
 for (const group of await botGroupStore.listGroups()) {
+  await botGroupStore.warmPendingAsks(group.id).catch(() => console.warn("[群待拍板] 索引恢复失败", group.id));
   await botGroupService.todos.restore(group).catch(() => console.warn("[群待办] 恢复失败", group.id));
   if (resolveTaskIsolationMode(group) !== "enforced") continue;
   try {
@@ -1491,6 +1529,9 @@ const officeVoiceOrchestrator = new OfficeVoiceOrchestrator(dataDirectoryPath, o
 });
 void officeVoiceOrchestrator.purgeStaleUploadsOnStartup();
 
+const gatewayInstanceId = loadOrCreateGatewayInstanceId(dataDirectoryPath);
+const consoleQrLoginStore = new ConsoleQrLoginStore();
+
 const routeDeps: GatewayRouteDeps = {
   agentResources: new AgentResourceMonitor({
     instances: () => [
@@ -1508,6 +1549,8 @@ const routeDeps: GatewayRouteDeps = {
   }),
   storageGovernance,
   config,
+  gatewayInstanceId,
+  consoleQrLoginStore,
   ...(runtimeBuildCommit ? { runtimeBuildCommit } : {}),
   processStartedAt,
   gatewayProtocolCapabilities,
@@ -1676,6 +1719,13 @@ const server = http.createServer({ requestTimeout: 0, headersTimeout: 60_000 }, 
     return;
   }
 
+  if (method === "GET" && pathname === "/needs-input") {
+    res.setHeader("Cache-Control", "no-store");
+    const result = await inbox.query(requestUrl.searchParams);
+    writeJson(res, result ? 200 : 400, result ?? { error: "invalid_domain" });
+    return;
+  }
+
   // 群接口仅复用明确列出的处理器，绝不向普通会话开放群内操作。
   const scoped = groupSessionRoute(method, pathname);
   if (scoped) {
@@ -1698,6 +1748,7 @@ const server = http.createServer({ requestTimeout: 0, headersTimeout: 60_000 }, 
   }
 
   if (await computerUseGateway.handle(ctx)) return;
+  if (await handleConsoleQrProtectedRoutes(ctx, routeDeps)) return;
   if (await handlePlatformRoutes(ctx, routeDeps)) return;
   if (await handleBoardRoutes(ctx, routeDeps)) return;
   if (await handleProviderRoutes(ctx, routeDeps)) return;
@@ -1776,6 +1827,8 @@ const gracefulShutdown = {
     stopBackgroundWorkers: stopScheduleBackgroundWorkers,
     stopChannelPlugins: () => channels.channelPluginManager.stop(),
     flushSessions: async () => {
+      // 先中止协作群在途等待，避免底层 runtime 停机早于 dispose 触发 gateway_restart 假失败与红字。
+      botGroupService.beginShutdown();
       // 空闲待命的 claude 进程不会自行退出，先关掉，避免 Gateway 退出后遗留孤儿进程。
       runtimes.claudeCodeClient.closeWarmSessions();
       runtimes.codexOfficialAccountService.shutdown();

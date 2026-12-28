@@ -117,19 +117,20 @@ test("群文件访问授权", async (ctx) => {
     Array.from(document.querySelectorAll("button")).find(
       (b) => b.textContent === label
     )
-  const confirm = () => button("授权该目录并打开")
+  const confirm = () => button("授权并打开")
   await render("g")
   await ctx.test("其他拒因、空目录与盘符根不显示授权操作", async () => {
-    for (const change of [
-      { error: "botgroup_external_forbidden", message: "敏感文件" },
-      { error: "botgroup_external_not_referenced" },
-      { suggestedRoot: " " },
-      { suggestedRoot: "C:\\" },
-    ]) {
+    for (const [change, expected] of [
+      [{ error: "botgroup_external_forbidden", message: "敏感文件" }, "请稍后重试"],
+      [{ error: "botgroup_sensitive_path_forbidden" }, "受安全策略保护，此类敏感路径不支持访问"],
+      [{ error: "botgroup_external_not_referenced" }, "当前群聊消息中没有关联该路径的记录"],
+      [{ suggestedRoot: " " }, "所在目录尚未授权访问"],
+      [{ suggestedRoot: "C:\\" }, "所在目录尚未授权访问"],
+    ] as const) {
       rejection = { ...denied, ...change }
       await clickOpen()
       assert.equal(confirm(), undefined)
-      assert.equal(messages.at(-1), rejection.message)
+      assert.equal(messages.at(-1), expected)
     }
     rejection = denied
     assert.equal(roots.length, 0)
@@ -178,6 +179,13 @@ test("群文件访问授权", async (ctx) => {
       assert.equal(confirm(), undefined)
     }
   )
+  await ctx.test("同群同链接按消息序号隔离缓存，同一序号合并请求", async () => {
+    const before = reads
+    const first = createBotGroupFileLink("g", href, "源码", undefined, 11)
+    const second = createBotGroupFileLink("g", href, "源码", undefined, 12)
+    await Promise.all([first.resolve(), first.resolve(), second.resolve()])
+    assert.equal(reads, before + 2)
+  })
   await ctx.test("授权后仍被拒只提示原因，不重复请求授权", async () => {
     const { invalidateBotGroupFile } = await server.ssrLoadModule(
       "/src/lib/botgroup-file-source.ts"
@@ -192,7 +200,7 @@ test("群文件访问授权", async (ctx) => {
     })
     assert.equal(reads, before + 1)
     assert.equal(confirm(), undefined)
-    assert.equal(messages.at(-1), denied.message)
+    assert.equal(messages.at(-1), "所在目录尚未授权访问")
   })
   await ctx.test("切群后授权回包不得打开旧文件", async () => {
     const { invalidateBotGroupFile } = await server.ssrLoadModule(

@@ -44,6 +44,7 @@ export interface ComputerUseUpdatedPayload {
 }
 
 export type ConsoleRealtimeMessage =
+  | { type: "needs-input-updated"; timestamp:string; payload:import("./needs-input").Counts }
   | {
       type: "console-ready"
       timestamp: string
@@ -457,6 +458,9 @@ class ConsoleRealtimeClient {
             : {}) as Record<string, unknown>
 
           switch (parsed.type) {
+            case "needs-input-updated":
+              this.emit({type:"needs-input-updated",timestamp,payload:payload as unknown as import("./needs-input").Counts})
+              break
             case "plugins.changed":
             case "session.usage.updated": {
               const frame = decodePluginFrame(parsed.type, timestamp, payload)

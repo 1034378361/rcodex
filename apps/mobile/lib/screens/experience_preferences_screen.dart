@@ -342,6 +342,53 @@ class _ExperiencePreferencesScreenState
                   ),
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(context.tr('主题强调色')),
+                    Wrap(
+                      children: [
+                        for (final v in AppAccentPreset.values)
+                          IconButton(
+                            tooltip: context.tr(v.label),
+                            isSelected:
+                                context.appThemeTokens.accentPreset == v,
+                            onPressed: () =>
+                                c.deps.appearanceSettings.saveAccent(v),
+                            icon: CircleAvatar(
+                              radius: 12,
+                              backgroundColor: v.swatch(
+                                context.appThemeTokens.night,
+                              ),
+                            ),
+                            selectedIcon: Container(
+                              padding: const EdgeInsets.all(2),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: v.swatch(context.appThemeTokens.night),
+                                ),
+                              ),
+                              child: CircleAvatar(
+                                radius: 12,
+                                backgroundColor: v.swatch(
+                                  context.appThemeTokens.night,
+                                ),
+                                child: Icon(
+                                  Icons.check,
+                                  size: 16,
+                                  color: context.appThemeTokens.onBrandAccent,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
               CompactSettingsRow(
                 icon: Icons.apps_rounded,
                 title: context.tr('应用图标'),

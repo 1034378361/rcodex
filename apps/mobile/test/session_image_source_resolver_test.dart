@@ -24,6 +24,7 @@ class _Api extends GatewayApi {
     AuthConfig config, {
     required String sessionId,
     required String href,
+    String? messageId,
   }) async {
     requests++;
     await pending?.future;

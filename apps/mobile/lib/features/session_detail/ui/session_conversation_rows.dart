@@ -114,8 +114,7 @@ extension _ViewportRows on _SessionConversationViewportState {
               widget.suppressImages ||
               (_showPlanPanel && _planPanelHeight == null) ||
               (_showPlanPanel && !widget.planPanelCollapsed) ||
-              SessionKeyboardVisibilityScope.maybeOf(context) ||
-              MediaQuery.viewInsetsOf(context).bottom > 0,
+              SessionKeyboardVisibilityScope.maybeOf(context),
           maxHeight: height,
         ),
       ),

@@ -14,6 +14,7 @@ export interface PublicState {
   pendingHide?: boolean;
   pendingProfile?: boolean;
   thumb?: Thumb;
+  syncedAvatarVersion?: number;
   syncedAt: string | null;
 }
 
@@ -73,6 +74,7 @@ export class BoardProfile {
       (this.state.listed === undefined && this.state.syncedAt);
     this.generation++;
     this.state.listed = false;
+    delete this.state.syncedAvatarVersion;
     this.state.pendingProfile = false;
     this.state.pendingHide = !!need;
     // 游标磁盘故障不得阻止撤回请求，也不能阻止总开关偏好独立落盘。
@@ -98,7 +100,28 @@ export class BoardProfile {
 
   async retry() {
     if (this.state.pendingHide) await this.withdraw();
-    if (this.listed() && this.state.pendingProfile && !this.work) this.changed();
+    if (!this.listed() || this.work) return;
+    if (this.state.pendingProfile) return this.changed();
+    const account = this.source;
+    if (!account) return;
+    const local = account.store.getProfile(account.username);
+    if (local.avatarMode !== "custom" || local.avatarVersion === this.state.syncedAvatarVersion) return;
+    const generation = this.generation;
+    const thumb = this.state.thumb;
+    try {
+      const image = await accountAvatar(account, thumb);
+      if (
+        image &&
+        this.listed() &&
+        !this.work &&
+        generation === this.generation &&
+        thumb === this.state.thumb &&
+        local.avatarVersion !== this.state.syncedAvatarVersion
+      )
+        await this.sendAvatar(image, local.avatarVersion);
+    } catch {
+      console.warn("[leaderboard] 头像待下次同步");
+    }
   }
 
   changed() {
@@ -114,22 +137,30 @@ export class BoardProfile {
   }
   async upload(image: ReturnType<typeof inspectAvatar>) {
     if (!this.source) throw new RelayBoardError(503, "account_unavailable");
-    this.state.thumb = cacheThumb(this.source, image);
+    const thumb = cacheThumb(this.source, image);
+    this.state.thumb = thumb;
     this.save();
     if (!this.listed()) return;
-    this.state.pendingProfile = true;
-    this.save();
-    if (this.work) await Promise.allSettled([this.work]);
+    // 资料同步结束时可能立即启动下一轮 changed，最多再等一次。
+    for (let i = 0; i < 2 && this.work && this.listed(); i++) await Promise.allSettled([this.work]);
     if (!this.listed()) return;
     if (this.work) throw new RelayBoardError(429, "profile_busy");
-    const generation = this.generation;
+    const local = this.source.store.getProfile(this.source.username);
     if (
-      this.source.store.getProfile(this.source.username).avatarVersion !== this.state.thumb.version ||
-      this.state.thumb.hash !== image.hash
+      local.avatarMode !== "custom" ||
+      local.avatarVersion !== thumb.version ||
+      this.state.thumb?.hash !== image.hash
     )
       throw new RelayBoardError(409, "avatar_changed");
+    await this.sendAvatar(image, thumb.version);
+  }
+
+  private async sendAvatar(image: ReturnType<typeof inspectAvatar>, version: number) {
+    const generation = this.generation;
     this.work = this.pushImage(image).then(() => {
-      if (generation === this.generation) this.state.pendingProfile = false;
+      if (generation !== this.generation || !this.listed()) return;
+      this.state.syncedAvatarVersion = version;
+      this.state.pendingProfile = false;
       this.save();
     });
     try {
@@ -177,12 +208,19 @@ export class BoardProfile {
     const account = reuse ? this.source : undefined;
     const local = account?.store.getProfile(account.username);
     if (reuse && displayName !== undefined) payload.displayName = displayName;
-    if (local) {
+    let image: Awaited<ReturnType<typeof accountAvatar>>;
+    if (local && account) {
       payload.displayName = displayName ?? local.displayName;
       if (publicOptIn === true && (payload.displayName === "管理员" || !String(payload.displayName).trim()))
         throw new RelayBoardError(400, "display_name_required");
-      // 大图未生成缩略图时先清除旧头像，绝不把原图塞入 JSON。
-      payload.avatarMode = local.avatarMode === "preset" ? "preset" : "default";
+      payload.avatarMode = local.avatarMode;
+      if (local.avatarMode === "custom") {
+        image = await accountAvatar(account, this.state.thumb);
+        // 本地读图期间可能撤回授权，禁止迟到的 PATCH 重新公开资料。
+        if (!this.enabled() || this.state.pendingHide || this.hiding) return hidden;
+        if (!image && this.state.syncedAvatarVersion !== local.avatarVersion)
+          payload.clearCustomAvatar = true;
+      }
       if (local.avatarMode === "preset") payload.avatarPresetId = local.avatarPresetId;
     }
     if (!Object.keys(payload).length) throw new RelayBoardError(400, "invalid_request");
@@ -204,13 +242,15 @@ export class BoardProfile {
       account.store.getProfile(account.username).updatedAt === local.updatedAt
     )
       await account.store.updateProfile(account.username, { displayName: result.profile.displayName });
-    if (local.avatarMode === "custom") {
+    if (version !== this.generation || !this.listed()) return result;
+    if (local.avatarMode !== "custom" || payload.clearCustomAvatar) delete this.state.syncedAvatarVersion;
+    if (image) {
       this.state.pendingProfile = true;
       this.save();
       try {
-        const image = await accountAvatar(account, this.state.thumb);
-        if (version !== this.generation) return result;
-        if (image) await this.pushImage(image);
+        await this.pushImage(image);
+        if (version === this.generation && this.listed())
+          this.state.syncedAvatarVersion = local.avatarVersion;
       } catch {
         console.warn("[leaderboard] 缩略图待下次同步");
         return result;

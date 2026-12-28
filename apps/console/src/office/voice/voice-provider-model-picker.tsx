@@ -35,6 +35,7 @@ interface SelectableRow {
 }
 
 export interface VoiceProviderModelPickerProps {
+  variant?: "dev" | "office"
   kind: VoiceModelKind
   entries: VoiceProviderEntry[]
   providerConfigId: string
@@ -54,6 +55,7 @@ export interface VoiceProviderModelPickerProps {
  * - ≥640px 桌面双栏弹层，<640px 窄屏上下结构（横向服务商胶囊条 + 全宽列表，触控热区 ≥44px）。
  */
 export function VoiceProviderModelPicker({
+  variant = "office",
   kind,
   entries,
   providerConfigId,
@@ -65,6 +67,7 @@ export function VoiceProviderModelPicker({
   onOpenProviders,
   triggerRef,
 }: VoiceProviderModelPickerProps) {
+  const mutedSurface = variant === "dev" ? "bg-muted/60" : "bg-[var(--office-muted)]"
   const [open, setOpen] = React.useState(false)
   const [query, setQuery] = React.useState("")
   const [focusProviderKey, setFocusProviderKey] = React.useState("")
@@ -245,7 +248,7 @@ export function VoiceProviderModelPicker({
       <div
         aria-busy="true"
         aria-label={`正在加载${kindLabel}模型选项`}
-        className="rc-office-skel flex h-[52px] w-full items-center gap-2.5 rounded-[10px] bg-[var(--office-muted)] px-3"
+        className={cn("rc-office-skel flex h-[52px] w-full items-center gap-2.5 rounded-[10px] px-3", mutedSurface)}
       >
         <div className="size-7 shrink-0 rounded-[8px] bg-[var(--office-secondary)]" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -427,7 +430,7 @@ export function VoiceProviderModelPicker({
                 ? "bg-[var(--warning-soft)] hover:brightness-[0.98] dark:hover:brightness-[1.08]"
                 : open
                   ? "bg-[var(--office-hover)]"
-                  : "bg-[var(--office-muted)] hover:bg-[var(--office-hover)]"
+                  : cn(mutedSurface, variant === "dev" ? "hover:bg-muted" : "hover:bg-[var(--office-hover)]")
             )}
           />
         }
@@ -532,7 +535,7 @@ export function VoiceProviderModelPicker({
 
         {/* 桌面端（≥640px）：双栏结构，左栏「语音服务」置顶 + 「其他模型服务」开放可选 */}
         <div className="hidden min-h-[300px] max-h-[min(410px,68dvh)] grid-cols-[168px_minmax(0,1fr)] sm:grid">
-          <div className="flex h-full min-h-0 flex-col border-r border-[var(--office-hairline)] bg-[var(--office-sidebar)]">
+          <div className="flex h-full min-h-0 flex-col bg-[var(--office-sidebar)]">
             <div className="office-thin-scroll flex flex-1 flex-col gap-0.5 overflow-y-auto p-1.5">
               {entries.length === 0 ? (
                 <p className="px-2 py-4 text-center text-xs text-[var(--office-fg-secondary)]">
@@ -598,13 +601,10 @@ export function VoiceProviderModelPicker({
                         {voiceEntries.map(renderProviderRow)}
                       </>
                     )}
-                    {voiceEntries.length > 0 && otherEntries.length > 0 && (
-                      <div className="my-1.5 border-t border-[var(--office-hairline)]" />
-                    )}
                     {otherEntries.length > 0 && (
                       <>
                         {voiceEntries.length > 0 && (
-                          <div className="px-2 pt-0.5 pb-1 text-[11px] font-medium text-[var(--office-fg-muted)]">
+                          <div className="px-2 pt-2 pb-1 text-[11px] font-medium text-[var(--office-fg-muted)]">
                             其他模型服务
                           </div>
                         )}
@@ -616,7 +616,7 @@ export function VoiceProviderModelPicker({
               })()}
             </div>
 
-            <div className="border-t border-[var(--office-hairline)] p-1.5">
+            <div className="p-1.5">
               <button
                 type="button"
                 onClick={handleManageProviders}
@@ -630,8 +630,8 @@ export function VoiceProviderModelPicker({
 
           {/* 右栏：复合搜索/自定义输入 + 平铺真实模型与常用推荐 */}
           <div className="flex min-h-0 min-w-0 flex-col">
-            <div className="border-b border-[var(--office-hairline)] p-2">
-              <div className="flex h-9 items-center gap-2 rounded-[10px] bg-[var(--office-muted)] px-2.5 transition-colors focus-within:bg-[var(--office-card)] focus-within:ring-2 focus-within:ring-[var(--ring)]">
+            <div className="p-2">
+              <div className={cn("flex h-9 items-center gap-2 rounded-[10px] px-2.5 transition-colors focus-within:bg-[var(--office-card)] focus-within:ring-2 focus-within:ring-[var(--ring)]", mutedSurface)}>
                 <SearchIcon className="size-3.5 shrink-0 text-[var(--office-fg-muted)]" />
                 <input
                   ref={desktopInputRef}
@@ -670,7 +670,7 @@ export function VoiceProviderModelPicker({
 
         {/* 窄屏 / 移动端（<640px）：顶部横向服务商胶囊条（语音服务置顶 + 轻竖线分隔） + 全宽搜索与列表 */}
         <div className="flex max-h-[72dvh] flex-col sm:hidden">
-          <div className="border-b border-[var(--office-hairline)] bg-[var(--office-sidebar)] px-2 py-1.5">
+          <div className="bg-[var(--office-sidebar)] px-2 py-1.5">
             <div className="office-no-scrollbar office-scroll-fade-x flex items-center gap-1.5 overflow-x-auto">
               {(() => {
                 const voiceEntries = entries.filter((e) => e.isVoiceService)
@@ -733,8 +733,8 @@ export function VoiceProviderModelPicker({
             </div>
           </div>
 
-          <div className="border-b border-[var(--office-hairline)] p-2">
-            <div className="flex min-h-[44px] items-center gap-2 rounded-[10px] bg-[var(--office-muted)] px-3 transition-colors focus-within:bg-[var(--office-card)] focus-within:ring-2 focus-within:ring-[var(--ring)]">
+          <div className="p-2">
+            <div className={cn("flex min-h-[44px] items-center gap-2 rounded-[10px] px-3 transition-colors focus-within:bg-[var(--office-card)] focus-within:ring-2 focus-within:ring-[var(--ring)]", mutedSurface)}>
               <SearchIcon className="size-4 shrink-0 text-[var(--office-fg-muted)]" />
               <input
                 ref={mobileInputRef}

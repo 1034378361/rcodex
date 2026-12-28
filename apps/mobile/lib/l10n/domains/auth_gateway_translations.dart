@@ -553,4 +553,27 @@ const authGatewayEnglish = <String, String>{
   '隐藏令牌': 'Hide token',
   '请输入有效的 HTTP 或 HTTPS 回调地址。': 'Enter a valid HTTP or HTTPS callback URL.',
   '连接中': 'Connecting',
+  // ===== 局域网 Console 扫码授权 =====
+  '扫一扫': 'Scan QR',
+  '对准控制台登录码或连接码': 'Align Console login or pairing QR',
+  '无法识别的二维码': 'Unrecognized QR code',
+  '相机权限未开启，请前往系统设置允许使用相机，也可从相册选择二维码。':
+      'Camera permission is off. Allow camera access in Settings, or choose a QR photo.',
+  '相机暂不可用，可从相册选择二维码。': 'Camera is unavailable. Choose a QR photo instead.',
+  '确认登录控制台': 'Approve Console sign-in',
+  '目标空间': 'Workspace',
+  '请求来源': 'Request from',
+  '已匹配空间': 'Matched',
+  '有效剩余': 'Expires in',
+  '同意登录': 'Approve sign-in',
+  '正在授权…': 'Approving…',
+  '未登录该网关': 'Workspace not signed in',
+  '二维码已失效': 'QR code expired',
+  '二维码已失效，请在电脑端刷新后重试':
+      'QR code expired. Refresh it on your computer.',
+  '重新扫码': 'Scan again',
+  '去空间设置': 'Open workspaces',
+  '该空间已添加': 'Workspace already added',
+  '已授权登录控制台': 'Console sign-in approved',
+  '已拒绝登录请求': 'Sign-in declined',
 };

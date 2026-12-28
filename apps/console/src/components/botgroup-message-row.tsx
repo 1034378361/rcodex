@@ -1,9 +1,10 @@
+import type { FileLinkContext } from "@/lib/session-returned-attachments"
 import { CopyMessageAction, EditMessageAction } from "@/components/message-reedit"
 import { QuickMentionAvatar } from "@/components/quick-mention-avatar"
 import { CallbackActions } from "@/components/botgroup-callback-dialog"
 import type { BotGroupBoardTask } from "@/lib/gateway-api"
 import * as React from "react"
-import { ArrowUpRightIcon, BookmarkPlusIcon, MessageSquareTextIcon, QuoteIcon } from "lucide-react"
+import { ArrowUpRightIcon, BookmarkPlusIcon, CornerUpRightIcon, MessageSquareTextIcon, QuoteIcon } from "lucide-react"
 import { MessageQuoteBubbleBlock } from "@/components/message-quote-widgets"
 import {
   normalizeQuoteExcerpt,
@@ -194,14 +195,15 @@ export interface BotGroupMessageRowProps {
   callbackTask?: BotGroupBoardTask
   onOpenTaskBot?: (botId: string) => void
   onOpenSessionsSheet: (sessionId?: string) => void
-  onOpenGroupFileLink: (href: string, label: string) => void
+  onOpenGroupFileLink: (href: string, label: string, context?: FileLinkContext) => void
   renderGroupFileLink: (params: {
+    context?: FileLinkContext
     href: string
     label: string
     button: React.ReactElement
   }) => React.ReactNode
   renderGroupMentionToken: (token: string, key: string) => React.ReactNode
-  onQuickReplyAskUser: (replyText: string, target: { seq: number; id?: string }) => void
+  onQuickReplyAskUser: (replyText: string, target: { seq: number; id?: string; selection?: import("@/lib/botgroup-review-click").ReviewSelection }) => void
   onPrefillAskUserReply: (
     text: string,
     target: { seq: number; id?: string; senderName?: string; question?: string }
@@ -211,7 +213,7 @@ export interface BotGroupMessageRowProps {
   onOpenAttachmentViewer: (source: FileViewerSource, action: FileOpenActionRequest) => void
   onOpenOfficeAttachment?: (attachment: import("@/lib/gateway-api").BotGroupAttachment) => void
   onLocateAttachment: (att: BotGroupAttachment) => void
-  createGroupHrefSource: (groupId: string, href: string, label: string) => BotGroupFileLink
+  createGroupHrefSource: (groupId: string, href: string, label: string, context?: FileLinkContext) => BotGroupFileLink
   onOpenGroupFile: (source: BotGroupFileLink, action?: FileOpenActionRequest) => void
   onPreviewHtmlAttachment: (groupId: string, att: BotGroupAttachment) => void
   onDownloadHtmlLink: (href: string, label: string) => void
@@ -220,6 +222,7 @@ export interface BotGroupMessageRowProps {
   onOpenGitSheet: (selection: BotGroupGitInitialSelection) => void
   onRememberConclusion: (rawText: string, messageId?: string, botId?: string) => void
   onQuoteMessage?: (quote: MessageQuoteRef) => void
+  onTransferMessage?: (msg: BotGroupMessage) => void
 }
 
 function areAskCardStatesEqual(
@@ -273,7 +276,8 @@ function areBotGroupMessageRowPropsEqual(
     prev.onJumpToMessage === next.onJumpToMessage &&
     prev.onOpenGitSheet === next.onOpenGitSheet &&
     prev.onRememberConclusion === next.onRememberConclusion &&
-    prev.onQuoteMessage === next.onQuoteMessage
+    prev.onQuoteMessage === next.onQuoteMessage &&
+    prev.onTransferMessage === next.onTransferMessage
   )
 }
 
@@ -320,6 +324,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
   onOpenGitSheet,
   onRememberConclusion,
   onQuoteMessage,
+  onTransferMessage,
 }: BotGroupMessageRowProps) {
   const { t } = useI18n()
 
@@ -648,6 +653,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                               ? msg.meta.sessionId
                               : ""
                           }
+                          messageSeq={msg.seq}
                           onOpenFileLink={onOpenGroupFileLink}
                           renderFileLink={renderGroupFileLink}
                           renderMentionToken={renderGroupMentionToken}
@@ -669,8 +675,11 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                   matchedReply={askCardState.matchedReply}
                   sending={sendingThisAsk}
                   dismissing={dismissingThisAsk}
-                  onQuickReply={(replyText) =>
-                    onQuickReplyAskUser(replyText, { seq: msg.seq, id: msg.id })
+                  onQuickReply={(replyText, index) =>
+                    onQuickReplyAskUser(replyText, { seq: msg.seq, id: msg.id,
+                      selection: msg.meta?.review?.enabled && index !== undefined
+                        ? { review: msg.meta.review, index, labels: msg.meta.askUserOptions ?? [] }
+                        : undefined })
                   }
                   onPrefillReply={(draftText) =>
                     onPrefillAskUserReply(draftText, {
@@ -708,7 +717,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                   {pluginLinks.map((lnk) => (
                     <FileArtifactCard
                       key={lnk.href}
-                      source={createGroupHrefSource(groupId, lnk.href, lnk.label)}
+                      source={createGroupHrefSource(groupId, lnk.href, lnk.label, { messageSeq: msg.seq })}
                       onOpen={onOpenGroupFile}
                     />
                   ))}
@@ -799,6 +808,19 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                   )}
                   {msg.content.trim().length > 0 && <CopyMessageAction text={msg.content} />}
                   {isUser && msg.content.trim().length > 0 && <EditMessageAction text={msg.content} />}
+                  {onTransferMessage && msg.content.trim().length > 0 && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                      aria-label="转交到其他协作群"
+                      onClick={() => onTransferMessage(msg)}
+                    >
+                      <CornerUpRightIcon className="size-3" />
+                      转交他群
+                    </Button>
+                  )}
                   {msg.content.trim().length > 0 && (
                     <Button
                       type="button"

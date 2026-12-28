@@ -113,7 +113,8 @@ npm_publish() {
   package_path="$DIST_DIR/$package_name"
 
   entries="$(tar -tf "$package_path")"
-  blocked="$(printf '%s\n' "$entries" | grep -E '^package/(src|native|runtime)/|\.(ts|cts|mts|map|go|ps1|sh|pyc|pyo)$|\.(qcow2|img|raw|vmdk|iso|zst)(\.|$)|\.test\.|(^|/)(test|tests|__tests__|__pycache__|docs/plans|tmp)(/|$)|(^|/)\.env$|(^|/)\.git(/|$)|(^|/)AGENTS\.md$' || true)"
+  # 本机语音安装脚本为运行时必需资源（由 memory-bridge/local-voice-probe.ts 读取），仅精确放行该文件，其余 .sh 仍拦截。
+  blocked="$(printf '%s\n' "$entries" | grep -E '^package/(src|native|runtime)/|\.(ts|cts|mts|map|go|ps1|sh|pyc|pyo)$|\.(qcow2|img|raw|vmdk|iso|zst)(\.|$)|\.test\.|(^|/)(test|tests|__tests__|__pycache__|docs/plans|tmp)(/|$)|(^|/)\.env$|(^|/)\.git(/|$)|(^|/)AGENTS\.md$' | grep -vxF 'package/dist/local-voice/install-local-voice.sh' || true)"
   if [ -n "$blocked" ]; then
     echo "npm 包包含禁止分发内容:" >&2
     printf '%s\n' "$blocked" >&2

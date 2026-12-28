@@ -1,3 +1,4 @@
+import { projectPendingReviews } from "./botgroup-review-projection.js";
 import { mergeTurnMetrics } from "./botgroup-session-audit.js";
 import { compactBranch } from "./botgroup-synthesis.js";
 import { readPolicy } from "../storage-governance-policy.js";
@@ -240,6 +241,7 @@ function toPendingAskItem(msg: BotGroupMessage): BotGroupPendingAskItem {
   const options = sanitizeAskOptions(msg.meta?.askUserOptions);
   return {
     messageId: msg.id,
+    ...(msg.meta?.review ? {review:msg.meta.review} : {}),
     seq: msg.seq,
     botId: msg.senderBotId ?? "",
     senderName: msg.senderName || "群成员",
@@ -462,6 +464,9 @@ function normalizeStoredGroupConfig(raw: BotGroupConfig | undefined): BotGroupCo
     ...(typeof raw.sourceBlueprintId === "string" && raw.sourceBlueprintId.trim()
       ? { sourceBlueprintId: raw.sourceBlueprintId.trim().slice(0, 64) }
       : {}),
+    ...(typeof raw.boundLocalFolderId === "string" && /^lfd_[a-f0-9]{12}$/.test(raw.boundLocalFolderId.trim())
+      ? { boundLocalFolderId: raw.boundLocalFolderId.trim() }
+      : {}),
     ...(typeof raw.managedDataRoot === "string" && raw.managedDataRoot.trim() && path.isAbsolute(raw.managedDataRoot.trim())
       ? { managedDataRoot: path.resolve(raw.managedDataRoot.trim()) }
       : {}),
@@ -590,6 +595,7 @@ function normalizeMembers(
 }
 
 export interface AppendGroupMessageInput {
+  beforeAppend?: (message:BotGroupMessage)=>Promise<void>;
   /** 消息追加后即不可重放，即使后面的分段轮转失败也需保留关联键。 */
   onAppended?: (seq: number) => void;
   senderType: "user" | "bot" | "system";
@@ -696,8 +702,34 @@ export class BotGroupStore {
     this.getKnownWorkspaceRoots = options?.getKnownWorkspaceRoots;
   }
 
+  // 随群配置及消息索引同步，只保留待拍板候选。版本卡每次仍以热台账为准。
+  private readonly inboxGroups = new Map<string, Pick<BotGroupConfig, "name" | "members" | "enabled">>();
+  private readonly inboxAsks = new Map<string, BotGroupPendingAskItem[]>();
+
+  async warmPendingAsks(id: string) {
+    await this.enqueueGroupWrite(id, async () => {
+      if (this.inboxAsks.has(id)) return;
+      const index = await readJsonFile<BotGroupMessageIndex>(path.join(this.groupDir(id), MESSAGE_INDEX_FILE));
+      if (index?.pendingAsks?.length) this.inboxAsks.set(id, normalizePendingAsksList(index.pendingAsks));
+    });
+  }
+
+  inboxGroup(id: string) { return this.inboxGroups.get(id); }
+
+  async listPendingAsksInbox() {
+    const rows = await mapWithConcurrency([...this.inboxAsks], 8, async ([groupId, items]) => {
+      const group = this.inboxGroups.get(groupId);
+      if (!group?.enabled || !items.length) return [];
+      const pending = await projectPendingReviews(this.groupDir(groupId), groupId, items);
+      return pending.map(ask => ({ groupId, group, ask }));
+    });
+    // 台账投影期间可能停用或删除群，返回前再核对一次。
+    return rows.flat().filter(row => this.inboxGroups.get(row.groupId)?.enabled);
+  }
+
   private rememberGroupManagedRoot(config: BotGroupConfig | undefined): void {
     if (!config) return;
+    this.inboxGroups.set(config.id, { name: config.name, members: config.members, enabled: config.enabled });
     if (config.managedDataRoot) {
       this.managedDataRootByGroupId.set(config.id, config.managedDataRoot);
     } else {
@@ -927,6 +959,14 @@ export class BotGroupStore {
         )
       : undefined;
 
+    let nextBoundLocalFolderId = existing.boundLocalFolderId;
+    if (input.boundLocalFolderId === null) {
+      nextBoundLocalFolderId = undefined;
+    } else if (typeof input.boundLocalFolderId === "string") {
+      const trimmed = input.boundLocalFolderId.trim();
+      nextBoundLocalFolderId = trimmed || undefined;
+    }
+
     const updated: BotGroupConfig = {
       ...existing,
       name: nextName,
@@ -935,6 +975,7 @@ export class BotGroupStore {
         : existing.description,
       ...(nextWorkspaceMode ? { workspaceMode: nextWorkspaceMode } : {}),
       ...(workspacePath ? { workspacePath, worktreeMode: nextWorktreeMode } : { workspacePath: undefined, worktreeMode: undefined }),
+      ...(nextBoundLocalFolderId ? { boundLocalFolderId: nextBoundLocalFolderId } : {}),
       enabled: input.enabled !== undefined ? Boolean(input.enabled) : existing.enabled,
       ...(input.capabilityPolicyMode !== undefined
         ? (parseBotGroupCapabilityPolicyMode(input.capabilityPolicyMode) === "enforced"
@@ -955,6 +996,9 @@ export class BotGroupStore {
       delete updated.workspacePath;
       delete updated.worktreeMode;
     }
+    if (!nextBoundLocalFolderId) {
+      delete updated.boundLocalFolderId;
+    }
 
     await atomicWriteFile(path.join(this.groupDir(existing.id), "group.json"), JSON.stringify(updated, null, 2));
     this.rememberGroupManagedRoot(updated);
@@ -973,6 +1017,8 @@ export class BotGroupStore {
         force: true,
       }).catch(() => undefined);
     }
+    this.inboxGroups.delete(existing.id);
+    this.inboxAsks.delete(existing.id);
     this.managedDataRootByGroupId.delete(existing.id);
     return true;
   }
@@ -992,6 +1038,7 @@ export class BotGroupStore {
     if (dirty) clearTimeout(dirty.timer);
     try {
       await replaceSegmentFile(path.join(dir, MESSAGE_INDEX_FILE), JSON.stringify(index));
+      this.inboxAsks.set(id, index.pendingAsks ?? []);
       this.dirtyIndexes.delete(id);
     } catch (error) {
       this.dirtyIndexes.delete(id);
@@ -1001,6 +1048,7 @@ export class BotGroupStore {
   }
 
   private deferIndex(id: string, index: BotGroupMessageIndex) {
+    this.inboxAsks.set(id, index.pendingAsks ?? []);
     const dirty = this.dirtyIndexes.get(id);
     if (dirty) { dirty.index = index; return; }
     const timer = setTimeout(() => {
@@ -1065,8 +1113,21 @@ export class BotGroupStore {
   }
 
   async getMessageIndex(groupId: string): Promise<BotGroupMessageIndex> {
+    const index = await this.getStoredMessageIndex(groupId);
+    if (!index.pendingAsks?.some(item => item.review)) return index;
+    const projected = { ...index };
+    syncIndexPendingAskFields(projected, await projectPendingReviews(this.groupDir(groupId), groupId, index.pendingAsks));
+    return projected;
+  }
+
+  // 重启对账必须读取文件中的实际卡片，禁止用派生展示结果反向修改台账。
+  async getStoredMessageIndex(groupId: string): Promise<BotGroupMessageIndex> {
     // 首次恢复与消息写入共用群锁，防止旧的恢复快照覆盖新序号。
-    if (!this.checked.has(groupId)) return this.enqueueGroupWrite(groupId, () => this.readIndex(groupId));
+    if (!this.checked.has(groupId)) return this.enqueueGroupWrite(groupId, async () => {
+      const recovered = await this.readIndex(groupId);
+      this.inboxAsks.set(groupId, recovered.pendingAsks ?? []);
+      return recovered;
+    });
     return this.readIndex(groupId);
   }
 
@@ -1365,6 +1426,7 @@ export class BotGroupStore {
 
       const activePath = path.join(dir, ACTIVE_MESSAGES_FILE);
       await fs.mkdir(dir, { recursive: true });
+      await input.beforeAppend?.(message);
       await fs.appendFile(activePath, `${JSON.stringify(message)}\n`, "utf8");
 
       input.onAppended?.(nextSeq);
@@ -1626,7 +1688,7 @@ export class BotGroupStore {
   ): Promise<InspectAskMessageResult> {
     const validGroupId = assertValidGroupId(groupId);
     const dir = this.groupDir(validGroupId);
-    const index = await this.getMessageIndex(validGroupId);
+    const index = await this.getStoredMessageIndex(validGroupId);
     const located = await this.locateAskMessageWithSubsequent(dir, index, target);
     if (!located.found || !located.ask || !located.status) {
       return { found: false };
@@ -1649,7 +1711,7 @@ export class BotGroupStore {
     settlement: SettlePendingAskInput,
   ): Promise<SettlePendingAskResult> {
     const validGroupId = assertValidGroupId(groupId);
-    return this.enqueueGroupWrite(validGroupId, async () => {
+    const result = await this.enqueueGroupWrite<SettlePendingAskResult>(validGroupId, async () => {
       const group = await this.getGroup(validGroupId);
       if (!group) {
         return { found: false, settled: false, alreadySettled: false, pendingAsks: [] };
@@ -1760,6 +1822,8 @@ export class BotGroupStore {
         pendingAsks: nextPending,
       };
     });
+    result.pendingAsks = await projectPendingReviews(this.groupDir(validGroupId), validGroupId, result.pendingAsks);
+    return result;
   }
 
   /**
@@ -1917,7 +1981,7 @@ export class BotGroupStore {
     const result = new Map<number, BotGroupMessage>();
     const sorted = [...new Set(seqs)].filter(seq => Number.isSafeInteger(seq) && seq > 0).sort((a, b) => a - b);
     if (!sorted.length) return result;
-    const index = await this.getMessageIndex(groupId);
+    const index = await this.getStoredMessageIndex(groupId);
     const files = new Map<string, Set<number>>();
     let cursor = 0;
     for (const seq of sorted) {
@@ -1945,7 +2009,7 @@ export class BotGroupStore {
     options: QueryGroupMessagesOptions = {},
   ): Promise<QueryGroupMessagesResult> {
     const dir = this.groupDir(groupId);
-    const index = await this.getMessageIndex(groupId);
+    const index = await this.getStoredMessageIndex(groupId);
     const limit = Math.max(1, Math.min(BOTGROUP_MAX_PAGE_LIMIT, options.limit ?? BOTGROUP_DEFAULT_PAGE_LIMIT));
 
     if (options.aroundSeq !== undefined && Number.isFinite(options.aroundSeq)) {

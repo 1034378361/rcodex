@@ -326,11 +326,12 @@ class SessionDetailCoordinator extends ChangeNotifier {
       return;
     }
 
-    // 前台恢复优先重建 WebSocket；HTTP 只在宽限期后仍离线时兜底。
-    live.socketConnected = false;
+    // 保持真实在线状态，探活失败时由连接事件启动离线兜底。
     workspace.resume();
     live.syncLiveRefreshState(forceStart: true);
-    unawaited(_gatewaySocket.reconnect());
+    unawaited(
+      _gatewaySocket.resumeAfterTunnel(_dependencies.p2pTunnel, input.config),
+    );
     // 完成态会话也校准最近两页；不回填全部离线区间，也不等待 WS 新消息。
     unawaited(
       live.refreshLiveState(

@@ -40,6 +40,7 @@ import {
   NO_STORE_HEADERS,
   writeJson,
 } from "./gateway-http-utils.js";
+import { handleConsoleQrPublicRoutes } from "./console-qr-login-routes.js";
 import type { GatewayHttpRequestContext, GatewayRouteDeps } from "./gateway-route-context.js";
 
 const defaultAuthRateLimiter = new AuthRateLimiter();
@@ -133,7 +134,7 @@ export async function handlePublicAndAuthRoutes(
     if (method !== "POST") { writeJson(res, 405, { ok: false, error: "method_not_allowed" }); return true; }
     if (!deps.botGroupActionToolRouteService) { writeJson(res, 503, { ok: false, error: "botgroup_action_tools_unavailable" }); return true; }
     try {
-      const result = deps.botGroupActionToolRouteService.handle(req, await readJsonBody(req, 128 * 1024));
+      const result = await deps.botGroupActionToolRouteService.handleDurable(req, await readJsonBody(req, 128 * 1024));
       writeJson(res, result.statusCode, result.body);
     } catch { writeJson(res, 400, { ok: false, error: "invalid_request" }); }
     return true;
@@ -143,6 +144,7 @@ export async function handlePublicAndAuthRoutes(
     writeJson(res, 200, buildGatewayHealthResponse({
       gatewayName: config.gatewayName,
       gatewayVersion: config.gatewayVersion,
+      ...(deps.gatewayInstanceId ? { gatewayInstanceId: deps.gatewayInstanceId } : {}),
       ...(deps.runtimeBuildCommit ? { runningCommit: deps.runtimeBuildCommit } : {}),
       ...(deps.processStartedAt ? { startedAt: deps.processStartedAt } : {}),
       relayE2ee: deps.relayController.getE2eePublicInfo(),
@@ -430,6 +432,10 @@ export async function handlePublicAndAuthRoutes(
     return true;
   }
 
+  if (await handleConsoleQrPublicRoutes(ctx, deps)) {
+    return true;
+  }
+
   if (isInternalScheduleRoute(pathname)) {
     if (method !== "POST") {
       writeJson(res, 405, { ok: false, error: "method_not_allowed" });
@@ -587,6 +593,11 @@ export function handleProtocolRoute(
       "/auth/login",
       "/auth/token-login",
       "/auth/qr-login",
+      "/auth/console-qr/capabilities",
+      "/auth/console-qr/challenges",
+      "/auth/console-qr/challenges/:challengeId/poll",
+      "/api/console-qr/challenges/:challengeId",
+      "/api/console-qr/challenges/:challengeId/decision",
       "/sessions",
       "/sessions/import",
       "/sessions/import/jobs/:jobId",

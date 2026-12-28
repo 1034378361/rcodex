@@ -177,7 +177,7 @@ export async function buildConsoleConnectionSnapshot(
   };
 }
 
-function buildConnectionUrls(input: {
+export function buildConnectionUrls(input: {
   host: string;
   port: number;
   currentOrigin: string;
@@ -230,7 +230,7 @@ function selectPrimaryConnectionUrl(
   return currentOrigin;
 }
 
-function isLoopbackOrigin(origin: string): boolean {
+export function isLoopbackOrigin(origin: string): boolean {
   try {
     const hostname = new URL(origin).hostname.toLowerCase();
     return hostname === "localhost" ||
@@ -319,7 +319,7 @@ function buildGatewayLoginUri(input: {
   return `rcodex-gateway://login?${params.toString()}`;
 }
 
-async function renderQrSvg(
+export async function renderQrSvg(
   value: string,
   options: {
     margin?: number;

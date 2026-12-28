@@ -197,7 +197,7 @@ class _TaskBotProcessHeaderState extends State<TaskBotProcessHeader> {
     final fullSegments = <String>[
       prefix,
       if (widget.hasError) errorLabel,
-      if (elapsedText != null) elapsedText,
+      ?elapsedText,
     ];
     final fullTitle = fullSegments.join(' · ');
 

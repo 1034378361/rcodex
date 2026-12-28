@@ -371,3 +371,54 @@ test("P1：TaskBot 与 Session 支持目录解析、跨已授权目录只读访�
     (err: unknown) => (err as { code?: string }).code === "session_file_is_directory",
   );
 });
+
+test("A3/A7 Session 文件路由由消息 ID 定位同会话回合，绝对链接不读历史", async (t) => {
+  const { handleSessionContentRoutes } = await import("./routes/session-content-routes.js");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "session-facts-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.join(root, "deep"));
+  const target = path.join(root, "deep", "plan.md");
+  await fs.writeFile(target, "ok");
+  let reads = 0;
+  const manager = {
+    getSessionById: () => ({ id: "s", workspacePath: root }),
+    listAgentTimelineItems: () => [{ sessionId: "s", itemId: "msg-a", turnId: "t" }],
+    listSessionEventSnapshot: async () => {
+      reads++;
+      return [
+        {
+          message: {
+            type: "session-returned-attachments",
+            sessionId: "s",
+            payload: {
+              sessionId: "s",
+              turnId: "t",
+              attachments: [{ scope: "workspace", relativePath: "deep/plan.md" }],
+            },
+          },
+        },
+      ];
+    },
+  };
+  const request = (href: string, messageId: string) =>
+    invokeJsonRoute((req, res) => {
+      const pathname = "/sessions/s/files/resolve";
+      return handleSessionContentRoutes(
+        {
+          req,
+          res,
+          method: "GET",
+          pathname,
+          url: pathname + "?" + new URLSearchParams({ href, messageId }),
+        } as never,
+        { sessionManager: manager, config: {}, allowedFilesystemRoots: [root] } as never,
+      );
+    });
+  const hit = await request("./plan.md#L3", "msg-a");
+  assert.equal(hit.status, 200);
+  assert.equal((hit.body.file as { relativePath: string }).relativePath, "deep/plan.md");
+  assert.equal((await request("./plan.md", "wrong")).status, 404);
+  assert.equal((await request(target, "msg-a")).status, 200);
+  assert.equal((await request("../plan.md", "msg-a")).status, 403);
+  assert.equal(reads, 2);
+});

@@ -52,6 +52,7 @@ class BotGroupMessageCard extends StatelessWidget {
     this.askDismissing = false,
     this.highlighted = false,
     this.memoryCaptureOverride,
+    this.onOption,
     this.onConfirmAskReply,
     this.onDismissAsk,
     this.onPrefillDraft,
@@ -74,6 +75,7 @@ class BotGroupMessageCard extends StatelessWidget {
   final bool askDismissing;
   final bool highlighted;
   final BotGroupMemoryCaptureModel? memoryCaptureOverride;
+  final Future<bool> Function(String text, int index)? onOption;
   final BotGroupAskReplyCallback? onConfirmAskReply;
   final VoidCallback? onDismissAsk;
   final ValueChanged<String>? onPrefillDraft;
@@ -279,20 +281,20 @@ class BotGroupMessageCard extends StatelessWidget {
                   message.content.trim() != '[PASS]') ...[
                 ArchivedPlanCard(plan: message.plan!),
                 if (message.quote != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: MessageQuoteBubbleBlock(
-                    quote: message.quote!,
-                    onSolidBubble: isUser && !dispatched,
-                    onTap: () {
-                      final seq = message.quote!.seq;
-                      if (seq != null && seq > 0 && onJumpToReply != null) {
-                        onJumpToReply!(seq);
-                      }
-                    },
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: MessageQuoteBubbleBlock(
+                      quote: message.quote!,
+                      onSolidBubble: isUser && !dispatched,
+                      onTap: () {
+                        final seq = message.quote!.seq;
+                        if (seq != null && seq > 0 && onJumpToReply != null) {
+                          onJumpToReply!(seq);
+                        }
+                      },
+                    ),
                   ),
-                ),
-              if (message.content.trim().isNotEmpty)
+                if (message.content.trim().isNotEmpty)
                   const SizedBox(height: 4),
               ],
               if (message.quote != null)
@@ -363,6 +365,7 @@ class BotGroupMessageCard extends StatelessWidget {
                                 },
                             child: MarkdownMessageContent(
                               text: message.content,
+                              messageSeq: message.seq,
                               groupImageSessionId: message.imageSessionId,
                               foregroundColor: tokens.textPrimary,
                               codeBackgroundColor: tokens.surface,
@@ -405,6 +408,7 @@ class BotGroupMessageCard extends StatelessWidget {
                   resolvedSummary: askState.matchedReply,
                   sending: askSending,
                   dismissing: askDismissing,
+                  onOption: onOption,
                   onConfirmReply: onConfirmAskReply ?? (_) async => false,
                   onPrefillReply: onPrefillDraft ?? (_) {},
                   onDismiss: onDismissAsk,

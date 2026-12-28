@@ -24,6 +24,7 @@ class SessionDrawerFloatingHeader extends StatefulWidget {
     this.isDemoMode = false,
     this.onExitDemo,
     this.onSwitchNamespace,
+    this.onScanQr,
     this.onOpenQuota,
     this.onOpenSettings,
     this.onTapStatus,
@@ -39,6 +40,7 @@ class SessionDrawerFloatingHeader extends StatefulWidget {
   final bool isDemoMode;
   final VoidCallback? onExitDemo;
   final ValueChanged<BuildContext>? onSwitchNamespace;
+  final VoidCallback? onScanQr;
   final ValueChanged<BuildContext>? onOpenQuota;
   final VoidCallback? onOpenSettings;
   final VoidCallback? onTapStatus;
@@ -156,6 +158,22 @@ class _SessionDrawerFloatingHeaderState
                       ),
                     ),
                   ),
+                  if (widget.onScanQr != null)
+                    IconButton(
+                      key: const ValueKey('drawer-scan-qr-button'),
+                      tooltip: context.tr('扫一扫'),
+                      onPressed: widget.onScanQr,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 44,
+                        height: 44,
+                      ),
+                      padding: EdgeInsets.zero,
+                      icon: Icon(
+                        Icons.qr_code_scanner_rounded,
+                        size: 19,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
                   if (widget.onOpenQuota != null)
                     Builder(
                       builder: (buttonContext) => IconButton(
@@ -266,6 +284,22 @@ class _SessionDrawerFloatingHeaderState
                     )
                   : leftContent,
             ),
+            if (widget.onScanQr != null)
+              IconButton(
+                key: const ValueKey('drawer-scan-qr-button'),
+                tooltip: context.tr('扫一扫'),
+                onPressed: widget.onScanQr,
+                constraints: const BoxConstraints.tightFor(
+                  width: 44,
+                  height: 44,
+                ),
+                padding: EdgeInsets.zero,
+                icon: Icon(
+                  Icons.qr_code_scanner_rounded,
+                  size: 19,
+                  color: tokens.textSecondary,
+                ),
+              ),
             if (widget.onOpenQuota != null)
               Builder(
                 builder: (buttonContext) => IconButton(

@@ -317,6 +317,9 @@ describe("PRD-23 Console 办公模式本地文件完整闭环（Phase 1 后端�
       );
       assert.equal(fullRes.statusCode, 200);
       assert.ok(fullRes.rawBody);
+      assert.match(String(fullRes.rawBody.headers?.["Content-Disposition"]), /^attachment;/);
+      assert.equal(fullRes.rawBody.headers?.["X-Content-Type-Options"], "nosniff");
+      assert.equal(fullRes.rawBody.headers?.["Content-Security-Policy"], "sandbox");
       const loadedZip = await JSZip.loadAsync(fullRes.rawBody.data);
       const entryNames = Object.keys(loadedZip.files);
       assert.equal(entryNames.length, 3);

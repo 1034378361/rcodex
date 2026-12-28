@@ -22,6 +22,8 @@ import { useI18n } from "@/lib/i18n"
 
 interface SystemSecurityPanelProps {
   refreshSignal?: number
+  /** 嵌入统一设置壳体时隐藏重复大标题并铺满内容区 */
+  embedded?: boolean
 }
 
 /**
@@ -30,7 +32,10 @@ interface SystemSecurityPanelProps {
  * - 全局自动放行规则管理
  * 页内刷新仅拉取根目录与规则接口，避免触发无关全量请求。
  */
-export function SystemSecurityPanel({ refreshSignal = 0 }: SystemSecurityPanelProps) {
+export function SystemSecurityPanel({
+  refreshSignal = 0,
+  embedded = false,
+}: SystemSecurityPanelProps) {
   const [roots, setRoots] = React.useState<FilesystemRootItem[]>([])
   const [newRoot, setNewRoot] = React.useState("")
   const [addingRoot, setAddingRoot] = React.useState(false)
@@ -151,109 +156,136 @@ export function SystemSecurityPanel({ refreshSignal = 0 }: SystemSecurityPanelPr
   }
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-6 pb-8">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">安全与权限</h2>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={loading}
-          onClick={() => {
-            setCardRefreshNonce((n) => n + 1)
-            void loadSecurity()
-          }}
-        >
-          <RefreshCwIcon className="size-3.5" />
-          刷新
-        </Button>
-      </div>
+    <div className={embedded ? "flex w-full min-w-0 flex-col gap-6" : "mx-auto flex w-full max-w-4xl flex-col gap-6 pb-8"}>
+      {!embedded && (
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">安全与权限</h2>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={loading}
+            onClick={() => {
+              setCardRefreshNonce((n) => n + 1)
+              void loadSecurity()
+            }}
+          >
+            <RefreshCwIcon className="size-3.5" />
+            刷新
+          </Button>
+        </div>
+      )}
 
       <SystemManagedWorkspaceCard
         refreshSignal={refreshSignal + cardRefreshNonce}
         onSaved={loadSecurity}
       />
 
-      <div className="flex items-start justify-between gap-4 rounded-xl bg-muted/35 p-5">
-        <div className="flex min-w-0 gap-3">
-          <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold">允许本机默认应用打开文件</h3>
-            <p className="mt-1 text-xs text-muted-foreground">
-              开启后，直接连接本机 Gateway 时可用系统默认应用打开文件；远程连接不会在远端启动应用。
-            </p>
-          </div>
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-1">
-          <Switch checked={allowLocalAppOpen} disabled={loading || savingLocalAppOpen || !localAppOpenAvailable} onCheckedChange={handleLocalAppOpenChange} aria-label="允许本机默认应用打开文件" />
-          {localAppOpenHint && <span data-i18n-ignore="true" className="max-w-56 text-right text-[11px] text-muted-foreground">{localAppOpenHint}</span>}
-        </div>
-      </div>
-
-      <LocalTelemetrySetting refreshSignal={refreshSignal + cardRefreshNonce} />
-
-      {/* 工作区授权根目录 */}
-      <div className="flex flex-col gap-3 rounded-xl bg-muted/35 p-5">
-        <div className="flex items-center gap-2">
-          <FolderPlusIcon className="size-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold">工作区授权根目录（{roots.length}）</h3>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          仅允许会话、文件浏览和智能体访问以下绝对目录及其子目录。
-        </p>
-
-        <div className="flex flex-col gap-1.5">
-          {!loading && roots.length === 0 ? (
-            <p className="rounded-lg bg-background/60 px-3 py-2.5 text-xs text-muted-foreground">
-              暂无授权根目录，请在下方输入绝对路径添加
-            </p>
-          ) : (
-            roots.map((item) => (
-              <div
-                key={item.path}
-                className="flex items-center justify-between gap-2 rounded-lg bg-background/80 px-3 py-2 font-mono text-xs"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span data-i18n-ignore="true" title={item.path} className="truncate">
-                    {item.path}
-                  </span>
-                </div>
-                {item.removable ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    disabled={removingRoot}
-                    onClick={() => setPendingRemoveRoot(item)}
-                    className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                    aria-label="移除授权目录"
-                    title={t("移除授权")}
-                  >
-                    <Trash2Icon className="size-3.5" />
-                  </Button>
-                ) : (
-                  <Badge variant="secondary" className="shrink-0 font-sans text-[11px] font-normal">
-                    默认配置
-                  </Badge>
-                )}
-              </div>
-            ))
+      {/* 本机权限与隐私（L1 统一色阶分组卡） */}
+      <section>
+        <div className="mb-2 flex items-center justify-between gap-2 px-1">
+          <h3 className="text-xs font-medium text-muted-foreground">本机权限与隐私</h3>
+          {embedded && (
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={loading}
+              onClick={() => {
+                setCardRefreshNonce((n) => n + 1)
+                void loadSecurity()
+              }}
+            >
+              <RefreshCwIcon className="size-3.5" />
+              刷新
+            </Button>
           )}
         </div>
+        <div className="divide-y divide-border/50 overflow-hidden rounded-2xl bg-card">
+          <div className="flex items-start justify-between gap-4 px-5 py-4">
+            <div className="flex min-w-0 gap-3">
+              <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+              <div className="min-w-0">
+                <h3 className="text-sm font-medium">允许本机默认应用打开文件</h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  开启后，直接连接本机 Gateway 时可用系统默认应用打开文件；远程连接不会在远端启动应用。
+                </p>
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              <Switch checked={allowLocalAppOpen} disabled={loading || savingLocalAppOpen || !localAppOpenAvailable} onCheckedChange={handleLocalAppOpenChange} aria-label="允许本机默认应用打开文件" />
+              {localAppOpenHint && <span data-i18n-ignore="true" className="max-w-56 text-right text-[11px] text-muted-foreground">{localAppOpenHint}</span>}
+            </div>
+          </div>
+          <LocalTelemetrySetting embedded refreshSignal={refreshSignal + cardRefreshNonce} />
+        </div>
+      </section>
 
-        <form onSubmit={handleAddRoot} className="flex flex-wrap items-center gap-2">
-          <Input
-            value={newRoot}
-            onChange={(e) => setNewRoot(e.target.value)}
-            placeholder="输入新的绝对目录路径（例如 /data/projects）"
-            className="h-8 min-w-52 flex-1 font-mono text-xs"
-          />
-          <Button type="submit" size="sm" variant="secondary" disabled={addingRoot || !newRoot.trim()}>
-            {addingRoot ? <Spinner className="size-3.5" /> : <PlusIcon className="size-3.5" />}
-            添加目录
-          </Button>
-        </form>
-      </div>
+      {/* 工作区授权根目录 */}
+      <section>
+        <h3 className="mb-2 px-1 text-xs font-medium text-muted-foreground">
+          工作区授权根目录（{roots.length}）
+        </h3>
+        <div className="flex flex-col gap-3 rounded-2xl bg-card p-5">
+          <div className="flex items-center gap-2">
+            <FolderPlusIcon className="size-4 shrink-0 text-muted-foreground" />
+            <p className="text-xs text-muted-foreground">
+              仅允许会话、文件浏览和智能体访问以下绝对目录及其子目录。
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            {!loading && roots.length === 0 ? (
+              <p className="rounded-lg bg-muted/60 px-3 py-2.5 text-xs text-muted-foreground">
+                暂无授权根目录，请在下方输入绝对路径添加
+              </p>
+            ) : (
+              roots.map((item) => (
+                <div
+                  key={item.path}
+                  className="flex items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2 font-mono text-xs"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span data-i18n-ignore="true" title={item.path} className="truncate">
+                      {item.path}
+                    </span>
+                  </div>
+                  {item.removable ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      disabled={removingRoot}
+                      onClick={() => setPendingRemoveRoot(item)}
+                      className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      aria-label="移除授权目录"
+                      title={t("移除授权")}
+                    >
+                      <Trash2Icon className="size-3.5" />
+                    </Button>
+                  ) : (
+                    <Badge variant="secondary" className="shrink-0 font-sans text-[11px] font-normal">
+                      默认配置
+                    </Badge>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+
+          <form onSubmit={handleAddRoot} className="flex flex-wrap items-center gap-2">
+            <Input
+              value={newRoot}
+              onChange={(e) => setNewRoot(e.target.value)}
+              placeholder="输入新的绝对目录路径（例如 /data/projects）"
+              className="h-8 min-w-52 flex-1 font-mono text-xs"
+            />
+            <Button type="submit" size="sm" variant="secondary" disabled={addingRoot || !newRoot.trim()}>
+              {addingRoot ? <Spinner className="size-3.5" /> : <PlusIcon className="size-3.5" />}
+              添加目录
+            </Button>
+          </form>
+        </div>
+      </section>
 
       {/* 已保存的自动放行规则 */}
       <ApprovalRulesSection

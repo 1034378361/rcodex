@@ -14,8 +14,10 @@ import '../../screens/botgroup_detail_screen.dart';
 import '../../theme/app_settings_style.dart';
 import '../../theme/app_theme_tokens.dart';
 import '../app_toast.dart';
+import '../stale_cache_banner.dart';
 import 'botgroup_create_sheet.dart';
 import 'botgroup_drawer_tile.dart';
+import 'botgroup_pending_asks_inbox_sheet.dart';
 
 /// 移动端研发群列表面板：展示常驻项目研发群、成员堆叠头像、进行中需求与待审批计数。
 class BotGroupListPanel extends StatefulWidget {
@@ -49,6 +51,7 @@ class BotGroupListPanelState extends State<BotGroupListPanel> {
   late List<BotGroupModel> _groups = widget.initialGroups ?? const [];
   bool _loading = true;
   String? _error;
+  DateTime? _lastSyncedAt;
 
   @override
   void initState() {
@@ -70,6 +73,7 @@ class BotGroupListPanelState extends State<BotGroupListPanel> {
       setState(() {
         _groups = list;
         _loading = false;
+        _lastSyncedAt = DateTime.now();
       });
     } catch (error) {
       if (!mounted) return;
@@ -105,12 +109,13 @@ class BotGroupListPanelState extends State<BotGroupListPanel> {
     }
   }
 
-  Future<void> _openGroup(BotGroupModel group) async {
+  Future<void> _openGroup(BotGroupModel group, {int? initialMessageSeq}) async {
     await AppRouter.pushPage<void>(
       context,
       (_) => BotGroupDetailScreen(
         config: widget.config,
         initialGroup: group,
+        initialMessageSeq: initialMessageSeq,
         availableBots: widget.availableBots,
         gatewayApi: widget.gatewayApi,
       ),
@@ -192,12 +197,138 @@ class BotGroupListPanelState extends State<BotGroupListPanel> {
     );
   }
 
+  Widget _buildPendingAsksCard(
+    BuildContext context,
+    AppThemeTokens tokens,
+    int totalCount,
+    List<BotGroupModel> askGroups,
+  ) {
+    final bg = Color.alphaBlend(tokens.warningSoft, tokens.surface);
+    final previewNames = askGroups.take(2).map((g) => g.name).join('、');
+    final sourceSummary = askGroups.length > 2
+        ? '${context.tr('来自')} $previewNames ${context.tr('等')} ${askGroups.length} ${context.tr('个群')}'
+        : '${context.tr('来自')} $previewNames';
+    return Material(
+      key: const ValueKey('botgroup-pending-asks-entry-card'),
+      color: bg,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () {
+          unawaited(
+            showBotGroupPendingAsksInboxSheet(
+              context,
+              config: widget.config,
+              gatewayApi: widget.gatewayApi,
+              onJumpToAsk: (groupId, seq) {
+                final match = _groups.where((g) => g.id == groupId).firstOrNull;
+                if (match != null) {
+                  unawaited(_openGroup(match, initialMessageSeq: seq > 0 ? seq : null));
+                }
+              },
+              onMutated: () {
+                if (mounted) unawaited(refresh());
+              },
+            ),
+          );
+        },
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: tokens.warning,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '$totalCount ${context.tr('项待拍板')}',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.textPrimary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        sourceSummary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          fontSize: 12,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.warning,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        context.tr('去处理'),
+                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.onDarkAction,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 14,
+                        color: tokens.onDarkAction,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
     if (_loading && _groups.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
+    final askGroups = _groups
+        .where((g) => g.stats.pendingAskCount > 0)
+        .toList(growable: false);
+    final totalPendingAsks = askGroups.fold<int>(
+      0,
+      (sum, g) => sum + g.stats.pendingAskCount,
+    );
+    final hasAskCard = totalPendingAsks > 0;
+    final hasStaleBanner = _error != null;
+    final headerCount = (hasAskCard ? 1 : 0) + (hasStaleBanner ? 1 : 0);
     return RefreshIndicator(
       onRefresh: refresh,
       child: _error != null && _groups.isEmpty
@@ -205,20 +336,11 @@ class BotGroupListPanelState extends State<BotGroupListPanel> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(24),
               children: [
-                const SizedBox(height: 60),
-                Text(
-                  _error!,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyMedium?.copyWith(color: tokens.textSecondary),
-                ),
-                const SizedBox(height: 16),
-                Center(
-                  child: FilledButton(
-                    onPressed: refresh,
-                    child: Text(context.tr('重试')),
-                  ),
+                const SizedBox(height: 40),
+                InitialLoadErrorCard(
+                  error: _error,
+                  retrying: _loading,
+                  onRetry: refresh,
                 ),
               ],
             )
@@ -258,10 +380,29 @@ class BotGroupListPanelState extends State<BotGroupListPanel> {
           : ListView.separated(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-              itemCount: _groups.length,
+              itemCount: _groups.length + headerCount,
               separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) =>
-                  _buildCard(context, _groups[index]),
+              itemBuilder: (context, index) {
+                if (hasAskCard && index == 0) {
+                  return _buildPendingAsksCard(
+                    context,
+                    tokens,
+                    totalPendingAsks,
+                    askGroups,
+                  );
+                }
+                final afterAsk = hasAskCard ? index - 1 : index;
+                if (hasStaleBanner && afterAsk == 0) {
+                  return StaleCacheBanner(
+                    error: _error,
+                    lastSyncedAt: _lastSyncedAt,
+                    retrying: _loading,
+                    onRetry: refresh,
+                  );
+                }
+                final groupIndex = hasStaleBanner ? afterAsk - 1 : afterAsk;
+                return _buildCard(context, _groups[groupIndex]);
+              },
             ),
     );
   }

@@ -1,3 +1,4 @@
+import { returnedFileHref, type FileLinkContext } from "@/lib/session-returned-attachments"
 import { CopyMessageAction, EditMessageAction } from "@/components/message-reedit"
 import * as React from "react"
 import {
@@ -82,14 +83,15 @@ export interface SessionTimelineRowProps {
   onOpenDiffFile: (filePath: string) => void
   onReviewTurnFiles: (firstPath?: string) => void
   buildTurnFileSource: (filePath: string) => FileViewerSource
-  createSessionHrefSource: (sessionId: string, href: string, label: string) => FileViewerSource
+  createSessionHrefSource: (sessionId: string, href: string, label: string, context?: FileLinkContext) => FileViewerSource
   onOpenViewerModal: (source: FileViewerSource, req: FileOpenActionRequest) => void
   onOpenOfficeAttachment?: (attachment: import("@/lib/sessions-api").SessionMessageAttachment) => void
   onLocateFile: (relPath: string) => void
   onPreviewImage: (url: string, name: string) => void
   onRememberConclusion: (rawText: string, messageId: string) => void
-  onOpenFileLink: (href: string, label: string) => void
+  onOpenFileLink: (href: string, label: string, context?: FileLinkContext) => void
   renderFileLink: (params: {
+    context?: FileLinkContext
     href: string
     label: string
     button: React.ReactElement
@@ -138,6 +140,8 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
     [onOpenDiffFile]
   )
 
+  // 网关以轮次 ID 绑定返回附件，旧消息退回展示 ID。
+  const fileMessageId = item.turnId || item.id
   const handleDownloadReturnedAttachment = React.useCallback(
     async (att: SessionReturnedAttachment) => {
       if (!sessionId) return
@@ -152,10 +156,10 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
         link.remove()
         window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       } catch {
-        onOpenFileLink(att.relativePath, att.name)
+        onOpenFileLink(att.relativePath, att.name, { messageId: fileMessageId })
       }
     },
-    [onOpenFileLink, sessionId]
+    [onOpenFileLink, sessionId, fileMessageId]
   )
 
   const handleTurnReviewAll = React.useCallback(() => {
@@ -380,6 +384,8 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
                 {item.content.trim().length > 0 && (
                   <MarkdownContent
                     content={item.content}
+                    messageId={fileMessageId}
+                    returnedAttachments={item.returnedAttachments}
                     onOpenFileLink={onOpenFileLink}
                     renderFileLink={renderFileLink}
                   />
@@ -394,7 +400,7 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
               <SessionReturnedAttachmentsCard
                 attachments={item.returnedAttachments}
                 truncatedCount={item.returnedAttachmentsTruncatedCount}
-                onPreview={(att) => onOpenFileLink(att.relativePath, att.name)}
+                onPreview={(att) => onOpenFileLink(att.relativePath, att.name, { messageId: fileMessageId })}
                 onDownload={(att) => void handleDownloadReturnedAttachment(att)}
               />
             )}
@@ -404,7 +410,7 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
               {pluginLinks.map((lnk) => (
                 <FileArtifactCard
                   key={lnk.href}
-                  source={createSessionHrefSource(sessionId, lnk.href, lnk.label)}
+                  source={createSessionHrefSource(sessionId, returnedFileHref(lnk.href, item.returnedAttachments), lnk.label, { messageId: fileMessageId })}
                   onOpen={onOpenViewerModal}
                 />
               ))}

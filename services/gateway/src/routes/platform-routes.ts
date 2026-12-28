@@ -32,6 +32,7 @@ import { JsonBodyReadError, readJsonBody } from "../http-json-body.js";
 import { handleModelCapabilitiesModelsDevRoute } from "../model-capabilities-models-dev-route.js";
 import { handleModelReasoningPolicyRoute } from "../model-reasoning-policy-route.js";
 import { handleGatewayRelayConsoleRoute } from "../relay-console-route.js";
+import { LocalVoiceComponentService } from "../memory-bridge/local-voice-component-service.js";
 import { handleSystemComponentsRoute } from "../memory-bridge/system-components-route.js";
 import { isAuthenticatedScheduleRoute } from "../schedule-route.js";
 import { sessionTypeOf } from "../session.js";
@@ -160,6 +161,7 @@ export async function handlePlatformRoutes(
         service: deps.taskBotService,
         modelGroupService: deps.modelGroupService,
         templateApplyService: deps.templateApplyService,
+        localFoldersStore: deps.officeLocalFoldersStore,
         validateWorkspacePath: (workspacePath) => {
           if (!isPathWithinAllowedRoots(workspacePath, allowedFilesystemRoots)) {
             throw new Error("workspace_not_allowed");
@@ -543,6 +545,8 @@ export async function handlePlatformRoutes(
     },
     deps.memoryBridge,
     () => deps.unifiedProviderService.getAllProviders(),
+    deps.memoryBridge && deps.officeBootstrapStore && pathname.startsWith("/console-api/system/components")
+      ? new LocalVoiceComponentService(deps.memoryBridge.componentsStore, deps.unifiedProviderService, deps.officeBootstrapStore) : undefined,
   );
   if (systemComponentsRoute) {
     writeJson(res, systemComponentsRoute.statusCode, systemComponentsRoute.body, NO_STORE_HEADERS);

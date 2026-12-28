@@ -198,6 +198,7 @@ List<BotGroupPendingAskItem> mergeBotGroupPendingAsks({
     bySeq.putIfAbsent(
       msg.seq,
       () => BotGroupPendingAskItem(
+        review: msg.review,
         messageId: msg.id,
         seq: msg.seq,
         botId: msg.senderBotId ?? '',

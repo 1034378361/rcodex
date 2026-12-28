@@ -747,7 +747,7 @@ export function cloneStoredProviderConfig(
       baseUrl: config.baseUrl,
       ...(config.voiceSecrets ? { voiceSecrets: { ...config.voiceSecrets } } : {}),
       voiceConfig: cloneVoiceServiceExtraConfig(config.voiceConfig),
-      models: [],
+      models: [...config.models],
       defaultModel: "",
       modelsSource: "manual",
     };
