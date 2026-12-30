@@ -20,6 +20,7 @@ class _BotGroupFilesTestGateway {
   _BotGroupFilesTestGateway(this.server);
 
   final HttpServer server;
+  final queries = <Map<String, String>>[];
   final List<String> requestedScopes = [];
   String? uploadedMultipartField;
   Map<String, dynamic>? sentBody;
@@ -41,7 +42,28 @@ class _BotGroupFilesTestGateway {
   Future<void> _serve() async {
     await for (final req in server) {
       final path = req.uri.path;
-      if (path == '/botgroups/core-rd/files' && req.method == 'GET') {
+      if (path == '/botgroups/core-rd/curated-files' &&
+          req.headers.value('Authorization') == 'Bearer test-token') {
+        queries.add(req.uri.queryParameters);
+        await _json(req, HttpStatus.ok, {
+          'groupId': 'core-rd',
+          'ok': true,
+          'sourceCounts': {'all': 2, 'deliverables': 1, 'attachments': 1},
+          'counts': {'all': 1, 'doc': 1},
+          'total': 1,
+          'items': [
+            {
+              'fileName': 'focus.md',
+              'source': 'deliverables',
+              'scope': 'deliverables',
+              'category': 'doc',
+              'relativePath': 'focus.md',
+              'id': 'focus',
+              'updatedAt': '2026-12-04T09:00:00Z',
+            },
+          ],
+        });
+      } else if (path == '/botgroups/core-rd/files' && req.method == 'GET') {
         final scope = req.uri.queryParameters['scope'] ?? 'deliverables';
         final subPath = req.uri.queryParameters['path'] ?? '';
         requestedScopes.add('$scope:$subPath');
@@ -412,6 +434,15 @@ void main() {
         ),
       ),
     );
+    await _waitForFinder(tester, find.text('focus.md'));
+    expect(find.text('focus.md'), findsOneWidget);
+    expect(gateway.queries.single, {
+      'limit': '50',
+      'source': 'deliverables',
+      'category': 'all',
+    });
+    expect(gateway.requestedScopes, isEmpty);
+    await tester.tap(find.byTooltip('目录树'));
     await _waitForFinder(tester, find.text('docs'));
     await tester.pumpAndSettle();
 
@@ -433,6 +464,13 @@ void main() {
     await _waitForFinder(tester, find.text('spec.md'));
     await tester.pumpAndSettle();
     expect(find.text('spec.md'), findsOneWidget);
+    await tester.tap(find.byTooltip('自动整理'));
+    await tester.pumpAndSettle();
+    expect(find.text('focus.md'), findsOneWidget);
+    await tester.tap(find.byTooltip('目录树'));
+    await tester.pumpAndSettle();
+    expect(find.text('spec.md'), findsOneWidget);
+    expect(gateway.queries, hasLength(1));
     expect(
       find.byKey(const ValueKey('botgroup-files-up-button')),
       findsOneWidget,

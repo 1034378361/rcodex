@@ -211,7 +211,7 @@ export function OfficePromptLibraryModal({
           role="dialog"
           aria-modal="true"
           aria-label="制作提示词库"
-          className="relative z-[71] flex h-[min(700px,86vh)] w-[min(1040px,94vw)] flex-col overflow-hidden rounded-[20px] bg-[var(--office-card)] text-[var(--office-fg)] shadow-[var(--office-shadow-lift)]"
+          className="relative z-[71] flex h-[min(700px,86vh)] w-[min(1040px,94vw)] flex-col overflow-hidden rounded-[var(--radius-2xl)] bg-[var(--office-card)] text-[var(--office-fg)] shadow-[var(--office-shadow-lift)]"
         >
           {/* 顶栏 56px */}
           <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--office-hairline)] px-4">

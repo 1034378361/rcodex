@@ -147,6 +147,11 @@ void main() {
   testWidgets('TaskBotDetailScreen 复用 InputRequestCard、去重触觉并提交 resolve', (
     tester,
   ) async {
+    // 详情页初始化录音插件，Widget 测试没有原生通道。
+    const record = MethodChannel('com.llfbandit.record/messages');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(record, (call) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(record, null));
     SharedPreferences.setMockInitialValues({});
     final previousOverrides = HttpOverrides.current;
     HttpOverrides.global = null;

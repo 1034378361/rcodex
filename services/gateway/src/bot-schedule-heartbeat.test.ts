@@ -529,3 +529,59 @@ test("[P0-2] TaskBotHeartbeatScheduler 先脚本预检后 LLM：退出码 0 零�
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test("TaskBotHeartbeatScheduler 按能力矩阵过滤 permissionMode（claude-code/deepseek-harness 不误传 auto）", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-hb-perm-"));
+  try {
+    const store = new TaskBotStore(dir);
+    const runtimeConfigs: Array<{ provider: string; runtimeConfig?: Record<string, unknown> }> = [];
+    const scheduler = new TaskBotHeartbeatScheduler({
+      store,
+      isBotBusy: () => false,
+      onAlertMessage: async () => {},
+      sessions: {
+        startSession: async (input) => {
+          runtimeConfigs.push({ provider: String(input.provider), runtimeConfig: input.runtimeConfig });
+          return {
+            id: `sess-${runtimeConfigs.length}`,
+            status: "completed",
+            provider: input.provider,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          } as RemoteSession;
+        },
+        waitForSessionTerminal: async (id) => ({
+          id,
+          status: "completed",
+          provider: "codex",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        } as RemoteSession),
+        listRecentSessionEvents: () => [],
+        interruptSession: async () => undefined,
+      },
+    });
+
+    for (const provider of ["claude-code", "deepseek-harness", "codex"] as const) {
+      const created = await store.createBot({
+        name: `巡检-${provider}`,
+        provider,
+        permissionMode: "auto",
+        heartbeat: {
+          enabled: true,
+          intervalMinutes: 10,
+          activeHours: { enabled: false, start: "09:00", end: "22:00", timezone: "Asia/Shanghai" },
+        },
+      });
+      await store.writeCoreFiles(created.bot.id, { heartbeat: "## 巡检清单\n- 检查服务" });
+      await scheduler.runNow(created.bot.id);
+    }
+
+    assert.equal(runtimeConfigs.length, 3);
+    assert.equal(Object.hasOwn(runtimeConfigs[0]?.runtimeConfig ?? {}, "permissionMode"), false);
+    assert.equal(Object.hasOwn(runtimeConfigs[1]?.runtimeConfig ?? {}, "permissionMode"), false);
+    assert.equal(runtimeConfigs[2]?.runtimeConfig?.permissionMode, "auto");
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

@@ -12,10 +12,14 @@ class AppFloatingSurface extends StatelessWidget {
     super.key,
     required this.child,
     this.circular = false,
+    this.showShadow = false,
   });
 
   final Widget child;
   final bool circular;
+
+  /// 顶部标题与操作胶囊默认去阴影保持清爽平面；相机等复杂背景层可按需开启。
+  final bool showShadow;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -24,6 +28,7 @@ class AppFloatingSurface extends StatelessWidget {
       decoration: AppFloatingStyle.surface(
         context.appThemeTokens,
         circular: circular,
+        showShadow: showShadow,
       ),
       child: circular
           ? SizedBox.square(
@@ -37,17 +42,42 @@ class AppFloatingSurface extends StatelessWidget {
 }
 
 class AppFloatingEdgeFade extends StatelessWidget {
-  const AppFloatingEdgeFade({super.key, this.fromBottom = false});
+  const AppFloatingEdgeFade({
+    super.key,
+    this.fromBottom = false,
+    this.decorationKey,
+  });
 
   final bool fromBottom;
+  final Key? decorationKey;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: AppFloatingStyle.edgeFade(
-      context.appThemeTokens,
-      fromBottom: fromBottom,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final settings = AppScope.maybeOf(context)?.chatBackgroundSettings;
+    if (settings == null) {
+      return DecoratedBox(
+        key: decorationKey,
+        decoration: AppFloatingStyle.edgeFade(
+          context.appThemeTokens,
+          fromBottom: fromBottom,
+        ),
+      );
+    }
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) {
+        final brightness = Theme.of(context).brightness;
+        return DecoratedBox(
+          key: decorationKey,
+          decoration: AppFloatingStyle.edgeFade(
+            context.appThemeTokens,
+            fromBottom: fromBottom,
+            wallpaperActive: settings.hasActiveWallpaperFor(brightness),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// 三端（研发会话 / 智能体 / 协作群）共用的 Tier C「回到底部 / 回到最新」动作药丸。

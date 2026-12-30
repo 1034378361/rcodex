@@ -2,12 +2,11 @@ import { NeedsEntry } from "@/components/global-needs-input"
 import * as React from "react"
 import {
   ClockIcon,
-  FolderOpenIcon,
   PanelLeftIcon,
   PlusIcon,
-  SettingsIcon,
   UsersIcon,
 } from "lucide-react"
+import { AnimatedFolderOpenIcon, AnimatedSettingsIcon } from "@/components/ui/motion/animated-icons"
 import { cn } from "@/lib/utils"
 import { OfficeEmployeeAvatar } from "@/office/office-employee-avatar"
 import { inferExpertBadge } from "@/office/office-group-helpers"
@@ -64,7 +63,7 @@ export const OFFICE_SIDEBAR_SHELF_ITEMS: Array<{
   label: string
   icon: React.ComponentType<{ className?: string }>
 }> = [
-  { id: "assets", label: "文件与目录", icon: FolderOpenIcon },
+  { id: "assets", label: "文件与目录", icon: AnimatedFolderOpenIcon },
   { id: "team", label: "员工管理", icon: UsersIcon },
   { id: "briefings", label: "定时任务", icon: ClockIcon },
 ]
@@ -316,7 +315,7 @@ export function OfficeSidebarCollapsedRail({
               : "text-[var(--office-fg-secondary)] hover:bg-[var(--office-muted)] hover:text-[var(--office-fg)]"
           )}
         >
-          <SettingsIcon className="size-4" />
+          <AnimatedSettingsIcon className="size-4" />
         </button>
       </div>
     </nav>

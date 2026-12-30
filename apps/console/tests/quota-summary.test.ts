@@ -34,7 +34,8 @@ test("额度卡片在滚动视口内留白，亮暗主题定位态均无外扩�
   GlobalRegistrator.register()
   ctx.after(async () => { await server.close(); await GlobalRegistrator.unregister() })
   const { QuotaDetails, quotaPopoverClass } = await server.ssrLoadModule("/src/components/quota-details.tsx")
-  assert.match(quotaPopoverClass, /rounded-xl border .*ring-0/)
+  assert.match(quotaPopoverClass, /rounded-\[var\(--radius-xl\)\]/)
+  assert.doesNotMatch(quotaPopoverClass, /\bshadow-lg\b|\bring-0\b/)
   const accounts = ["Google AI Pro", "Google AI Ultra"].map((tierName, index) => ({
     providerId: "agy", kind: "antigravity", accountId: String(index), supportsAccountRefresh: true,
     antigravity: { tierName, isActive: index === 1, groups: ["Claude", "Gemini"].map(name => ({

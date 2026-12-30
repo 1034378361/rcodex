@@ -1,19 +1,36 @@
 import * as React from "react"
-import { translateConsoleText, type ConsoleLocale } from "@/lib/i18n-en"
+import {
+  isEnglishExtensionsLoaded,
+  loadEnglishExtensions,
+  subscribeEnglishExtensions,
+  translateConsoleText,
+  type ConsoleLocale,
+} from "@/lib/i18n-en"
 
 export type { ConsoleLocale }
 
 const LOCALE_STORAGE_PREFIX = "rcodexConsoleLocale"
-const TRANSLATABLE_ATTRS = ["placeholder", "title", "aria-label", "alt"] as const
+const TRANSLATABLE_ATTRS = ["placeholder", "data-placeholder", "title", "aria-label", "alt"] as const
 const SKIP_TEXT_TAGS = new Set([
   "SCRIPT",
   "STYLE",
   "NOSCRIPT",
   "CODE",
   "PRE",
+  "INPUT",
   "TEXTAREA",
   "SVG",
 ])
+
+/** 判定元素是否为可编辑输入区，防止英文模式 DOM 翻译桥原地改写用户输入。 */
+function isEditableElement(el: Element): boolean {
+  if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") return true
+  if ((el as HTMLElement).isContentEditable) return true
+  const contentEditable = el.getAttribute("contenteditable")
+  if (contentEditable !== null && contentEditable.toLowerCase() !== "false") return true
+  if (el.getAttribute("role") === "textbox") return true
+  return false
+}
 
 function getLocaleStorageKey(): string {
   const origin = typeof window !== "undefined" ? String(window.location?.origin || "").trim() : ""
@@ -74,6 +91,7 @@ function isIgnoredForText(node: Node | null): boolean {
     if (cur instanceof Element) {
       if (cur.getAttribute("data-i18n-ignore") === "true") return true
       if (SKIP_TEXT_TAGS.has(cur.tagName)) return true
+      if (isEditableElement(cur)) return true
     }
     cur = cur.parentNode
   }
@@ -283,6 +301,19 @@ const I18nContext = React.createContext<I18nContextValue>({
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = React.useState<ConsoleLocale>(() => readStoredLocale())
+  const [enExtRev, setEnExtRev] = React.useState(() => (isEnglishExtensionsLoaded() ? 1 : 0))
+
+  // 英文模式按需动态加载 Wave 2/3 扩展词典；加载完成触发一次重译与重渲染，中文首屏零开销
+  React.useEffect(() => {
+    if (locale !== "en" || isEnglishExtensionsLoaded()) return
+    const unsubscribe = subscribeEnglishExtensions(() => {
+      setEnExtRev((rev) => rev + 1)
+    })
+    void loadEnglishExtensions().catch(() => {
+      // 加载失败时不阻塞基础词典与界面运行
+    })
+    return unsubscribe
+  }, [locale])
 
   const setLocale = React.useCallback((next: ConsoleLocale) => {
     const normalized = normalizeConsoleLocale(next)
@@ -356,14 +387,22 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       if (paused) return
       for (const rec of records) {
         if (rec.type === "characterData") {
-          schedule(rec.target)
+          if (!isIgnoredForText(rec.target)) {
+            schedule(rec.target)
+          }
         } else if (rec.type === "attributes" && rec.target instanceof Element) {
           schedule(rec.target)
         } else if (rec.type === "childList") {
           for (const added of rec.addedNodes) {
-            schedule(added)
+            if (added.nodeType !== Node.TEXT_NODE || !isIgnoredForText(added)) {
+              schedule(added)
+            }
           }
-          if (rec.target instanceof Element && rec.target.childNodes.length >= 2) {
+          if (
+            rec.target instanceof Element &&
+            rec.target.childNodes.length >= 2 &&
+            !isIgnoredForText(rec.target)
+          ) {
             schedule(rec.target)
           }
         }
@@ -385,7 +424,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       }
       pendingNodes.clear()
     }
-  }, [locale])
+  }, [locale, enExtRev])
 
   const value = React.useMemo<I18nContextValue>(
     () => ({
@@ -396,7 +435,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       toggleLocale,
       t: (source: string) => translateConsoleText(source, locale),
     }),
-    [locale, setLocale, toggleLocale]
+    [locale, enExtRev, setLocale, toggleLocale]
   )
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>

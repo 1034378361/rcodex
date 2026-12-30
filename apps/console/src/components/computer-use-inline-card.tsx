@@ -73,7 +73,7 @@ export function ComputerUseInlineCard({
         <Button
           type="button"
           size="xs"
-          variant="outline"
+          variant="secondary"
           onClick={onViewScreen}
         >
           查看详情
@@ -115,7 +115,7 @@ export function ComputerUseInlineCard({
         <Button
           type="button"
           size="xs"
-          variant="outline"
+          variant="secondary"
           onClick={onViewScreen}
         >
           查看画面

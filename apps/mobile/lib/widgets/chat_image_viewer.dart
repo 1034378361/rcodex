@@ -5,6 +5,7 @@ import '../features/session_detail/state/preview_access.dart';
 import '../l10n/app_text.dart';
 import '../models/chat_image.dart';
 import 'app_toast.dart';
+import 'pinch_image_view.dart';
 import 'chat_image_viewer_page.dart';
 
 export 'chat_image_viewer_page.dart' show ChatImageViewerItem;
@@ -40,7 +41,7 @@ class ChatImageViewerScreen extends StatefulWidget {
 class _ChatImageViewerScreenState extends State<ChatImageViewerScreen> {
   bool _showBar = true;
   Offset? _start;
-  int _pointers = 0;
+  final _pointers = <int>{};
   double _drag = 0;
   bool _saving = false;
   ChatImageSaveSource? _saveSource;
@@ -77,7 +78,8 @@ class _ChatImageViewerScreenState extends State<ChatImageViewerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cache = widget.cacheService ?? AppScope.of(context).generatedImageCache;
+    final cache =
+        widget.cacheService ?? AppScope.of(context).generatedImageCache;
     return Scaffold(
       backgroundColor: Colors.black,
       extendBodyBehindAppBar: true,
@@ -123,76 +125,80 @@ class _ChatImageViewerScreenState extends State<ChatImageViewerScreen> {
               ],
             ),
       // 被动观察单指下滑，不和 PageView、InteractiveViewer 竞争手势。
-      body: Listener(
-        onPointerDown: (e) {
-          _pointers++;
-          _start = _pointers == 1 && !_zoomed ? e.position : null;
-          if (_drag != 0) setState(() => _drag = 0);
-        },
-        onPointerMove: (e) {
-          if (_start == null || _zoomed) return;
-          final d = e.position - _start!;
-          if (d.dx.abs() > 18 && d.dx.abs() > d.dy.abs()) {
+      body: ImagePagerGestures(
+        controller: _pages,
+        child: Listener(
+          onPointerDown: (e) {
+            if (!_pointers.add(e.pointer)) return;
+            _start = _pointers.length == 1 && !_zoomed ? e.position : null;
+            if (_drag != 0) setState(() => _drag = 0);
+          },
+          onPointerMove: (e) {
+            if (_start == null || _zoomed) return;
+            final d = e.position - _start!;
+            if (d.dx.abs() > 18 && d.dx.abs() > d.dy.abs()) {
+              _start = null;
+              if (_drag != 0) setState(() => _drag = 0);
+              return;
+            }
+            final y = d.dy > 12 && d.dy > 2 * d.dx.abs() ? d.dy : 0.0;
+            if (y != _drag) setState(() => _drag = y);
+          },
+          onPointerCancel: (e) {
+            if (!_pointers.remove(e.pointer)) return;
+            _start = null;
+            setState(() => _drag = 0);
+          },
+          onPointerUp: (e) {
+            if (!_pointers.remove(e.pointer)) return;
+            final dismiss = _start != null && !_zoomed && _drag > 88;
             _start = null;
             if (_drag != 0) setState(() => _drag = 0);
-            return;
-          }
-          final y = d.dy > 12 && d.dy > 2 * d.dx.abs() ? d.dy : 0.0;
-          if (y != _drag) setState(() => _drag = y);
-        },
-        onPointerCancel: (_) {
-          _pointers--;
-          _start = null;
-          setState(() => _drag = 0);
-        },
-        onPointerUp: (_) {
-          _pointers--;
-          final dismiss = _start != null && !_zoomed && _drag > 88;
-          _start = null;
-          if (_drag != 0) setState(() => _drag = 0);
-          if (dismiss) Navigator.maybePop(context);
-        },
-        child: Transform.translate(
-          offset: Offset(0, _drag),
-          child: Opacity(
-            opacity: (1 - _drag / 600).clamp(0.4, 1.0),
-            child: PageView.builder(
-              key: const ValueKey('chat-image-pages'),
-              controller: _pages,
-              itemCount: _items.length,
-              // 原始比例时横滑翻页；放大后将拖动留给当前图片。
-              physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
-              onPageChanged: (index) {
-                setState(() {
-                  _index = index;
-                  _saveSource = null;
-                  _zoomed = false;
-                });
-                widget.onPageChanged?.call(index);
-              },
-              itemBuilder: (context, index) => ChatImageViewerPage(
-                key: ValueKey(_items[index].key),
-                item: _items[index],
-                heroTag: index == widget.initialIndex ? widget.heroTag : null,
-                active: index == _index,
-                onToggle: () => setState(() => _showBar = !_showBar),
-                cache: cache,
-                initialProvider: index == widget.initialIndex
-                    ? widget.initialProvider
-                    : null,
-                initialSaveSource: index == widget.initialIndex
-                    ? widget.initialSaveSource
-                    : null,
-                onChanged: (saveSource, zoomed) {
-                  if (!mounted || index != _index) return;
-                  if (identical(_saveSource, saveSource) && _zoomed == zoomed) {
-                    return;
-                  }
+            if (dismiss) Navigator.maybePop(context);
+          },
+          child: Transform.translate(
+            offset: Offset(0, _drag),
+            child: Opacity(
+              opacity: (1 - _drag / 600).clamp(0.4, 1.0),
+              child: PageView.builder(
+                key: const ValueKey('chat-image-pages'),
+                controller: _pages,
+                itemCount: _items.length,
+                // 原始比例时横滑翻页；放大后将拖动留给当前图片。
+                physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
+                onPageChanged: (index) {
                   setState(() {
-                    _saveSource = saveSource;
-                    _zoomed = zoomed;
+                    _index = index;
+                    _saveSource = null;
+                    _zoomed = false;
                   });
+                  widget.onPageChanged?.call(index);
                 },
+                itemBuilder: (context, index) => ChatImageViewerPage(
+                  key: ValueKey(_items[index].key),
+                  item: _items[index],
+                  heroTag: index == widget.initialIndex ? widget.heroTag : null,
+                  active: index == _index,
+                  onToggle: () => setState(() => _showBar = !_showBar),
+                  cache: cache,
+                  initialProvider: index == widget.initialIndex
+                      ? widget.initialProvider
+                      : null,
+                  initialSaveSource: index == widget.initialIndex
+                      ? widget.initialSaveSource
+                      : null,
+                  onChanged: (saveSource, zoomed) {
+                    if (!mounted || index != _index) return;
+                    if (identical(_saveSource, saveSource) &&
+                        _zoomed == zoomed) {
+                      return;
+                    }
+                    setState(() {
+                      _saveSource = saveSource;
+                      _zoomed = zoomed;
+                    });
+                  },
+                ),
               ),
             ),
           ),

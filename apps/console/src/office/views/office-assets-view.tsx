@@ -18,6 +18,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
+import { NumberFlowMetric } from "@/components/ui/motion/number-flow-metric"
 import { toast } from "@/components/ui/toast"
 import type { OfficeTagCount } from "@/office/office-api"
 import {
@@ -463,28 +465,19 @@ export function OfficeAssetsView({
       />
 
       {localFoldersEnabled && (
-        <div role="tablist" aria-label="文件来源" className="inline-flex w-fit rounded-[10px] bg-[var(--office-secondary)] p-[3px]">
-          {(
-            [{ id: "deliverables", label: "成果库" }, { id: "local", label: "本地文件夹" }] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={sourceTab === tab.id}
-              onClick={() => {
-                setSourceTab(tab.id)
-                if (tab.id !== "deliverables") clearAssetSelection()
-              }}
-              className={cn(
-                "rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors max-sm:min-h-[44px]",
-                sourceTab === tab.id ? "bg-[var(--office-seg-active)] text-[var(--office-fg)] shadow-2xs" : "text-[var(--office-fg-muted)] hover:text-[var(--office-fg)]"
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <TrailSegmented<"deliverables" | "local">
+          aria-label="文件来源"
+          layoutId="office-assets-source"
+          value={sourceTab}
+          onValueChange={(next) => {
+            setSourceTab(next)
+            if (next !== "deliverables") clearAssetSelection()
+          }}
+          options={[
+            { value: "deliverables", label: "成果库" },
+            { value: "local", label: "本地文件夹" },
+          ]}
+        />
       )}
 
       {localFoldersEnabled && sourceTab === "local" ? (
@@ -541,7 +534,7 @@ export function OfficeAssetsView({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap rounded-[10px] bg-[var(--office-secondary)] p-[3px]">
+              <div className="flex flex-wrap gap-0.5 rounded-[12px] bg-[var(--surface-well)] p-[3px] shadow-[var(--rc-elev-well)]">
                 {(
                   [
                     { id: "all", label: "全部" },
@@ -555,20 +548,23 @@ export function OfficeAssetsView({
                   <button
                     key={opt.id}
                     type="button"
+                    aria-pressed={cat === opt.id}
                     onClick={() => setCat(opt.id)}
                     className={cn(
-                      "rounded-md px-3 py-1.5 text-xs font-medium transition-colors max-sm:min-h-[44px]",
+                      "rounded-[9px] px-3 py-1.5 text-xs font-medium transition-[color,background-color,box-shadow,transform] duration-[var(--rc-motion-micro)] active:scale-[0.975] motion-reduce:transition-none motion-reduce:active:scale-100 max-sm:min-h-[44px]",
                       cat === opt.id
-                        ? "bg-[var(--office-seg-active)] text-[var(--office-fg)] shadow-2xs"
-                        : "text-[var(--office-fg-muted)]"
+                        ? "bg-[var(--surface-l3)] bg-[image:var(--surface-l3-bg)] font-semibold text-foreground shadow-[var(--rc-elev-l3)]"
+                        : "text-muted-foreground hover:text-foreground"
                     )}
                   >
                     {opt.label}
                   </button>
                 ))}
               </div>
-              <span className="text-xs text-[var(--office-fg-muted)] tabular-nums">
-                共 {assets.length} 份文件
+              <span className="inline-flex items-baseline gap-1 text-xs text-[var(--office-fg-muted)] tabular-nums">
+                <span>共</span>
+                <NumberFlowMetric value={assets.length} />
+                <span>份文件</span>
               </span>
             </div>
 

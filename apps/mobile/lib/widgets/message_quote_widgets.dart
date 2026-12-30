@@ -181,7 +181,6 @@ class MessageQuoteBubbleBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final onBubble = onBubbleColor ?? tokens.onDarkAction;
     final baseBubble = bubbleBackground ?? tokens.surface;
 
     final Color bgColor;
@@ -189,11 +188,19 @@ class MessageQuoteBubbleBlock extends StatelessWidget {
     final Color nameColor;
     final Color bodyColor;
 
-    if (onSolidBubble) {
+    // 仅当调用方显式指定主色实底前景色时沿用同色系透明叠层；
+    // 未传入时（三端用户气泡均为软底 + textPrimary）回退到正文语义色，避免暗色黑字贴黑底。
+    if (onSolidBubble && onBubbleColor != null) {
+      final onBubble = onBubbleColor!;
       bgColor = onBubble.withValues(alpha: 0.12);
       barColor = onBubble.withValues(alpha: 0.55);
       nameColor = onBubble.withValues(alpha: 0.92);
       bodyColor = onBubble.withValues(alpha: 0.85);
+    } else if (onSolidBubble) {
+      bgColor = tokens.textPrimary.withValues(alpha: dark ? 0.08 : 0.06);
+      barColor = tokens.primary.withValues(alpha: 0.55);
+      nameColor = tokens.textPrimary;
+      bodyColor = tokens.textSecondary;
     } else {
       bgColor = dark
           ? Color.lerp(baseBubble, tokens.primary, 0.07)!

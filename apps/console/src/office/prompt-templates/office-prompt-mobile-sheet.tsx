@@ -70,7 +70,7 @@ export function OfficePromptMobileSheet({
       role="dialog"
       aria-modal="true"
       aria-label="制作提示词库"
-      className="fixed inset-x-0 bottom-0 z-[71] flex max-h-[90vh] flex-col overflow-hidden rounded-t-[20px] bg-[var(--office-card)] text-[var(--office-fg)] shadow-[var(--office-shadow-lift)]"
+      className="fixed inset-x-0 bottom-0 z-[71] flex max-h-[90vh] flex-col overflow-hidden rounded-t-[var(--radius-2xl)] bg-[var(--office-card)] text-[var(--office-fg)] shadow-[var(--office-shadow-lift)]"
     >
       <div className="mx-auto mt-2 mb-1 h-1 w-9 shrink-0 rounded-full bg-[var(--office-hairline-strong)]" />
 

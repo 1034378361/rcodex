@@ -1,5 +1,6 @@
 import * as React from "react"
 import { AtSignIcon, MapPinIcon, SendIcon, XIcon } from "lucide-react"
+import { MorphButton } from "@/components/ui/motion/morph-button"
 import {
   BotGroupMentionComposerInput,
   type MentionEditor,
@@ -82,7 +83,7 @@ export function OfficeGroupsComposer(props: OfficeGroupsComposerProps) {
 
       <div
         className={cn(
-          "office-desk-surface @container/office-composer rounded-[20px] px-3 pt-2.5 pb-2 transition-colors @[500px]/office-composer:px-4 @[500px]/office-composer:pt-3 @[500px]/office-composer:pb-2.5",
+          "office-desk-surface @container/office-composer rounded-[var(--radius-2xl)] px-3 pt-2.5 pb-2 transition-colors @[500px]/office-composer:px-4 @[500px]/office-composer:pt-3 @[500px]/office-composer:pb-2.5",
           attachments.dragging && "ring-2 ring-[var(--office-vermilion)]"
         )}
         {...attachments.dropProps}
@@ -160,15 +161,16 @@ export function OfficeGroupsComposer(props: OfficeGroupsComposerProps) {
                 }}
               />
             )}
-            <button
+            <MorphButton
               type="button"
+              stateKey={sending ? "sending" : "send"}
               disabled={sending || (!draft.trim() && attachments.items.length === 0 && !activeQuote)}
               onClick={() => props.onSend()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--office-primary)] px-3 text-xs font-semibold whitespace-nowrap text-[var(--office-primary-fg)] disabled:opacity-45 @[500px]/office-composer:px-4 max-sm:min-h-[44px]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--office-primary)] px-3 text-xs font-semibold whitespace-nowrap text-[var(--office-primary-fg)] hover:bg-[var(--office-primary)] hover:opacity-92 disabled:opacity-45 @[500px]/office-composer:px-4 max-sm:min-h-[44px]"
             >
               <SendIcon className="size-3 shrink-0" />
               <span>{sending ? "发送中…" : "发送"}</span>
-            </button>
+            </MorphButton>
           </div>
         </div>
       </div>

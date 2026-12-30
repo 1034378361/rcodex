@@ -1,4 +1,9 @@
-import { gatewayApi, type BotGroupGitCommitState } from "./gateway-api.ts"
+import {
+  gatewayApi,
+  type BotGroupGitAttribution,
+  type BotGroupGitAttributionReason,
+  type BotGroupGitCommitState,
+} from "./gateway-api.ts"
 import type {
   WorkspaceGitBranch,
   WorkspaceGitCommit,
@@ -6,7 +11,11 @@ import type {
   WorkspaceGitStatusResponse,
 } from "./sessions-api.ts"
 
-export type { BotGroupGitCommitState }
+export type {
+  BotGroupGitAttribution,
+  BotGroupGitAttributionReason,
+  BotGroupGitCommitState,
+}
 
 export const BOTGROUP_GIT_CAPSULE_MAX_FILES = 30
 
@@ -37,6 +46,10 @@ export interface NormalizedBotGroupGitChanges {
   hasUncommitted?: boolean
   commitState?: BotGroupGitCommitState
   uncommittedCount?: number
+  attribution?: BotGroupGitAttribution
+  attributionReason?: BotGroupGitAttributionReason
+  worktreePath?: string
+  baseHeadSha?: string
   truncated: boolean
   overflowCount: number
   summary?: string
@@ -353,6 +366,19 @@ export function normalizeBotGroupGitChanges(raw: unknown): NormalizedBotGroupGit
         ? "committed"
         : undefined)
 
+  const attribution: BotGroupGitAttribution | undefined =
+    rec.attribution === "verified" || rec.attribution === "unverified"
+      ? rec.attribution
+      : undefined
+  const attributionReason: BotGroupGitAttributionReason | undefined =
+    rec.attributionReason === "concurrent_writers" ||
+    rec.attributionReason === "cross_worktree" ||
+    rec.attributionReason === "unknown"
+      ? rec.attributionReason
+      : undefined
+  const worktreePath = readOptionalTrimmedString(rec.worktreePath)
+  const baseHeadSha = readOptionalTrimmedString(rec.baseHeadSha)
+
   return {
     branch,
     commits,
@@ -364,6 +390,10 @@ export function normalizeBotGroupGitChanges(raw: unknown): NormalizedBotGroupGit
     hasUncommitted,
     commitState,
     uncommittedCount,
+    attribution,
+    attributionReason,
+    worktreePath,
+    baseHeadSha,
     truncated: Boolean(rec.truncated) || overflowCount > 0,
     overflowCount,
     summary,
@@ -424,6 +454,42 @@ export function formatBotGroupGitCommitStateBadge(
     return {
       state: "partial",
       label: count ? `含 ${count} 个未提交` : "未提交",
+    }
+  }
+  return null
+}
+
+export function formatBotGroupGitAttributionBadge(
+  changes: Pick<NormalizedBotGroupGitChanges, "attribution" | "attributionReason" | "worktreePath">
+): {
+  attribution: BotGroupGitAttribution
+  title: string
+  reasonLabel?: string
+  detail?: string
+} | null {
+  if (changes.attribution === "verified") {
+    return {
+      attribution: "verified",
+      title: "本轮任务提交",
+      detail: changes.worktreePath ? `工作树：${changes.worktreePath}` : undefined,
+    }
+  }
+  if (changes.attribution === "unverified") {
+    const reasonLabel =
+      changes.attributionReason === "concurrent_writers"
+        ? "并发写入"
+        : changes.attributionReason === "cross_worktree"
+          ? "跨工作树"
+          : "待核对"
+    const detailParts = [`原因：${reasonLabel}`]
+    if (changes.worktreePath) {
+      detailParts.push(`工作树：${changes.worktreePath}`)
+    }
+    return {
+      attribution: "unverified",
+      title: "工作区同期变更（归属待核对）",
+      reasonLabel,
+      detail: detailParts.join(" · "),
     }
   }
   return null

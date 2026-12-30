@@ -226,7 +226,7 @@ export function ChatMemoryCaptureCapsule({
       </div>
 
       <CollapsibleContent className="mt-2">
-        <div className="border-l-2 border-border/60 pl-3 space-y-2">
+        <div className="border-l-2 border-border/85 pl-3 space-y-2">
           {pendingProposals.map((prop) => (
             <div
               key={prop.id}
@@ -301,7 +301,7 @@ export function ChatMemoryCaptureCapsule({
                     <MemoryScopeBadge scope={item.scope} />
                     <MemoryPinnedBadge pinned={item.pinned} />
                     {forgotten && (
-                      <Badge variant="secondary" className="text-[10px]">
+                      <Badge variant="default" className="text-[10px]">
                         已移入回收站
                       </Badge>
                     )}
@@ -431,7 +431,7 @@ export function ChatRememberDialog({
         showCloseButton={!saving}
         className="tonal-form bg-background flex max-h-[88vh] flex-col gap-0 p-0 sm:max-w-lg"
       >
-        <DialogHeader className="shrink-0 border-b border-border/70 px-5 pt-5 pb-3.5 pr-12">
+        <DialogHeader className="shrink-0 px-5 pt-5 pb-3.5 pr-12">
           <DialogTitle>记住此结论</DialogTitle>
           <DialogDescription>
             将对话中的核心共识、踩坑或约束直接固化到长期记忆库。
@@ -499,7 +499,7 @@ export function ChatRememberDialog({
               </Label>
             </FieldGroup>
           </div>
-          <DialogFooter className="shrink-0 border-t border-border/45 bg-background/95 px-5 py-3">
+          <DialogFooter className="shrink-0 bg-[var(--surface-l4)] px-5 py-3">
             <Button
               type="button"
               variant="secondary"
@@ -634,7 +634,7 @@ export function ChatForgetCandidatesCapsule({
   }
 
   return (
-    <div className="rounded-xl bg-card p-3 space-y-2.5 text-xs">
+    <div className="rounded-[var(--radius-xl)] bg-[var(--surface-l2)] p-3 space-y-2.5 text-xs shadow-[var(--rc-elev-l2)]">
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium text-foreground">
           选择要遗忘的记忆（关键词：{query}）
@@ -949,7 +949,7 @@ export function MemoryRecallTraceBar({
             <BrainCircuitIcon className={cn("size-3.5 shrink-0", iconClass)} />
             <span>{primarySummaryText}</span>
             {delivery === "unknown" && (
-              <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-normal rounded-[5px]">
+              <Badge variant="default" className="h-4 px-1.5 text-[10px] font-normal rounded-[5px]">
                 状态未知
               </Badge>
             )}
@@ -989,7 +989,7 @@ export function MemoryRecallTraceBar({
         </TraceCollapsibleTrigger>
 
         <TraceCollapsibleContent>
-          <div className="space-y-2 border-l-2 border-border/60 pl-3 pt-1 pb-1.5">
+          <div className="space-y-2 border-l-2 border-border/85 pl-3 pt-1 pb-1.5">
             {isV2 && delivery === "failed" && (
               <div className="rounded-lg bg-warning-soft px-2.5 py-1.5 text-[11px] text-warning-foreground">
                 本轮请求未送达模型，以下内容未计入曝光。
@@ -1011,7 +1011,7 @@ export function MemoryRecallTraceBar({
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-muted-foreground tabular-nums">
                   <span>{isV2 ? `实际附加（${entries.length}）` : `候选记忆（${entries.length}）`}</span>
                   {trace.repoMapIncluded && (
-                    <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-normal rounded-[5px]">
+                    <Badge variant="default" className="h-4 px-1.5 text-[10px] font-normal rounded-[5px]">
                       结构地图
                     </Badge>
                   )}
@@ -1071,7 +1071,7 @@ export function MemoryRecallTraceBar({
                     <MemoryScopeBadge scope={item.scope} />
                           <MemoryPinnedBadge pinned={item.pinned} />
                           {item.representation === "pointer" && (
-                            <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-normal rounded-[5px]">
+                            <Badge variant="default" className="h-4 px-1.5 text-[10px] font-normal rounded-[5px]">
                               仅指针
                             </Badge>
                           )}
@@ -1098,7 +1098,7 @@ export function MemoryRecallTraceBar({
                   {omittedItems.map((item) => (
                     <Badge
                       key={item.label}
-                      variant="secondary"
+                      variant="default"
                       className="h-5 px-1.5 text-[10px] font-normal rounded-[5px] tabular-nums"
                     >
                       {item.label} ×{item.count}
@@ -1126,11 +1126,11 @@ export function MemoryRecallTraceBar({
                       className="py-1.5 text-xs flex flex-wrap items-center gap-1.5 tabular-nums"
                     >
                       <WrenchIcon className="size-3 text-muted-foreground shrink-0" />
-                      <Badge variant="secondary" className="text-[10px] h-4 px-1.5 rounded-[5px]">
+                      <Badge variant="default" className="text-[10px] h-4 px-1.5 rounded-[5px]">
                         {formatMemoryToolLabel(call.tool)}
                       </Badge>
                       {levelLabel && (
-                        <Badge variant="outline" className="h-4 px-1.5 text-[10px] font-normal rounded-[5px]">
+                        <Badge variant="default" className="h-4 px-1.5 text-[10px] font-normal rounded-[5px]">
                           {levelLabel}
                         </Badge>
                       )}

@@ -485,7 +485,7 @@ export function LocalFolderNavigationChrome({
         <SheetContent
           disableBlur
           side="bottom"
-          className="rounded-t-[20px] bg-[var(--office-card)] px-3 pt-2 pb-6 text-[var(--office-fg)]"
+          className="rounded-t-[var(--radius-2xl)] bg-[var(--office-card)] px-3 pt-2 pb-6 text-[var(--office-fg)]"
         >
           <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--office-hairline-strong)]" />
           <SheetHeader className="pb-2 text-left">

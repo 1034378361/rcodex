@@ -61,7 +61,7 @@ class SessionCardSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final surfaceColor = Theme.of(context).colorScheme.surfaceContainerHigh;
+    final surfaceColor = context.appThemeTokens.surfaceWell;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),

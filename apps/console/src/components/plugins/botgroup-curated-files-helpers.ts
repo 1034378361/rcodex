@@ -14,9 +14,10 @@ export const CURATED_CATEGORY_OPTIONS: ReadonlyArray<{
   { id: "doc", label: "文档" },
   { id: "sheet", label: "表格" },
   { id: "web", label: "网页与原型" },
+  { id: "other", label: "其他" },
 ]
 
-export type CuratedTimeGroupKey = "today" | "yesterday" | "earlier"
+export type CuratedTimeGroupKey = "today" | "yesterday" | "week" | "month" | "earlier" | `${number}-${string}`
 
 export interface CuratedTimeGroupBucket {
   key: CuratedTimeGroupKey
@@ -67,44 +68,31 @@ export function formatCuratedFileTime(iso: string, nowMs = Date.now()): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-/** 按「今天 / 昨天 / 更早」对已排序文件列表分组，空分组自动省略。 */
+/** 按本地日历划分，避免夏令时和跨月时漏掉最近七天。 */
 export function groupCuratedFilesByTime(
   items: ReadonlyArray<CuratedGroupFileItem>,
   nowMs = Date.now()
 ): CuratedTimeGroupBucket[] {
   const now = new Date(nowMs)
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000
-
-  const buckets: Record<CuratedTimeGroupKey, CuratedGroupFileItem[]> = {
-    today: [],
-    yesterday: [],
-    earlier: [],
-  }
-
+  const midnight = (offset: number) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset).getTime()
+  const today = midnight(0), yesterday = midnight(1), week = midnight(6)
+  const month = new Date(now.getFullYear(), now.getMonth(), 1).getTime()
+  const buckets = new Map<CuratedTimeGroupKey, CuratedTimeGroupBucket>()
   for (const item of items) {
-    const ts = Date.parse(item.updatedAt)
-    if (Number.isFinite(ts) && ts >= startOfToday) {
-      buckets.today.push(item)
-    } else if (Number.isFinite(ts) && ts >= startOfYesterday) {
-      buckets.yesterday.push(item)
-    } else {
-      buckets.earlier.push(item)
-    }
+    const date = new Date(item.updatedAt)
+    const ts = date.getTime()
+    const year = date.getFullYear(), mm = String(date.getMonth() + 1).padStart(2, "0")
+    const [key, label]: [CuratedTimeGroupKey, string] =
+      ts >= today ? ["today", "今天"] :
+      ts >= yesterday ? ["yesterday", "昨天"] :
+      ts >= week ? ["week", "近 7 天"] :
+      ts >= month ? ["month", "本月"] :
+      Number.isFinite(ts) ? [`${year}-${mm}`, `${year}年${mm}月`] : ["earlier", "更早"]
+    if (!buckets.has(key)) buckets.set(key, { key, label, items: [] })
+    buckets.get(key)!.items.push(item)
   }
-
-  const ordered: Array<{ key: CuratedTimeGroupKey; label: string }> = [
-    { key: "today", label: "今天" },
-    { key: "yesterday", label: "昨天" },
-    { key: "earlier", label: "更早" },
-  ]
-  return ordered
-    .filter((entry) => buckets[entry.key].length > 0)
-    .map((entry) => ({
-      key: entry.key,
-      label: entry.label,
-      items: buckets[entry.key],
-    }))
+  return [...buckets.values()]
 }
 
 /** 拼接单行等宽元信息段（缺项自动跳过，绝不留多余间隔号）。 */

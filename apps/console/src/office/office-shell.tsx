@@ -728,7 +728,7 @@ export function OfficeShell({
           side="left"
           className="w-[272px] bg-[var(--office-sidebar)] p-2.5 text-[var(--office-fg)]"
         >
-          <SheetHeader className="border-b border-[var(--office-hairline)] pb-2.5 text-left">
+          <SheetHeader className="px-5 py-3 pr-14 text-left">
             <SheetTitle className="flex items-center gap-2 text-sm">
               <RcLogoAvatar size="sm" title="rCodex 办公" />
               <span>rCodex 办公</span>
@@ -785,7 +785,7 @@ export function OfficeShell({
           side="right"
           className="w-full bg-[var(--office-bg)] p-4 text-[var(--office-fg)] sm:max-w-[460px]"
         >
-          <SheetHeader className="border-b border-[var(--office-hairline)] pb-3">
+          <SheetHeader className="px-5 py-3 pr-14">
             <SheetTitle>待确认事项</SheetTitle>
             <SheetDescription>涉及外部发送或重要变更的操作需由您亲自确认</SheetDescription>
           </SheetHeader>

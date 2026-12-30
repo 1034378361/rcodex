@@ -26,6 +26,8 @@ type Props = {
   onDismiss: () => void
   onPaste: React.ClipboardEventHandler<HTMLDivElement>
   onKeyDown: React.KeyboardEventHandler<HTMLDivElement>
+  onCompositionStart?: React.CompositionEventHandler<HTMLDivElement>
+  onCompositionEnd?: React.CompositionEventHandler<HTMLDivElement>
 }
 
 type Atom = { node: HTMLSpanElement; member?: BotGroupMember; start: number; end: number }
@@ -197,7 +199,7 @@ export const BotGroupMentionComposerInput = React.forwardRef<MentionEditor, Prop
     })
 
     return <>
-      <div ref={root} contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true"
+      <div ref={root} contentEditable suppressContentEditableWarning translate="no" role="textbox" aria-multiline="true"
         aria-label={props.placeholder} data-placeholder={props.placeholder} data-slot="input-group-control"
         className={props.className + " overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] outline-none empty:before:pointer-events-none empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]"}
         onBlur={() => { saved.current = selection() }}
@@ -209,8 +211,8 @@ export const BotGroupMentionComposerInput = React.forwardRef<MentionEditor, Prop
           e.clipboardData.setData("text/plain", props.value.slice(a, b))
           remove(true)
         }}
-        onCompositionStart={() => { composing.current = true }}
-        onCompositionEnd={() => { composing.current = false; input("insertCompositionText") }}
+        onCompositionStart={(e) => { composing.current = true; props.onCompositionStart?.(e) }}
+        onCompositionEnd={(e) => { composing.current = false; input("insertCompositionText"); props.onCompositionEnd?.(e) }}
         onInput={e => input((e.nativeEvent as InputEvent).inputType || "")}
         onCopy={e => {
           const [a, b] = selection()

@@ -196,7 +196,7 @@ class _SessionActionTile extends StatelessWidget {
       child: Material(
         color: enabled
             ? tokens.surfaceSoft
-            : colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+            : tokens.surfaceSoft.withValues(alpha: 0.48),
         borderRadius: AppSettingsStyle.controlRadius,
         clipBehavior: Clip.antiAlias,
         child: InkWell(

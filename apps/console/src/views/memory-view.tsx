@@ -1,11 +1,17 @@
+import { CompactFilter } from "@/components/ui/compact-filter"
 import {
   InitialLoadErrorCard,
   StaleCacheBanner,
 } from "@/components/ui/stale-cache-banner"
 import { useListSnapshot } from "@/hooks/use-list-snapshot"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Empty } from "@/components/ui/empty"
 import * as React from "react"
+import {
+  AnimatedRefreshIcon,
+  AnimatedSettingsIcon,
+  AnimatedTrashIcon,
+  NumberFlowMetric,
+} from "@/components/ui/motion"
 import {
   AlertTriangleIcon,
   BotIcon,
@@ -20,10 +26,8 @@ import {
   MoreHorizontalIcon,
   PinIcon,
   PlusIcon,
-  RefreshCwIcon,
   RotateCcwIcon,
   SearchIcon,
-  SettingsIcon,
   StethoscopeIcon,
   Trash2Icon,
   UserIcon,
@@ -81,7 +85,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "@/components/ui/toast"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { useI18n } from "@/lib/i18n"
 import {
   computeMemoryAdoptionRate,
@@ -97,6 +101,25 @@ import {
   type MemoryScope,
 } from "@/lib/memory-api"
 import { cn } from "@/lib/utils"
+import {
+  SIDEBAR_ITEM_ACTIVE_CLASS,
+  SIDEBAR_ITEM_BASE_CLASS,
+  SIDEBAR_ITEM_INACTIVE_CLASS,
+  SIDEBAR_RAIL_SURFACE_CLASS,
+} from "@/lib/sidebar-item-style"
+
+/** 清洗列表摘要中的原始 Markdown 语法符号，避免裸露 ** / > / # / `。 */
+function stripMarkdownSnippet(raw?: string): string {
+  if (!raw) return ""
+  return raw
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/^\s{0,3}(?:#{1,6}|>+|-|\*)\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim()
+}
 
 type DomainFilter = "all" | "project" | "group" | "bot" | "user"
 
@@ -115,7 +138,7 @@ const ENTRY_SORT_ITEMS: Record<"updated_desc" | "reads_desc" | "hits_desc" | "re
 }
 
 export function MemoryView() {
-  const { isEnglish } = useI18n()
+  const { isEnglish, t } = useI18n()
   const [status, setStatus] = React.useState<MemoryGovernanceStatusResponse | null>(null)
   const [statusFailed, setStatusFailed] = React.useState(false)
   const [probing, setProbing] = React.useState(false)
@@ -701,10 +724,16 @@ export function MemoryView() {
 
   return (
     <div className="h-full min-h-0 flex flex-col md:flex-row bg-background tonal-form">
-      {/* 左侧治理导航栏（桌面端 256px） */}
-      <aside className="hidden md:flex md:w-64 md:flex-col shrink-0 bg-card p-3 gap-4 overflow-y-auto">
+      {/* 左侧治理导航栏（桌面端 256px，统一暖灰轨） */}
+      <aside className={cn("hidden md:flex md:w-64 md:flex-col shrink-0 p-3 gap-4 overflow-y-auto", SIDEBAR_RAIL_SURFACE_CLASS)}>
         <div className="space-y-2">
-          <Button className="w-full justify-start" size="sm" disabled={!mode || (offline && !rules)} onClick={() => setCreateOpen(true)}>
+          <Button
+            className="w-full justify-start"
+            variant="secondary"
+            size="sm"
+            disabled={!mode || (offline && !rules)}
+            onClick={() => setCreateOpen(true)}
+          >
             <PlusIcon className="size-4" />
             新建记忆
           </Button>
@@ -718,7 +747,7 @@ export function MemoryView() {
               icon={InboxIcon}
               label="待审晋升"
               badge={pendingApprovalCount > 0 ? pendingApprovalCount : undefined}
-              badgeVariant="destructive"
+              badgeVariant="danger"
               onClick={() => setActiveTab("inbox")}
             />
             <RailItem
@@ -875,9 +904,8 @@ export function MemoryView() {
       {/* 右侧主内容区 */}
       <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
         {/* 顶部标题与引擎连接指示 */}
-        <header className="flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-2 md:px-6">
+        <header className="flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/70 px-4 py-2 md:px-6">
           <div className="flex items-center gap-2">
-            <SidebarTrigger className="-ml-1 md:hidden" />
             <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">记忆中心</h1>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -907,7 +935,7 @@ export function MemoryView() {
                 <span>OpenViking 暂不可用</span>
               </Badge>
             ) : (
-              <Badge variant="secondary" className="gap-1.5 py-1 px-2.5 rounded-full">
+              <Badge variant="default" className="gap-1.5 py-1 px-2.5 rounded-full">
                 <DatabaseIcon className="size-3" />
                 <span>本地记忆</span>
               </Badge>
@@ -925,13 +953,13 @@ export function MemoryView() {
                 <span>记忆体检</span>
                 {staleAndConflictCount > 0 && (
                   <span className="ml-1 rounded-full bg-warning-soft px-1.5 py-0.5 text-[11px] font-medium text-warning-foreground tabular-nums">
-                    {staleAndConflictCount}
+                    <NumberFlowMetric value={staleAndConflictCount} />
                   </span>
                 )}
               </Button>
             )}
             <Button variant="ghost" size="icon-sm" aria-label="系统组件" onClick={() => { window.location.hash = "system/components" }}>
-              <SettingsIcon />
+              <AnimatedSettingsIcon />
             </Button>
             {native && (
               <DropdownMenu>
@@ -949,86 +977,40 @@ export function MemoryView() {
               aria-label="刷新记忆数据"
               onClick={() => refreshAll()}
             >
-              <RefreshCwIcon className="size-4" />
+              <AnimatedRefreshIcon className="size-4" />
             </Button>
           </div>
         </header>
 
-        {/* 移动端顶部水平导航条 (<768px) */}
-        <div className="md:hidden border-b border-border/60 bg-card px-3 py-2 flex items-center gap-1.5 overflow-x-auto shrink-0">
-          <Button size="xs" disabled={!mode || (offline && !rules)} onClick={() => setCreateOpen(true)} className="shrink-0">
-            <PlusIcon className="size-3.5" />
-            新建记忆
+        <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-border/70 px-3 py-2 md:hidden">
+          <Button size="xs" disabled={!mode || (offline && !rules)} onClick={() => setCreateOpen(true)} className="min-h-11 shrink-0">
+            <PlusIcon className="size-3.5" />{t("新建记忆")}
           </Button>
-          {local && (
-            <>
-              <MobilePill
-                active={activeTab === "inbox"}
-                label={`待审${pendingApprovalCount > 0 ? ` (${pendingApprovalCount})` : ""}`}
-                onClick={() => setActiveTab("inbox")}
-              />
-              <MobilePill
-                active={activeTab === "stale_conflicts"}
-                label={`体检与清理${staleAndConflictCount > 0 ? ` (${staleAndConflictCount})` : ""}`}
-                onClick={() => setActiveTab("stale_conflicts")}
-              />
-            </>
-          )}
-          <MobilePill
-            active={activeTab === "entries" && domainFilter === "all"}
-            label={native ? "全部记忆" : "全部"}
-            onClick={() => {
-              setActiveTab("entries")
-              setDomainFilter("all")
+          <CompactFilter className="flex-1" label={t("记忆范围")}
+            value={activeTab === "entries" ? domainFilter : activeTab}
+            options={[
+              ...(local ? [
+                { value: "inbox", label: t("待审") + (pendingApprovalCount ? " (" + pendingApprovalCount + ")" : "") },
+                { value: "stale_conflicts", label: t("体检与清理") + (staleAndConflictCount ? " (" + staleAndConflictCount + ")" : "") },
+              ] : []),
+              { value: "all", label: t(native ? "全部记忆" : "全部") },
+              ...(native ? [{ value: "pinned", label: t("置顶规则") }] : []),
+              { value: "project", label: t("项目") },
+              { value: "group", label: t("协作群") },
+              { value: "bot", label: t("智能体") },
+              { value: "user", label: t("偏好") },
+              ...(local ? [
+                { value: "dream", label: t("记忆整理") },
+                { value: "trash", label: t("回收站") + (trashCount ? " (" + trashCount + ")" : "") },
+              ] : []),
+            ]}
+            onChange={value => {
+              if (["all", "project", "group", "bot", "user"].includes(value)) {
+                setDomainFilter(value as DomainFilter)
+                setActiveTab("entries")
+              } else setActiveTab(value)
             }}
           />
-          {native && <MobilePill active={rules} label="置顶规则" onClick={() => setActiveTab("pinned")} />}
-          <MobilePill
-            active={activeTab === "entries" && domainFilter === "project"}
-            label="项目"
-            onClick={() => {
-              setActiveTab("entries")
-              setDomainFilter("project")
-            }}
-          />
-          <MobilePill
-            active={activeTab === "entries" && domainFilter === "group"}
-            label="协作群"
-            onClick={() => {
-              setActiveTab("entries")
-              setDomainFilter("group")
-            }}
-          />
-          <MobilePill
-            active={activeTab === "entries" && domainFilter === "bot"}
-            label="智能体"
-            onClick={() => {
-              setActiveTab("entries")
-              setDomainFilter("bot")
-            }}
-          />
-          <MobilePill
-            active={activeTab === "entries" && domainFilter === "user"}
-            label="偏好"
-            onClick={() => {
-              setActiveTab("entries")
-              setDomainFilter("user")
-            }}
-          />
-          {local && (
-            <>
-              <MobilePill
-                active={activeTab === "dream"}
-                label="记忆整理"
-                onClick={() => setActiveTab("dream")}
-              />
-              <MobilePill
-                active={activeTab === "trash"}
-                label={`回收站${trashCount > 0 ? ` (${trashCount})` : ""}`}
-                onClick={() => setActiveTab("trash")}
-              />
-            </>
-          )}
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto">
@@ -1262,30 +1244,17 @@ export function MemoryView() {
                 {/* 移动端次级作用域选择器 & Bot 子作用域切换 */}
                 {domainFilter === "bot" && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2">
-                    <ToggleGroup
-                      variant="default"
-                      size="sm"
-                      spacing={0}
+                    <TrailSegmented<"project" | "global">
                       aria-label="智能体经验范围"
-                      value={[botSubScope]}
-                      onValueChange={(nextValues) => {
-                        const next = nextValues[0]
-                        if (next === "project" || next === "global") setBotSubScope(next)
-                      }}
-                    >
-                      <ToggleGroupItem
-                        value="project"
-                        className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground"
-                      >
-                        本工程专属经验
-                      </ToggleGroupItem>
-                      <ToggleGroupItem
-                        value="global"
-                        className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground"
-                      >
-                        跨项目通用经验
-                      </ToggleGroupItem>
-                    </ToggleGroup>
+                      layoutId="memory-bot-sub-scope"
+                      size="xs"
+                      value={botSubScope}
+                      onValueChange={setBotSubScope}
+                      options={[
+                        { value: "project", label: "本工程专属经验" },
+                        { value: "global", label: "跨项目通用经验" },
+                      ]}
+                    />
                     {(status?.facets.bots.length ?? 0) > 0 && (
                       <Select
                         value={selectedBotId}
@@ -1376,7 +1345,7 @@ export function MemoryView() {
                     </SelectContent>
                   </Select>
 
-                  <Badge variant="secondary" className="text-[11px] h-8 px-2.5 rounded-md whitespace-nowrap">
+                  <Badge variant="default" className="text-[11px] h-8 px-2.5 rounded-md whitespace-nowrap">
                     {searchMode === "semantic" ? "语义检索" : "关键词检索"} · {entriesTotal} 条
                   </Badge>
                 </div>
@@ -1403,7 +1372,7 @@ export function MemoryView() {
                   />
                 ) : entries.length === 0 ? (
                   <Empty className="tonal-surface border-0 flex flex-col items-center justify-center py-14 text-center gap-3">
-                      <BrainCircuitIcon className="size-8 text-muted-foreground/60" />
+                      <BrainCircuitIcon className="size-8 text-muted-meta" />
                       <div className="space-y-1">
                         <p className="text-sm font-medium text-foreground">暂无符合条件的记忆</p>
                         <p className="text-xs text-muted-foreground max-w-md">
@@ -1499,7 +1468,7 @@ export function MemoryView() {
                                       disabled={offline && !entry.pinned}
                                       onClick={() => void handleQuickForget(entry)}
                                     >
-                                      <Trash2Icon className="size-3.5" />
+                                      <AnimatedTrashIcon className="size-3.5" />
                                       {native ? "遗忘" : "遗忘（移入回收站）"}
                                     </DropdownMenuItem>
                                   </DropdownMenuContent>
@@ -1507,10 +1476,12 @@ export function MemoryView() {
                               </div>
                             </div>
 
-                            {/* 第二行：L0 摘要单行紧凑截断 */}
-                            <p className="text-xs text-muted-foreground line-clamp-1 leading-snug">
-                              {entry.abstract}
-                            </p>
+                            {/* 第二行：L0 摘要单行紧凑截断（剥离 Markdown 标记） */}
+                            {entry.abstract && (
+                              <p className="text-[13px] text-muted-foreground line-clamp-1 leading-snug">
+                                {stripMarkdownSnippet(entry.abstract)}
+                              </p>
+                            )}
 
                             {/* 窄屏兜底元信息行 */}
                             <div className="flex sm:hidden flex-wrap items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
@@ -1589,7 +1560,7 @@ export function MemoryView() {
                   />
                 ) : trashItems.length === 0 ? (
                   <Empty className="tonal-surface border-0 flex flex-col items-center justify-center py-14 text-center gap-2">
-                      <CheckCircle2Icon className="size-7 text-muted-foreground/50" />
+                      <CheckCircle2Icon className="size-7 text-muted-meta" />
                       <p className="text-sm font-medium">回收站为空</p>
                     </Empty>
                 ) : (
@@ -1601,7 +1572,7 @@ export function MemoryView() {
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-sm font-medium truncate">{item.title}</span>
                               <MemoryScopeBadge scope={item.scope} />
-                              <Badge variant="secondary" className="font-mono text-[11px] tabular-nums">
+                              <Badge variant="default" className="font-mono text-[11px] tabular-nums">
                                 {formatMemoryCountdown(item.purgeAt)}
                               </Badge>
                             </div>
@@ -1763,14 +1734,14 @@ function RailItem({
   icon: Icon,
   label,
   badge,
-  badgeVariant = "secondary",
+  badgeVariant = "default",
   onClick,
 }: {
   active: boolean
   icon: React.ComponentType<{ className?: string }>
   label: string
   badge?: number
-  badgeVariant?: "secondary" | "destructive" | "warning"
+  badgeVariant?: "default" | "danger" | "warning"
   onClick: () => void
 }) {
   return (
@@ -1778,10 +1749,9 @@ function RailItem({
       type="button"
       onClick={onClick}
       className={cn(
-        "w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[13px] transition-colors text-left",
-        active
-          ? "bg-accent text-accent-foreground font-medium"
-          : "text-foreground/80 hover:bg-muted/70",
+        "w-full flex items-center justify-between gap-2 px-2.5 py-2 text-[13px] text-left",
+        SIDEBAR_ITEM_BASE_CLASS,
+        active ? SIDEBAR_ITEM_ACTIVE_CLASS : SIDEBAR_ITEM_INACTIVE_CLASS
       )}
     >
       <span className="flex items-center gap-2 min-w-0">
@@ -1793,31 +1763,6 @@ function RailItem({
           {badge}
         </Badge>
       )}
-    </button>
-  )
-}
-
-function MobilePill({
-  active,
-  label,
-  onClick,
-}: {
-  active: boolean
-  label: string
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "shrink-0 rounded-full px-3 py-1 text-xs font-medium transition-colors",
-        active
-          ? "bg-primary text-primary-foreground"
-          : "bg-muted/60 text-muted-foreground hover:text-foreground",
-      )}
-    >
-      {label}
     </button>
   )
 }

@@ -35,6 +35,7 @@ usage() {
   RCODEX_EXPECTED_APK_CERT_SHA1     期望的 APK 签名证书 SHA-1 指纹（支持带冒号）
   RCODEX_APK_SIGNATURE_BASELINE     指定基线参考 APK 路径，用于比对签名 SHA-256
   RCODEX_SKIP_APK_SIGNATURE_CHECK   设为 1 跳过打包后签名指纹强校验（默认 0）
+  RCODEX_ALLOW_SAME_LIBAPP          设为 1 允许 --skip-clean 产物与历史 libapp.so 哈希相同（默认 0）
   RCODEX_ANDROID_JAVA_TOOL_OPTIONS  覆盖构建 JVM 参数
   RCODEX_ANDROID_GRADLE_OPTS        覆盖 Gradle 参数
   RCODEX_ANDROID_GRADLE_DAEMON      设为 0 禁用默认空闲 5 分钟退出的 Daemon
@@ -616,9 +617,102 @@ verify_apk_signature() {
   fi
 }
 
+PRESERVE_DIR=""
+PRESERVED_ARTIFACTS_DIR="$APP_DIR/build/app/outputs/flutter-apk"
+PREV_LIBAPP_SHA256=""
+PREV_LIBAPP_SOURCE=""
+
+compute_stdin_sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum | awk '{print toupper($1)}'
+    return 0
+  fi
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 | awk '{print toupper($1)}'
+    return 0
+  fi
+  return 1
+}
+
+extract_apk_libapp_sha256() {
+  local apk_file="$1"
+  local digest=""
+  if [ ! -f "$apk_file" ]; then
+    return 1
+  fi
+  if ! digest="$(set -o pipefail; unzip -p "$apk_file" lib/arm64-v8a/libapp.so 2>/dev/null | compute_stdin_sha256)"; then
+    return 1
+  fi
+  if ! [[ "$digest" =~ ^[0-9A-F]{64}$ ]]; then
+    return 1
+  fi
+  printf '%s\n' "$digest"
+}
+
+capture_previous_libapp_sha256() {
+  local candidate="" digest=""
+  for candidate in \
+    "${RCODEX_APK_SIGNATURE_BASELINE:-}" \
+    "$PRESERVED_ARTIFACTS_DIR/rCodex-latest.apk" \
+    "$PRESERVED_ARTIFACTS_DIR/app-${FLAVOR}-release.apk"
+  do
+    if [ -n "$candidate" ] && digest="$(extract_apk_libapp_sha256 "$candidate")"; then
+      PREV_LIBAPP_SHA256="$digest"
+      PREV_LIBAPP_SOURCE="$candidate"
+      log "已记录构建前 libapp.so 基线（${candidate}）: ${digest}"
+      return 0
+    fi
+  done
+  return 0
+}
+
+backup_existing_release_artifacts() {
+  local file="" count=0
+  if [ "$RUN_CLEAN" -ne 1 ] || [ ! -d "$PRESERVED_ARTIFACTS_DIR" ]; then
+    return 0
+  fi
+  PRESERVE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rcodex-android-preserve.XXXXXX")"
+  for file in "$PRESERVED_ARTIFACTS_DIR"/rCodex-*.apk "$PRESERVED_ARTIFACTS_DIR"/rCodex-*.ipa; do
+    if [ -f "$file" ]; then
+      cp -p "$file" "$PRESERVE_DIR/"
+      count=$((count + 1))
+    fi
+  done
+  if [ "$count" -eq 0 ]; then
+    rm -rf "$PRESERVE_DIR"
+    PRESERVE_DIR=""
+    return 0
+  fi
+  log "已备份 ${count} 个既有发布产物至临时目录（clean 后自动还原）"
+}
+
+restore_preserved_release_artifacts() {
+  local file="" base="" target="" restored=0
+  if [ -z "$PRESERVE_DIR" ] || [ ! -d "$PRESERVE_DIR" ]; then
+    return 0
+  fi
+  mkdir -p "$PRESERVED_ARTIFACTS_DIR"
+  for file in "$PRESERVE_DIR"/rCodex-*; do
+    if [ -f "$file" ]; then
+      base="$(basename "$file")"
+      target="$PRESERVED_ARTIFACTS_DIR/$base"
+      # 不覆盖本次构建新生成的同名产物，其余历史 APK/IPA 原样还原。
+      if [ ! -e "$target" ]; then
+        cp -p "$file" "$target"
+        restored=$((restored + 1))
+      fi
+    fi
+  done
+  rm -rf "$PRESERVE_DIR"
+  PRESERVE_DIR=""
+  if [ "$restored" -gt 0 ]; then
+    log "已还原 ${restored} 个既有发布产物至 ${PRESERVED_ARTIFACTS_DIR}"
+  fi
+}
+
 verify_arm64_apk() {
   local apk_file="$APP_DIR/build/app/outputs/flutter-apk/app-${FLAVOR}-release.apk"
-  local apk_entries apk_size
+  local apk_entries apk_size new_libapp_sha256
 
   if [ ! -f "$apk_file" ]; then
     apk_file="$APP_DIR/build/app/outputs/apk/${FLAVOR}/release/rCodex-${VERSION}.apk"
@@ -639,6 +733,15 @@ verify_arm64_apk() {
 
   apk_size="$(stat -c '%s' "$apk_file")"
   log "APK ABI 校验通过: arm64-v8a，${apk_size} 字节"
+  if new_libapp_sha256="$(extract_apk_libapp_sha256 "$apk_file")"; then
+    log "APK lib/arm64-v8a/libapp.so SHA-256: ${new_libapp_sha256}"
+    if [ -n "$PREV_LIBAPP_SHA256" ] && [ "$new_libapp_sha256" = "$PREV_LIBAPP_SHA256" ]; then
+      if [ "$RUN_CLEAN" -eq 0 ] && [ "${RCODEX_ALLOW_SAME_LIBAPP:-0}" != "1" ]; then
+        fail "--skip-clean 构建产物 lib/arm64-v8a/libapp.so 与旧包 (${PREV_LIBAPP_SOURCE}) 完全一致（${new_libapp_sha256}）！疑似复用了旧 Dart 编译缓存；请去掉 --skip-clean 重新构建（如确系同代码重签调试，可设置 RCODEX_ALLOW_SAME_LIBAPP=1）。"
+      fi
+      warn "新旧 APK 的 lib/arm64-v8a/libapp.so SHA-256 相同（${new_libapp_sha256}），请确认本次是否确无 Dart 代码变更"
+    fi
+  fi
   verify_apk_signature "$apk_file"
 }
 
@@ -647,9 +750,23 @@ log "JAVA_TOOL_OPTIONS=$JAVA_TOOL_OPTIONS_VALUE"
 log "GRADLE_OPTS=$GRADLE_OPTS_VALUE"
 
 prepare_apk_signature_baseline
+capture_previous_libapp_sha256
+
+first_build_log="$(mktemp "${TMPDIR:-/tmp}/rcodex-android-build.XXXXXX.log")"
+second_build_log="$(mktemp "${TMPDIR:-/tmp}/rcodex-android-build-retry.XXXXXX.log")"
+cleanup() {
+  restore_preserved_release_artifacts
+  rm -f "$first_build_log" "$second_build_log"
+}
+trap cleanup EXIT
+
+if [ "$RUN_CLEAN" -eq 0 ]; then
+  warn "已传入 --skip-clean：若本次含 Dart/Flutter 代码变更，请勿跳过 clean 以免复用旧 libapp.so"
+fi
 
 stage=$SECONDS
 if [ "$RUN_CLEAN" -eq 1 ]; then
+  backup_existing_release_artifacts
   log "执行 flutter clean"
   (cd "$APP_DIR" && flutter clean)
 fi
@@ -666,13 +783,6 @@ else
 fi
 pub_get=$((SECONDS-stage))
 stage=$SECONDS
-
-first_build_log="$(mktemp "${TMPDIR:-/tmp}/rcodex-android-build.XXXXXX.log")"
-second_build_log="$(mktemp "${TMPDIR:-/tmp}/rcodex-android-build-retry.XXXXXX.log")"
-cleanup() {
-  rm -f "$first_build_log" "$second_build_log"
-}
-trap cleanup EXIT
 
 # 预编译与 Flutter 构建共用一次 Clang 恢复机会。
 retried=0

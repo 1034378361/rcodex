@@ -47,7 +47,7 @@ export const AVATAR_STATE_META: Record<TaskBotAvatarStateKey, AvatarStateMeta> =
     key: "warming",
     label: "预热就位",
     shortLabel: "预热",
-    dotClass: "bg-orange-500",
+    dotClass: "bg-warning",
     motionClass: "rc-bot-motion-warming",
     pulse: true,
   },
@@ -55,7 +55,7 @@ export const AVATAR_STATE_META: Record<TaskBotAvatarStateKey, AvatarStateMeta> =
     key: "thinking",
     label: "思考推理",
     shortLabel: "思考",
-    dotClass: "bg-violet-500",
+    dotClass: "bg-primary",
     motionClass: "rc-bot-motion-thinking",
     pulse: true,
   },
@@ -71,7 +71,7 @@ export const AVATAR_STATE_META: Record<TaskBotAvatarStateKey, AvatarStateMeta> =
     key: "patrolling",
     label: "主动巡检",
     shortLabel: "巡检",
-    dotClass: "bg-teal-500",
+    dotClass: "bg-success",
     motionClass: "rc-bot-motion-patrolling",
     pulse: true,
   },
@@ -407,8 +407,29 @@ export function TaskBotCompanionCard({
   lastCompletedAt?: number
   lastInteractionAt?: number
 }) {
-  const [collapsed, setCollapsed] = React.useState(false)
+  // 默认收起为轻胶囊以防遮挡正文表格；用户点击展开后可通过点击外部或 Esc 收起。
+  const [collapsed, setCollapsed] = React.useState(true)
+  const cardRef = React.useRef<HTMLDivElement | null>(null)
   const [nowMs, setNowMs] = React.useState(() => Date.now())
+
+  React.useEffect(() => {
+    if (collapsed) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setCollapsed(true)
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (target && cardRef.current && !cardRef.current.contains(target)) {
+        setCollapsed(true)
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    window.addEventListener("pointerdown", onPointerDown)
+    return () => {
+      window.removeEventListener("keydown", onKeyDown)
+      window.removeEventListener("pointerdown", onPointerDown)
+    }
+  }, [collapsed])
 
   // 每 3 秒轻推一次时钟，用于自动从 warming -> thinking、celebrating -> idle、idle -> resting
   React.useEffect(() => {
@@ -482,29 +503,34 @@ export function TaskBotCompanionCard({
       <button
         type="button"
         onClick={() => setCollapsed(false)}
-        className="hidden xl:inline-flex absolute top-3.5 right-4 z-10 items-center gap-1.5 rounded-full tonal-surface px-2.5 py-1 text-xs font-medium transition-colors hover:bg-accent"
+        aria-expanded={false}
+        className="hidden xl:inline-flex absolute top-3.5 right-4 z-10 items-center gap-1.5 rounded-full tonal-surface py-1 pr-2.5 pl-1 text-xs font-medium text-foreground transition-colors hover:bg-accent"
         title="展开智能体状态头像"
       >
+        <BotAvatar avatar={bot.avatar} seed={bot.id} size="xs" className="size-5 rounded-full" />
         <span
           className={cn(
-            "size-2 rounded-full",
+            "size-1.5 shrink-0 rounded-full",
             meta.dotClass,
-            meta.pulse && "animate-pulse"
+            meta.pulse && "animate-pulse motion-reduce:animate-none"
           )}
         />
-        <span>{meta.label}</span>
+        <span>{meta.shortLabel}</span>
       </button>
     )
   }
 
   return (
-    <div className="group/companion hidden xl:flex absolute top-3.5 right-4 z-10 w-[144px] flex-col items-center gap-2 rounded-2xl tonal-surface p-2.5">
+    <div
+      ref={cardRef}
+      className="group/companion hidden xl:flex absolute top-3.5 right-4 z-10 w-[144px] flex-col items-center gap-2 rounded-2xl tonal-surface p-2.5 shadow-[0_8px_24px_rgb(20_19_17/10%)] dark:shadow-[0_12px_32px_rgb(0_0_0/42%)]"
+    >
       <button
         type="button"
         onClick={() => setCollapsed(true)}
         aria-label="收起状态头像"
-        title="收起"
-        className="absolute top-1.5 right-1.5 z-10 inline-flex size-5 items-center justify-center rounded-md text-muted-foreground/70 opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/companion:opacity-100"
+        title="收起 (Esc)"
+        className="absolute top-1.5 right-1.5 z-10 inline-flex size-6 items-center justify-center rounded-md text-muted-meta opacity-80 transition-opacity hover:bg-accent hover:text-foreground group-hover/companion:opacity-100"
       >
         <ChevronRightIcon className="size-3.5" />
       </button>
@@ -522,14 +548,14 @@ export function TaskBotCompanionCard({
             className={cn(
               "size-1.5 shrink-0 rounded-full",
               meta.dotClass,
-              meta.pulse && "animate-pulse"
+              meta.pulse && "animate-pulse motion-reduce:animate-none"
             )}
           />
           <span>{meta.label}</span>
         </div>
         {derived.detail && (
           <span
-            className="w-full truncate px-1 text-[10px] text-muted-foreground"
+            className="w-full truncate px-1 text-xs text-muted-foreground"
             title={derived.detail}
           >
             {derived.detail}

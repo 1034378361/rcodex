@@ -3,6 +3,7 @@ import {
   BugIcon,
   FileTextIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   MinusIcon,
   SearchXIcon,
   PlusIcon,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/botgroup-todo"
 import { useI18n } from "@/lib/i18n"
 import { Button } from "./ui/button"
+import { TrailSegmented } from "./ui/trail-segmented"
 
 import {
   existingFiles,
@@ -59,7 +61,6 @@ import {
   SelectGroup,
 } from "./ui/select"
 import { TodoCard, type TodoAction } from "./botgroup-todo-card"
-import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group"
 import { Alert, AlertAction } from "./ui/alert"
 import {
   Empty,
@@ -73,7 +74,7 @@ import { StatusDot, MetaText } from "./ui/tag-meta"
 import { ConfirmAlertDialog } from "./ui/alert-dialog"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip"
 import { Skeleton } from "./ui/skeleton"
-import { ScrollArea } from "./ui/scroll-area"
+import { ScrollMaskArea } from "./ui/motion/scroll-mask-area"
 import { cn } from "@/lib/utils"
 import type { ReactNode } from "react"
 
@@ -91,32 +92,17 @@ function Segments({
   onPick: (v: string) => void
 }) {
   return (
-    <ToggleGroup
+    <TrailSegmented<string>
       aria-label={name}
+      size="xs"
       disabled={disabled}
-      spacing={1}
-      size="sm"
-      className="rounded-lg bg-muted p-0.5"
-      value={[value]}
-      onValueChange={(v) => {
-        if (v[0]) onPick(v[0])
-      }}
-    >
-      {Object.entries(options).map(([key, label]) => (
-        <ToggleGroupItem
-          key={key}
-          value={key}
-          className={cn(
-            "h-6 min-w-0 gap-1 rounded-md px-1.5 text-xs text-muted-foreground data-pressed:bg-card data-pressed:text-foreground data-pressed:shadow-xs [&_svg]:size-3.5",
-            key === "bug" && "data-pressed:text-destructive-foreground",
-            key === "P0" &&
-              "data-pressed:bg-destructive-soft data-pressed:text-destructive-foreground"
-          )}
-        >
-          {label}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
+      value={value}
+      onValueChange={onPick}
+      options={Object.entries(options).map(([key, label]) => ({
+        value: key,
+        label,
+      }))}
+    />
   )
 }
 
@@ -213,6 +199,10 @@ export function BotGroupTodoDrawer({
   const [panel, setPanel] = useState(false)
   const [filter, filterBy] = useState("all")
   const [category, choose] = useState("all")
+  const [doneExpanded, setDoneExpanded] = useState<boolean | null>(null)
+  useEffect(() => {
+    setDoneExpanded(null)
+  }, [group])
 
   const input = useRef<HTMLTextAreaElement>(null)
   const keep = useRef<HTMLButtonElement>(null)
@@ -402,6 +392,11 @@ export function BotGroupTodoDrawer({
   const visible = filtered.filter(
     (x) => filter === "all" || x.status === filter
   )
+  const activeItems =
+    filter === "all" ? visible.filter((x) => x.status !== "done") : visible
+  const doneItems =
+    filter === "all" ? visible.filter((x) => x.status === "done") : []
+  const showDoneSection = doneExpanded ?? activeItems.length === 0
   const doneCount = data?.counts.done ?? 0
   const noLead = !data?.hasValidLead ? t("请先在群设置指定 Lead") : undefined
   const lockedConfig = pending.has("config")
@@ -493,7 +488,7 @@ export function BotGroupTodoDrawer({
       : "botgroup_todo_in_progress"
     : error
   const controls = (
-    <div className="grid min-w-0 grid-cols-1 gap-2 px-4 pt-3">
+    <div className="grid min-w-0 shrink-0 grid-cols-1 gap-2 px-3.5 pt-2.5 pb-2">
       {problem && (
         <Alert
           variant={
@@ -530,7 +525,7 @@ export function BotGroupTodoDrawer({
         </Alert>
       )}
       {original && (
-        <div className="flex items-center justify-between gap-2 rounded-lg bg-info-soft px-2 py-1 text-xs text-info-foreground">
+        <div className="flex items-center justify-between gap-2 rounded-[var(--radius-lg)] bg-info-soft px-2.5 py-1.5 text-xs text-info-foreground">
           <span className="truncate">
             {t("正在编辑")}「{original.title}」
           </span>
@@ -560,10 +555,11 @@ export function BotGroupTodoDrawer({
           </Button>
         </Alert>
       )}
+      {/* 一体化快记录入卡：去双层套框，容器查询控制 >=440px 单行 / 默认 420px 及窄屏结构化双行 */}
       <div
         {...editor.dropZone}
         onPaste={editor.paste}
-        className="relative grid min-w-0 grid-cols-1 gap-2 overflow-hidden rounded-xl bg-card p-2.5 shadow-[var(--surface-shadow)]"
+        className="@container/todo-composer relative overflow-hidden rounded-[var(--radius-xl)] border-0 bg-[var(--input-bg)] shadow-[var(--rc-elev-input)] transition-[background-color,box-shadow] duration-[var(--rc-motion-micro)] ease-[var(--rc-ease-out)] motion-reduce:transition-none hover:not-focus-within:shadow-[var(--rc-elev-input-hover)] focus-within:shadow-[var(--rc-elev-input-focus)]"
       >
         <TodoDropOverlay editor={editor} />
         <Textarea
@@ -578,7 +574,7 @@ export function BotGroupTodoDrawer({
               : t("记录需求或 Bug（Shift+Enter 换行）")
           }
           value={text}
-          className="max-h-[120px] min-h-14 resize-none overflow-y-auto border-0 bg-muted text-sm leading-5 focus-visible:bg-card dark:bg-muted dark:focus-visible:bg-card"
+          className="max-h-[120px] min-h-12 resize-none overflow-y-auto border-0 bg-transparent px-3 pt-2.5 pb-1.5 text-[13.5px] leading-5 shadow-none hover:not-disabled:not-focus-visible:shadow-none focus-visible:shadow-none"
           onChange={(ev) => edit({ ...latest.current, text: ev.target.value })}
           onKeyDown={(ev) => {
             if (ev.nativeEvent.isComposing || ev.keyCode === 229) {
@@ -595,76 +591,93 @@ export function BotGroupTodoDrawer({
             }
           }}
         />
-        <TodoAttachments group={group} editor={editor} preview={setPreview} />
+        <TodoAttachments
+          group={group}
+          editor={editor}
+          preview={setPreview}
+          className="px-3 pb-1.5 pt-0"
+        />
         {tooLong && (
-          <p role="alert" className="text-xs text-destructive-foreground">
+          <p
+            role="alert"
+            className="px-3 pb-1.5 text-xs text-destructive-foreground"
+          >
             {t("说明超过 1000 字，请缩短后保存")}
           </p>
         )}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Segments
-            name={t("分类")}
-            disabled={editor.disabled}
-            options={{
-              idea: (
-                <>
-                  <FileTextIcon />
-                  {types.idea}
-                </>
-              ),
-              bug: (
-                <>
-                  <BugIcon />
-                  Bug
-                </>
-              ),
-            }}
-            value={draft.category}
-            onPick={(v) =>
-              edit({ ...latest.current, category: v as Draft["category"] })
-            }
-          />
-          <Segments
-            name={t("优先级")}
-            disabled={editor.disabled}
-            options={{ P0: "P0", P1: "P1", P2: "P2" }}
-            value={priority}
-            onPick={(v) =>
-              edit({ ...latest.current, priority: v as Draft["priority"] })
-            }
-          />
-          <div className="ml-auto flex items-center gap-1">
-            <TodoFilePicker editor={editor} />
-            {!original && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      disabled={saving}
-                      size="xs"
-                      aria-pressed={ready}
+        <div className="flex flex-col gap-1.5 border-t border-foreground/[0.06] px-2.5 py-1.5 dark:border-white/[0.06] @[440px]/todo-composer:flex-row @[440px]/todo-composer:flex-wrap @[440px]/todo-composer:items-center @[440px]/todo-composer:justify-between">
+          <div className="flex items-center gap-1.5">
+            <Segments
+              name={t("分类")}
+              disabled={editor.disabled}
+              options={{
+                idea: (
+                  <>
+                    <FileTextIcon className="size-3 shrink-0" />
+                    {types.idea}
+                  </>
+                ),
+                bug: (
+                  <>
+                    <BugIcon className="size-3 shrink-0" />
+                    Bug
+                  </>
+                ),
+              }}
+              value={draft.category}
+              onPick={(v) =>
+                edit({ ...latest.current, category: v as Draft["category"] })
+              }
+            />
+            <Segments
+              name={t("优先级")}
+              disabled={editor.disabled}
+              options={{ P0: "P0", P1: "P1", P2: "P2" }}
+              value={priority}
+              onPick={(v) =>
+                edit({ ...latest.current, priority: v as Draft["priority"] })
+              }
+            />
+          </div>
+          <div className="flex items-center justify-between gap-1 @[440px]/todo-composer:justify-end">
+            <div className="flex items-center gap-1">
+              <TodoFilePicker editor={editor} />
+              {!original && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        disabled={saving}
+                        size="xs"
+                        aria-pressed={ready}
+                        aria-label={t("加入待推进队列")}
+                        className={cn(
+                          "h-6 gap-1 rounded-[var(--radius-lg)] px-2 text-[11.5px] font-medium transition-colors",
+                          ready
+                            ? "bg-[color-mix(in_srgb,var(--brand-dot)_12%,transparent)] text-foreground hover:bg-[color-mix(in_srgb,var(--brand-dot)_18%,transparent)]"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                        onClick={() =>
+                          edit({ ...latest.current, ready: !ready })
+                        }
+                      />
+                    }
+                  >
+                    <span
                       className={cn(
-                        "px-1.5",
-                        ready && "bg-[var(--brand-dot)]/12"
+                        "size-1.5 shrink-0 rounded-full",
+                        ready
+                          ? "bg-[var(--brand-dot)]"
+                          : "ring-1 ring-muted-foreground/80"
                       )}
-                      onClick={() => edit({ ...latest.current, ready: !ready })}
                     />
-                  }
-                >
-                  <span
-                    className={cn(
-                      "size-1.5 rounded-full",
-                      ready
-                        ? "bg-[var(--brand-dot)]"
-                        : "ring-1 ring-muted-foreground"
-                    )}
-                  />
-                  {ready ? labels.ready : labels.note}
-                </TooltipTrigger>
-                <TooltipContent>{intent}</TooltipContent>
-              </Tooltip>
-            )}
+                    {t("待推进")}
+                  </TooltipTrigger>
+                  <TooltipContent>{intent}</TooltipContent>
+                </Tooltip>
+              )}
+            </div>
             <FileHint label={editor.blocked}>
               <Button
                 aria-label={add}
@@ -678,16 +691,13 @@ export function BotGroupTodoDrawer({
           </div>
         </div>
       </div>
-      <div className="flex min-w-0 items-center gap-1 pb-2">
-        <div className="min-w-0 flex-1 [scrollbar-width:thin] overflow-x-auto">
-          <ToggleGroup
-            size="sm"
-            spacing={1}
-            value={[filter]}
+      {/* 单行高信噪比筛选条：左横滑状态 Tab，右固定分类筛选 */}
+      <div className="flex min-w-0 items-center gap-1.5">
+        <div className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div
+            role="radiogroup"
             aria-label={t("状态")}
-            onValueChange={(v) => {
-              if (v[0]) filterBy(v[0])
-            }}
+            className="flex w-max items-center gap-0.5 py-0.5"
           >
             {[
               "all",
@@ -698,21 +708,39 @@ export function BotGroupTodoDrawer({
               "note",
               "in_progress",
               "done",
-            ].map((key) => (
-              <ToggleGroupItem
-                key={key}
-                className="h-7 min-w-0 gap-1 rounded-md px-1.5 text-xs whitespace-nowrap tabular-nums aria-pressed:bg-card aria-pressed:shadow-xs"
-                value={key}
-              >
-                {key === "all" ? t("全部") : labels[key as Todo["status"]]}
-                <MetaText>
-                  {key === "all"
-                    ? filtered.length
-                    : filtered.filter((x) => x.status === key).length}
-                </MetaText>
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+            ].map((key) => {
+              const active = filter === key
+              const count =
+                key === "all"
+                  ? filtered.length
+                  : filtered.filter((x) => x.status === key).length
+              return (
+                <button
+                  type="button"
+                  role="radio"
+                  key={key}
+                  aria-checked={active}
+                  onClick={() => filterBy(key)}
+                  className={cn(
+                    "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-[var(--radius-lg)] px-2 text-xs font-medium whitespace-nowrap tabular-nums transition-[background-color,color,box-shadow,transform] duration-[var(--rc-motion-micro)] active:scale-[0.975] motion-reduce:transition-none motion-reduce:active:scale-100 max-md:min-h-9",
+                    active
+                      ? "bg-[var(--surface-l3)] bg-[image:var(--surface-l3-bg)] font-semibold text-foreground shadow-[var(--rc-elev-l3)]"
+                      : "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground dark:hover:bg-white/[0.055]"
+                  )}
+                >
+                  {key === "all" ? t("全部") : labels[key as Todo["status"]]}
+                  <span
+                    className={cn(
+                      "font-mono text-[11px] tabular-nums",
+                      count === 0 ? "opacity-45" : "text-muted-foreground"
+                    )}
+                  >
+                    {count}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
         </div>
         <Select
           items={types}
@@ -723,7 +751,11 @@ export function BotGroupTodoDrawer({
           <SelectTrigger
             size="sm"
             aria-label={t("分类")}
-            className="shrink-0 border-0 bg-muted text-xs"
+            className={cn(
+              "h-7 shrink-0 rounded-[var(--radius-lg)] px-2 text-xs",
+              category !== "all" &&
+                "bg-[color-mix(in_srgb,var(--brand-dot)_10%,var(--input-bg))] text-foreground"
+            )}
           >
             <SelectValue />
           </SelectTrigger>
@@ -764,122 +796,120 @@ export function BotGroupTodoDrawer({
       >
         {open && (
           <>
-            <div className="max-h-[72%] shrink-0 overflow-y-auto">
-              <CollapsibleContent>
-                {config && schedule && (
-                  <div className="grid gap-2 border-b border-border/60 bg-card px-4 py-3 text-xs">
-                    <div className="flex items-center justify-between">
-                      {t("Lead 空闲自动推进")}
-                      <Switch
-                        aria-label={t("Lead 空闲自动推进")}
-                        checked={config.enabled}
-                        disabled={lockedConfig || (!!noLead && !config.enabled)}
-                        onCheckedChange={(enabled) => configure({ enabled })}
-                      />
-                    </div>
-                    {noLead && (
-                      <Alert variant="warning" className="border-0">
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          onClick={() => {
-                            close()
-                            settings()
-                          }}
-                        >
-                          {t("去群设置指定 Lead")} ›
-                        </Button>
-                      </Alert>
-                    )}
-                    <div className="flex flex-wrap items-center justify-between gap-1">
-                      {t("空闲分钟")}
-                      <Segments
-                        name={t("空闲分钟")}
-                        disabled={lockedConfig}
-                        value={String(config.idleThresholdMinutes)}
-                        options={{ 5: "5", 10: "10", 30: "30" }}
-                        onPick={(v) =>
-                          configure({
-                            idleThresholdMinutes: Number(
-                              v
-                            ) as Config["idleThresholdMinutes"],
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-1">
-                      {t("每日上限")}
-                      <div className="flex items-center gap-2 font-mono tabular-nums">
-                        <Button
-                          size="icon-xs"
-                          variant="secondary"
-                          aria-label={t("减少上限")}
-                          disabled={lockedConfig || config.dailyLimit <= 1}
-                          onClick={() =>
-                            configure({ dailyLimit: config.dailyLimit - 1 })
-                          }
-                        >
-                          <MinusIcon />
-                        </Button>
-                        {config.dailyLimit}
-                        <Button
-                          size="icon-xs"
-                          variant="secondary"
-                          aria-label={t("增加上限")}
-                          disabled={lockedConfig || config.dailyLimit >= 10}
-                          onClick={() =>
-                            configure({ dailyLimit: config.dailyLimit + 1 })
-                          }
-                        >
-                          <PlusIcon />
-                        </Button>
-                      </div>
-                      <MetaText>
-                        {t("今日已用")} {quota}
-                      </MetaText>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-1">
-                      {t("推进方式")}
-                      <Segments
-                        name={t("推进方式")}
-                        value={config.mode}
-                        disabled={lockedConfig}
-                        options={{
-                          plan_only: t("先出方案待拍板"),
-                          standard_flow: t("按群标准流推进"),
+            <CollapsibleContent className="max-h-[42vh] shrink-0 overflow-y-auto px-3.5 pt-2.5">
+              {config && schedule && (
+                <div className="grid gap-2 rounded-[var(--radius-xl)] bg-[var(--surface-well)] p-3 text-xs shadow-[var(--rc-elev-well)]">
+                  <div className="flex items-center justify-between gap-2">
+                    {t("Lead 空闲自动推进")}
+                    <Switch
+                      aria-label={t("Lead 空闲自动推进")}
+                      checked={config.enabled}
+                      disabled={lockedConfig || (!!noLead && !config.enabled)}
+                      onCheckedChange={(enabled) => configure({ enabled })}
+                    />
+                  </div>
+                  {noLead && (
+                    <Alert variant="warning" className="border-0">
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => {
+                          close()
+                          settings()
                         }}
-                        onPick={(v) => configure({ mode: v as Config["mode"] })}
-                      />
-                    </div>
-                    <div className="rounded-lg bg-muted/60 px-2 py-1.5">
-                      <StatusDot
-                        tone={
-                          warn
-                            ? "warning"
-                            : config.enabled
-                              ? "success"
-                              : "muted"
+                      >
+                        {t("去群设置指定 Lead")} ›
+                      </Button>
+                    </Alert>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    {t("空闲分钟")}
+                    <Segments
+                      name={t("空闲分钟")}
+                      disabled={lockedConfig}
+                      value={String(config.idleThresholdMinutes)}
+                      options={{ 5: "5", 10: "10", 30: "30" }}
+                      onPick={(v) =>
+                        configure({
+                          idleThresholdMinutes: Number(
+                            v
+                          ) as Config["idleThresholdMinutes"],
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    {t("每日上限")}
+                    <div className="flex items-center gap-2 font-mono tabular-nums">
+                      <Button
+                        size="icon-xs"
+                        variant="secondary"
+                        aria-label={t("减少上限")}
+                        disabled={lockedConfig || config.dailyLimit <= 1}
+                        onClick={() =>
+                          configure({ dailyLimit: config.dailyLimit - 1 })
                         }
                       >
-                        {status[schedule.state]}
-                      </StatusDot>
+                        <MinusIcon />
+                      </Button>
+                      {config.dailyLimit}
+                      <Button
+                        size="icon-xs"
+                        variant="secondary"
+                        aria-label={t("增加上限")}
+                        disabled={lockedConfig || config.dailyLimit >= 10}
+                        onClick={() =>
+                          configure({ dailyLimit: config.dailyLimit + 1 })
+                        }
+                      >
+                        <PlusIcon />
+                      </Button>
                     </div>
+                    <MetaText>
+                      {t("今日已用")} {quota}
+                    </MetaText>
                   </div>
-                )}
-              </CollapsibleContent>
-              {controls}
-            </div>
-            <ScrollArea className="min-h-0 flex-1">
-              <div className="grid grid-cols-1 gap-2 px-4 pb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    {t("推进方式")}
+                    <Segments
+                      name={t("推进方式")}
+                      value={config.mode}
+                      disabled={lockedConfig}
+                      options={{
+                        plan_only: t("先出方案"),
+                        standard_flow: t("按标准流"),
+                      }}
+                      onPick={(v) => configure({ mode: v as Config["mode"] })}
+                    />
+                  </div>
+                  <div className="rounded-[var(--radius-lg)] bg-foreground/[0.04] px-2 py-1.5 dark:bg-white/[0.045]">
+                    <StatusDot
+                      tone={
+                        warn
+                          ? "warning"
+                          : config.enabled
+                            ? "success"
+                            : "muted"
+                      }
+                    >
+                      {status[schedule.state]}
+                    </StatusDot>
+                  </div>
+                </div>
+              )}
+            </CollapsibleContent>
+            {controls}
+            <ScrollMaskArea className="min-h-0 flex-1 bg-[var(--surface-l0)]/70 dark:bg-[var(--surface-l0)]/55">
+              <div className="grid grid-cols-1 gap-2 px-3.5 py-2.5 pb-5">
                 {doneCount > 0 && filter === "done" && (
                   <div className="justify-self-end">{clear}</div>
                 )}
                 {!data &&
                   !error &&
                   [1, 2, 3].map((i) => (
-                    <Skeleton key={i} className="h-28 rounded-xl" />
+                    <Skeleton key={i} className="h-24 rounded-[var(--radius-xl)]" />
                   ))}
-                {visible.map((x) => (
+                {activeItems.map((x) => (
                   <TodoCard
                     group={group}
                     preview={setPreview}
@@ -894,6 +924,60 @@ export function BotGroupTodoDrawer({
                     onAction={handleCard}
                   />
                 ))}
+                {filter === "all" && doneItems.length > 0 && (
+                  <div className="mt-1 flex flex-col gap-1">
+                    <div className="flex items-center justify-between gap-2 px-1 py-1">
+                      <button
+                        type="button"
+                        aria-expanded={showDoneSection}
+                        onClick={() => setDoneExpanded(!showDoneSection)}
+                        className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                      >
+                        <ChevronRightIcon
+                          aria-hidden="true"
+                          className={cn(
+                            "size-3.5 shrink-0 transition-transform duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
+                            showDoneSection && "rotate-90"
+                          )}
+                        />
+                        <span>{t("已完成")}</span>
+                        <span className="font-mono text-[11px] tabular-nums opacity-80">
+                          ({doneItems.length})
+                        </span>
+                      </button>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        disabled={pending.has("clear")}
+                        className="h-6 px-1.5 text-[11.5px] text-muted-foreground hover:text-destructive-foreground"
+                        onClick={() => ask({ kind: "clear" })}
+                      >
+                        {category !== "all" ? `${t("清理全部")} (${doneCount})` : t("清理")}
+                      </Button>
+                    </div>
+                    {showDoneSection && (
+                      <div className="flex flex-col gap-1">
+                        {doneItems.map((x) => (
+                          <TodoCard
+                            group={group}
+                            preview={setPreview}
+                            key={x.id}
+                            item={x}
+                            label={labels[x.status]}
+                            isNext={false}
+                            busy={pending.has(x.id)}
+                            noLead={noLead}
+                            editing={original?.id === x.id}
+                            draftLocked={
+                              !!original || !!text.trim() || !!files.length
+                            }
+                            onAction={handleCard}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {data && !visible.length && (
                   <Empty className="border-0 px-2">
                     <EmptyHeader>
@@ -925,7 +1009,7 @@ export function BotGroupTodoDrawer({
                   </Empty>
                 )}
               </div>
-            </ScrollArea>
+            </ScrollMaskArea>
             {preview && (
               <TodoLightbox
                 group={group}

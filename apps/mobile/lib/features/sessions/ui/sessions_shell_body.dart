@@ -290,7 +290,19 @@ extension _SessionsShellBody on _SessionsScreenState {
                       MediaQuery.paddingOf(context).top +
                       AppFloatingStyle.toolbarHeight +
                       8,
-                  child: Center(child: _needsEntry(true)),
+                  child: Center(
+                    child: NeedsButton(
+                      state: _shell.needs,
+                      floating: true,
+                      page: (
+                        activeTaskBot?.id,
+                        activeBotGroup?.id,
+                        home.selectedSessionId,
+                        home.sessionCreateDraftOpen,
+                      ),
+                      onOpen: _openNeeds,
+                    ),
+                  ),
                 ),
               if (widget.config.isDemo &&
                   !AppWindowLayout.of(

@@ -360,7 +360,7 @@ export const ModelGroupDeckCard = React.memo(function ModelGroupDeckCard({
             />
             {activeEffortOption && (
               <Badge
-                variant="secondary"
+                variant="default"
                 className="h-6 w-[5.25rem] max-w-[5.25rem] shrink-0 justify-center truncate px-2 text-xs font-semibold tabular-nums"
               >
                 {activeEffortOption.label}
@@ -414,7 +414,7 @@ export const ModelGroupDeckCard = React.memo(function ModelGroupDeckCard({
                         type="button"
                         disabled={pending}
                         aria-label={t("最近配置")}
-                        className="grid h-9 w-6 place-items-center border-l border-border/50 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:h-[30px]"
+                        className="grid h-9 w-6 place-items-center border-l border-border/85 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:h-[30px]"
                       />
                     }
                   >
@@ -507,7 +507,7 @@ export const ModelGroupDeckCard = React.memo(function ModelGroupDeckCard({
         <div
           role="alert"
           className={cn(
-            "flex flex-wrap items-center justify-between gap-2 border-t border-border/40 px-4 py-2 text-xs",
+            "flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-4 py-2 text-xs",
             conflict
               ? "bg-warning-soft text-warning-foreground"
               : "bg-danger-soft text-danger-foreground"
@@ -526,7 +526,7 @@ export const ModelGroupDeckCard = React.memo(function ModelGroupDeckCard({
 
       {/* 原地展开的成员管理抽屉 */}
       {expanded && (
-        <div className="border-t border-border/50 bg-muted/45 px-4 py-3">
+        <div className="border-t border-foreground/[0.06] px-4 py-3 dark:border-white/[0.06]">
           {group.description?.trim() && (
             <p
               data-i18n-ignore="true"

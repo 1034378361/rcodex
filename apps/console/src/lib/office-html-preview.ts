@@ -7,6 +7,12 @@ import {
 import { botGroupFileRoute } from "./desktop-file-actions.ts"
 import { isHtmlFileName } from "./html-artifact-links.ts"
 import { OFFICE_TASKBOT_PREVIEW_MAX_BYTES } from "./office-taskbot-preview-helpers.ts"
+import { loadBotGroupHtmlPreviewBundle } from "./botgroup-html-preview-client.ts"
+import {
+  isAllowedHtmlPreviewScope,
+  type BotGroupHtmlPreviewTarget,
+  type HtmlPreviewLoadedAsset,
+} from "./html-preview-protocol.ts"
 
 export type OfficeHtmlSource = {
   name: string
@@ -26,6 +32,12 @@ export type OfficeHtmlSource = {
       path: string
     }
   | { kind: "attachment"; botId: string; attachmentId: string }
+  | {
+      kind: "resolvedGroup"
+      groupId: string
+      scope: "workspace" | "deliverables"
+      path: string
+    }
   | { kind: "group"; groupId: string; seq: number; href: string }
   | { kind: "groupAttachment"; groupId: string; attachmentId: string }
   | {
@@ -116,6 +128,13 @@ async function original(source: OfficeHtmlSource, signal: AbortSignal) {
         { signal }
       )
     }
+    case "resolvedGroup":
+      return gatewayApi.downloadBotGroupFile(
+        source.groupId,
+        source.scope,
+        source.path,
+        { signal }
+      )
     case "resolvedTask":
       return gatewayApi.downloadTaskBotFile(
         source.botId,
@@ -144,9 +163,67 @@ async function original(source: OfficeHtmlSource, signal: AbortSignal) {
 export async function readOfficeHtml(
   source: OfficeHtmlSource,
   signal: AbortSignal
-) {
+): Promise<{
+  html: string
+  blob: Blob
+  previewAssets?: HtmlPreviewLoadedAsset[]
+  previewPartial?: boolean
+}> {
   signal.throwIfAborted()
   checkSize(source.size)
+  if (source.kind === "resolvedGroup") {
+    const enhanced = await loadBotGroupHtmlPreviewBundle(
+      { groupId: source.groupId, scope: source.scope, path: source.path },
+      signal
+    )
+    signal.throwIfAborted()
+    if (enhanced.kind === "enhanced") {
+      const html = enhanced.bundle.html
+      if (!html.trim()) throw new Error()
+      return {
+        html,
+        blob: new Blob([html], { type: "text/html;charset=utf-8" }),
+        previewAssets: enhanced.bundle.assets,
+        previewPartial: enhanced.bundle.partial,
+      }
+    }
+  }
+  if (source.kind === "group") {
+    const { groupId, href, seq } = source
+    const { file } = await gatewayApi.resolveBotGroupFileLink(groupId, href, signal, seq)
+    signal.throwIfAborted()
+    if (!file || !isHtmlFileName(file.displayName)) throw new Error()
+    checkSize(file.size)
+    const ownedTarget: BotGroupHtmlPreviewTarget | null =
+      file.accessMode !== "referenced-readonly" &&
+      isAllowedHtmlPreviewScope(file.scope) &&
+      file.relativePath
+        ? { groupId, scope: file.scope, path: file.relativePath }
+        : null
+    if (ownedTarget) {
+      const enhanced = await loadBotGroupHtmlPreviewBundle(ownedTarget, signal)
+      signal.throwIfAborted()
+      if (enhanced.kind === "enhanced" && enhanced.bundle.html.trim()) {
+        return {
+          html: enhanced.bundle.html,
+          blob: new Blob([enhanced.bundle.html], { type: "text/html;charset=utf-8" }),
+          previewAssets: enhanced.bundle.assets,
+          previewPartial: enhanced.bundle.partial,
+        }
+      }
+    }
+    const blob = file.accessMode === "referenced-readonly"
+      ? (file.fileToken
+          ? await requestBlob(botGroupFileRoute(groupId, "download", { fileToken: file.fileToken }), "*/*", signal)
+          : (() => { throw new Error() })())
+      : await gatewayApi.downloadBotGroupFile(groupId, file.scope, file.relativePath, { signal })
+    signal.throwIfAborted()
+    checkSize(blob.size)
+    const html = await blob.text()
+    signal.throwIfAborted()
+    if (!html.trim()) throw new Error()
+    return { html, blob }
+  }
   const blob = await original(source, signal)
   signal.throwIfAborted()
   checkSize(blob.size)

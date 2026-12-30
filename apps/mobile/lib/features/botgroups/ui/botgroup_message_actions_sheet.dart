@@ -1,15 +1,11 @@
-import 'package:rcodex_protocol/models/message_quote_ref.dart';
+import '../../../widgets/message_meta_formatters.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../models/botgroup.dart';
 import '../../../l10n/app_text.dart';
-import '../../../widgets/app_toast.dart';
-import 'package:flutter/services.dart';
 import '../../../theme/app_modal_style.dart';
 import '../../../widgets/app_modal_bottom_sheet.dart';
-import '../../../widgets/botgroups/botgroup_ask_user_card.dart';
 import '../../../widgets/botgroups/botgroup_detail_sheets.dart';
-import '../state/botgroup_outbound_models.dart';
 
 Future<bool> confirmDeleteGroup(
   BuildContext context,
@@ -23,7 +19,6 @@ Future<bool> confirmDeleteGroup(
 Future<void> showMessageLongPressMenu(
   BuildContext context,
   BotGroupMessageModel msg, {
-  required bool isPendingAsk,
   required VoidCallback tick,
   required BotGroupCallbackTaskSummary? task,
   required Future<void> Function(
@@ -31,24 +26,14 @@ Future<void> showMessageLongPressMenu(
     BotGroupMessageModel,
   )
   returnReply,
-  required ValueChanged<BotGroupMessageModel> mention,
-  required Future<bool> Function(
-    String, {
-    int? askSeq,
-    String? askId,
-    BotGroupSelection? selection,
-  })
-  sendAskReply,
-  required Future<bool> Function(int) dismissAsk,
-  required void Function(String, {PendingAskReplyTarget? askTarget}) prefill,
   required bool Function() current,
-  ValueChanged<MessageQuoteRef>? onQuote,
   VoidCallback? onTransfer,
 }) async {
-  if (msg.kind == 'stage_event') return;
+  if (!hasMessageMenu(msg, task, canTransfer: onTransfer != null)) return;
   tick();
+  final metadata = _metadata(context, msg);
   final hasText = msg.content.trim().isNotEmpty;
-  final isBot = msg.senderType == 'bot' && msg.senderName.trim().isNotEmpty;
+  final canReturn = _canReturn(msg, task);
 
   await showAppModalBottomSheet<void>(
     context: context,
@@ -59,9 +44,15 @@ Future<void> showMessageLongPressMenu(
         key: ValueKey('botgroup-msg-menu-${msg.seq}'),
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (msg.senderType == 'bot' &&
-              task?.dispatchedFrom != null &&
-              task != null)
+          if (metadata.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(
+                metadata,
+                style: Theme.of(sheetCtx).textTheme.labelSmall,
+              ),
+            ),
+          if (canReturn && task != null)
             ListTile(
               leading: const Icon(Icons.reply),
               title: Text(
@@ -70,36 +61,6 @@ Future<void> showMessageLongPressMenu(
               onTap: () {
                 Navigator.pop(sheetCtx);
                 if (current()) unawaited(returnReply(task, msg));
-              },
-            ),
-          if (onQuote != null && (hasText || msg.attachments.isNotEmpty))
-            ListTile(
-              minTileHeight: 48,
-              leading: const Icon(Icons.format_quote_rounded),
-              title: Text(context.tr('引用')),
-              onTap: () {
-                Navigator.of(sheetCtx).pop();
-                if (!current()) return;
-                final hasImage = msg.attachments.any((a) => a.isImage);
-                final firstFile = msg.attachments
-                    .where((a) => !a.isImage)
-                    .map((a) => a.originalName)
-                    .firstOrNull;
-                final excerpt = MessageQuoteRef.normalizeExcerpt(
-                  msg.content,
-                  hasImageAttachment: hasImage,
-                  firstAttachmentName: firstFile,
-                );
-                if (excerpt.isEmpty) return;
-                onQuote(
-                  MessageQuoteRef(
-                    messageId: msg.id.isNotEmpty ? msg.id : 'seq-${msg.seq}',
-                    seq: msg.seq > 0 ? msg.seq : null,
-                    senderRole: msg.senderType == 'user' ? 'user' : 'bot',
-                    senderName: msg.senderName,
-                    excerpt: excerpt,
-                  ),
-                );
               },
             ),
           if (onTransfer != null && hasText)
@@ -112,76 +73,41 @@ Future<void> showMessageLongPressMenu(
                 if (current()) onTransfer();
               },
             ),
-          if (hasText)
-            ListTile(
-              leading: const Icon(Icons.copy_rounded),
-              title: Text(context.tr('复制全文')),
-              onTap: () {
-                Navigator.of(sheetCtx).pop();
-                Clipboard.setData(ClipboardData(text: msg.content));
-                tick();
-                AppToast.showSuccess(context, context.tr('已复制'));
-              },
-            ),
-          if (isBot)
-            ListTile(
-              leading: const Icon(Icons.alternate_email_rounded),
-              title: Text('@ ${msg.senderName} ${context.tr('追问')}'),
-              onTap: () {
-                Navigator.of(sheetCtx).pop();
-                if (current()) mention(msg);
-              },
-            ),
-          if (isPendingAsk)
-            ListTile(
-              leading: const Icon(Icons.help_outline_rounded),
-              title: Text(context.tr('打开拍板面板')),
-              onTap: () {
-                Navigator.of(sheetCtx).pop();
-                unawaited(
-                  showBotGroupAskOverviewSheet(
-                    context,
-                    question:
-                        (msg.askUserQuestion?.trim().isNotEmpty == true ||
-                            msg.askUserOptions.isNotEmpty)
-                        ? msg.askUserQuestion
-                        : context.tr('请回复确认此问题'),
-                    options: msg.askUserOptions,
-                    senderName: msg.senderName,
-                    onOption: msg.review == null
-                        ? null
-                        : (text, index) => sendAskReply(
-                            text,
-                            askSeq: msg.seq,
-                            askId: msg.id,
-                            selection: msg.review!.select(
-                              index,
-                              msg.askUserOptions,
-                            ),
-                          ),
-                    onConfirmReply: (text) =>
-                        sendAskReply(text, askSeq: msg.seq, askId: msg.id),
-                    onPrefillReply: (text) {
-                      if (current()) {
-                        prefill(
-                          text,
-                          askTarget: PendingAskReplyTarget(
-                            seq: msg.seq,
-                            id: msg.id.isNotEmpty ? msg.id : null,
-                            senderName: msg.senderName,
-                            question: msg.askUserQuestion,
-                          ),
-                        );
-                      }
-                    },
-                    onDismiss: () => dismissAsk(msg.seq),
-                  ),
-                );
-              },
-            ),
           const SizedBox(height: 16),
         ],
       ),
     ),
   );
+}
+
+bool _canReturn(BotGroupMessageModel msg, BotGroupCallbackTaskSummary? task) =>
+    msg.senderType == 'bot' && task?.dispatchedFrom != null;
+
+bool hasMessageMenu(
+  BotGroupMessageModel msg,
+  BotGroupCallbackTaskSummary? task, {
+  required bool canTransfer,
+}) =>
+    msg.kind != 'stage_event' &&
+    ((canTransfer && msg.content.trim().isNotEmpty) ||
+        _canReturn(msg, task) ||
+        DateTime.tryParse(msg.createdAt ?? '') != null ||
+        formatBotGroupModelAndEffort(
+              model: msg.senderModel,
+              reasoningEffort: msg.senderReasoningEffort,
+            ) !=
+            null ||
+        msg.usage != null);
+
+String _metadata(BuildContext context, BotGroupMessageModel msg) {
+  final time = DateTime.tryParse(msg.createdAt ?? '')?.toLocal();
+  final model = formatBotGroupModelAndEffort(
+    model: msg.senderModel,
+    reasoningEffort: msg.senderReasoningEffort,
+  );
+  return [
+    if (time != null) time.toString().split('.').first,
+    ?model,
+    if (msg.usage != null) formatBotGroupUsageTooltip(context, msg.usage!),
+  ].join(' · ');
 }

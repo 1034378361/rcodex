@@ -373,10 +373,10 @@ export function SettingsAppearancePanel({
                 {/* 2. 选中导航浮卡 */}
                 <span
                   className={cn(
-                    "inline-flex h-7 items-center rounded-lg px-2.5 text-xs font-semibold shadow-[0_1px_2px_rgb(20_20_19/6%)] dark:shadow-none",
+                    "inline-flex h-7 items-center rounded-[var(--radius-lg)] px-2.5 text-xs font-semibold shadow-[var(--rc-elev-l2)]",
                     isOffice
                       ? "bg-[var(--office-card)] text-[var(--office-fg)]"
-                      : "bg-card text-foreground dark:bg-secondary/95"
+                      : "bg-[var(--surface-l2)] text-foreground"
                   )}
                 >
                   选中导航

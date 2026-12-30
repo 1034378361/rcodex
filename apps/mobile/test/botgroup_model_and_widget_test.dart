@@ -979,6 +979,13 @@ void main() {
       findsOneWidget,
     );
 
+    // 接手消息的名称、说明和正式回复共用正文起点。
+    final claimLeft = tester.getTopLeft(uxClaim).dx;
+    for (final text in ['交互与用户体验专家', '我来先梳理首屏信息层级和关键动线']) {
+      final label = find.descendant(of: uxClaim, matching: find.text(text));
+      expect(tester.getTopLeft(label).dx - claimLeft, 44.5);
+    }
+
     // 2. Bot Markdown 正文将 `@ui`、@ux、@全体成员渲染为真实昵称胶囊
     expect(find.text('@UI 视觉与设计系统专家'), findsOneWidget);
     expect(find.text('@交互与用户体验专家'), findsOneWidget);

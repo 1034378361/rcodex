@@ -18,11 +18,13 @@ import {
 import { cn } from "@/lib/utils"
 
 interface WorkspacePluginPanelTriggersProps {
+  inMenu?: boolean
   onBeforeOpen?: () => void
 }
 
 /** 工作区顶栏右侧插件面板入口（workspace.header）：最多直出 3 个，其余收纳进「更多面板」，尊重 icon-only / icon-label 样式。 */
 export function WorkspacePluginPanelTriggers({
+  inMenu,
   onBeforeOpen,
 }: WorkspacePluginPanelTriggersProps) {
   const host = usePluginHost()
@@ -45,6 +47,22 @@ export function WorkspacePluginPanelTriggers({
     onBeforeOpen?.()
     openPanel(slot.plugin.id, slot.panel.id, { openMode: slot.openMode })
   }
+
+  const menuPanels = inMenu ? workspaceHeaderPanels : overflowPanels
+  const menuItems = (
+    <DropdownMenuGroup>
+      <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
+        工作台工具
+      </DropdownMenuLabel>
+      {menuPanels.map((slot) => (
+        <DropdownMenuItem key={slot.key} onClick={() => handleTrigger(slot)}>
+          <PluginSlotIcon logo={slot.logoSrc} icon={slot.panel.icon} />
+          <span className="truncate">{slot.panel.title || slot.plugin.name}</span>
+        </DropdownMenuItem>
+      ))}
+    </DropdownMenuGroup>
+  )
+  if (inMenu) return menuItems
 
   return (
     <div className="flex items-center gap-0.5">
@@ -98,17 +116,7 @@ export function WorkspacePluginPanelTriggers({
             <ChevronDownIcon className="size-3.5" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-44">
-            <DropdownMenuGroup>
-              <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
-                工作台工具
-              </DropdownMenuLabel>
-              {overflowPanels.map((slot) => (
-                <DropdownMenuItem key={slot.key} onClick={() => handleTrigger(slot)}>
-                  <PluginSlotIcon logo={slot.logoSrc} icon={slot.panel.icon} />
-                  <span className="truncate">{slot.panel.title || slot.plugin.name}</span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuGroup>
+            {menuItems}
           </DropdownMenuContent>
         </DropdownMenu>
       )}

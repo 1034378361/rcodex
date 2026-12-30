@@ -209,7 +209,7 @@ class _ProviderGroupHeader extends StatelessWidget {
                     vertical: 1,
                   ),
                   decoration: BoxDecoration(
-                    color: tokens.surfaceRaised,
+                    color: tokens.surfaceWell,
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(

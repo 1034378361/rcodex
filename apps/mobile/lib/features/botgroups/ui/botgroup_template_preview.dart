@@ -329,7 +329,7 @@ extension on BotGroupTemplateCreateView {
                 height: 22,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: tokens.surfaceRaised,
+                  color: tokens.surfaceWell,
                   shape: BoxShape.circle,
                   border: Border.all(color: tokens.surfaceSoft, width: 1.5),
                 ),

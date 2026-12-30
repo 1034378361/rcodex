@@ -246,7 +246,7 @@ class _OfficialCodexAccountPanelState extends State<OfficialCodexAccountPanel> {
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerLowest,
+              color: context.appThemeTokens.surfaceWell,
               borderRadius: AppSettingsStyle.controlRadius,
               border: Border.all(
                 color: Theme.of(context).colorScheme.outlineVariant,

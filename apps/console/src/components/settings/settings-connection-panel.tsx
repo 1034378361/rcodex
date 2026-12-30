@@ -262,7 +262,7 @@ export function SettingsConnectionPanel({
                         type="button"
                         onClick={() => setQrPreviewOpen(true)}
                         aria-label="放大查看连接二维码"
-                        className="flex size-52 cursor-pointer items-center justify-center overflow-hidden rounded-xl bg-white p-2.5 shadow-xs transition-shadow hover:ring-2 hover:ring-ring/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        className="flex size-52 cursor-pointer items-center justify-center overflow-hidden rounded-[var(--radius-lg)] bg-white p-2.5 shadow-xs transition-shadow hover:ring-2 hover:ring-ring/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                       >
                         <img
                           src={gatewayQrUrl}

@@ -4,6 +4,7 @@ import '../../../models/taskbot.dart';
 import '../../../services/gateway_api.dart';
 import '../../../services/gateway_api_exception.dart';
 import '../../../l10n/app_text.dart';
+import '../../../theme/app_theme_tokens.dart';
 import '../../../widgets/app_dialog.dart';
 import '../../../widgets/app_modal_bottom_sheet.dart';
 
@@ -428,7 +429,7 @@ class _GroupState extends State<TaskBotModelGroups> {
               }
               final g = row as TaskBotModelGroup?;
               return ListTile(
-                tileColor: Theme.of(ctx).colorScheme.surfaceContainerLow,
+                tileColor: ctx.appThemeTokens.surfaceSoft,
                 title: Text(
                   '${g?.name ?? ctx.tr("未分组")} · ${g?.members.length ?? buckets[null]?.length ?? 0}',
                 ),

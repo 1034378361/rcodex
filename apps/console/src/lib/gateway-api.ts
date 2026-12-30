@@ -1,3 +1,4 @@
+import { cachedAttachment, clearAttachmentCache } from "./attachment-cache.ts"
 import { reviewBody, type ReviewSelection, type Review } from "./botgroup-review-click.ts"
 import type { ProxyInput, ProxySnapshot, ProxyResult } from "./network-proxy"
 /**
@@ -88,6 +89,8 @@ export function getConsoleAuthRevision(): number {
 }
 
 export function saveStoredToken(token: string): void {
+  clearAvatarBlobCache()
+  void clearAttachmentCache(true)
   consoleAuthRevision += 1
   authListeners.forEach(fn=>fn())
   try {
@@ -527,6 +530,9 @@ export async function requestText(
   signal?: AbortSignal,
   timeoutMs = DEFAULT_READ_TIMEOUT_MS
 ): Promise<string> {
+  if (fileRoute.test(apiPath)) {
+    return (await requestBlob(apiPath, "text/plain, */*", signal, timeoutMs)).text()
+  }
   const headers = new Headers({ Accept: "text/plain, */*" })
   const token = getStoredToken()
   if (token) {
@@ -578,6 +584,9 @@ export async function requestText(
   }
 }
 
+const attachmentRoute = /^\/(?:api\/)?(?:taskbots\/[^/]+\/(?:chat\/)?|botgroups\/[^/]+\/)attachments\/[^/?]+(?:\?|$)/
+const fileRoute = /^\/(?:api\/)?(?:taskbots\/[^/]+\/workspace-files|botgroups\/[^/]+\/files)\/(?:download|content)\?/
+
 export async function requestBlob(
   apiPath: string,
   accept = "*/*",
@@ -585,6 +594,39 @@ export async function requestBlob(
   timeoutMs = DEFAULT_READ_TIMEOUT_MS,
   onHeaders?: (headers: Headers) => void,
   extraHeaders?: Record<string, string>
+): Promise<Blob> {
+  const immutable = attachmentRoute.test(apiPath)
+  if (onHeaders || extraHeaders || (!immutable && !fileRoute.test(apiPath))) {
+    return fetchBlob(apiPath, accept, signal, timeoutMs, onHeaders, extraHeaders)
+  }
+  signal?.throwIfAborted()
+  const token = getStoredToken()
+  const key = resolveGatewayUrl(apiPath).replace(/([?&])inline=1(&|$)/, "$1").replace(/[?&]$/, "")
+  const job = cachedAttachment(key, token, immutable, async old => {
+    if (token !== getStoredToken()) throw new DOMException("Aborted", "AbortError")
+    let etag = ""
+    const blob = await fetchBlob(apiPath, accept, undefined, timeoutMs,
+      headers => { etag = headers.get("etag") || "" },
+      old ? { "If-None-Match": old.etag } : undefined, old?.blob)
+    return { blob, etag: etag || (blob === old?.blob ? old.etag : "") }
+  })
+  // 取消单个预览时，其他正在等待同一份附件的视图仍可继续。
+  if (!signal) return job
+  return new Promise<Blob>((resolve, reject) => {
+    const cancel = () => reject(signal.reason)
+    signal.addEventListener("abort", cancel, { once: true })
+    job.then(resolve, reject).finally(() => signal.removeEventListener("abort", cancel))
+  })
+}
+
+async function fetchBlob(
+  apiPath: string,
+  accept = "*/*",
+  signal?: AbortSignal,
+  timeoutMs = DEFAULT_READ_TIMEOUT_MS,
+  onHeaders?: (headers: Headers) => void,
+  extraHeaders?: Record<string, string>,
+  previous?: Blob
 ): Promise<Blob> {
   const headers = new Headers({ Accept: accept })
   if (extraHeaders) {
@@ -609,6 +651,12 @@ export async function requestBlob(
       void response.body?.cancel?.().catch(() => {})
       handleRemoteUnauthorized(response)
       throw new GatewayApiError("未授权访问媒体资源", 401, "unauthorized")
+    }
+    if (response.status === 304 && previous) return previous
+    if (!response.ok && accept.startsWith("text/plain")) {
+      const payload = await readJsonPayloadWithSignal(response, combined, timeoutMessage).catch(() => null)
+      const error = payload as { message?: string; error?: string } | null
+      throw new GatewayApiError(error?.message || `读取文件内容失败（HTTP ${response.status}）`, response.status, error?.error)
     }
     if (!response.ok) {
       void response.body?.cancel?.().catch(() => {})
@@ -834,8 +882,9 @@ function createBlobUrlCache(maxEntries: number) {
     const pending = inFlight.get(key)
     if (pending) return pending
     const scope = getActiveRemoteNode().signal
+    const revision = consoleAuthRevision
     const pendingLoad = requestBlob(apiPath, accept)
-      .then((blob) => scope.aborted ? "" : seed(key, blob))
+      .then((blob) => scope.aborted || revision !== consoleAuthRevision ? "" : seed(key, blob))
       .catch(() => "")
       .finally(() => {
         if (inFlight.get(key) === pendingLoad) inFlight.delete(key)
@@ -884,7 +933,7 @@ export function clearAvatarBlobCache(): void {
   botGroupAttachmentBlobCache.clear()
 }
 
-subscribeRemoteNodeSelection(clearAvatarBlobCache)
+subscribeRemoteNodeSelection(() => { clearAvatarBlobCache(); void clearAttachmentCache() })
 
 export function getBotGroupAttachmentPath(groupId: string, attachmentId: string): string {
   return `/botgroups/${encodeURIComponent(groupId)}/attachments/${encodeURIComponent(attachmentId)}`
@@ -1914,11 +1963,26 @@ export interface BotGroupGitChangeCommit {
 }
 
 export type BotGroupGitCommitState = "committed" | "uncommitted" | "partial"
+export type BotGroupGitAttribution = "verified" | "unverified"
+export type BotGroupGitAttributionReason = "concurrent_writers" | "cross_worktree" | "unknown"
+export type BotGroupParallelFollowupState =
+  | "forwarded_to_synthesis"
+  | "no_successor"
+  | "synthesis_failed"
+
+export interface BotGroupActionArbitrationMeta {
+  source?: string
+  downgradedReason?: string
+  parallelFollowupState?: BotGroupParallelFollowupState
+  droppedTargets?: Array<{ botId: string; reason: string }>
+  approvedBotIds?: string[]
+}
 
 export interface BotGroupGitChangesMeta {
   branch?: string | null
   baseSha?: string | null
   headSha?: string | null
+  baseHeadSha?: string | null
   commits?: BotGroupGitChangeCommit[]
   commitHash?: string | null
   shortHash?: string | null
@@ -1929,6 +1993,9 @@ export interface BotGroupGitChangesMeta {
   hasUncommitted?: boolean
   commitState?: BotGroupGitCommitState
   uncommittedCount?: number
+  attribution?: BotGroupGitAttribution
+  attributionReason?: BotGroupGitAttributionReason
+  worktreePath?: string
   truncated?: boolean
   files?: Array<string | BotGroupGitChangeFile>
   summary?: string
@@ -1938,6 +2005,16 @@ export interface BotGroupSynthesisRecovery {
   taskId: string
   waveKey: string
   branchSeqs: number[]
+}
+
+export interface BotGroupDemandAnchorItem {
+  seq: number
+  createdAt: string
+  senderName: string
+  preview: string
+  attachmentCount: number
+  hasImage: boolean
+  isDecision: boolean
 }
 
 export interface BotGroupMessage {
@@ -1965,6 +2042,7 @@ export interface BotGroupMessage {
     memoryCapture?: MemoryTurnCapturedEvent
     memoryTrace?: MemoryRecallTrace
     gitChanges?: BotGroupGitChangesMeta
+    actionArbitration?: BotGroupActionArbitrationMeta
     plan?: PlanSnapshot
     dispatchedFrom?: BotGroupDispatchedFromMeta
     askUser?: boolean
@@ -2001,7 +2079,11 @@ export interface BotGroupMessage {
 }
 
 export type BoardTaskColumnStatus = "attention" | "running" | "done" | "ignored"
-export type BoardTaskAttentionReason = "waiting_user" | "unclaimed" | "error_interrupted"
+export type BoardTaskAttentionReason =
+  | "waiting_user"
+  | "unclaimed"
+  | "error_interrupted"
+  | "partial_cancelled"
 export type BoardStepState =
   | "queued"
   | "running"
@@ -2091,8 +2173,7 @@ export interface TaskBoardActiveMember {
   botId: string
   name: string
   avatar?: TaskBotAvatar
-  busy: boolean
-  laneCount: number
+  taskCount: number
 }
 
 export interface TaskBoardQueryResponse {
@@ -2155,6 +2236,7 @@ export interface BotGroupActiveTasksResponse {
   groupId: string
   taskIsolationMode?: string
   tasks: BotGroupActiveTaskSummary[]
+  totalCount?: number
 }
 
 export interface SettleInterruptedTasksRequest {
@@ -2284,6 +2366,25 @@ export interface BotGroupLiveActivity {
     time?: string
     timestamp?: string
   }>
+}
+
+export interface BotGroupLiveDeltaPayload {
+  /** 权威配对键 = activityKey（与 live.turnId、message.meta.liveTurnId 一致） */
+  turnId: string
+  botId: string
+  botName: string
+  botAvatar?: TaskBotAvatar
+  isLead?: boolean
+  model?: string
+  /** 单 turnId 内单调递增序号（1, 2, 3...），前端用于防乱序/去重 */
+  seq: number
+  mode: "append" | "replace" | "clear"
+  delta?: string
+  text?: string
+  /** 超单轮缓冲上限 64KB 时置 true */
+  truncated?: boolean
+  startedAt?: string
+  updatedAt: string
 }
 
 export type AccountAvatarMode = "default" | "preset" | "custom"
@@ -3107,6 +3208,25 @@ export const gatewayApi = {
     requestJson<{ ok: boolean }>(`/botgroups/${encodeURIComponent(groupId)}`, {
       method: "DELETE",
     }),
+  getBotGroupDemandAnchors: (
+    groupId: string,
+    { beforeSeq, limit = 50, includeDecisions, signal }: {
+      beforeSeq?: number; limit?: number; includeDecisions?: boolean; signal?: AbortSignal
+    } = {}
+  ) => {
+    const qs = new URLSearchParams({ limit: String(limit) })
+    if (beforeSeq !== undefined) qs.set("beforeSeq", String(beforeSeq))
+    if (includeDecisions) qs.set("includeDecisions", "1")
+    return requestJson<{
+      ok: true
+      groupId: string
+      items: BotGroupDemandAnchorItem[]
+      latestSeq: number
+      hasMore: boolean
+      nextBeforeSeq: number | null
+      scanTruncated: boolean
+    }>(`/botgroups/${encodeURIComponent(groupId)}/demand-anchors?${qs}`, { signal })
+  },
   getBotGroupTimeline: (
     groupId: string,
     opts?:
@@ -3149,6 +3269,8 @@ export const gatewayApi = {
       liveActivities?: BotGroupLiveActivity[]
       hasMore?: boolean
       latestSeq?: number
+      hasMoreOlder?: boolean
+      hasMoreNewer?: boolean
       targetFound?: boolean
     }>(`/botgroups/${encodeURIComponent(groupId)}/timeline?${qs.toString()}`, {
       signal: normalized?.signal,
@@ -3317,10 +3439,14 @@ export const gatewayApi = {
     groupId: string,
     scope: BotGroupFileScope,
     filePath: string,
-    opts?: { inline?: boolean; signal?: AbortSignal }
+    opts?: { inline?: boolean; variant?: "thumb"; width?: number; signal?: AbortSignal }
   ) => {
     const qs = new URLSearchParams({ scope, path: filePath })
     if (opts?.inline) qs.set("inline", "1")
+    if (opts?.variant === "thumb") {
+      qs.set("variant", "thumb")
+      if (opts.width) qs.set("w", String(opts.width))
+    }
     return requestBlob(
       `/botgroups/${encodeURIComponent(groupId)}/files/download?${qs.toString()}`,
       "*/*",

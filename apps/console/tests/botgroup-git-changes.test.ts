@@ -6,6 +6,7 @@ import {
   BOTGROUP_GIT_CAPSULE_MAX_FILES,
   buildBotGroupGitInitialSelection,
   createBotGroupGitApi,
+  formatBotGroupGitAttributionBadge,
   formatBotGroupGitCommitStateBadge,
   formatBotGroupGitStatusBadge,
   normalizeBotGroupGitChanges,
@@ -302,4 +303,62 @@ test("协作群 Git 变更与只读文案均已补全英文翻译", () => {
     assert.notEqual(en, text)
     assert.doesNotMatch(en, /[\u4e00-\u9fff]/)
   }
+})
+
+test("B02: normalizeBotGroupGitChanges 与归属徽标准确区分本轮任务提交、并发待核对与旧消息兼容", () => {
+  const verified = normalizeBotGroupGitChanges({
+    files: [{ path: "apps/console/src/App.tsx", status: "M" }],
+    attribution: "verified",
+    worktreePath: "product-design-studio",
+    baseHeadSha: "1111111",
+    headSha: "2222222",
+  })
+  assert.ok(verified)
+  assert.equal(verified.attribution, "verified")
+  assert.equal(verified.worktreePath, "product-design-studio")
+  assert.equal(verified.baseHeadSha, "1111111")
+  assert.deepEqual(formatBotGroupGitAttributionBadge(verified), {
+    attribution: "verified",
+    title: "本轮任务提交",
+    detail: "工作树：product-design-studio",
+  })
+
+  const concurrent = normalizeBotGroupGitChanges({
+    files: [{ path: "services/gateway/src/index.ts", status: "M" }],
+    attribution: "unverified",
+    attributionReason: "concurrent_writers",
+    worktreePath: "product-design-studio",
+  })
+  assert.ok(concurrent)
+  assert.equal(concurrent.attribution, "unverified")
+  assert.equal(concurrent.attributionReason, "concurrent_writers")
+  assert.deepEqual(formatBotGroupGitAttributionBadge(concurrent), {
+    attribution: "unverified",
+    title: "工作区同期变更（归属待核对）",
+    reasonLabel: "并发写入",
+    detail: "原因：并发写入 · 工作树：product-design-studio",
+  })
+
+  const cross = normalizeBotGroupGitChanges({
+    files: [{ path: "a.ts", status: "M" }],
+    attribution: "unverified",
+    attributionReason: "cross_worktree",
+  })
+  assert.ok(cross)
+  assert.equal(formatBotGroupGitAttributionBadge(cross)?.reasonLabel, "跨工作树")
+
+  // 旧消息缺少 attribution 字段保持原兼容
+  const legacy = normalizeBotGroupGitChanges({
+    files: [{ path: "legacy.ts", status: "M" }],
+  })
+  assert.ok(legacy)
+  assert.equal(legacy.attribution, undefined)
+  assert.equal(formatBotGroupGitAttributionBadge(legacy), null)
+
+  const capsuleSrc = fs.readFileSync(
+    path.join(CONSOLE_ROOT, "src/components/botgroup-git-changes-capsule.tsx"),
+    "utf8"
+  )
+  assert.match(capsuleSrc, /data-attribution=\{attributionBadge\?\.attribution\}/)
+  assert.match(capsuleSrc, /formatBotGroupGitAttributionBadge\(normalized\)/)
 })

@@ -8,7 +8,7 @@ import {
 } from "@/lib/taskbot-model-group-store"
 import { CallbackProvider } from "@/components/botgroup-callback-dialog"
 import { formatQuotedFilePath } from "@/lib/local-files"
-import { enqueuePendingChatQuote } from "@/lib/pending-chat-quote"
+import { appendQuotedPath, enqueuePendingChatQuote, recordRecentChatTarget, usePendingChatQuote } from "@/lib/pending-chat-quote"
 import {
   clearPendingLocalFilesTarget,
   peekPendingLocalFilesTarget,
@@ -79,7 +79,22 @@ import type {
   BlueprintMissingSkillNotice,
   TemplatesViewFocusRequest,
 } from "@/lib/templates-api"
+import {
+  applySentTargetToLauncherDraft,
+  loadLauncherPrefs,
+  pushRecentId,
+  resolveLauncherModeFallback,
+  saveLauncherPrefs,
+  type UnifiedLauncherPrefs,
+} from "@/lib/unified-launcher"
+import type { UnifiedLauncherDraftState } from "@/components/unified-launcher-view"
 import { normalizeDevInnerHash } from "@/shells/shell-router"
+
+const UnifiedLauncherView = lazyWithRecovery(() =>
+  import("@/components/unified-launcher-view").then((m) => ({
+    default: m.UnifiedLauncherView,
+  }))
+)
 
 // SessionsView 与其余全部研发态视图统一按需懒加载，确保 /office 首屏 0 研发重包加载
 const SessionsView = lazyWithRecovery(() =>
@@ -128,6 +143,7 @@ const LocalFilesView = lazyWithRecovery(() =>
 )
 
 const VALID_VIEWS: ConsoleNavView[] = [
+  "launcher",
   "sessions",
   "providers",
   "usage",
@@ -162,6 +178,9 @@ function readPluginPageKeyFromHash(): string | null {
 
 function readViewFromHash(): ConsoleNavView {
   const hash = normalizeDevInnerHash(window.location.hash)
+  if (!hash || hash === "#" || hash === "#new" || hash === "#launcher") {
+    return "launcher"
+  }
   if (/^#system(?:[?/]|$)/.test(hash)) return "system"
   if (/^#providers(?:[?/]|$)/.test(hash)) return "providers"
   if (/^#memory[?/]/.test(hash)) return "memory"
@@ -170,7 +189,7 @@ function readViewFromHash(): ConsoleNavView {
     return readPluginPageKeyFromHash() ? "plugin-page" : "plugins"
   }
   const raw = hash.replace(/^#/, "").trim() as ConsoleNavView
-  return VALID_VIEWS.includes(raw) ? raw : "sessions"
+  return VALID_VIEWS.includes(raw) ? raw : "launcher"
 }
 
 function ViewFallback() {
@@ -1009,7 +1028,149 @@ function DevConsoleRoot({
     [handleSelectView]
   )
 
+  const [launcherPrefs, setLauncherPrefs] = React.useState<UnifiedLauncherPrefs>(() =>
+    loadLauncherPrefs()
+  )
+  const [launcherDraft, setLauncherDraft] = React.useState<UnifiedLauncherDraftState>(() => {
+    const initial = loadLauncherPrefs()
+    return {
+      mode: initial.mode,
+      sessionType: "development",
+      workspace: initial.recentWorkspaces[0] ?? "",
+      modelSelection: { provider: "", model: "", reasoningEffort: "" },
+      permission: "",
+      prompt: "",
+      files: [],
+      selectedBotId: initial.lastBotId ?? "",
+      selectedGroupId: initial.lastGroupId ?? "",
+    }
+  })
+  const [launcherFocusToken, setLauncherFocusToken] = React.useState(0)
+  const [launcherModeCalibrated, setLauncherModeCalibrated] = React.useState(false)
   const [telemetrySession, setTelemetrySession] = React.useState<string>()
+
+  const patchLauncherDraft = React.useCallback((patch: Partial<UnifiedLauncherDraftState>) => {
+    setLauncherDraft((prev) => ({ ...prev, ...patch }))
+  }, [])
+
+  const updateLauncherPrefs = React.useCallback(
+    (updater: (prev: UnifiedLauncherPrefs) => UnifiedLauncherPrefs) => {
+      setLauncherPrefs((prev) => {
+        const next = updater(prev)
+        saveLauncherPrefs(next)
+        return next
+      })
+    },
+    []
+  )
+
+  // 列表首次加载完成后校准记住的模式与默认选中对象（不存在则平滑回退 direct）
+  React.useEffect(() => {
+    if (launcherModeCalibrated || !botsReady || !groupsReady) return
+    setLauncherModeCalibrated(true)
+    const resolvedMode = resolveLauncherModeFallback(launcherPrefs, bots, groups)
+    if (resolvedMode !== launcherDraft.mode) {
+      setLauncherDraft((prev) => ({ ...prev, mode: resolvedMode }))
+    }
+  }, [bots, botsReady, groups, groupsReady, launcherDraft.mode, launcherModeCalibrated, launcherPrefs])
+
+  // 兼容「本地文件」引用到新建会话草稿
+  usePendingChatQuote(["new-session"], activeView === "launcher", (quote) => {
+    setLauncherDraft((prev) => ({
+      ...prev,
+      prompt: appendQuotedPath(prev.prompt, quote.text),
+    }))
+    setLauncherFocusToken((n) => n + 1)
+  })
+
+  const handleLauncherCreatedSession = React.useCallback(
+    (sessionId: string) => {
+      const ws = launcherDraft.workspace.trim()
+      updateLauncherPrefs((prev) => ({
+        ...prev,
+        mode: "direct",
+        recentWorkspaces:
+          launcherDraft.sessionType === "development" && ws
+            ? pushRecentId(prev.recentWorkspaces, ws)
+            : prev.recentWorkspaces,
+      }))
+      setLauncherDraft((prev) => ({ ...prev, prompt: "", files: [] }))
+      recordRecentChatTarget({ kind: "session", id: sessionId, title: sessionId })
+      toast.add({ title: "新会话已创建", type: "success" })
+      setTelemetrySession(sessionId)
+      handleSelectView("sessions")
+    },
+    [handleSelectView, launcherDraft.sessionType, launcherDraft.workspace, updateLauncherPrefs]
+  )
+
+  const completeSentToTaskBot = React.useCallback(
+    (botId: string, clearLauncherDraft: boolean) => {
+      const matched = bots.find((b) => b.id === botId)
+      updateLauncherPrefs((prev) => ({
+        ...prev,
+        mode: "taskbot",
+        lastBotId: botId,
+        recentBotIds: pushRecentId(prev.recentBotIds, botId),
+      }))
+      setLauncherDraft((prev) =>
+        applySentTargetToLauncherDraft(prev, {
+          clearDraft: clearLauncherDraft,
+          targetKind: "taskbot",
+          targetId: botId,
+        })
+      )
+      recordRecentChatTarget({ kind: "taskbot", id: botId, title: matched?.name || botId })
+      toast.add({ title: "已发送至智能体", type: "success" })
+      setPendingSelectBot({ botId })
+      handleSelectView("taskbots")
+    },
+    [bots, handleSelectView, updateLauncherPrefs]
+  )
+
+  const handleLauncherSentToTaskBot = React.useCallback(
+    (botId: string) => completeSentToTaskBot(botId, true),
+    [completeSentToTaskBot]
+  )
+
+  const handleSessionDraftSentToTaskBot = React.useCallback(
+    (botId: string) => completeSentToTaskBot(botId, false),
+    [completeSentToTaskBot]
+  )
+
+  const completeSentToBotGroup = React.useCallback(
+    (groupId: string, clearLauncherDraft: boolean) => {
+      const matched = groups.find((g) => g.id === groupId)
+      updateLauncherPrefs((prev) => ({
+        ...prev,
+        mode: "botgroup",
+        lastGroupId: groupId,
+        recentGroupIds: pushRecentId(prev.recentGroupIds, groupId),
+      }))
+      setLauncherDraft((prev) =>
+        applySentTargetToLauncherDraft(prev, {
+          clearDraft: clearLauncherDraft,
+          targetKind: "botgroup",
+          targetId: groupId,
+        })
+      )
+      recordRecentChatTarget({ kind: "botgroup", id: groupId, title: matched?.name || groupId })
+      toast.add({ title: "已发送至协作群", type: "success" })
+      setPendingSelectGroup({ groupId, missingSkills: [] })
+      handleSelectView("botgroups")
+    },
+    [groups, handleSelectView, updateLauncherPrefs]
+  )
+
+  const handleLauncherSentToBotGroup = React.useCallback(
+    (groupId: string) => completeSentToBotGroup(groupId, true),
+    [completeSentToBotGroup]
+  )
+
+  const handleSessionDraftSentToBotGroup = React.useCallback(
+    (groupId: string) => completeSentToBotGroup(groupId, false),
+    [completeSentToBotGroup]
+  )
+
   React.useEffect(() => {
     const jump = (event: Event) => {
       const { kind, id, seq } = (event as CustomEvent<TelemetryTarget>).detail
@@ -1045,6 +1206,7 @@ function DevConsoleRoot({
         activePluginPageKey={activePluginPageKey}
         onSelectView={(view) => {
           if (view === "task-board" && hasOpenTasks) setTaskBoardInitialGroupId("")
+          if (view === "launcher") setLauncherFocusToken((n) => n + 1)
           handleSelectView(view)
         }}
         onSelectPluginPage={handleSelectPluginPageByKey}
@@ -1077,6 +1239,35 @@ function DevConsoleRoot({
           })
         }}
       >
+        {activeView === "launcher" && (
+          <div className="flex h-full min-h-0 flex-1 flex-col">
+            <ConsoleViewBoundary fallback={<ViewFallback />}>
+              <UnifiedLauncherView
+                draft={launcherDraft}
+                onPatchDraft={patchLauncherDraft}
+                recentWorkspaces={launcherPrefs.recentWorkspaces}
+                recentBotIds={launcherPrefs.recentBotIds}
+                recentGroupIds={launcherPrefs.recentGroupIds}
+                bots={bots}
+                groups={groups}
+                loadingBots={loadingBots || (!botsReady && !botError)}
+                botsError={botError}
+                onRefreshBots={() => void refreshBots()}
+                loadingGroups={loadingGroups || (!groupsReady && !groupError)}
+                groupsError={groupError}
+                onRefreshGroups={() => void refreshGroups()}
+                focusToken={launcherFocusToken}
+                onOpenProviders={() => handleSelectView("providers")}
+                onOpenTaskBots={() => handleSelectView("taskbots")}
+                onOpenTemplates={() => handleOpenTemplatesView()}
+                onOpenBotGroups={() => handleSelectView("botgroups")}
+                onCreatedSession={handleLauncherCreatedSession}
+                onSentToTaskBot={handleLauncherSentToTaskBot}
+                onSentToBotGroup={handleLauncherSentToBotGroup}
+              />
+            </ConsoleViewBoundary>
+          </div>
+        )}
         {shouldKeepViewMounted("sessions", activeView, hotViews) && (
           <div
             className={
@@ -1091,6 +1282,21 @@ function DevConsoleRoot({
                 onTelemetryOpened={setTelemetrySession}
                 onSessionsSync={(list) => syncSessionBadges(list, true)}
                 onOpenProviders={() => handleSelectView("providers")}
+                bots={bots}
+                groups={groups}
+                loadingBots={loadingBots || (!botsReady && !botError)}
+                botsError={botError}
+                onRefreshBots={() => void refreshBots()}
+                loadingGroups={loadingGroups || (!groupsReady && !groupError)}
+                groupsError={groupError}
+                onRefreshGroups={() => void refreshGroups()}
+                recentBotIds={launcherPrefs.recentBotIds}
+                recentGroupIds={launcherPrefs.recentGroupIds}
+                onOpenTaskBots={() => handleSelectView("taskbots")}
+                onOpenTemplates={() => handleOpenTemplatesView()}
+                onOpenBotGroups={() => handleSelectView("botgroups")}
+                onSentToTaskBot={handleSessionDraftSentToTaskBot}
+                onSentToBotGroup={handleSessionDraftSentToBotGroup}
               />
             </ConsoleViewBoundary>
           </div>

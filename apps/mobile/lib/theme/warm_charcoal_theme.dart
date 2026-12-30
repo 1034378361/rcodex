@@ -6,7 +6,7 @@ import 'app_layout_tokens.dart';
 import 'app_modal_style.dart';
 import 'app_theme_tokens.dart';
 
-/// 暖炭深色：对齐桌面 Console v2 暗色层级（画布 #141413 / 卡片 #1F1F1D / 浮层 #262624）。
+/// 暖炭深色：对齐桌面 Console v2 暗色光学海拔（画布 #121211 / 凹槽 #171716 / 卡片 #20201E / 浮层 #282826）。
 abstract final class WarmCharcoalTheme {
   static const tokens = AppThemeTokens.warmCharcoal;
 
@@ -28,13 +28,13 @@ abstract final class WarmCharcoalTheme {
       errorContainer: tokens.dangerSoft,
       onErrorContainer: tokens.danger,
       onError: tokens.onDarkAction,
-      surfaceDim: const Color(0xFF141413),
-      surfaceBright: const Color(0xFF2C2C2A),
-      surfaceContainerLowest: const Color(0xFF141413),
-      surfaceContainerLow: const Color(0xFF1A1A18),
+      surfaceDim: tokens.pageBackground,
+      surfaceBright: const Color(0xFF2E2E2B),
+      surfaceContainerLowest: tokens.pageBackground,
+      surfaceContainerLow: tokens.surfaceWell,
       surfaceContainer: tokens.surface,
-      surfaceContainerHigh: tokens.surfaceRaised,
-      surfaceContainerHighest: tokens.surfaceSoft,
+      surfaceContainerHigh: tokens.surfaceSoft,
+      surfaceContainerHighest: tokens.surfaceRaised,
       surfaceTint: Colors.transparent,
       inverseSurface: tokens.primary,
       onInverseSurface: tokens.onDarkAction,
@@ -128,8 +128,30 @@ abstract final class WarmCharcoalTheme {
         }),
       ),
       inputDecorationTheme: base.inputDecorationTheme.copyWith(
-        fillColor: tokens.surfaceSoft,
+        // 明暗不对称输入底：暗色采用深凹槽，与卡片形成稳定景深。
+        fillColor: tokens.surfaceWell,
         hintStyle: TextStyle(color: tokens.textMuted),
+        border: OutlineInputBorder(
+          borderRadius: AppLayoutTokens.controlRadius,
+          borderSide: BorderSide(
+            color: Colors.white.withValues(alpha: 0.08),
+            width: 0.5,
+          ),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: AppLayoutTokens.controlRadius,
+          borderSide: BorderSide(
+            color: Colors.white.withValues(alpha: 0.08),
+            width: 0.5,
+          ),
+        ),
+        disabledBorder: OutlineInputBorder(
+          borderRadius: AppLayoutTokens.controlRadius,
+          borderSide: BorderSide(
+            color: Colors.white.withValues(alpha: 0.08),
+            width: 0.5,
+          ),
+        ),
         focusedBorder: OutlineInputBorder(
           borderRadius: AppLayoutTokens.controlRadius,
           borderSide: BorderSide(color: tokens.primary.withValues(alpha: 0.38)),

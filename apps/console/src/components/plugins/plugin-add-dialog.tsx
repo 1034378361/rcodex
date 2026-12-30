@@ -389,7 +389,7 @@ export function PluginAddDialog({
               <DialogFooter>
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   disabled={busy}
                   onClick={() => onOpenChange(false)}
                 >
@@ -407,7 +407,7 @@ export function PluginAddDialog({
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-muted/35 p-3.5 text-xs">
                 <div className="font-medium text-foreground">宿主插件目录</div>
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-background px-2.5 py-2">
+                <div className="flex items-center justify-between gap-2 rounded-[var(--radius-md)] border border-border/85 bg-background px-2.5 py-2">
                   <span className="truncate font-mono text-[11px] text-foreground">{pluginsDir}</span>
                   <Button
                     type="button"
@@ -427,7 +427,7 @@ export function PluginAddDialog({
               <DialogFooter>
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   disabled={busy}
                   onClick={() => onOpenChange(false)}
                 >
@@ -463,7 +463,7 @@ export function PluginAddDialog({
                 <DialogFooter className="sm:justify-between">
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="secondary"
                     onClick={() =>
                       void handleCopyDeveloperPrompt(
                         createdInfo.dirPath,
@@ -578,7 +578,7 @@ export function PluginAddDialog({
                   <div className="flex items-center gap-2">
                     <Button
                       type="button"
-                      variant="outline"
+                      variant="secondary"
                       disabled={busy}
                       onClick={() => onOpenChange(false)}
                     >

@@ -245,7 +245,7 @@ function ProxyForm({
       <h3 className="px-1 text-xs font-medium text-muted-foreground">
         {t("基础配置")}
       </h3>
-      <Card className="rounded-2xl border-0 shadow-none p-5">
+      <Card variant="group" className="p-5">
         {toggle("启用网络代理", d.mode !== "off", (v) =>
           patch({ mode: v ? "manual" : "off" })
         )}
@@ -288,13 +288,13 @@ function ProxyForm({
           </Button>
         </div>
       </Card>
-      <Card className="rounded-2xl border-0 shadow-none p-0">
+      <Card variant="group" className="p-0">
         <details>
           <summary className="cursor-pointer px-5 py-3.5 hover:bg-muted/40">
             {t("高级设置")}{" "}
             <span className="text-xs text-muted-foreground">{summary}</span>
           </summary>
-          <div className="space-y-5 border-t border-border/50 px-5 py-4">
+          <div className="space-y-5 border-t border-border/70 px-5 py-4">
             {field("httpProxy", "HTTP 代理", d.allProxy)}
             {field("httpsProxy", "HTTPS 代理", d.httpProxy || d.allProxy)}
             {field("override", "ALL / SOCKS5 代理", d.allProxy)}

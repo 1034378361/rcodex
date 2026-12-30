@@ -175,7 +175,7 @@ export function DreamPolicyDrawer({
         showCloseButton={!saving}
         className="tonal-form bg-background w-full sm:max-w-[440px] p-0 flex flex-col gap-0"
       >
-        <SheetHeader className="border-b border-border px-5 py-4">
+        <SheetHeader className="px-5 py-3 pr-14">
           <SheetTitle className="text-sm font-semibold">整理设置</SheetTitle>
         </SheetHeader>
 
@@ -406,7 +406,7 @@ export function DreamPolicyDrawer({
           </div>
         </div>
 
-        <SheetFooter className="border-t border-border px-5 py-3.5 flex-row justify-end gap-2">
+        <SheetFooter className="flex-row justify-end gap-2 px-5 py-3.5">
           <Button
             variant="secondary"
             size="sm"

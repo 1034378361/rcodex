@@ -343,7 +343,7 @@ export function OfficeSettingsView({
             <AccountProfileCard
               onLogout={onLogout}
               hideSectionTitle
-              cardClassName="office-card-surface rounded-2xl border-0 shadow-none"
+              cardClassName="office-card-surface rounded-[var(--radius-2xl)]"
             />
           </div>
         )}

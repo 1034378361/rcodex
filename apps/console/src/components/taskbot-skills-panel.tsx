@@ -545,7 +545,7 @@ export function TaskBotSkillsPanel({
         )}
 
         {expanded && (
-          <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border/50 pt-2 pl-5 text-[11px] text-muted-foreground">
+          <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border/70 pt-2 pl-5 text-[11px] text-muted-foreground">
             {repoUrl && (
               <a
                 href={repoUrl}
@@ -666,7 +666,7 @@ export function TaskBotSkillsPanel({
           side="right"
           className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-[540px]"
         >
-          <SheetHeader className="shrink-0 border-b border-border/70 px-5 pt-4 pb-3 pr-12">
+          <SheetHeader className="shrink-0 px-5 py-3 pr-14">
             <SheetTitle className="text-base font-semibold">为「{botName}」添加技能</SheetTitle>
           </SheetHeader>
 
@@ -677,7 +677,7 @@ export function TaskBotSkillsPanel({
             }}
             className="flex min-h-0 flex-1 flex-col gap-0"
           >
-            <div className="shrink-0 border-b border-border/60 px-5 py-2.5">
+            <div className="shrink-0 px-5 py-2.5">
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="local" className="text-xs tabular-nums">
                   本机已装 ({availableLocalCount})
@@ -691,7 +691,7 @@ export function TaskBotSkillsPanel({
 
             <TabsContent value="local" className="mt-0 flex min-h-0 flex-1 flex-col">
               <div className="flex shrink-0 items-center gap-2 px-5 pt-3 pb-2">
-                <InputGroup className="h-8 flex-1 rounded-lg bg-muted/45">
+                <InputGroup className="h-8 flex-1">
                   <InputGroupAddon align="inline-start">
                     <SearchIcon className="size-3.5" />
                   </InputGroupAddon>
@@ -802,7 +802,7 @@ export function TaskBotSkillsPanel({
                 )}
               </ScrollArea>
 
-              <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border/70 px-5 py-3">
+              <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 px-5 py-3.5">
                 <Button
                   type="button"
                   size="sm"
@@ -825,7 +825,7 @@ export function TaskBotSkillsPanel({
 
             <TabsContent value="market" className="mt-0 flex min-h-0 flex-1 flex-col">
               <div className="flex shrink-0 items-center gap-2 px-5 pt-3 pb-2">
-                <InputGroup className="h-8 flex-1 rounded-lg bg-muted/45">
+                <InputGroup className="h-8 flex-1">
                   <InputGroupAddon align="inline-start">
                     <SearchIcon className="size-3.5" />
                   </InputGroupAddon>
@@ -948,7 +948,7 @@ export function TaskBotSkillsPanel({
                 )}
               </ScrollArea>
 
-              <SheetFooter className="shrink-0 flex-row items-center justify-end border-t border-border/70 px-5 py-3">
+              <SheetFooter className="shrink-0 flex-row items-center justify-end px-5 py-3.5">
                 <Button
                   type="button"
                   size="sm"

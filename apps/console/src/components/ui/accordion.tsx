@@ -16,7 +16,7 @@ function AccordionItem({ className, ...props }: AccordionPrimitive.Item.Props) {
   return (
     <AccordionPrimitive.Item
       data-slot="accordion-item"
-      className={cn("not-last:border-b border-border/60", className)}
+      className={cn("not-last:border-b border-border/70", className)}
       {...props}
     />
   )
@@ -40,7 +40,7 @@ function AccordionTrigger({
         {children}
         <ChevronDownIcon
           data-slot="accordion-trigger-icon"
-          className="pointer-events-none size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-aria-expanded/accordion-trigger:rotate-180"
+          className="pointer-events-none size-3.5 shrink-0 text-muted-foreground transition-transform duration-[var(--rc-motion-fast)] ease-[var(--rc-ease-out)] motion-reduce:transition-none group-aria-expanded/accordion-trigger:rotate-180"
         />
       </AccordionPrimitive.Trigger>
     </AccordionPrimitive.Header>
@@ -55,7 +55,7 @@ function AccordionContent({
   return (
     <AccordionPrimitive.Panel
       data-slot="accordion-content"
-      className="overflow-hidden text-xs"
+      className="h-(--accordion-panel-height) overflow-hidden text-xs transition-[height,opacity] duration-[var(--rc-motion-standard)] ease-[var(--rc-ease-standard)] data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0 motion-reduce:transition-none"
       {...props}
     >
       <div className={cn("pt-0.5 pb-1.5", className)}>{children}</div>

@@ -57,3 +57,65 @@ test("受理持久化失败返回503，重试并发只写一次",async()=>{
   assert.equal(writes,2);
   assert.equal(turn.toolAction?.action,"delegate");
 });
+
+test("T06 工具预检拒绝 review_target_is_author 不消耗名额且同轮可重试为合法目标", async () => {
+  const policy = new BotGroupActionToolPolicy({ internalUrl: "http://localhost" });
+  const route = new BotGroupActionToolRouteService(policy);
+  let reserveCalls = 0;
+  const turn = await policy.run(
+    {
+      groupId: "g",
+      botId: "qa",
+      allowDirect: true,
+      allowDelegate: false,
+      allowAskUser: true,
+      capabilityPolicyMode: "enforced",
+      reviewInput: { workId: "w1", revision: 1, author: "author", owner: "qa" },
+      nameByBotId: new Map(),
+      members: [
+        { botId: "author", handle: "author", isLead: true, capabilities: ["orchestrate.delegate"] },
+        { botId: "qa", handle: "qa", isLead: false, capabilities: ["orchestrate.delegate", "approval.request"] },
+        { botId: "ui", handle: "ui", isLead: false, capabilities: ["code.review"] },
+      ] as never,
+      allowedTargetBotIds: new Set(["author", "ui"]),
+      reserve: async () => { reserveCalls++; return "r1"; },
+    },
+    undefined,
+    async (turnId) => {
+      const token = actionMcpServers("s-t06").rcodex_botgroup!.env.RCODEX_BOTGROUP_ACTION_INTERNAL_TOKEN!;
+      const call = (args: Record<string, unknown>) =>
+        route.handleDurable(
+          { socket: { remoteAddress: "::1" }, headers: { authorization: "Bearer " + token } } as never,
+          { operation: "botgroup_ask_user", sessionId: "s-t06", arguments: { turnId, ...args } },
+        );
+      // 1) 指向原作者被预检拒绝，不消耗预留名额
+      const r1 = await call({
+        question: "退回作者？",
+        options: ["退回", "暂缓"],
+        review: { workId: "w1", revision: 1, purpose: "final" },
+        nextActions: [{ optionIndex: 0, kind: "delegate", to: "author", task: "返工" }],
+      });
+      assert.equal(r1.statusCode, 409);
+      assert.equal(r1.body.ok, false);
+      assert.equal(r1.body.error, "review_target_is_author");
+      assert.equal(r1.body.retryable, true);
+      assert.equal(reserveCalls, 0);
+      // 2) 同轮修正为合法第三方 ui 后可被受理，且 review 不透出内部 author/owner
+      const r2 = await call({
+        question: "交 UI 验收？",
+        options: ["交给 UI", "暂缓"],
+        review: { workId: "w1", revision: 1, purpose: "final" },
+        nextActions: [{ optionIndex: 0, kind: "delegate", to: "ui", task: "视觉验收" }],
+      });
+      assert.equal(r2.statusCode, 200);
+      assert.equal(r2.body.ok, true);
+      assert.equal(r2.body.status, "accepted");
+      return { sessionId: "s-t06" };
+    },
+  );
+  assert.equal(turn.toolAction?.action, "ask_user");
+  if (turn.toolAction?.action === "ask_user") {
+    assert.deepEqual(turn.toolAction.review, { workId: "w1", revision: 1 });
+    assert.equal(turn.toolAction.sealed?.[0]?.to, "ui");
+  }
+});

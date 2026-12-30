@@ -122,7 +122,7 @@ export function VoucherKeyForm({
       )}
       {!inline && (
         <DialogFooter>
-          <DialogClose render={<Button type="button" variant="outline" disabled={busy} />}>
+          <DialogClose render={<Button type="button" variant="secondary" disabled={busy} />}>
             {t("取消")}
           </DialogClose>
           {submitButton}
@@ -151,7 +151,7 @@ export function VoucherKeyDialog({
         else onOpenChange(nextOpen)
       }}
     >
-      <DialogTrigger render={<Button type="button" size="sm" variant="outline" />}>
+      <DialogTrigger render={<Button type="button" size="sm" variant="secondary" />}>
         {t("替换 Key")}
       </DialogTrigger>
       <DialogContent className="sm:max-w-[440px]" showCloseButton={false}>

@@ -129,10 +129,10 @@ export function AddLocalFolderDialog({
     >
       <DialogContent
         showCloseButton={false}
-        className="flex h-[min(88dvh,640px)] w-[calc(100vw-16px)] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card p-0 shadow-lg sm:h-[min(520px,82dvh)] sm:w-[min(720px,calc(100vw-24px))] sm:max-w-[720px]"
+        className="flex h-[min(88dvh,640px)] w-[calc(100vw-16px)] max-w-none flex-col gap-0 overflow-hidden rounded-[var(--radius-2xl)] p-0 sm:h-[min(520px,82dvh)] sm:w-[min(720px,calc(100vw-24px))] sm:max-w-[720px]"
       >
         {/* 顶栏 */}
-        <header className="flex h-[52px] shrink-0 items-center justify-between border-b border-border/60 px-5">
+        <header className="flex h-[52px] shrink-0 items-center justify-between border-b border-border/70 px-5">
           <DialogTitle className="text-[15px] font-semibold text-foreground">
             {t("添加本地文件夹")}
           </DialogTitle>
@@ -163,7 +163,7 @@ export function AddLocalFolderDialog({
         <LocalFolderFinder open={open} onLocationChange={handleLocationChange} />
 
         {/* 吸底栏：显示名称 + 取消 + 动态胶囊主按钮 */}
-        <footer className="flex shrink-0 flex-col gap-2.5 border-t border-border/60 bg-card px-4 py-3 sm:h-[62px] sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-0">
+        <footer className="flex shrink-0 flex-col gap-2.5 border-t border-border/70 bg-card px-4 py-3 sm:h-[62px] sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-0">
           <label className="flex min-w-0 flex-1 items-center gap-2.5">
             <span className="shrink-0 text-[12.5px] text-muted-foreground">
               {t("显示名称")}

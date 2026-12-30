@@ -73,7 +73,7 @@ export function HighlightedSourceView({
       <div className="w-max min-w-full font-mono text-xs leading-[1.65] tabular-nums">
         {lines.map((line, idx) => (
           <div key={idx} className="flex items-start rounded-sm px-1.5 hover:bg-muted/50">
-            <span className="mr-4 w-9 shrink-0 text-right text-[11px] text-muted-foreground/60 select-none">
+            <span className="mr-4 w-9 shrink-0 text-right text-[11px] text-muted-meta select-none">
               {idx + 1}
             </span>
             <span className="whitespace-pre text-foreground">
@@ -120,7 +120,7 @@ export function ZoomableMediaFrame({
         </div>
       </div>
 
-      <div className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-full border border-border/60 bg-popover/95 p-1 shadow-sm">
+      <div className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-full border border-border/85 bg-popover/95 p-1 shadow-sm">
         <Button
           type="button"
           size="icon-xs"
@@ -181,7 +181,7 @@ export function DelimitedTableView({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
       {(parsed.truncatedRows || parsed.truncatedCols) && (
-        <div className="shrink-0 border-b border-border/50 bg-muted/65 px-4 py-1.5 text-[11px] text-muted-foreground">
+        <div className="shrink-0 border-b border-border/70 bg-muted/65 px-4 py-1.5 text-[11px] text-muted-foreground">
           {t("为保证流畅浏览，仅展示前 200 行与前 40 列；如需完整数据请下载原文件。")}
         </div>
       )}
@@ -203,7 +203,7 @@ export function DelimitedTableView({
             {parsed.rows.map((row, rowIdx) => (
               <tr
                 key={rowIdx}
-                className="border-b border-border/40 hover:bg-muted/35"
+                className="border-b border-border/70 hover:bg-muted/35"
               >
                 {parsed.headers.map((_, colIdx) => (
                   <td

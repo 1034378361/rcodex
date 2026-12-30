@@ -67,7 +67,7 @@ export function SandboxBrowserSecretsForm({
   const fgSecondary = isOffice ? "text-[var(--office-fg-secondary)]" : "text-foreground/80"
   const fgMuted = isOffice ? "text-[var(--office-fg-muted)]" : "text-muted-foreground"
   const mutedSurface = isOffice ? "bg-[var(--office-muted)]/60" : "bg-muted/60"
-  const hairlineBorder = isOffice ? "border-[var(--office-hairline)]" : "border-border/60"
+  const hairlineBorder = isOffice ? "border-[var(--office-hairline)]" : "border-border/85"
   const primaryBtn = isOffice
     ? "bg-[var(--office-primary)] text-[var(--office-primary-fg)] hover:opacity-90"
     : "bg-primary text-primary-foreground hover:opacity-90"
@@ -81,7 +81,7 @@ export function SandboxBrowserSecretsForm({
           : "border border-[var(--destructive)] bg-background text-foreground ring-1 ring-[var(--destructive)]/25"
         : isOffice
           ? "bg-[var(--office-card)] text-[var(--office-fg)] shadow-[0_0_0_1px_var(--office-hairline)] placeholder:text-[var(--office-fg-muted)]"
-          : "border border-border/60 bg-background text-foreground placeholder:text-muted-foreground"
+          : "border border-border/85 bg-background text-foreground placeholder:text-muted-foreground"
     )
 
   const handleWebsiteBlur = (index: number) => {
@@ -335,7 +335,7 @@ export function SandboxBrowserSecretsForm({
                     : "border border-[var(--destructive)] bg-background ring-1 ring-[var(--destructive)]/25"
                   : isOffice
                     ? "bg-[var(--office-card)] shadow-[0_0_0_1px_var(--office-hairline)]"
-                    : "border border-border/60 bg-background"
+                    : "border border-border/85 bg-background"
               )}
             >
               <input

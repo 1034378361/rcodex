@@ -57,7 +57,7 @@ export function SessionFollowUpQueueBar({
       <div
         role="status"
         aria-live="polite"
-        className="mb-2 flex flex-col gap-1.5 rounded-xl bg-muted/60 px-3 py-2"
+        className="trail-feedback mb-2 flex flex-col gap-1.5 rounded-xl bg-muted/60 px-3 py-2"
       >
         <div className="flex items-center gap-2">
           <span
@@ -144,7 +144,7 @@ export function SessionFollowUpQueueBar({
         </div>
 
         {hasMultiple && expanded && (
-          <div className="flex flex-col gap-1 border-t border-border/40 pt-1.5">
+          <div className="flex flex-col gap-1 border-t border-border/70 pt-1.5">
             {items.map((item, idx) => (
               <div key={item.queueId} className="flex items-center gap-2 text-xs">
                 <span className="w-5 shrink-0 text-[11.5px] text-muted-foreground tabular-nums">

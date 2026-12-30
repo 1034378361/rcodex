@@ -3,7 +3,80 @@
 
 export type ConsoleLocale = "zh" | "en"
 
+import {
+  WAVE1_EN_EXACT_MESSAGES,
+  WAVE1_EN_PATTERN_RULES,
+} from "./i18n-en-wave1.ts"
+
 export const EN_EXACT_MESSAGES: Record<string, string> = {
+  "执勤": "On duty",
+  "执勤中": "on duty",
+  "收起执勤成员栏": "Collapse agents sidebar",
+  "展开左侧执勤成员栏": "Expand agents sidebar",
+  "查看执勤成员": "View agents",
+  "清除成员聚焦": "Clear agent focus",
+  "执勤中（已加载）": "on duty (loaded tasks)",
+  "筛选成员": "Filter agents",
+  "搜索任务": "Search tasks",
+  "待拍板与异常": "Decisions & issues",
+  "步": "steps",
+  "未找到匹配筛选条件的任务": "No tasks match these filters",
+  "当前群暂无协作任务": "No tasks in this group",
+  "所有协作任务均已闭环": "All tasks resolved",
+  "近 7 天暂无协作任务": "No tasks in the last 7 days",
+  "清除搜索与聚焦": "Clear search and focus",
+  "查看全部群": "View all groups",
+  "仅检索当前已加载任务": "Searching loaded tasks only",
+  "需求清单": "Requests",
+  "加载更早需求": "Load earlier requests",
+  "未能加载需求清单": "Could not load requests",
+  "未能加载后续消息": "Could not load newer messages",
+  "加载后续消息": "Load newer messages",
+  "正在查看历史上下文": "Viewing earlier messages",
+  "回到最新": "Jump to latest",
+  "新消息": "New messages",
+  "自动整理": "Organized",
+  "目录树": "Folders",
+  "全部文件": "All files",
+  "关闭群文件": "Close group files",
+  "下载原件": "Download original",
+  "下载原件失败，请稍后重试": "Download failed. Try again later.",
+  "已填入群聊输入框": "Added to group chat draft",
+  "已将标记修改意见填入输入框": "Added feedback to the draft",
+  "引用到群聊": "Quote in group chat",
+  "放弃当前标记？": "Discard annotations?",
+  "当前画布有未发送的修改标记，离开后将不会保留。": "Leaving will discard your unsent annotations.",
+  "放弃并离开": "Discard and leave",
+  "未选择文件": "No file selected",
+  "全部来源": "All sources",
+  "搜索文件名或成员…": "Search files or members…",
+  "搜索群文件": "Search group files",
+  "清除全部筛选": "Clear all filters",
+  "图片": "Images",
+  "其他": "Other",
+  "演示稿": "Slides",
+  "网页与原型": "Web & prototypes",
+  "表格": "Sheets",
+  "更早": "Earlier",
+  "复制全文": "Copy all",
+  "已复制内容": "Copied",
+  "手机视口": "Phone view",
+  "桌面视口": "Desktop view",
+  "标记修改": "Annotate",
+  "阅读": "Read",
+  "暂时无法准备预览，请下载原件查看": "Preview unavailable. Download the original.",
+  "暂时无法加载预览，请重试或下载原件": "Preview unavailable. Retry or download the original.",
+  "缺少文件路径，请刷新列表后重试": "Missing file path. Refresh the list and retry.",
+  "耗时较长，可直接下载查看": "Taking longer than expected. You can download the file.",
+  "该文件已移动或被删除，暂无法查看": "This file was moved or deleted.",
+  "文件超过 20 MB 在线预览上限": "This file exceeds the 20 MB preview limit",
+  "暂不支持在线预览": "Preview unavailable",
+  "正在准备预览…": "Preparing preview…",
+  "没有匹配的文件": "No matching files",
+  "暂无群文件": "No group files",
+  "文件较多，仅显示部分结果": "Only some files are shown",
+  "已加载": "Loaded",
+  "引用": "Quote",
   "文件超出 20 MB 在线预览上限，请直接下载查看": "This file exceeds the 20 MB preview limit. Download it to view it.",
   "暂时无法在线预览该文件，请稍后重试": "Preview unavailable. Please try again later.",
     "待我处理": "Needs input",
@@ -34,7 +107,7 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "在网关主机终端执行": "Run in a terminal on the gateway host",
   "填入地址并检测启用": "Use address, test and enable",
   "复制安装命令": "Copy install command",
-  "安装目录": "Installation directory",
+  "安装目录": "Install path",
   "已连接本机语音引擎，如需切换请开启对应接入开关": "Local voice connected. Turn on the corresponding switches to use it.",
   "常用管理命令": "Management commands",
   "当前使用": "Currently using",
@@ -134,7 +207,7 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "已保存": "Saved",
   "直连": "Direct",
   "直连规则": "Bypass rules",
-  "已配置认证": "Authentication configured",
+  "已配置认证": "Auth configured",
   "加载中": "Loading",
   "新请求已生效，常驻进程将在下一回合或重启网关后使用新代理": "New requests use the updated settings. Running processes switch on the next turn or gateway restart",
   "使用手动配置": "Use manual settings",
@@ -177,7 +250,7 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "确认添加并迁入": "Add and move",
   "创建并迁入": "Create and move",
   "创建并纳管": "Create and add",
-  "跨组迁入": "Moved from other groups",
+  "跨组迁入": "Moved here",
   "运行中成员下轮生效": "Running agents switch next turn.",
   "1. 基础与模型": "1. Setup",
   "2. 选择成员": "2. Members",
@@ -549,7 +622,7 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "恒星连胜": "Stellar Streak",
   "缓存炼金": "Cache Alchemy",
   "多核指挥": "Multi-Core Cmd",
-  "高能稳态": "High-Output Equilibrium",
+  "高能稳态": "Peak steady",
   "效率奇才": "Efficiency Prodigy",
   "日榜三连冠": "Triple Daily Crown",
   "周冠霸主": "Weekly Sovereign",
@@ -611,7 +684,7 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "无法读取匿名统计设置": "Could not load statistics settings",
   "榜单头像同步失败，请重新上传": "Could not sync your leaderboard photo. Upload it again.",
   "每天 1 次": "Once a day",
-  "确认公开": "Confirm public listing",
+  "确认公开": "Publish publicly",
   "自动上报频率": "Reporting interval",
   "请使用个性昵称": "Choose a personal display name",
   "算力里程碑": "Compute milestones",
@@ -1345,7 +1418,7 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "提示音已开启": "Sound enabled",
   "提示音已关闭": "Sound muted",
   "提示音已开启（点击关闭）": "Sound on (click to mute)",
-  "开启提示音": "Enable notification sound",
+  "开启提示音": "Notification sound",
   "外观与主题": "Appearance & Theme",
   "外观模式": "Appearance",
   "主题色": "Accent color",
@@ -1421,6 +1494,7 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "已取消置顶": "Session unpinned",
   "日常会话": "Daily chats",
   "日常助手": "Daily assistant",
+  "开始一个新会话": "Start a new session",
   "研发会话": "Dev session",
   "研发模式": "Dev mode",
   "研发目录": "Workspaces",
@@ -1584,6 +1658,9 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "收起文件列表": "Hide file list",
   "收起文件列表（专注看代码）": "Hide file list (focus on code)",
   "展开左侧列表": "Show left panel",
+  "收起左侧列表": "Hide left panel",
+  "员工": "Staff",
+  "流水": "Worklog",
   "收起左侧列表（专注看代码）": "Hide left panel (focus on code)",
   "开启自动换行": "Enable word wrap",
   "关闭自动换行": "Disable word wrap",
@@ -1843,7 +1920,7 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "关闭后暂停响应外部 Webhook 与群内任务。": "When disabled, pauses external webhooks and group tasks.",
   "指定模型、推理强度与绑定项目目录，快速创建专属智能体。": "Pick a model, reasoning effort, and workspace to create a dedicated agent.",
   "例如：前端体验架构师": "e.g. Frontend Architect",
-  "职责说明": "Role & responsibilities",
+  "职责说明": "Role & scope",
   "描述该智能体的擅长领域与协作规范": "Describe this agent's expertise and workflow guidelines",
   "绑定项目目录": "Workspace directory",
   "绑定项目目录（可选）": "Workspace directory (optional)",
@@ -2221,7 +2298,7 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "用量趋势": "Usage Trend",
   "原始": "Raw",
   "有效": "Effective",
-  "构成与分布": "Breakdown & Distribution",
+  "构成与分布": "Usage breakdown",
   "Token 构成、来源与模型源占比": "Token composition, source, and provider share",
   "来源分布": "Source Share",
   "普通会话": "Sessions",
@@ -2403,8 +2480,8 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "智能体个人经验": "Agent Experience",
   "用户全局偏好": "User Preferences",
   "回收站": "Trash",
-  "本工程专属经验": "Project-specific experience",
-  "跨项目通用经验": "Cross-project experience",
+  "本工程专属经验": "Project only",
+  "跨项目通用经验": "Cross-project",
   "按标题、摘要或关联路径检索…": "Search by title, summary, or related path…",
   "仅生效中": "Active only",
   "代码变更": "Code changed",
@@ -2653,11 +2730,14 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "可能已过期": "May be stale",
   "标为过期": "Mark stale",
   "查看": "View",
+  "查看拍板记录": "View decision",
+  "收起记录": "Collapse decision",
   "已拍板回复": "Decision sent",
   "待你拍板": "Needs decision",
   "推荐": "Recommended",
   "已选": "Selected",
   "填入输入框补充说明": "Fill into composer to add details",
+  "直接发送": "Send now",
   "直接发送确认": "Send confirmation directly",
   "点击直接发送确认": "Click to confirm directly",
   "编辑后再发送": "Edit before sending",
@@ -2772,8 +2852,8 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "工作区与代码隔离": "Workspace & Code Isolation",
   "留空为咨询/分析群（独立交付目录）": "Leave blank for advisory/analysis group (isolated workspace)",
   "代码隔离策略": "Code isolation strategy",
-  "隔离 Git worktree": "Isolated Git worktree",
-  "直接修改主目录": "Edit main workspace directly",
+  "隔离 Git worktree": "Isolated worktree",
+  "直接修改主目录": "Main workspace",
   "同群成员共享 1 个独立 Git worktree 分支，改动互通且绝不污染主工作区。": "Members share an isolated Git worktree branch without polluting the main workspace.",
   "群成员直接操作绑定的项目目录，适合临时快速排查但可能影响主工作区。": "Members operate directly on the bound directory; suitable for quick checks.",
   "协作与智能路由": "Collaboration & Smart Routing",
@@ -2916,6 +2996,7 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "执行中 · 可中途追加": "Running · Steerable",
   "执行中 · 将排队": "Running · Queued",
   "有成员正在执行中：直接发送不打断在途任务，其他空闲成员可响应": "Members are active: sending won't interrupt them; idle members can respond",
+  "发消息，@ 提及成员": "Message, @ to mention a member",
   "直接描述问题或任务，输入 @ 可提及群成员，支持粘贴图片或附件": "Describe a task or issue, type @ to mention, or paste images/files",
   "提及": "Mention",
   "强制打断当前协作": "Stop active collaboration",
@@ -3340,8 +3421,8 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "计划执行时间": "Scheduled time",
   "间隔分钟数（最小 5 分钟）": "Interval in minutes (min 5)",
   "结果投递": "Delivery",
-  "写入智能体对话（推荐）": "Post to agent chat (recommended)",
-  "仅记录在任务历史": "Record in run history only",
+  "写入智能体对话（推荐）": "Post to chat (Rec.)",
+  "仅记录在任务历史": "History only",
   "指定唤醒成员（留空则由群路由自动分配）": "Target members (blank for auto-routing)",
   "通知渠道（可选）": "Notification channels (optional)",
   "写清到期后需要自动完成的工作内容和输出要求": "Describe the task and expected output when triggered",
@@ -3572,7 +3653,7 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "打开 Claude 授权页面": "Open Claude authorization page",
   "授权完成后，将页面显示的授权码粘贴到下方。": "After authorizing, paste the code shown on the page below.",
   "Claude 授权码": "Claude authorization code",
-  "粘贴授权码": "Paste authorization code",
+  "粘贴授权码": "Paste auth code",
   "Gateway 所在电脑上使用同一 Claude 主目录的终端也会一并退出登录。": "Terminals on the Gateway computer that share this Claude home directory will also be signed out.",
   "留空则使用 Claude 账号": "Leave blank to use your Claude account",
   "未检测到 Claude Code，请先安装运行时后再试。": "Claude Code was not found. Install the runtime and try again.",
@@ -3832,10 +3913,10 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "已停止本次运行（定时规则保持启用）": "Stopped current run (schedules remain enabled)",
   "停止失败": "Failed to stop",
   "停止当前执行": "Stop current run",
-  "插话发送": "Steer or queue message",
+  "插话发送": "Steer / Queue",
   "关闭提示": "Dismiss notice",
   // ===== 记忆整理（Memory Consolidation） =====
-  "记忆整理": "Memory Consolidation",
+  "记忆整理": "Consolidate",
   "项目记忆": "Project Memory",
   "协作群规范": "Group Conventions",
   "智能体经验": "Agent Experience",
@@ -3876,7 +3957,7 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "本批次已回滚，原始记忆已恢复": "Run rolled back; original memories restored",
   "回滚本批次": "Rollback run",
   "加载更多批次": "Load more runs",
-  "整理设置": "Consolidation Settings",
+  "整理设置": "Cleanup settings",
   "触发策略": "Trigger Policy",
   "每日整理时间": "Daily schedule",
   "增量触发阈值": "Incremental threshold",
@@ -4162,7 +4243,7 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "无法在本机打开文件": "Unable to open file on this device",
   "无法在本机定位文件": "Unable to reveal file on this device",
   "当前无法使用本机应用打开文件": "Opening files with system apps is unavailable",
-  "群外只读": "External Reference · Read Only",
+  "群外只读": "External (Read-only)",
   "复制到本群交付目录": "Copy to Group Deliverables",
   "已复制到本群交付目录": "Copied to Group Deliverables",
   "复制到本群交付目录失败": "Could not copy to Group Deliverables",
@@ -4578,8 +4659,8 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "同名群已存在，创建时将自动区分名称": "A group with this name exists; a distinct name will be generated",
   "工作目录": "Workspace",
   "该专家团队适合在项目目录内协同作业，暂不选择也可创建后再设置": "This expert team works best with a workspace folder; you can bind one later",
-  "复用已有成员（推荐）": "Reuse existing agents (recommended)",
-  "全部新建副本": "Create all new copies",
+  "复用已有成员（推荐）": "Reuse agents (Rec.)",
+  "全部新建副本": "New copies",
   "复用已有": "Reuse",
   "点击切换复用已有智能体或新建独立副本": "Click to toggle reusing an existing agent or creating a copy",
   "新建副本": "New copy",
@@ -5007,6 +5088,12 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "协作群直投": "Direct dispatch",
   "协作群直投授权": "Allow direct dispatch",
   "免确认白名单群": "Approved groups",
+  "未找到匹配的协作群": "No matching groups",
+  "暂无待拍板协作群": "No groups awaiting decisions",
+  "待拍板汇总": "Pending decisions",
+  "转交他群": "Forward to group",
+  "转交到其他协作群": "Forward to another group",
+  "关联会话": "Linked sessions",
   "搜索协作群": "Search groups",
   "请至少选 1 个群，否则仍需确认": "Select at least one group to skip confirmation",
   "直投后自动回传结果": "Return results automatically",
@@ -5055,6 +5142,10 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "切换为按活跃": "Switch to activity list",
   "切换为按分组": "Switch to grouped view",
   "搜索名称、简介或标签": "Search name, description, or tags",
+  "按标签筛选": "Filter by tag",
+  "清除标签筛选": "Clear tag filter",
+  "清除": "Clear",
+  "标签：": "Tag: ",
   "搜索智能体": "Search agents",
   "没有匹配的智能体": "No matching agents",
   "组内有智能体运行中": "Agent running in group",
@@ -5245,7 +5336,7 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "一个智能体只能归属一个模型分组。": "Each agent can belong to only one model group.",
   "已在其他分组": "In another group",
   "跟随本分组": "Following this group",
-  "独立配置": "Independent configuration",
+  "独立配置": "Custom config",
   "新建模型分组": "New model group",
   "例如：研发主力": "For example: Engineering core",
   "模型与模型源": "Model and model source",
@@ -5416,6 +5507,16 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "定位到我": "Locate me",
   "成就陈列馆": "Achievements",
   "展示设置": "Display settings",
+  "保级预警": "At risk",
+  "当前段位": "Current tier",
+  "模拟": "Estimated",
+  "距前一名": "Gap to next rank",
+  "席": "seats",
+  "待陈列": "Add badge",
+  "即将解锁": "Almost there",
+  "选择要替换的徽章": "Choose a badge to replace",
+  "已更新榜单展示徽章": "Showcase updated",
+  "荣誉展台": "My showcase",
   "今日用量": "Today",
   "本周用量": "This week",
   "累计用量": "All-time",
@@ -5484,10 +5585,12 @@ export const EN_EXACT_MESSAGES: Record<string, string> = {
   "无法连接网关": "Unable to reach gateway",
   "当前网络仅支持令牌登录": "QR sign-in is unavailable on this network",
   "控制台扫码登录二维码": "Console sign-in QR code",
+  ...WAVE1_EN_EXACT_MESSAGES,
 }
 
 // 动态模板精确匹配规则（按特异性由高到低排列，仅匹配明确的产品 UI 模式）
 export const EN_PATTERN_RULES: Array<[RegExp, (...args: string[]) => string]> = [
+  ...WAVE1_EN_PATTERN_RULES,
   [/^操作过于频繁，请 (\d+) 秒后重试$/, (_, s) => `Too many attempts. Try again in ${s}s`],
   [/^请 (\d+)s 后重试$/, (_, s) => `Retry in ${s}s`],
   [/^添加「(.+)」$/, (_, name) => `Add "${name}"`],
@@ -5575,7 +5678,9 @@ export const EN_PATTERN_RULES: Array<[RegExp, (...args: string[]) => string]> = 
   [/^(\d+) 项待关注(?:，(\d+) 项进行中)?$/, (_, n, running) =>
     `${n} ${n === "1" ? "needs" : "need"} attention${running ? ", " + running + " in progress" : ""}`],
   [/^(\d+) 项进行中$/, (_, n) => `${n} in progress`],
+  [/^休假冻结 \(剩余 (\d+) 次\)$/, (_, n) => "Vacation freeze (" + n + " left)"],
   [/^距入席还差 (.+)$/, (_, gap) => "Gap to a seat: "+gap],
+  [/^距(.+)还差 (.+)$/, (_, tier, gap) => gap + " to " + (EN_EXACT_MESSAGES[tier] ?? tier)],
   [/^差额 (.+)$/, (_, gap) => "Gap: "+gap],
   [/^解锁于 (.+)$/, (_, date) => "Unlocked on " + date],
   [/^· 前 (.+)%$/, (_, p) => "· Top " + p + "%"],
@@ -5619,9 +5724,9 @@ export const EN_PATTERN_RULES: Array<[RegExp, (...args: string[]) => string]> = 
   [/^展开其余 (\d+) 条$/, (_, n) => `Show ${n} more`],
   [/^展开其余 (\d+) 个文件$/, (_, n) => `Show ${n} more ${n === "1" ? "file" : "files"}`],
   [/^另有 (\d+) 个文件$/, (_, n) => `${n} more ${n === "1" ? "file" : "files"}`],
-  [/^加载更多（已显示 (\d+) \/ (\d+)）$/, (_, a, b) => `Load more (${a} / ${b})`],
+  [/^加载更多（已显示\s*(\d+)\s*\/\s*(\d+)(?:\s*条)?）$/, (_, a, b) => `Load more (${a} / ${b})`],
   [/^加载更多记忆（已显示 (\d+) \/ (\d+)）$/, (_, a, b) => `Load more memories (${a} / ${b})`],
-  [/^协作子 Agent（(?:运行中 (\d+) \/ )?共 (\d+)）$/, (_, r, t) => r ? `Subagents (${r} running / ${t} total)` : `Subagents (${t})`],
+  [/^协作子 Agent（(?:运行中\s*(\d+)\s*\/\s*)?共\s*(\d+)）$/, (_, r, t) => r ? `Subagents (${r} running / ${t} total)` : `Subagents (${t})`],
   [/^子线程执行流水（(\d+) 项）$/, (_, n) => `Subagent timeline (${n})`],
   [/^子 Agent #(\d+)$/, (_, n) => `Subagent #${n}`],
   [/^子 Agent ([a-zA-Z0-9_-]+)$/, (_, id) => `Subagent ${id}`],
@@ -6013,7 +6118,7 @@ export const EN_PATTERN_RULES: Array<[RegExp, (...args: string[]) => string]> = 
   [/^协作群 · (.+)$/, (_, n) => `Group · ${n}`],
   [/^最近执行记录（(\d+)）$/, (_, n) => `Recent runs (${n})`],
   [/^已配置渠道（(\d+)）$/, (_, n) => `Configured channels (${n})`],
-  [/^机器人：(.+) · AppID：\s*(.+) · (\d+) 位管理员$/, (_, b, a, n) => `Bot: ${b} · AppID: ${a} · ${n} admin(s)`],
+  [/^机器人：(.+?)\s*·\s*AppID：\s*(.+?)\s*·\s*(\d+)\s*位管理员$/, (_, b, a, n) => `Bot: ${b} · AppID: ${a} · ${n} ${n === "1" ? "admin" : "admins"}`],
   [/^(.+)（(\d+) 成员）(.*)$/, (_, name, n, tail) => `${name} (${n} members)${tail ? translateConsoleText(tail, "en") : ""}`],
   [/^其他 (\d+) 个模型$/, (_, n) => `Other ${n} models`],
   [/^(\d+) 个模型$/, (_, n) => `${n} models`],
@@ -6034,7 +6139,7 @@ export const EN_PATTERN_RULES: Array<[RegExp, (...args: string[]) => string]> = 
   [/^(.+) · (\d+) 位管理员$/, (_, id, n) => `${id} · ${n} ${n === "1" ? "admin" : "admins"}`],
   [/^已完成提炼（记忆已关闭）$/, () => "Extraction done (Memory off)"],
   [/^已完成提炼$/, () => "Extraction done"],
-  [/^(\d+) 项待审批（(\d+) 个会话）$/, (_, count, sessions) => `${count} pending approval(s) (${sessions} sessions)`],
+  [/^(\d+) 项待审批（(\d+) 个会话）$/, (_, count, sessions) => `${count} pending ${count === "1" ? "approval" : "approvals"} (${sessions} ${sessions === "1" ? "session" : "sessions"})`],
   [/^已处理 (\d+) 步(.*)$/, (_, count, rest) => `Processed ${count} ${count === "1" ? "step" : "steps"}${rest}`],
   [/^执行中（(\d+) 步）(.*)$/, (_, count, rest) => `Running (${count} ${count === "1" ? "step" : "steps"})${rest}`],
   // ===== 模型源卡片与抽屉动态规则 =====
@@ -6420,6 +6525,7 @@ export const EN_PATTERN_RULES: Array<[RegExp, (...args: string[]) => string]> = 
   [/^已折叠 (\d+) 条已完成需求$/, (_, n) => `${n} completed ${n === "1" ? "item" : "items"} folded`],
   [/^已折叠 (\d+) 条更早需求$/, (_, n) => `${n} earlier ${n === "1" ? "item" : "items"} folded`],
   [/^(\d+) 条分支$/, (_, n) => `${n} ${n === "1" ? "branch" : "branches"}`],
+  [/^参与 (\d+) 项( · 空闲)?$/, (_, n, idle) => `${n} ${n === "1" ? "task" : "tasks"}${idle ? " · Idle" : ""}`],
   [/^已忽略 (\d+)$/, (_, n) => `Ignored ${n}`],
   [/^今日 (\d+)\/(\d+) 完成$/, (_, d, t) => `${d}/${t} done today`],
   // ===== 技能市场动态模板 =====
@@ -6466,6 +6572,41 @@ export const EN_PATTERN_RULES: Array<[RegExp, (...args: string[]) => string]> = 
 
 const CJK_RE = /[\u4e00-\u9fff]/
 
+let extraExactMessages: Record<string, string> | null = null
+let extraPatternRules: Array<[RegExp, (...args: string[]) => string]> | null = null
+let extensionLoadPromise: Promise<void> | null = null
+const extensionListeners = new Set<() => void>()
+
+export function isEnglishExtensionsLoaded(): boolean {
+  return extraExactMessages !== null && extraPatternRules !== null
+}
+
+export function subscribeEnglishExtensions(listener: () => void): () => void {
+  extensionListeners.add(listener)
+  return () => {
+    extensionListeners.delete(listener)
+  }
+}
+
+/** 英文模式下按需动态加载 Wave 2/3 扩展词典；中文默认首屏零额外包体。 */
+export function loadEnglishExtensions(): Promise<void> {
+  if (isEnglishExtensionsLoaded()) return Promise.resolve()
+  if (extensionLoadPromise) return extensionLoadPromise
+  extensionLoadPromise = import("./i18n-en-extensions.ts")
+    .then((mod) => {
+      extraExactMessages = mod.ENGLISH_EXTENSION_EXACT_MESSAGES
+      extraPatternRules = mod.ENGLISH_EXTENSION_PATTERN_RULES
+      for (const listener of extensionListeners) {
+        listener()
+      }
+    })
+    .catch((err) => {
+      extensionLoadPromise = null
+      throw err
+    })
+  return extensionLoadPromise
+}
+
 /** 精确翻译控制台产品 UI 文案（仅英文模式触发；非产品文案原样保留）。 */
 export function translateConsoleText(source: string, locale: ConsoleLocale): string {
   if (locale !== "en" || !source || !CJK_RE.test(source)) {
@@ -6476,7 +6617,7 @@ export function translateConsoleText(source: string, locale: ConsoleLocale): str
   const core = source.slice(leading.length, source.length - trailing.length)
   if (!core) return source
 
-  const exact = EN_EXACT_MESSAGES[core]
+  const exact = EN_EXACT_MESSAGES[core] ?? extraExactMessages?.[core]
   if (exact) {
     return `${leading}${exact}${trailing}`
   }
@@ -6487,6 +6628,18 @@ export function translateConsoleText(source: string, locale: ConsoleLocale): str
       const translated = formatter(...match)
       if (translated !== core) {
         return `${leading}${translated}${trailing}`
+      }
+    }
+  }
+
+  if (extraPatternRules) {
+    for (const [pattern, formatter] of extraPatternRules) {
+      const match = core.match(pattern)
+      if (match) {
+        const translated = formatter(...match)
+        if (translated !== core) {
+          return `${leading}${translated}${trailing}`
+        }
       }
     }
   }

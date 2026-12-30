@@ -194,7 +194,7 @@ export function BotGroupTransferDialog({
         if (!submitting) onOpenChange(next)
       }}
     >
-      <DialogContent className="flex max-h-[86vh] w-[min(520px,92vw)] flex-col gap-0 overflow-hidden rounded-2xl border-0 bg-popover p-0 shadow-xl ring-1 ring-border/60">
+      <DialogContent className="flex max-h-[86vh] w-[min(520px,92vw)] flex-col gap-0 overflow-hidden rounded-[var(--radius-2xl)] border-0 p-0">
         <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-3">
           <div className="flex items-center gap-2">
             <CornerUpRightIcon className="size-4 text-muted-foreground" />
@@ -247,7 +247,9 @@ export function BotGroupTransferDialog({
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                       placeholder={isEnglish ? "Search groups…" : "搜索协作群"}
-                      className="h-9 rounded-xl border-0 bg-muted/70 pl-8 text-xs shadow-none"
+                      translate="no"
+                      data-i18n-ignore="true"
+                      className="h-9 rounded-[var(--radius-xl)] pl-8 text-xs"
                     />
                   </div>
                 )}
@@ -266,8 +268,11 @@ export function BotGroupTransferDialog({
                             : "hover:bg-muted/80",
                         )}
                       >
-                        <BotGroupAvatarStack members={group.members ?? []} className="size-6 shrink-0" />
-                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+                        <BotGroupAvatarStack size="sm" members={group.members ?? []} />
+                        <span
+                          data-i18n-ignore="true"
+                          className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground"
+                        >
                           {group.name}
                         </span>
                         <MetaText className="shrink-0">
@@ -317,7 +322,7 @@ export function BotGroupTransferDialog({
                                 )}
                               />
                             )}
-                            <span>{member.name || member.handle}</span>
+                            <span data-i18n-ignore="true">{member.name || member.handle}</span>
                             {member.isLead && (
                               <span className="text-[10.5px] opacity-75">
                                 {isEnglish ? "Lead" : "负责人"}
@@ -338,7 +343,8 @@ export function BotGroupTransferDialog({
             <div className="space-y-2 rounded-xl bg-muted/55 px-3 py-2 text-xs text-muted-foreground">
               <div className="flex items-center justify-between gap-2">
                 <span className="min-w-0 truncate tabular-nums">
-                  {isEnglish ? "From" : "来自"} {source.groupName} · #{source.seq}
+                  {isEnglish ? "From" : "来自"}{" "}
+                  <span data-i18n-ignore="true">{source.groupName}</span> · #{source.seq}
                 </span>
                 {artifactNames.length > 0 && (
                   <button
@@ -391,7 +397,7 @@ export function BotGroupTransferDialog({
             onChange={(e) => setContent(e.target.value)}
             disabled={submitting}
             placeholder={isEnglish ? "Edit content before forwarding…" : "编辑转交内容"}
-            className="min-h-[96px] max-h-[180px] rounded-xl border-0 bg-muted/65 text-[13px] shadow-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-[96px] max-h-[180px] rounded-[var(--radius-xl)] text-[13px]"
           />
 
           {/* 回传开关（自解释控件，不加废话副标题） */}

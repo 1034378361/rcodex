@@ -157,7 +157,7 @@ export function StarterPackInstallDialog({
       >
         {pack && (
           <>
-            <SheetHeader className="shrink-0 gap-1.5 border-b border-border/70 px-5 pt-4 pb-3.5 pr-12">
+            <SheetHeader className="shrink-0 gap-1.5 px-5 py-3 pr-14">
               <div className="flex items-center gap-2">
                 <span className="grid size-7 place-items-center rounded-lg bg-primary/10 text-primary">
                   <PackageCheckIcon className="size-4" />
@@ -165,7 +165,7 @@ export function StarterPackInstallDialog({
                 <SheetTitle className="text-base font-semibold text-foreground">
                   {pack.name}
                 </SheetTitle>
-                <Badge variant="secondary" className="h-5 px-1.5 text-[11px] tabular-nums">
+                <Badge variant="default" className="h-5 px-1.5 text-[11px] tabular-nums">
                   {packSkills.length} 项
                 </Badge>
               </div>
@@ -240,7 +240,7 @@ export function StarterPackInstallDialog({
                                 </span>
                                 {item.installed && (
                                   <Badge
-                                    variant="secondary"
+                                    variant="default"
                                     className="h-4 px-1.5 text-[10px] font-normal"
                                   >
                                     已安装
@@ -315,7 +315,7 @@ export function StarterPackInstallDialog({
               </div>
             </ScrollArea>
 
-            <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border/70 px-5 py-3">
+            <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 px-5 py-3.5">
               <Button
                 type="button"
                 size="sm"

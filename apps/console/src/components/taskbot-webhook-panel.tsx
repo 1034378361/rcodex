@@ -341,7 +341,7 @@ export function TaskBotWebhookPanel({
             <div className="flex items-center gap-2">
               <span className="text-sm font-semibold text-foreground">开放 Hook 与 Webhook</span>
               {bot.webhook?.enabled && bot.webhook?.url && (
-                <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                <Badge variant="default" className="h-4 px-1.5 text-[10px]">
                   已启用
                 </Badge>
               )}
@@ -543,7 +543,7 @@ export function TaskBotWebhookPanel({
                   HMAC 密钥
                 </FieldLabel>
                 <div className="flex items-center gap-1.5">
-                  <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+                  <Badge variant="default" className="h-4 px-1.5 text-[10px]">
                     {clearExistingSecret
                       ? "保存后清空"
                       : bot.hasWebhookSecret
@@ -720,11 +720,11 @@ export function TaskBotWebhookPanel({
                           <span className="truncate text-xs font-medium text-foreground">
                             {task.title || task.id}
                           </span>
-                          <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-[10px]">
+                          <Badge variant="default" className="h-4 shrink-0 px-1.5 text-[10px]">
                             {formatTaskStatusLabel(task.status)}
                           </Badge>
                           {task.trigger === "hook" && (
-                            <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[10px]">
+                            <Badge variant="default" className="h-4 shrink-0 px-1.5 text-[10px]">
                               Hook
                             </Badge>
                           )}
@@ -770,7 +770,7 @@ export function TaskBotWebhookPanel({
                       )}
 
                       {isExpanded && (
-                        <div className="flex flex-col gap-1 border-t border-border/60 pt-1.5 text-[11px] text-muted-foreground">
+                        <div className="flex flex-col gap-1 border-t border-border/70 pt-1.5 text-[11px] text-muted-foreground">
                           {isLoadingDetail ? (
                             <div className="flex items-center gap-1.5 py-1">
                               <Spinner className="size-3" />

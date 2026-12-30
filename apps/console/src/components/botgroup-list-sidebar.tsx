@@ -1,28 +1,32 @@
+import { matchesGroup, pendingCount } from "@/lib/group-directory"
+import { TrailDirectory } from "@/components/trail-directory"
+import { TrailEmptyScenery } from "@/components/trail-empty-scenery"
 import { ListLoadError } from "@/components/list-load-error"
 import * as React from "react"
 import {
   CalendarClockIcon,
-  ChevronRightIcon,
-  ChevronsLeftIcon,
-  ChevronsRightIcon,
+  SearchIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
   ClockIcon,
   PlusIcon,
   ShieldAlertIcon,
   StoreIcon,
-  UsersIcon,
+  XIcon,
 } from "lucide-react"
 import { BotGroupAvatarStack } from "@/components/botgroup-avatar-stack"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
+import { AttentionListItem } from "@/components/ui/motion"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Empty,
-  EmptyDescription,
   EmptyHeader,
-  EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
+import { useSidebar } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Tooltip,
@@ -46,7 +50,7 @@ import {
   SIDEBAR_ITEM_ACTIVE_CLASS,
   SIDEBAR_ITEM_BASE_CLASS,
   SIDEBAR_ITEM_INACTIVE_CLASS,
-  SIDEBAR_RAIL_SURFACE_CLASS,
+  SIDEBAR_LIST_VIEWPORT_CLASS,
 } from "@/lib/sidebar-item-style"
 
 function formatGroupListClock(iso?: string): string {
@@ -117,22 +121,14 @@ export function BotGroupListSidebar({
     })
   }, [])
 
+  const [query, setQuery] = React.useState("")
   const isEmpty = !loadingGroups && groups.length === 0
-  const { totalPendingAsks, pendingAskGroupCount } = React.useMemo(() => {
-    let total = 0
-    let groupCount = 0
-    for (const g of groups) {
-      const count =
-        g.id === selectedGroupId && activeFeedLoaded
-          ? (activeAskUserSummary.count ?? g.stats?.pendingAskCount ?? 0)
-          : (g.stats?.pendingAskCount ?? 0)
-      if (count > 0) {
-        total += count
-        groupCount += 1
-      }
-    }
-    return { totalPendingAsks: total, pendingAskGroupCount: groupCount }
-  }, [activeAskUserSummary.count, activeFeedLoaded, groups, selectedGroupId])
+  const [pendingOnly, setPendingOnly] = React.useState(false)
+  const liveId = activeFeedLoaded && activeLatestMsg ? selectedGroupId : null
+  const counts = React.useMemo(() => new Map(groups.map(group => [
+    group.id, pendingCount(group, group.id === liveId ? activeAskUserSummary.count : undefined),
+  ])), [groups, liveId, activeAskUserSummary.count])
+  const totalPendingAsks = React.useMemo(() => Array.from(counts.values()).reduce((a, b) => a + b, 0), [counts])
   const railCollapsed = !groupError && resolveEffectiveBotGroupRailCollapsed({
     isMobile,
     collapsedPreference: groupsCollapsed,
@@ -140,20 +136,31 @@ export function BotGroupListSidebar({
     groupCount: groups.length,
   })
 
+  const filter = railCollapsed ? "" : query.trim().toLowerCase()
+  const visibleGroups = React.useMemo(() => {
+    if (railCollapsed || (!filter && !pendingOnly)) return groups
+    return groups.filter(group => {
+      if (pendingOnly && !counts.get(group.id)) return false
+      const live = group.id === liveId && activeLatestMsg
+      return matchesGroup(group, filter, live ? extractBotGroupMessagePreview(live) : undefined) ||
+        (live && activeAskUserSummary.latestQuestion?.toLowerCase().includes(filter))
+    })
+  }, [activeAskUserSummary.latestQuestion, activeLatestMsg, counts, filter, groups, liveId, pendingOnly, railCollapsed])
+
   return (
     <TooltipProvider delay={150}>
-      {/* 二级群列表栏：桌面端支持展开(256px)↔窄轨(64px)切换，移动端保持全宽切换 */}
-      <aside
+      {/* 二级群列表栏：桌面端支持展开(288px)↔窄轨(64px)切换，移动端保持全宽切换 */}
+      <TrailDirectory selection={selectedGroupId}
         data-rail-collapsed={railCollapsed ? "true" : "false"}
         className={cn(
-          "flex w-full shrink-0 flex-col border-r border-border/60 transition-[width] duration-200 ease-[var(--handoff-ease-out)] motion-reduce:transition-none",
-          SIDEBAR_RAIL_SURFACE_CLASS,
-          railCollapsed ? "md:w-16" : "md:w-64",
+          "flex w-full shrink-0 flex-col border-r border-[var(--trail-drawer-hairline)]",
+          "trail-directory trail-groups",
+          railCollapsed ? "md:w-16" : "md:w-[288px]",
           mobileShowDetail && hasActiveGroup ? "hidden md:flex" : "flex"
         )}
       >
         {railCollapsed ? (
-          <div className="flex shrink-0 flex-col items-center gap-1 border-b border-border/60 py-2">
+          <div className="flex shrink-0 flex-col items-center gap-1 border-b border-border/70 py-2">
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -166,7 +173,7 @@ export function BotGroupListSidebar({
                     aria-expanded={false}
                     className="size-10 rounded-xl text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <ChevronsRightIcon className="size-4" />
+                    <PanelLeftOpenIcon className="size-4" />
                   </Button>
                 }
               />
@@ -216,34 +223,11 @@ export function BotGroupListSidebar({
             </Tooltip>
           </div>
         ) : (
-          <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-border/60 px-3">
+          <div className="trail-sky flex shrink-0 items-center justify-between px-3">
             <div className="flex items-center gap-1.5">
-              <SidebarTrigger className="-ml-1 md:hidden" />
-              <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">协作群</h1>
+              <h1 className="text-[15px] font-semibold leading-tight tracking-[-0.01em] text-foreground">协作群</h1>
             </div>
-            <div className="flex items-center gap-1">
-              {!isMobile && !isEmpty && (
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        type="button"
-                        size="icon-sm"
-                        variant="ghost"
-                        onClick={toggleGroupsCollapsed}
-                        aria-label="收起协作群列表"
-                        aria-expanded={true}
-                        className="text-muted-foreground hover:text-foreground"
-                      >
-                        <ChevronsLeftIcon className="size-4" />
-                      </Button>
-                    }
-                  />
-                  <TooltipContent side="right" sideOffset={8}>
-                    收起协作群列表
-                  </TooltipContent>
-                </Tooltip>
-              )}
+            <div className="flex items-center gap-0.5">
               {onOpenTemplateLibrary && (
                 <Tooltip>
                   <TooltipTrigger
@@ -265,49 +249,118 @@ export function BotGroupListSidebar({
                   </TooltipContent>
                 </Tooltip>
               )}
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                onClick={onOpenCreateGroup}
-                aria-label="新建协作群"
-              >
-                <PlusIcon />
-              </Button>
+              {!isMobile && !isEmpty && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        onClick={toggleGroupsCollapsed}
+                        aria-label="收起协作群列表"
+                        aria-expanded={true}
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        <PanelLeftCloseIcon className="size-4" />
+                      </Button>
+                    }
+                  />
+                  <TooltipContent side="right" sideOffset={8}>
+                    收起协作群列表
+                  </TooltipContent>
+                </Tooltip>
+              )}
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      onClick={onOpenCreateGroup}
+                      aria-label="新建协作群"
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <PlusIcon className="size-4" />
+                    </Button>
+                  }
+                />
+                <TooltipContent side="bottom" sideOffset={6}>
+                  新建协作群
+                </TooltipContent>
+              </Tooltip>
+            </div>
+          </div>
+        )}
+        {!railCollapsed && groups.length > 0 && (
+          <div className="flex shrink-0 flex-col gap-2 px-3 pb-2.5">
+            <InputGroup className="h-8 w-full min-w-0 rounded-[var(--radius-lg)] border-0 bg-[var(--input-bg)] shadow-[var(--rc-elev-input)] max-md:h-11 has-[[data-slot=input-group-control]:focus-visible]:shadow-[var(--rc-elev-input-focus)]">
+              <InputGroupAddon align="inline-start">
+                <SearchIcon className="size-3.5 text-muted-foreground" />
+              </InputGroupAddon>
+              <InputGroupInput
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                aria-label="搜索协作群"
+                placeholder="搜索协作群"
+                className="min-w-0 text-xs"
+              />
+              {query && (
+                <InputGroupAddon align="inline-end">
+                  <button
+                    type="button"
+                    onClick={() => setQuery("")}
+                    aria-label="清空搜索"
+                    className="grid size-6 place-items-center rounded text-muted-foreground hover:text-foreground max-md:size-11"
+                  >
+                    <XIcon className="size-3" />
+                  </button>
+                </InputGroupAddon>
+              )}
+            </InputGroup>
+            <div className="flex items-center gap-1.5">
+              <TrailSegmented<"all" | "pending">
+                aria-label="群筛选"
+                layoutId="botgroup-sidebar-filter"
+                size="xs"
+                fullWidth
+                value={pendingOnly ? "pending" : "all"}
+                onValueChange={(next) => setPendingOnly(next === "pending")}
+                options={[
+                  { value: "all", label: "全部" },
+                  {
+                    value: "pending",
+                    label: (
+                      <span className="inline-flex items-center gap-1">
+                        <span>待拍板</span>
+                        {totalPendingAsks > 0 && (
+                          <span className="tabular-nums text-warning-foreground">{totalPendingAsks}</span>
+                        )}
+                      </span>
+                    ),
+                  },
+                ]}
+              />
+              {onOpenPendingAsksInbox && totalPendingAsks > 0 && (
+                <button
+                  type="button"
+                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-lg)] text-warning-foreground transition-colors hover:bg-[var(--surface-well)]"
+                  title="待拍板汇总"
+                  aria-label="待拍板汇总"
+                  onClick={onOpenPendingAsksInbox}
+                >
+                  <ShieldAlertIcon className="size-4" />
+                </button>
+              )}
             </div>
           </div>
         )}
 
         <ScrollArea
-          viewportClassName="[overflow-anchor:none]"
-          className={cn(
-            "min-h-0 flex-1 pb-3",
-            railCollapsed ? "px-2 pt-2" : "px-2"
-          )}
+          viewportClassName={cn("[overflow-anchor:none]", SIDEBAR_LIST_VIEWPORT_CLASS)}
+          className="min-h-0 flex-1"
         >
-          {!railCollapsed && onOpenPendingAsksInbox && totalPendingAsks > 0 && (
-            <div className="px-0.5 pt-2 pb-1">
-              <button
-                type="button"
-                onClick={onOpenPendingAsksInbox}
-                className="flex w-full items-center justify-between gap-2 rounded-xl bg-warning-soft px-3 py-2.5 text-left transition-colors hover:bg-warning-soft/80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <span
-                    aria-hidden="true"
-                    className="size-1.5 shrink-0 rounded-full bg-warning-foreground"
-                  />
-                  <span className="text-xs font-semibold text-warning-foreground tabular-nums">
-                    待拍板 · {totalPendingAsks}
-                  </span>
-                  <span className="truncate text-[11.5px] text-warning-foreground/80 tabular-nums">
-                    {pendingAskGroupCount} 个群
-                  </span>
-                </span>
-                <ChevronRightIcon className="size-3.5 shrink-0 text-warning-foreground" />
-              </button>
-            </div>
-          )}
           <ListLoadError message={groupError} cached={groups.length > 0} loading={loadingGroups} retry={retryGroups} />
           {groupError && !groups.length ? null : loadingGroups && groups.length === 0 ? (
             railCollapsed ? (
@@ -327,13 +380,8 @@ export function BotGroupListSidebar({
           ) : groups.length === 0 ? (
             <Empty className="border-0 py-10">
               <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <UsersIcon />
-                </EmptyMedia>
-                <EmptyTitle className="text-sm">还没有协作群</EmptyTitle>
-                <EmptyDescription className="text-xs">
-                  将不同职能与模型的智能体拉进同一个群，只需描述需求，成员会按各自专长自主分工、互相接力完成任务。
-                </EmptyDescription>
+                <TrailEmptyScenery route="groups" compact className="mb-3 md:hidden" />
+                <EmptyTitle className="text-[15px] font-medium text-foreground">还没有协作群</EmptyTitle>
               </EmptyHeader>
               <div className="flex flex-wrap items-center justify-center gap-2">
                 {onOpenTemplateLibrary && (
@@ -344,7 +392,7 @@ export function BotGroupListSidebar({
                 )}
                 <Button
                   size="sm"
-                  variant={onOpenTemplateLibrary ? "outline" : "default"}
+                  variant={onOpenTemplateLibrary ? "secondary" : "default"}
                   onClick={onOpenCreateGroup}
                 >
                   <PlusIcon data-icon="inline-start" />
@@ -353,8 +401,18 @@ export function BotGroupListSidebar({
               </div>
             </Empty>
           ) : (
-            <div className="flex flex-col gap-1">
-              {groups.map((group) => {
+            <div className="trail-rows flex flex-col gap-1.5">
+              {!visibleGroups.length && (
+                <div className="flex flex-col items-center gap-2 py-8 text-sm">
+                  <span role="status" className="text-muted-foreground">
+                    {pendingOnly && !filter ? "暂无待拍板协作群" : "未找到匹配的协作群"}
+                  </span>
+                  <Button size="sm" variant="secondary" onClick={() => { setQuery(""); setPendingOnly(false) }}>
+                    重置筛选
+                  </Button>
+                </div>
+              )}
+              {visibleGroups.map((group) => {
                 const active = group.id === selectedGroupId
                 const useLiveFeed = active && activeFeedLoaded
                 const schedRunning = (group.scheduleSummary?.runningCount ?? 0) > 0
@@ -367,19 +425,13 @@ export function BotGroupListSidebar({
                 const queuedCount = liveStats?.queuedWorkerCount
                 const waitingApprovalCount = liveStats?.pendingApprovalCount ?? 0
                 const waitingInputCount = liveStats?.pendingInputCount ?? 0
-                const statsAskCount =
-                  group.stats?.pendingAskCount ??
-                  (Array.isArray(group.stats?.pendingAsks)
-                    ? group.stats.pendingAsks.length
-                    : undefined) ??
-                  (group.stats?.pendingAsk ? 1 : 0)
                 const statsAskQuestion = (
                   group.stats?.pendingAskQuestion ??
                   group.stats?.pendingAsks?.at(-1)?.question ??
                   ""
                 ).trim()
                 const useLiveAsk = useLiveFeed && Boolean(activeLatestMsg)
-                const askUserCount = useLiveAsk ? activeAskUserSummary.count : statsAskCount
+                const askUserCount = counts.get(group.id) ?? 0
                 const askUserQuestion = useLiveAsk
                   ? activeAskUserSummary.latestQuestion
                   : statsAskQuestion
@@ -397,8 +449,8 @@ export function BotGroupListSidebar({
                 const isQueued = railBadge.kind === "queued"
                 const hasRunningWorkers = (runningCount ?? liveCount) > 0
                 const runningLabel = hasRunningWorkers ? "协作中" : "运行中"
-                // 三栏统一选中态（纯纸面浮卡）；隔离环随选中卡片底色同步切换
-                const itemSurfaceRing = active ? "ring-card dark:ring-secondary" : "ring-sidebar"
+                // 三栏统一选中态（纯纸面浮卡）；隔离环随 L2 选中卡片底色同步切换
+                const itemSurfaceRing = active ? "ring-card" : "ring-sidebar"
 
                 const liveText = liveStats?.activeWorkerSummary
                 const currentLatestMsg = useLiveFeed ? activeLatestMsg : undefined
@@ -473,7 +525,7 @@ export function BotGroupListSidebar({
                                 {hasAttention && (
                                   <span
                                     className={cn(
-                                      "pointer-events-none absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-[10px] leading-none font-bold text-foreground ring-2 tabular-nums dark:text-background",
+                                      "pointer-events-none absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-[10px] leading-none font-bold text-white ring-2 tabular-nums dark:text-background",
                                       itemSurfaceRing
                                     )}
                                     aria-hidden="true"
@@ -518,7 +570,7 @@ export function BotGroupListSidebar({
                   )
                 }
 
-                return (
+                const groupButton = (
                   <button
                     key={group.id}
                     type="button"
@@ -542,7 +594,7 @@ export function BotGroupListSidebar({
                         <span
                           aria-hidden="true"
                           className={cn(
-                            "pointer-events-none absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-warning ring-2",
+                            "pointer-events-none absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-warning ring-2",
                             itemSurfaceRing
                           )}
                         />
@@ -565,7 +617,7 @@ export function BotGroupListSidebar({
                             <Badge
                               variant="warning"
                               data-testid={`sidebar-botgroup-pending-ask-${group.id}`}
-                              className="h-4 px-1.5 text-[10px] font-semibold [&>svg]:size-2.5!"
+                              className="sr-only"
                             >
                               <ShieldAlertIcon aria-hidden="true" />
                               待拍板{askUserCount > 1 ? ` (${askUserCount})` : ""}
@@ -589,28 +641,28 @@ export function BotGroupListSidebar({
                             </Badge>
                           ) : isRunning ? (
                             <Badge
-                              variant="outline"
+                              variant="default"
                               data-testid={`sidebar-botgroup-running-${group.id}`}
                               className="h-4 border-primary/30 bg-primary/10 px-1.5 text-[10px] font-semibold text-primary dark-graphite:border-info-border dark-graphite:bg-info-soft dark-graphite:text-info-foreground"
                             >
                               {runningLabel}
                             </Badge>
                           ) : isQueued ? (
-                            <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-semibold [&>svg]:size-2.5!">
+                            <Badge variant="default" className="h-4 px-1.5 text-[10px] font-semibold [&>svg]:size-2.5!">
                               <ClockIcon aria-hidden="true" />
                               {railBadge.label}
                             </Badge>
                           ) : null}
                           {schedActive > 0 && !schedRunning && (
                             <CalendarClockIcon
-                              className="size-3 text-muted-foreground/75"
+                              className="size-3 text-muted-foreground"
                               aria-label={`${schedActive} 项定时调度中`}
                             />
                           )}
                           {timeText && (
-                            <span className="text-[11px] text-muted-foreground tabular-nums">
+                            <time className="text-[11.5px] text-muted-foreground tabular-nums">
                               {timeText}
-                            </span>
+                            </time>
                           )}
                         </div>
                       </div>
@@ -629,11 +681,22 @@ export function BotGroupListSidebar({
                     </div>
                   </button>
                 )
+                return visibleGroups.length <= 60 ? (
+                  <AttentionListItem
+                    key={group.id}
+                    active={false}
+                    className="bg-transparent p-0 shadow-none hover:bg-transparent dark:hover:bg-transparent"
+                  >
+                    {groupButton}
+                  </AttentionListItem>
+                ) : (
+                  groupButton
+                )
               })}
             </div>
           )}
         </ScrollArea>
-      </aside>
+      </TrailDirectory>
     </TooltipProvider>
   )
 }

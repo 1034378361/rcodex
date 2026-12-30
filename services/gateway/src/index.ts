@@ -72,6 +72,7 @@ import { attachRemoteNodeWebSocketProxy } from "./remote-nodes/remote-node-webso
 import {
   consumeDeployPendingOnStartup,
   loadRuntimeBuildStamp,
+  verifyRuntimeBuildStamp,
 } from "./deploy-handoff.js";
 import { GatewayMemoryService } from "./gateway-memory-service.js";
 import { GatewayMemoryStore } from "./gateway-memory-store.js";
@@ -294,8 +295,10 @@ const gatewayPackageRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
-const runtimeBuildStamp = loadRuntimeBuildStamp(path.join(gatewayPackageRoot, "dist"));
+const runtimeDistDir = path.join(gatewayPackageRoot, "dist");
+const runtimeBuildStamp = loadRuntimeBuildStamp(runtimeDistDir);
 const runtimeBuildCommit = runtimeBuildStamp?.shortCommit ?? runtimeBuildStamp?.gitCommit?.slice(0, 8);
+const runtimeBuildVerification = verifyRuntimeBuildStamp(runtimeDistDir, runtimeBuildStamp);
 const processStartedAt = new Date().toISOString();
 const modelReasoningPolicyStore = await ModelReasoningPolicyStore.open({
   filePath: path.join(dataDirectoryPath, "model-reasoning-policy.json"),
@@ -1552,6 +1555,7 @@ const routeDeps: GatewayRouteDeps = {
   gatewayInstanceId,
   consoleQrLoginStore,
   ...(runtimeBuildCommit ? { runtimeBuildCommit } : {}),
+  buildVerification: runtimeBuildVerification.status,
   processStartedAt,
   gatewayProtocolCapabilities,
   appReleaseDirectoryPath,
@@ -1912,6 +1916,7 @@ server.listen(config.port, config.host, () => {
   void consumeDeployPendingOnStartup({
     dataDirectoryPath,
     ...(runtimeBuildCommit ? { runningCommit: runtimeBuildCommit } : {}),
+    buildVerification: runtimeBuildVerification.status,
     currentPid: process.pid,
     onVerified: async (record, meta) => {
       await botGroupService.handleDeployPendingCompleted(record, meta);

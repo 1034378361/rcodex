@@ -128,21 +128,7 @@ extension DrawerPalette on AppThemeTokens {
           colors: [start, drawerEnd],
         ),
       ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment.topLeft,
-            radius: 1.15,
-            colors: [
-              brandAccent.withValues(
-                alpha: night ? accentPreset.nightGlow : accentPreset.glow,
-              ),
-              brandAccent.withValues(alpha: 0),
-            ],
-          ),
-        ),
-        child: child,
-      ),
+      child: child,
     );
   }
 }

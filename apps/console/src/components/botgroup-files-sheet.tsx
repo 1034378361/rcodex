@@ -40,6 +40,7 @@ export async function triggerTaskBotFileDownload(
 
 /** BOT 群独立文件查看与下载抽屉（支持工作区/独立交付目录与群附件）。 */
 export function BotGroupFilesSheet({
+  embeddedCloseGuard,
   open,
   onOpenChange,
   groupId,
@@ -48,6 +49,7 @@ export function BotGroupFilesSheet({
   initialFile,
   onOpenFileLink,
 }: {
+  embeddedCloseGuard?: React.Ref<() => boolean>
   open: boolean
   onOpenChange: (open: boolean) => void
   groupId: string
@@ -113,6 +115,7 @@ export function BotGroupFilesSheet({
 
   return (
     <EntityFilesSheet
+      embeddedCloseGuard={embeddedCloseGuard}
       open={open}
       onOpenChange={onOpenChange}
       entityKey={`group:${groupId}:${workspacePath ?? ""}`}

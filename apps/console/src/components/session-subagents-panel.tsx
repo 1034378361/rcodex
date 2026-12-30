@@ -46,6 +46,7 @@ import {
   type SessionSubagentItem,
 } from "@/lib/sessions-api"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n"
 
 function subagentStatusMeta(status: SessionSubagentItem["status"]): {
   label: string
@@ -92,6 +93,7 @@ export function SessionSubagentsPanel({
   onSelectAgent: (agent: SessionSubagentItem) => void
   onStopped?: () => void
 }) {
+  const { t } = useI18n()
   const runningCount = subagents.filter(
     (a) => a.status === "running" || a.status === "waitingApproval"
   ).length
@@ -141,8 +143,9 @@ export function SessionSubagentsPanel({
               <BotIcon className="size-3.5 text-primary" />
             )}
             <span>
-              协作子 Agent（{runningCount > 0 ? `运行中 ${runningCount} / ` : ""}共{" "}
-              {subagents.length}）
+              {runningCount > 0
+                ? t(`协作子 Agent（运行中 ${runningCount} / 共 ${subagents.length}）`)
+                : t(`协作子 Agent（共 ${subagents.length}）`)}
             </span>
           </span>
           <ChevronRightIcon
@@ -316,7 +319,7 @@ export function SessionSubagentDetailSheet({
   return (
     <Sheet open={Boolean(agent)} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-xl">
-        <SheetHeader className="shrink-0 border-b border-border/70 px-5 pt-5 pb-3.5 pr-12">
+        <SheetHeader className="shrink-0 px-5 py-3 pr-14">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <SheetTitle className="flex min-w-0 items-center gap-2 text-sm">
               {agent && <SubagentStatusIcon status={agent.status} />}

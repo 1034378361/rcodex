@@ -31,10 +31,11 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { DynamicHeightBox } from "@/components/ui/motion/dynamic-height-box"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { toast } from "@/components/ui/toast"
 import type { BotGroup } from "@/lib/gateway-api"
 import { skillCenterApi } from "@/lib/skill-center-api"
@@ -500,7 +501,7 @@ export function BlueprintApplyDialog({
         showCloseButton={!submitting}
         className="tonal-form bg-background flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
       >
-        <DialogHeader className="shrink-0 border-b border-border/60 px-5 pt-4 pb-3">
+        <DialogHeader className="shrink-0 px-5 pt-4 pb-3">
           <div className="flex items-center gap-2.5 pr-8">
             <span className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <UsersIcon className="size-4" />
@@ -512,6 +513,7 @@ export function BlueprintApplyDialog({
         </DialogHeader>
 
         <ScrollArea className="min-h-0 flex-1">
+          <DynamicHeightBox>
           {loadingBlueprint ? (
             <div className="flex flex-col gap-3 p-5">
               <Skeleton className="h-9 w-full rounded-lg" />
@@ -582,7 +584,7 @@ export function BlueprintApplyDialog({
               <Field>
                 <div className="flex items-center justify-between gap-2">
                   <FieldLabel htmlFor="bp-workspace-path">工作目录</FieldLabel>
-                  <Badge variant="outline" className="h-4.5 px-1.5 text-[10px] font-normal">
+                  <Badge variant="default" className="h-4.5 px-1.5 text-[10px] font-normal">
                     {loadedBlueprint.requiresWorkspace ? "推荐绑定" : "可选"}
                   </Badge>
                 </div>
@@ -611,24 +613,17 @@ export function BlueprintApplyDialog({
                   </span>
 
                   {selectionSummary.hasReusableCandidates && (
-                    <ToggleGroup
-                      value={[reuseExistingBots ? "reuse" : "create"]}
-                      onValueChange={(values) => {
-                        const next = values[0]
-                        if (next === "reuse" || next === "create") {
-                          handleGlobalReuseModeChange(next === "reuse")
-                        }
-                      }}
-                      size="sm"
-                      variant="default"
-                    >
-                      <ToggleGroupItem value="reuse" className="px-2 text-[11px]">
-                        复用已有成员（推荐）
-                      </ToggleGroupItem>
-                      <ToggleGroupItem value="create" className="px-2 text-[11px]">
-                        全部新建副本
-                      </ToggleGroupItem>
-                    </ToggleGroup>
+                    <TrailSegmented<"reuse" | "create">
+                      aria-label="成员复用策略"
+                      layoutId="blueprint-reuse-mode"
+                      size="xs"
+                      value={reuseExistingBots ? "reuse" : "create"}
+                      onValueChange={(next) => handleGlobalReuseModeChange(next === "reuse")}
+                      options={[
+                        { value: "reuse", label: "复用已有成员（推荐）" },
+                        { value: "create", label: "全部新建副本" },
+                      ]}
+                    />
                   )}
                 </div>
 
@@ -647,7 +642,7 @@ export function BlueprintApplyDialog({
                           "flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 transition-colors",
                           included
                             ? "bg-card"
-                            : "border-border/40 bg-muted/30 opacity-60"
+                            : "border-border/85 bg-muted/30 opacity-60"
                         )}
                       >
                         <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -733,7 +728,7 @@ export function BlueprintApplyDialog({
                       {resolvedMissingSkills.slice(0, 6).map((item) => (
                         <Badge
                           key={item.id}
-                          variant="outline"
+                          variant="default"
                           className={
                             item.status === "installable"
                               ? "h-4 border-dashed border-primary/45 px-1.5 font-mono text-[10px] text-primary"
@@ -772,24 +767,17 @@ export function BlueprintApplyDialog({
                   <AccordionContent className="mt-2.5 flex flex-col gap-3 pb-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-medium text-foreground">工作区隔离方式</span>
-                      <ToggleGroup
-                        value={[worktreeMode]}
-                        onValueChange={(values) => {
-                          const mode = values[0]
-                          if (mode === "isolated" || mode === "direct") {
-                            setWorktreeMode(mode)
-                          }
-                        }}
-                        size="sm"
-                        variant="default"
-                      >
-                        <ToggleGroupItem value="isolated" className="px-2.5 text-[11px]">
-                          独立工作副本
-                        </ToggleGroupItem>
-                        <ToggleGroupItem value="direct" className="px-2.5 text-[11px]">
-                          共享当前目录
-                        </ToggleGroupItem>
-                      </ToggleGroup>
+                      <TrailSegmented<"isolated" | "direct">
+                        aria-label="工作区隔离方式"
+                        layoutId="blueprint-worktree-mode"
+                        size="xs"
+                        value={worktreeMode}
+                        onValueChange={setWorktreeMode}
+                        options={[
+                          { value: "isolated", label: "独立工作副本" },
+                          { value: "direct", label: "共享当前目录" },
+                        ]}
+                      />
                     </div>
 
                     {guidelines.trim() && (
@@ -802,7 +790,7 @@ export function BlueprintApplyDialog({
                           rows={3}
                           readOnly
                           value={guidelines}
-                          className="bg-muted/30 text-xs leading-relaxed text-muted-foreground"
+                          className="border-0 bg-[var(--surface-well)] text-xs leading-relaxed text-muted-foreground shadow-[var(--rc-elev-well)]"
                         />
                       </Field>
                     )}
@@ -863,9 +851,10 @@ export function BlueprintApplyDialog({
               )}
             </form>
           ) : null}
+          </DynamicHeightBox>
         </ScrollArea>
 
-        <DialogFooter className="shrink-0 flex-row items-center justify-between gap-3 border-t border-border/60 bg-card px-5 py-3">
+        <DialogFooter className="shrink-0 flex-row items-center justify-between gap-3 bg-[var(--surface-l4)] px-5 py-3">
           <span className="text-xs text-muted-foreground tabular-nums">
             {loadedBlueprint
               ? `新建 ${selectionSummary.createCount} 位 · 复用 ${selectionSummary.reuseCount} 位`

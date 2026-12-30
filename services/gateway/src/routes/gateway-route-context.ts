@@ -97,6 +97,7 @@ export interface GatewayRouteDeps {
   gatewayInstanceId?: string;
   consoleQrLoginStore?: ConsoleQrLoginStore;
   runtimeBuildCommit?: string;
+  buildVerification?: "verified" | "mismatch" | "missing";
   processStartedAt?: string;
   gatewayProtocolCapabilities: unknown;
   appReleaseDirectoryPath: string;

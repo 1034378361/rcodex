@@ -1,5 +1,6 @@
 import * as React from "react"
 import {
+  ArrowUpRightIcon,
   BanIcon,
   CheckCircle2Icon,
   ChevronDownIcon,
@@ -9,6 +10,8 @@ import {
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { DynamicHeightBox } from "@/components/ui/motion"
+import { Keycap } from "@/components/ui/motion/keycap"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -48,6 +51,23 @@ function extractRecommendBadge(rawLabel: string): { text: string; recommended: b
   return { text: text || rawLabel.trim(), recommended }
 }
 
+/** 按中文长破折号 `—` 将选项文本拆为「主标题 + 副说明」两层（无分隔符时保持单层）。 */
+function splitDecisionOptionLabel(label: string): { title: string; detail: string } {
+  const spacedIdx = label.indexOf(" — ")
+  if (spacedIdx > 0) {
+    const title = label.slice(0, spacedIdx).trim()
+    const detail = label.slice(spacedIdx + 3).trim()
+    if (title && detail) return { title, detail }
+  }
+  const idx = label.indexOf("—")
+  if (idx > 0 && idx < label.length - 1) {
+    const title = label.slice(0, idx).trim()
+    const detail = label.slice(idx + 1).trim()
+    if (title && detail) return { title, detail }
+  }
+  return { title: label, detail: "" }
+}
+
 /**
  * BOT 群「待你拍板」问答卡片：
  * - 顶栏承接状态徽标与提问人，正文展示题干与交互选项；
@@ -65,6 +85,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
   matchedReply,
   sending,
   dismissing = false,
+  errorMessage,
   onQuickReply,
   onPrefillReply,
   onDismiss,
@@ -78,6 +99,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
   matchedReply?: string
   sending: boolean
   dismissing?: boolean
+  errorMessage?: string
   onQuickReply: (replyText: string, index?: number) => void
   onPrefillReply: (draftText: string) => void
   onDismiss?: () => void
@@ -87,6 +109,14 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
   const resolved = effectiveStatus === "resolved"
   const dismissed = effectiveStatus === "dismissed"
   const isSettled = effectiveStatus !== "pending"
+  // 历史已加载的已拍板/已忽略消息直出收拢态，仅交互触发的转换播放原位三拍收拢
+  const wasInitiallySettledRef = React.useRef(isSettled)
+  const prevIsSettledRef = React.useRef(isSettled)
+  const [animateSettledEnter, setAnimateSettledEnter] = React.useState(false)
+  const cardRootRef = React.useRef<HTMLDivElement | null>(null)
+  const settledToggleRef = React.useRef<HTMLButtonElement | null>(null)
+  const hadFocusInsideRef = React.useRef(false)
+  const [hasCardFocus, setHasCardFocus] = React.useState(false)
 
   const parsed = React.useMemo(
     () => parseAskUserDecision(question, rawOptions),
@@ -104,6 +134,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
   const [customOpen, setCustomOpen] = React.useState(false)
   const [customDraft, setCustomDraft] = React.useState("")
   const [customEscConfirmPending, setCustomEscConfirmPending] = React.useState(false)
+  const [review, setReview] = React.useState(false)
   const [dismissedExpanded, setDismissedExpanded] = React.useState(false)
 
   const optionInputRef = React.useRef<HTMLTextAreaElement | null>(null)
@@ -130,7 +161,23 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
 
   // 仅在卡片收敛为已拍板或已忽略时清空选中态与草稿；发送失败保留草稿不丢失。
   React.useEffect(() => {
+    const justSettled = !prevIsSettledRef.current && isSettled
+    prevIsSettledRef.current = isSettled
     if (isSettled) {
+      setReview(false)
+      if (justSettled && !wasInitiallySettledRef.current) {
+        setAnimateSettledEnter(true)
+        const active = document.activeElement
+        const shouldRestoreFocus =
+          Boolean(active && cardRootRef.current?.contains(active)) ||
+          ((!active || active === document.body) && hadFocusInsideRef.current)
+        hadFocusInsideRef.current = false
+        if (shouldRestoreFocus) {
+          queueMicrotask(() => {
+            settledToggleRef.current?.focus({ preventScroll: true })
+          })
+        }
+      }
       setSelectedOptionKey(null)
       setOptionDraft("")
       setBaseTemplate("")
@@ -140,6 +187,8 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
       setCustomOpen(false)
       setCustomDraft("")
       setCustomEscConfirmPending(false)
+    } else {
+      setAnimateSettledEnter(false)
     }
   }, [isSettled])
 
@@ -158,80 +207,8 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
     return null
   }
 
-  if (dismissed) {
-    const promptPreview = parsed.prompt.replace(/\s+/g, " ").trim()
-    return (
-      <Card
-        size="sm"
-        data-testid="botgroup-ask-dismissed-card"
-        className="mt-1.5 w-full max-w-2xl rounded-2xl border-0 bg-card shadow-none transition-colors"
-      >
-        <div className="flex items-center justify-between gap-2 px-3 py-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2 text-xs">
-            <Badge variant="secondary" className="shrink-0 gap-1">
-              <BanIcon className="size-3" />
-              <span>已忽略</span>
-            </Badge>
-            {senderName && (
-              <span className="shrink-0 text-muted-foreground">· {senderName}</span>
-            )}
-            {promptPreview && (
-              <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                {promptPreview}
-              </span>
-            )}
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            data-testid="botgroup-ask-dismissed-toggle"
-            onClick={() => setDismissedExpanded((prev) => !prev)}
-            className="h-6 shrink-0 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
-          >
-            <span>{dismissedExpanded ? "收起" : "展开"}</span>
-            <ChevronDownIcon
-              className={cn(
-                "size-3 transition-transform duration-150 motion-reduce:transition-none",
-                dismissedExpanded && "rotate-180"
-              )}
-            />
-          </Button>
-        </div>
-
-        {dismissedExpanded && (
-          <CardContent
-            data-testid="botgroup-ask-dismissed-detail"
-            className="flex flex-col gap-2.5 border-t border-border/50 pt-2.5"
-          >
-            {parsed.prompt && (
-              <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-muted-foreground">
-                {parsed.prompt}
-              </p>
-            )}
-            {parsed.options.length > 0 && (
-              <div className="flex flex-col gap-1.5">
-                {parsed.options.map((option) => (
-                  <div
-                    key={`${option.key}-${option.label}`}
-                    className="flex items-center gap-2.5 rounded-[10px] bg-muted/60 px-2.5 py-2 text-[13px] leading-snug text-muted-foreground"
-                  >
-                    <kbd className="inline-flex size-5 shrink-0 items-center justify-center rounded-md bg-card font-mono text-[11px] font-semibold text-muted-foreground">
-                      {option.key}
-                    </kbd>
-                    <span className="min-w-0 flex-1">
-                      {extractRecommendBadge(option.label).text}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        )}
-      </Card>
-    )
-  }
-
+  const promptPreview = parsed.prompt.replace(/\s+/g, " ").trim()
+  const settledExpanded = dismissed ? dismissedExpanded : review
   const isBusy = sending || dismissing
   const isOptionDirty =
     selectedOptionKey !== null && isAskOptionDraftDirty(optionDraft, baseTemplate)
@@ -368,115 +345,224 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
     onQuickReply(trimmed)
   }
 
+  // 历史记录先呈现真实回复，旧数据缺少回复时回退到问题摘要。
+  const recordPreview = matchedReply?.trim() ||
+    parsed.options.find(option => option.key === decisionSummary.selectedKey)?.label ||
+    parsed.prompt
+  const isBodyCollapsed = isSettled && !settledExpanded
+  function handleOptionKey(event: React.KeyboardEvent<HTMLDivElement>) {
+    // 委托给同一条点击路径，保留草稿切换确认、忙态与定向回复保护。
+    const target = event.target
+    if (isSettled || isBusy || !parsed.interactiveChoices || event.defaultPrevented ||
+        event.repeat || event.nativeEvent.isComposing || event.keyCode === 229 ||
+        event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+        !(target instanceof HTMLElement) || !event.currentTarget.contains(target) || target !== document.activeElement ||
+        target.isContentEditable || target.closest("input, textarea, select, [role=textbox]") ||
+        !/^[1-9]$/.test(event.key)) return
+    const option = parsed.options.find(item => item.key === event.key)
+    if (!option) return
+    event.preventDefault()
+    handlePrimaryOptionClick(option)
+  }
+
   return (
     <Card
+      ref={cardRootRef}
       size="sm"
+      data-decision="" onKeyDown={handleOptionKey}
+      data-testid={dismissed ? "botgroup-ask-dismissed-card" : undefined}
+      onFocusCapture={() => {
+        hadFocusInsideRef.current = true
+        setHasCardFocus(true)
+      }}
+      onBlurCapture={(e) => {
+        const next = e.relatedTarget
+        if (!(next instanceof Node) || !cardRootRef.current?.contains(next)) {
+          hadFocusInsideRef.current = false
+          setHasCardFocus(false)
+        }
+      }}
       className={cn(
-        "mt-1.5 w-full min-w-0 max-w-2xl rounded-2xl border-0 bg-card shadow-none transition-colors [overflow-wrap:anywhere]",
-        !resolved && "border-l-[3px] border-l-primary"
+        "mt-1.5 w-full min-w-0 max-w-[720px] rounded-[var(--radius-2xl)] bg-[var(--surface-l3)] bg-[image:var(--surface-l3-bg)] shadow-[var(--rc-elev-l3)] transition-colors [overflow-wrap:anywhere]",
+        isSettled && "gap-0 rounded-[var(--radius-xl)] bg-[var(--surface-l2)] bg-none py-0 shadow-[var(--rc-elev-l2)]",
+        resolved ? "trail-settled" : dismissed ? "" : "trail-decision duration-[140ms] motion-reduce:transition-none"
       )}
     >
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2 text-xs">
-          {resolved ? (
-            <>
-              <Badge variant="secondary" className="gap-1">
-                <CheckCircle2Icon className="size-3" />
-                <span>已拍板回复</span>
-              </Badge>
-              {decisionSummary.kind === "custom" && (
-                <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
-                  自定义回复
-                </Badge>
+      <DynamicHeightBox contentClassName={cn("flex flex-col", isSettled ? "gap-0" : "gap-2")}>
+      {resolved ? (
+        <button
+          ref={settledToggleRef}
+          type="button"
+          className={cn(
+            "flex w-full min-w-0 items-center gap-2 px-3 py-2.5 text-left text-[13px] leading-5 hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            animateSettledEnter && "rc-ask-settled-enter"
+          )}
+          aria-expanded={review}
+          title={review ? "收起记录" : "查看拍板记录"}
+          onClick={() => setReview(!review)}
+        >
+          <span className="flex shrink-0 items-center gap-1 text-success-foreground">
+            <CheckCircle2Icon className="size-4" />已拍板回复
+          </span>
+          <span className="min-w-0 flex-1 truncate" data-i18n-ignore="true" title={recordPreview}>{recordPreview}</span>
+          <ChevronDownIcon className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-[var(--rc-motion-fast)] ease-[var(--rc-ease-out)] motion-reduce:transition-none", review && "rotate-180")} />
+        </button>
+      ) : dismissed ? (
+        <div
+          className={cn(
+            "flex items-center justify-between gap-2 px-3 py-2",
+            animateSettledEnter && "rc-ask-settled-enter"
+          )}
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2 text-xs">
+            <Badge variant="default" className="shrink-0 gap-1">
+              <BanIcon className="size-3" />
+              <span>已忽略</span>
+            </Badge>
+            {senderName && (
+              <span className="max-w-[35%] truncate text-muted-foreground">· {senderName}</span>
+            )}
+            {promptPreview && (
+              <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                {promptPreview}
+              </span>
+            )}
+          </div>
+          <Button
+            ref={settledToggleRef}
+            type="button"
+            variant="ghost"
+            size="xs"
+            data-testid="botgroup-ask-dismissed-toggle"
+            onClick={() => setDismissedExpanded((prev) => !prev)}
+            className="h-6 shrink-0 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+          >
+            <span>{dismissedExpanded ? "收起" : "展开"}</span>
+            <ChevronDownIcon
+              className={cn(
+                "size-3 transition-transform duration-[var(--rc-motion-fast)] ease-[var(--rc-ease-out)] motion-reduce:transition-none",
+                dismissedExpanded && "rotate-180"
               )}
-            </>
-          ) : (
+            />
+          </Button>
+        </div>
+      ) : (
+        <CardHeader>
+          <CardTitle className="flex flex-wrap items-center gap-2 text-xs">
             <Badge variant="warning" className="gap-1.5">
-              <span className="size-1.5 animate-pulse rounded-full bg-warning" />
+              <span className="size-1.5 motion-safe:animate-pulse rounded-full bg-warning" />
               <span>待你拍板</span>
             </Badge>
-          )}
-          {senderName && (
-            <span className="font-normal text-muted-foreground">· {senderName}</span>
-          )}
-        </CardTitle>
-
-        {!resolved && (!parsed.interactiveChoices || Boolean(onDismiss)) && (
-          <CardAction className="flex items-center gap-1">
-            {!parsed.interactiveChoices && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                disabled={isBusy}
-                onClick={() => {
-                  const template =
-                    parsed.options.length >= 2
-                      ? parsed.options.map((opt) => `${opt.key}. `).join("\n")
-                      : ""
-                  onPrefillReply(template)
-                }}
-              >
-                <CornerDownRightIcon className="size-3" />
-                <span>去输入框回复</span>
-              </Button>
+            {senderName && (
+              <span className="font-normal text-muted-foreground">· {senderName}</span>
             )}
-            {onDismiss && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                data-testid="botgroup-ask-dismiss-btn"
-                disabled={isBusy}
-                onClick={onDismiss}
-                className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
-              >
-                {dismissing ? (
-                  <>
-                    <Spinner className="size-3" />
-                    <span>忽略中…</span>
-                  </>
-                ) : (
-                  <span>忽略</span>
-                )}
-              </Button>
-            )}
-          </CardAction>
-        )}
-      </CardHeader>
+          </CardTitle>
 
-      <CardContent className="flex flex-col gap-3">
+          {(!parsed.interactiveChoices || Boolean(onDismiss)) && (
+            <CardAction className="flex items-center gap-1">
+              {!parsed.interactiveChoices && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  disabled={isBusy}
+                  onClick={() => {
+                    const template =
+                      parsed.options.length >= 2
+                        ? parsed.options.map((opt) => `${opt.key}. `).join("\n")
+                        : ""
+                    onPrefillReply(template)
+                  }}
+                >
+                  <CornerDownRightIcon className="size-3" />
+                  <span>去输入框回复</span>
+                </Button>
+              )}
+              {onDismiss && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  data-testid="botgroup-ask-dismiss-btn"
+                  disabled={isBusy || isOptionDirty || Boolean(customDraft.trim())}
+                  onClick={onDismiss}
+                  className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                >
+                  {dismissing ? (
+                    <>
+                      <Spinner className="size-3" />
+                      <span>忽略中…</span>
+                    </>
+                  ) : (
+                    <span>忽略</span>
+                  )}
+                </Button>
+              )}
+            </CardAction>
+          )}
+        </CardHeader>
+      )}
+
+      <div
+        className="rc-ask-collapse-body"
+        data-collapsed={isBodyCollapsed ? "true" : "false"}
+      >
+        <div className="rc-ask-collapse-inner" inert={isBodyCollapsed}>
+          <CardContent
+            data-testid={dismissed && dismissedExpanded ? "botgroup-ask-dismissed-detail" : undefined}
+            className={cn("flex flex-col gap-2.5", isSettled && "border-t border-border/70 py-3")}
+          >
+            {!isSettled && errorMessage && (
+              <p
+                role="alert"
+                className="rounded-lg bg-destructive-soft px-2.5 py-1.5 text-xs text-destructive-foreground"
+              >
+                {errorMessage}
+              </p>
+            )}
+            {resolved && (senderName || decisionSummary.kind === "custom") && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                {decisionSummary.kind === "custom" && <Badge variant="default">自定义回复</Badge>}
+                {senderName}
+              </div>
+            )}
         {parsed.prompt && (
           <p
             className={cn(
-              "whitespace-pre-wrap text-[13px] leading-relaxed",
-              resolved ? "text-muted-foreground" : "text-foreground"
+              "whitespace-pre-wrap",
+              resolved
+                ? "text-[13px] leading-5 text-muted-foreground"
+                : "trail-question text-[13.5px] font-semibold leading-[1.55] text-foreground"
             )}
           >
             {parsed.prompt}
           </p>
         )}
 
-        {parsed.options.length > 0 && (
-          <div className="flex flex-col gap-1.5">
+        {parsed.options.length > 0 && (!resolved || review) && (
+          <div className="trail-feedback flex flex-col gap-1.5">
             {parsed.options.map((option) => {
               const { text: cleanLabel, recommended } = extractRecommendBadge(option.label)
+              const { title: optionTitle, detail: optionDetail } = splitDecisionOptionLabel(cleanLabel)
               const isResolvedSelected =
                 resolved && decisionSummary.selectedKey === option.key
               const isDraftSelected =
                 !resolved && selectedOptionKey === option.key
 
-              if (parsed.interactiveChoices && !resolved) {
+              if (parsed.interactiveChoices && !isSettled) {
+                const isOtherDimmed =
+                  sending && quickSendingKey !== null && quickSendingKey !== option.key
                 return (
                   <div
                     key={`${option.key}-${option.label}`}
                     data-testid={`botgroup-ask-option-${option.key}`}
                     data-selected={isDraftSelected ? "true" : "false"}
                     className={cn(
-                      "group flex items-center gap-2 rounded-[10px] p-1.5 pl-2.5 transition-colors",
+                      "group flex items-center gap-2 rounded-[10px] pr-2 transition-[background-color,opacity,box-shadow] duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
                       isDraftSelected
                         ? "bg-primary/10 ring-1 ring-inset ring-primary/60"
-                        : "bg-muted/60 hover:bg-muted"
+                        : "bg-muted/60 hover:bg-muted",
+                      isOtherDimmed && "opacity-50"
                     )}
                   >
                     <button
@@ -485,15 +571,15 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                       disabled={sending}
                       aria-pressed={isDraftSelected}
                       onClick={() => handlePrimaryOptionClick(option)}
-                      className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 py-0.5 text-left text-[13px] leading-snug text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
+                      className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 px-2.5 py-2 text-left text-[13px] font-medium leading-[1.45] text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
                       title="点击直接发送确认"
                     >
-                      <kbd
+                      <Keycap
+                        listenKey={!isSettled && hasCardFocus ? option.key : undefined}
                         className={cn(
-                          "mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-md font-mono text-[11px] font-semibold transition-colors",
-                          isDraftSelected
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-primary/12 text-primary"
+                          "mt-[1px] size-5 shrink-0 text-[11px] font-semibold",
+                          isDraftSelected &&
+                            "bg-primary text-primary-foreground shadow-none"
                         )}
                       >
                         {sending && quickSendingKey === option.key ? (
@@ -501,18 +587,30 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                         ) : (
                           option.key
                         )}
-                      </kbd>
+                      </Keycap>
                       <span className="min-w-0 flex-1">
-                        <span>{cleanLabel}</span>
-                        {recommended && (
-                          <Badge
-                            variant="secondary"
-                            className="ml-1.5 inline-flex h-4 bg-primary/12 align-text-bottom px-1.5 text-[10px] text-primary"
-                          >
-                            推荐
-                          </Badge>
+                        <span className="block">
+                          <span className="font-medium text-foreground">{optionTitle}</span>
+                          {recommended && (
+                            <Badge
+                              variant="default"
+                              className="ml-1.5 inline-flex h-4 bg-primary/10 px-1.5 align-middle text-[10px] font-medium text-primary"
+                            >
+                              推荐
+                            </Badge>
+                          )}
+                        </span>
+                        {optionDetail && (
+                          <span className="mt-0.5 block text-[12px] font-normal leading-[1.48] text-muted-foreground">
+                            {optionDetail}
+                          </span>
                         )}
                       </span>
+                      {!selectedOptionKey && !customOpen && (
+                        <span className="trail-send-hint mt-[1px] shrink-0 items-center gap-0.5 text-[11px] text-muted-foreground">
+                          发送 <ArrowUpRightIcon className="size-3" />
+                        </span>
+                      )}
                     </button>
 
                     <div className="flex shrink-0 items-center">
@@ -523,7 +621,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                         data-testid={`botgroup-ask-edit-${option.key}`}
                         disabled={sending}
                         className={cn(
-                          "h-6 gap-1 px-1.5 text-[11px] transition-colors",
+                          "size-[30px] rounded-[10px] p-0 transition-colors",
                           isDraftSelected
                             ? "text-primary"
                             : "text-muted-foreground hover:bg-primary/10 hover:text-primary"
@@ -536,7 +634,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                         }}
                       >
                         <PencilLineIcon className="size-3" />
-                        <span>编辑</span>
+                        <span className="sr-only">编辑</span>
                       </Button>
                     </div>
                   </div>
@@ -547,7 +645,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                 <div
                   key={`${option.key}-${option.label}`}
                   className={cn(
-                    "flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] leading-snug transition-colors",
+                    "flex items-start gap-2 rounded-[10px] px-2.5 py-2 text-[13px] leading-[1.45] transition-colors",
                     isResolvedSelected
                       ? "bg-primary/10 ring-1 ring-inset ring-primary/60 text-foreground"
                       : resolved
@@ -555,27 +653,34 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                         : "bg-muted/60 text-foreground"
                   )}
                 >
-                  <kbd
+                  <Keycap
                     className={cn(
-                      "inline-flex size-5 shrink-0 items-center justify-center rounded-md font-mono text-[11px] font-semibold",
+                      "mt-[1px] size-5 shrink-0 text-[11px] font-semibold",
                       isResolvedSelected
-                        ? "bg-primary text-primary-foreground"
-                        : resolved
-                          ? "bg-card text-muted-foreground"
-                          : "bg-primary/12 text-primary"
+                        ? "bg-primary text-primary-foreground shadow-none"
+                        : resolved && "text-muted-foreground"
                     )}
                   >
                     {option.key}
-                  </kbd>
+                  </Keycap>
                   <span className="min-w-0 flex-1">
-                    <span>{cleanLabel}</span>
-                    {recommended && !isResolvedSelected && (
-                      <Badge
-                        variant="secondary"
-                        className="ml-1.5 inline-flex h-4 bg-primary/12 align-text-bottom px-1.5 text-[10px] text-primary"
-                      >
-                        推荐
-                      </Badge>
+                    <span className="block">
+                      <span className={cn(resolved && !isResolvedSelected ? "font-medium" : "font-medium text-foreground")}>
+                        {optionTitle}
+                      </span>
+                      {recommended && !isResolvedSelected && (
+                        <Badge
+                          variant="default"
+                          className="ml-1.5 inline-flex h-4 bg-primary/10 px-1.5 align-middle text-[10px] font-medium text-primary"
+                        >
+                          推荐
+                        </Badge>
+                      )}
+                    </span>
+                    {optionDetail && (
+                      <span className="mt-0.5 block text-[12px] font-normal leading-[1.48] text-muted-foreground">
+                        {optionDetail}
+                      </span>
                     )}
                   </span>
                   {isResolvedSelected && (
@@ -592,7 +697,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
         )}
 
         {/* 卡内原地编辑确认区（方案 A：先选后发、原地补充） */}
-        {!resolved && selectedOptionKey !== null && (
+        {!isSettled && selectedOptionKey !== null && (
           <div
             data-testid="botgroup-ask-inline-editor"
             className="flex flex-col gap-2 rounded-[10px] bg-muted/60 p-2.5"
@@ -648,6 +753,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                 if (escConfirmPending) setEscConfirmPending(false)
               }}
               onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                   e.preventDefault()
                   handleOptionSubmit()
@@ -668,7 +774,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
               }}
               rows={2}
               placeholder="输入自定义方案或补充意见…"
-              className="min-h-14 resize-none border-0 bg-card text-[13px] shadow-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-card"
+              className="min-h-14 resize-none text-[13px]"
             />
 
             {escConfirmPending && (
@@ -710,7 +816,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
           </div>
         )}
 
-        {!resolved && (
+        {!isSettled && (
           <div className="flex flex-col gap-2">
             {!customOpen ? (
               <button
@@ -718,11 +824,9 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                 data-testid="botgroup-ask-custom-option-btn"
                 disabled={sending}
                 onClick={handleOpenCustomInput}
-                className="group flex w-full cursor-pointer items-center gap-2.5 rounded-[10px] bg-muted/60 px-2.5 py-2 text-left text-[13px] leading-snug text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+                className="group flex h-9 w-full cursor-pointer items-center gap-2 rounded-[10px] bg-muted/40 px-2.5 py-1.5 text-left text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-muted/75 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-md bg-primary/12 text-primary">
-                  <PencilLineIcon className="size-3" />
-                </span>
+                <PencilLineIcon className="size-3.5 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 font-medium">自定义输入</span>
               </button>
             ) : (
@@ -737,6 +841,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                     if (customEscConfirmPending) setCustomEscConfirmPending(false)
                   }}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return
                     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                       e.preventDefault()
                       handleCustomSubmit()
@@ -755,7 +860,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                   }}
                   rows={2}
                   placeholder="输入自定义方案或补充意见…"
-                  className="min-h-14 resize-none border-0 bg-card text-[13px] shadow-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-card"
+                  className="min-h-14 resize-none text-[13px]"
                 />
                 {customEscConfirmPending && (
                   <p className="rounded-md bg-[var(--warning-soft)] px-2 py-1 text-[11px] font-medium text-[var(--warning-foreground)]">
@@ -815,7 +920,10 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
                 : `回复内容：${decisionSummary.summaryText}`}
             </p>
           )}
-      </CardContent>
+          </CardContent>
+        </div>
+      </div>
+      </DynamicHeightBox>
     </Card>
   )
 })

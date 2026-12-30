@@ -1,6 +1,6 @@
 import * as React from "react"
 import { Columns2Icon, Rows2Icon } from "lucide-react"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import {
   buildSplitDiffRows,
   parseDiffLines,
@@ -64,29 +64,18 @@ export function DiffViewModeToggle({
   className?: string
 }) {
   return (
-    <ToggleGroup
-      variant="outline"
-      size="sm"
-      spacing={0}
+    <TrailSegmented<DiffViewMode>
       aria-label="Diff 视图模式"
+      layoutId="code-diff-view-mode"
+      size="xs"
       className={cn("hidden lg:inline-flex", className)}
-      value={[mode]}
-      onValueChange={(values) => {
-        const next = values[0] as DiffViewMode | undefined
-        if (next === "split" || next === "unified") {
-          onChange(next)
-        }
-      }}
-    >
-      <ToggleGroupItem value="split" aria-label="双排对比">
-        <Columns2Icon className="size-3.5" />
-        <span>双排</span>
-      </ToggleGroupItem>
-      <ToggleGroupItem value="unified" aria-label="单排统一">
-        <Rows2Icon className="size-3.5" />
-        <span>单排</span>
-      </ToggleGroupItem>
-    </ToggleGroup>
+      value={mode}
+      onValueChange={onChange}
+      options={[
+        { value: "split", label: "双排", icon: <Columns2Icon className="size-3.5" />, ariaLabel: "双排对比" },
+        { value: "unified", label: "单排", icon: <Rows2Icon className="size-3.5" />, ariaLabel: "单排统一" },
+      ]}
+    />
   )
 }
 
@@ -99,7 +88,7 @@ function splitCellGutterClass(kind: SplitDiffCell["kind"]): string {
     case "empty":
       return "bg-muted/35 text-transparent"
     default:
-      return "text-muted-foreground/55"
+      return "text-muted-meta"
   }
 }
 
@@ -180,7 +169,7 @@ export function CodeDiffViewer({
               return (
                 <tr
                   key={row.key}
-                  className={isHunk ? "border-y border-border/50 bg-muted/60" : "bg-muted/25"}
+                  className={isHunk ? "border-y border-border/85 bg-muted/60" : "bg-muted/25"}
                 >
                   <td
                     colSpan={4}
@@ -201,7 +190,7 @@ export function CodeDiffViewer({
               <tr key={row.key} className="align-top">
                 <td
                   className={cn(
-                    "w-11 border-r border-border/40 px-2 py-0.5 text-right text-[11px] tabular-nums select-none",
+                    "w-11 border-r border-border/85 px-2 py-0.5 text-right text-[11px] tabular-nums select-none",
                     splitCellGutterClass(left.kind)
                   )}
                 >
@@ -209,7 +198,7 @@ export function CodeDiffViewer({
                 </td>
                 <td
                   className={cn(
-                    "border-r border-border/60 px-2.5 py-0.5",
+                    "border-r border-border/85 px-2.5 py-0.5",
                     wrapLines
                       ? "whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
                       : "whitespace-pre",
@@ -222,7 +211,7 @@ export function CodeDiffViewer({
                     <>
                       <span
                         aria-hidden="true"
-                        className="mr-1.5 inline-block w-2.5 text-muted-foreground/70 select-none"
+                        className="mr-1.5 inline-block w-2.5 text-muted-meta select-none"
                       >
                         {splitCellPrefix(left.kind)}
                       </span>
@@ -232,7 +221,7 @@ export function CodeDiffViewer({
                 </td>
                 <td
                   className={cn(
-                    "w-11 border-r border-border/40 px-2 py-0.5 text-right text-[11px] tabular-nums select-none",
+                    "w-11 border-r border-border/85 px-2 py-0.5 text-right text-[11px] tabular-nums select-none",
                     splitCellGutterClass(right.kind)
                   )}
                 >
@@ -253,7 +242,7 @@ export function CodeDiffViewer({
                     <>
                       <span
                         aria-hidden="true"
-                        className="mr-1.5 inline-block w-2.5 text-muted-foreground/70 select-none"
+                        className="mr-1.5 inline-block w-2.5 text-muted-meta select-none"
                       >
                         {splitCellPrefix(right.kind)}
                       </span>
@@ -285,14 +274,14 @@ export function CodeDiffViewer({
             wrapLines ? "w-full min-w-0" : "w-max min-w-full",
             line.kind === "add" && "bg-success/15 text-foreground",
             line.kind === "delete" && "bg-destructive/15 text-destructive",
-            line.kind === "hunk" && "border-y border-border/50 bg-muted/50 text-muted-foreground",
+            line.kind === "hunk" && "border-y border-border/85 bg-muted/50 text-muted-foreground",
             (line.kind === "meta" || line.kind === "no_newline") && "text-muted-foreground/80"
           )}
         >
-          <span className="w-10 shrink-0 px-1.5 py-0.5 text-right text-[11px] text-muted-foreground/55 tabular-nums select-none">
+          <span className="w-10 shrink-0 px-1.5 py-0.5 text-right text-[11px] text-muted-meta tabular-nums select-none">
             {line.oldLine ?? ""}
           </span>
-          <span className="w-10 shrink-0 border-r border-border/40 px-1.5 py-0.5 text-right text-[11px] text-muted-foreground/55 tabular-nums select-none">
+          <span className="w-10 shrink-0 border-r border-border/85 px-1.5 py-0.5 text-right text-[11px] text-muted-meta tabular-nums select-none">
             {line.newLine ?? ""}
           </span>
           <span

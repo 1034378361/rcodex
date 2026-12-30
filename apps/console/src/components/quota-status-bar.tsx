@@ -49,7 +49,7 @@ function QuotaChipButton({ chip, level, onSelect }: { chip: QuotaStatusChip; lev
             </span>
           )}
           <span className="tabular-nums">{quotaChipText(chip, level)}</span>
-          {level !== "minimal" && chip.count > 1 && <span className="text-[10px] text-muted-foreground/75">×{chip.count}</span>}
+          {level !== "minimal" && chip.count > 1 && <span className="text-[10px] text-muted-foreground">×{chip.count}</span>}
         </PopoverTrigger>
       </TooltipTrigger>
       <TooltipContent side="top" align="start" className="whitespace-pre-line">{chip.label}{tooltipText ? `\n${tooltipText}` : ""}</TooltipContent>
@@ -155,7 +155,7 @@ export function StatusBarUsageArea({ enabled = true, quota, refreshRef }: { enab
       </div>
     </div>
     <PopoverContent side="top" align="start" sideOffset={6} className={quotaPopoverClass}>
-      <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3.5 py-2.5"><div className="flex items-center gap-2 text-xs font-semibold">模型额度 {loading && <><Spinner className="size-2.5" /><span className="text-[11px] font-normal text-muted-foreground">同步中</span></>}</div><Button size="xs" variant="ghost" disabled={loading} onClick={() => load(true)} className="gap-1"><RefreshCwIcon className={loading ? "size-3 animate-spin" : "size-3"} />刷新</Button></div>
+      <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2.5"><div className="flex items-center gap-2 text-xs font-semibold">模型额度 {loading && <><Spinner className="size-2.5" /><span className="text-[11px] font-normal text-muted-foreground">同步中</span></>}</div><Button size="xs" variant="ghost" disabled={loading} onClick={() => load(true)} className="gap-1"><RefreshCwIcon className={loading ? "size-3 animate-spin" : "size-3"} />刷新</Button></div>
       <QuotaDetails quota={quota} selectedProviderId={selectedProviderId} />
       <span className="sr-only" aria-live="polite">{loading ? "正在同步额度" : "额度已更新"}</span>
     </PopoverContent>

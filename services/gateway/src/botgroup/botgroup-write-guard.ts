@@ -1014,6 +1014,10 @@ async function countUntrackedFileLines(repoRoot: string, relPath: string): Promi
 export async function collectImplementerGitChanges(input: {
   workspacePath: string;
   before: GitWriteSnapshot | null;
+  concurrentWriters?: boolean;
+  crossWorktree?: boolean;
+  worktreeLabel?: string;
+  readOnlyOrInterrupted?: boolean;
 }): Promise<BotGroupGitChangesMeta | null> {
   if (!input.before) return null;
   const after = await captureGitWriteSnapshot(input.workspacePath);
@@ -1023,6 +1027,28 @@ export async function collectImplementerGitChanges(input: {
     .then((s) => s.trim())
     .catch(() => "");
   const branch = branchRaw && branchRaw !== "HEAD" ? branchRaw : undefined;
+  const worktreeLabel = input.worktreeLabel?.trim() || path.basename(after.repoRoot) || undefined;
+
+  // 并发写入或跨工作树无法证明归属时，严禁将他人提交或文件认领到本轮任务。
+  if (input.crossWorktree || input.concurrentWriters) {
+    if (input.readOnlyOrInterrupted) return null;
+    const headChanged = Boolean(input.before.headSha && after.headSha && input.before.headSha !== after.headSha);
+    if (!headChanged) return null;
+    return {
+      ...(branch ? { branch } : {}),
+      ...(input.before.headSha ? { baseSha: input.before.headSha, baseHeadSha: input.before.headSha } : {}),
+      ...(after.headSha ? { headSha: after.headSha } : {}),
+      ...(worktreeLabel ? { worktreePath: worktreeLabel } : {}),
+      attribution: "unverified",
+      attributionReason: input.crossWorktree ? "cross_worktree" : "concurrent_writers",
+      commits: [],
+      files: [],
+      totalFiles: 0,
+      additions: 0,
+      deletions: 0,
+      uncommittedCount: 0,
+    };
+  }
 
   const commits: BotGroupGitChangeCommit[] = [];
   const mergedFiles = new Map<string, BotGroupGitChangeFile>();
@@ -1149,8 +1175,10 @@ export async function collectImplementerGitChanges(input: {
   const truncated = allFiles.length > MAX_GIT_CHANGE_FILES;
   return {
     ...(branch ? { branch } : {}),
-    ...(input.before.headSha ? { baseSha: input.before.headSha } : {}),
+    ...(input.before.headSha ? { baseSha: input.before.headSha, baseHeadSha: input.before.headSha } : {}),
     ...(after.headSha ? { headSha: after.headSha } : {}),
+    ...(worktreeLabel ? { worktreePath: worktreeLabel } : {}),
+    attribution: "verified",
     commits,
     files: truncated ? allFiles.slice(0, MAX_GIT_CHANGE_FILES) : allFiles,
     totalFiles: allFiles.length,

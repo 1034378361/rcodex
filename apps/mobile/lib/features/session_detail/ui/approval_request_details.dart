@@ -16,8 +16,10 @@ class _ApprovalChip extends StatelessWidget {
       ),
       child: Text(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: tokens.warning,
+          color: tokens.warningText,
           fontWeight: FontWeight.w800,
         ),
       ),
@@ -69,13 +71,13 @@ class _ErrorBanner extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline_rounded, size: 18, color: tokens.danger),
+          Icon(Icons.error_outline_rounded, size: 18, color: tokens.dangerText),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               text,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: tokens.danger,
+                color: tokens.dangerText,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -339,7 +341,7 @@ class _ApprovalActions extends StatelessWidget {
             icon: const Icon(Icons.close_rounded),
             label: Text(context.tr('拒绝')),
             style: FilledButton.styleFrom(
-              foregroundColor: tokens.danger,
+              foregroundColor: tokens.dangerText,
               backgroundColor: tokens.dangerSoft,
             ),
           ),

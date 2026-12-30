@@ -129,6 +129,8 @@ export interface RightSideDrawerShellProps {
   fullscreen?: boolean
   hideHeader?: boolean
   closeOnEscape?: boolean
+  /** 仅 <1536px 时以覆层抽屉呈现，避免窄/标准桌面视口挤压主聊天区。 */
+  overlayMode?: boolean
   onRequestClose: () => void
   children: React.ReactNode
 }
@@ -153,11 +155,30 @@ export function RightSideDrawerShell({
   fullscreen = false,
   hideHeader = false,
   closeOnEscape = false,
+  overlayMode = false,
   onRequestClose,
   children,
 }: RightSideDrawerShellProps) {
   const dragCleanupRef = React.useRef<(() => void) | null>(null)
+  const triggerElRef = React.useRef<HTMLElement | null>(null)
+  const wasOpenRef = React.useRef(false)
   const [dragging, setDragging] = React.useState(false)
+
+  React.useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      const active = document.activeElement
+      triggerElRef.current = active instanceof HTMLElement ? active : null
+    } else if (!open && wasOpenRef.current) {
+      const target = triggerElRef.current
+      triggerElRef.current = null
+      if (target && target.isConnected && target !== document.body) {
+        queueMicrotask(() => {
+          if (target.isConnected) target.focus({ preventScroll: true })
+        })
+      }
+    }
+    wasOpenRef.current = open
+  }, [open])
 
   React.useEffect(() => {
     return () => {
@@ -241,11 +262,17 @@ export function RightSideDrawerShell({
 
   return (
     <>
-      {open && !fullscreen && (
+      {!fullscreen && (
         <div
           aria-hidden="true"
-          onClick={onRequestClose}
-          className="absolute inset-0 z-20 bg-black/20 backdrop-blur-[1px] transition-opacity duration-200 xl:hidden"
+          onClick={open ? onRequestClose : undefined}
+          className={cn(
+            "rc-motion-scrim absolute inset-0 z-20 bg-[var(--trail-drawer-scrim)] transition-opacity motion-reduce:transition-none",
+            overlayMode ? "2xl:hidden" : "xl:hidden",
+            open
+              ? "pointer-events-auto opacity-100 duration-[var(--rc-motion-standard)] ease-[var(--rc-ease-out)]"
+              : "pointer-events-none opacity-0 duration-[var(--rc-motion-fast)] ease-[var(--rc-ease-exit)]"
+          )}
         />
       )}
 
@@ -256,21 +283,39 @@ export function RightSideDrawerShell({
         style={open && !fullscreen ? drawerStyle : undefined}
         className={cn(
           fullscreen && open
-            ? "fixed inset-0 z-50 flex h-full w-full flex-col overflow-hidden bg-background"
+            ? "fixed inset-0 z-50 flex h-full w-full flex-col overflow-hidden bg-[var(--trail-drawer-bg)]"
             : cn(
-                "relative flex h-full flex-col overflow-hidden bg-background",
+                "rc-motion-drawer relative flex h-full flex-col overflow-hidden bg-[var(--trail-drawer-bg)]",
                 dragging
                   ? "transition-none select-none"
-                  : "transition-[width,transform,opacity,border-color] duration-250 ease-out motion-reduce:transition-none",
-                "absolute inset-0 z-30 md:inset-y-0 md:right-0 md:left-auto md:border-l md:border-border/70 md:shadow-2xl",
-                "xl:static xl:z-auto xl:shrink-0 xl:shadow-none",
+                  : open
+                    ? cn(
+                        "transition-[translate,opacity] duration-[var(--rc-motion-spatial)] ease-[var(--rc-ease-out)] motion-reduce:transition-none",
+                        overlayMode
+                          ? "2xl:transition-[width,opacity,border-color] 2xl:ease-[var(--rc-ease-standard)]"
+                          : "xl:transition-[width,opacity,border-color] xl:ease-[var(--rc-ease-standard)]"
+                      )
+                    : cn(
+                        "transition-[translate,opacity] duration-[var(--rc-motion-fast)] ease-[var(--rc-ease-exit)] motion-reduce:transition-none",
+                        overlayMode
+                          ? "2xl:transition-[width,opacity,border-color] 2xl:ease-[var(--rc-ease-standard)]"
+                          : "xl:transition-[width,opacity,border-color] xl:ease-[var(--rc-ease-standard)]"
+                      ),
+                "absolute inset-0 z-30 md:inset-y-2 md:right-2 md:left-auto md:h-auto md:rounded-[18px] md:border-0 md:shadow-[var(--trail-drawer-shadow)]",
+                overlayMode
+                  ? "2xl:static 2xl:inset-y-0 2xl:right-0 2xl:z-auto 2xl:h-full 2xl:shrink-0 2xl:rounded-none 2xl:shadow-none"
+                  : "xl:static xl:inset-y-0 xl:right-0 xl:z-auto xl:h-full xl:shrink-0 xl:rounded-none xl:shadow-none",
                 widthClassName ?? "md:w-[400px]",
                 open
                   ? cn(
-                      "translate-x-0 opacity-100 xl:border-l xl:border-border/60",
-                      widthClassName ? "" : "xl:w-[400px]"
+                      overlayMode
+                        ? "pointer-events-auto translate-x-0 opacity-100 2xl:border-l 2xl:border-[var(--trail-drawer-hairline)]"
+                        : "pointer-events-auto translate-x-0 opacity-100 xl:border-l xl:border-[var(--trail-drawer-hairline)]",
+                      widthClassName ? "" : overlayMode ? "2xl:w-[400px]" : "xl:w-[400px]"
                     )
-                  : "pointer-events-none translate-x-full opacity-0 xl:w-0 xl:translate-x-0 xl:border-l-0 xl:opacity-0"
+                  : overlayMode
+                    ? "pointer-events-none translate-x-6 opacity-0 2xl:w-0 2xl:translate-x-0 2xl:border-l-0 2xl:opacity-0"
+                    : "pointer-events-none translate-x-6 opacity-0 xl:w-0 xl:translate-x-0 xl:border-l-0 xl:opacity-0"
               )
         )}
       >
@@ -292,7 +337,7 @@ export function RightSideDrawerShell({
             <span
               aria-hidden="true"
               className={cn(
-                "h-8 w-0.5 rounded-full transition-colors",
+                "h-8 w-0.5 rounded-full transition-colors duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
                 dragging
                   ? "bg-primary/75"
                   : "bg-transparent group-hover:bg-primary/40 group-focus-visible:bg-primary/60"
@@ -302,33 +347,33 @@ export function RightSideDrawerShell({
         )}
         <div
           className={cn(
-            "flex h-full w-full flex-col bg-muted/20 dark:bg-sidebar/55",
+            "flex h-full w-full flex-col bg-[var(--trail-drawer-bg)]",
             fullscreen ? "w-full" : (innerWidthClassName ?? "xl:w-[400px]")
           )}
         >
           {!hideHeader && (
-            <header className="flex h-13.5 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/95 px-4">
+            <header className="flex h-[52px] shrink-0 items-center justify-between gap-2 bg-[var(--trail-drawer-bg)] px-5">
               <div className="flex min-w-0 items-center gap-2">
                 <Button
                   type="button"
-                  size="icon-sm"
+                  size="icon"
                   variant="ghost"
-                  className="-ml-1 shrink-0 md:hidden"
+                  className="-ml-1 size-8 shrink-0 rounded-[10px] text-muted-foreground hover:text-foreground md:hidden"
                   onClick={onRequestClose}
                   aria-label={backAriaLabel}
                 >
                   <ArrowLeftIcon />
                 </Button>
-                <h2 className="truncate text-sm font-semibold tracking-tight">{title}</h2>
+                <h2 className="truncate text-base font-semibold tracking-tight text-foreground">{title}</h2>
                 {headerExtra}
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 {headerActions}
                 <Button
                   type="button"
-                  size="icon-sm"
+                  size="icon"
                   variant="ghost"
-                  className="hidden shrink-0 md:inline-flex"
+                  className="hidden size-8 shrink-0 rounded-[10px] text-muted-foreground hover:text-foreground md:inline-flex"
                   onClick={onRequestClose}
                   title={closeTitle}
                   aria-label={closeAriaLabel}
@@ -366,16 +411,16 @@ export function RightSideDrawerDiscardBanner({
           ref={continueBtnRef}
           type="button"
           size="xs"
-          variant="outline"
+          variant="secondary"
           onClick={onCancel}
-          className="h-7 bg-card px-2.5 text-xs"
+          className="h-7 px-2.5 text-xs"
         >
           继续编辑
         </Button>
         <Button
           type="button"
           size="xs"
-          variant="destructive"
+          variant="danger"
           onClick={onConfirm}
           className="h-7 px-2.5 text-xs"
         >

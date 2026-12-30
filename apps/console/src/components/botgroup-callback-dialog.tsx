@@ -201,7 +201,7 @@ export function BotGroupCallbackDialog({
           {t("同时唤醒智能体继续")}
         </label>
         <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={dismiss}>
+          <Button variant="secondary" disabled={busy} onClick={dismiss}>
             {t("取消")}
           </Button>
           <Button

@@ -214,7 +214,7 @@ class _BucketBarRow extends StatelessWidget {
           child: LinearProgressIndicator(
             value: rem / 100,
             minHeight: 4,
-            backgroundColor: colors.surfaceContainerHighest,
+            backgroundColor: context.appThemeTokens.surfaceWell,
             valueColor: AlwaysStoppedAnimation<Color>(barColor),
           ),
         ),

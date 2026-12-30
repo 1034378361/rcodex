@@ -7,6 +7,7 @@ import {
 } from "@/lib/botgroup-mention-matcher"
 import { useBuiltinCapabilityEnabled } from "@/components/plugins/builtin-tool-slots"
 import { Spinner } from "@/components/ui/spinner"
+import { ScrollMaskArea } from "@/components/ui/motion/scroll-mask-area"
 import { toast } from "@/components/ui/toast"
 import {
   gatewayApi,
@@ -531,7 +532,7 @@ export function OfficeGroupsView({
           )}
         >
           <div className="relative flex min-h-0 flex-1 flex-col">
-            <div ref={groupScroll.containerRef} onScroll={groupScroll.handleScroll} className={cn("min-h-0 flex-1 overflow-y-auto px-3 py-4", !showPreviewPanel && "sm:px-6")}>
+            <ScrollMaskArea viewportRef={groupScroll.containerRef} onViewportScroll={groupScroll.handleScroll} viewportClassName={cn("px-3 py-4", !showPreviewPanel && "sm:px-6")}>
               <div ref={groupScroll.contentRef} className={cn("mx-auto flex w-full flex-col gap-4", showPreviewPanel ? "max-w-full" : "max-w-[780px]")}>
                 {localFolder.status === "unavailable" && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--warning-soft)] px-3.5 py-2 text-xs text-[var(--warning-foreground)]">
@@ -573,7 +574,7 @@ export function OfficeGroupsView({
                   />
                 )}
               </div>
-            </div>
+            </ScrollMaskArea>
             {groupScroll.showJumpBottom && (
               <button
                 type="button"
@@ -618,6 +619,7 @@ export function OfficeGroupsView({
                     setMentionDismissedDraft(null)
                     setMentionForcedOpen(true)
                   }
+                  window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }))
                 }}
                 onCloseMention={() => {
                   setMentionForcedOpen(false)

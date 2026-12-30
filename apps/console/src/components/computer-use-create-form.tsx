@@ -108,7 +108,7 @@ export function ComputerUseCreateForm({
     >
       <div className="flex w-full max-w-[392px] flex-col items-center">
         <div className="mb-6 flex flex-col items-center gap-3">
-          <div className="flex size-11 items-center justify-center rounded-2xl border border-border/70 bg-card shadow-xs">
+          <div className="flex size-11 items-center justify-center rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]">
             <GlobeIcon className="size-5 text-foreground/80" />
           </div>
           <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
@@ -131,7 +131,7 @@ export function ComputerUseCreateForm({
           ) : (
             <GlobeIcon
               aria-hidden="true"
-              className="size-4 shrink-0 text-muted-foreground/75"
+              className="size-4 shrink-0 text-muted-foreground"
             />
           )}
           <input
@@ -152,7 +152,7 @@ export function ComputerUseCreateForm({
               if (sharedLeaseBusy) onDismissSharedLeaseBusy?.()
             }}
             placeholder="输入网址，如 github.com"
-            className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/65 disabled:opacity-50"
+            className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-meta disabled:opacity-50"
           />
           {initialUrl.length > 0 && !pending && (
             <button
@@ -264,7 +264,7 @@ export function ComputerUseCreateForm({
                 disabled={pending}
                 onClick={() => setIncognito(false)}
                 className={cn(
-                  "flex h-7 items-center gap-1.5 rounded-full px-3 text-xs transition-all",
+                  "flex h-7 items-center gap-1.5 rounded-full px-3 text-xs transition-[color,background-color,box-shadow] duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
                   !incognito
                     ? "bg-card font-medium text-foreground shadow-2xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -283,7 +283,7 @@ export function ComputerUseCreateForm({
                   if (sharedLeaseBusy) onDismissSharedLeaseBusy?.()
                 }}
                 className={cn(
-                  "flex h-7 items-center gap-1.5 rounded-full px-3 text-xs transition-all",
+                  "flex h-7 items-center gap-1.5 rounded-full px-3 text-xs transition-[color,background-color,box-shadow] duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
                   incognito
                     ? "bg-card font-medium text-foreground shadow-2xs"
                     : "text-muted-foreground hover:text-foreground"

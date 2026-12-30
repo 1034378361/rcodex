@@ -270,7 +270,7 @@ class _CommandPreview extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.34),
+        color: context.appThemeTokens.surfaceSoft.withValues(alpha: 0.65),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Text(
@@ -302,7 +302,7 @@ class _RuleChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.28),
+        color: context.appThemeTokens.surfaceSoft.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
@@ -358,7 +358,7 @@ class _RuleDetailBlock extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.28),
+            color: context.appThemeTokens.surfaceSoft.withValues(alpha: 0.55),
             borderRadius: BorderRadius.circular(16),
           ),
           child: SelectableText(

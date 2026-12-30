@@ -163,7 +163,7 @@ export function TaskBotAvatarStatesEditor({
   const previewMeta = AVATAR_STATE_META[previewState]
 
   return (
-    <div className="flex flex-col gap-4 rounded-xl border border-border/60 bg-muted/25 p-4">
+    <div className="flex flex-col gap-4 rounded-xl border border-border/85 bg-muted/25 p-4">
       <input
         ref={fileInputRef}
         type="file"
@@ -190,7 +190,7 @@ export function TaskBotAvatarStatesEditor({
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium">状态动作头像集</span>
-            <Badge variant="secondary" className="text-[11px] tabular-nums">
+            <Badge variant="default" className="text-[11px] tabular-nums">
               已配置 {configuredCount}/{AVATAR_STATE_ORDER.length}
             </Badge>
           </div>
@@ -223,7 +223,7 @@ export function TaskBotAvatarStatesEditor({
                 "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors",
                 selected
                   ? "border-primary/60 bg-background shadow-xs"
-                  : "border-border/60 bg-background/60 hover:bg-background"
+                  : "border-border/85 bg-background/60 hover:bg-background"
               )}
             >
               <div className="flex min-w-0 items-center gap-2">

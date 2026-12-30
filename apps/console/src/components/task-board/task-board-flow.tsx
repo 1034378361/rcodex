@@ -4,7 +4,6 @@ import {
   CheckCircle2Icon,
   ChevronDownIcon,
   GitMergeIcon,
-  WorkflowIcon,
 } from "lucide-react"
 
 import { BotAvatar } from "@/components/bot-avatar"
@@ -14,9 +13,10 @@ import {
   type BoardTaskStep,
   type BotGroupBoardMergeGroup,
   type BotGroupBoardTask,
-  type TaskBoardActiveMember,
 } from "@/lib/gateway-api"
 import {
+  boardSteps,
+  boardProgress,
   buildTaskBoardLaneUnits,
   formatShortBotLabel,
   formatTaskBoardRelativeTime,
@@ -42,21 +42,23 @@ interface SvgEdgeSegment {
 function getEdgeStrokeColor(tone: SvgEdgeSegment["tone"]): string {
   switch (tone) {
     case "done":
-      return "var(--border)"
+      return "var(--muted-foreground)"
     case "running":
-      return "var(--info)"
+      return "var(--brand-dot)"
     case "waiting":
-      return "var(--warning)"
+      return "var(--info)"
     case "error":
       return "var(--destructive)"
     case "merge":
       return "var(--muted-foreground)"
     default:
-      return "var(--border)"
+      return "var(--muted-foreground)"
   }
 }
 
-function stepStateToTone(state: BoardTaskStep["state"]): SvgEdgeSegment["tone"] {
+function stepStateToTone(
+  state: BoardTaskStep["state"]
+): SvgEdgeSegment["tone"] {
   switch (state) {
     case "done":
       return "done"
@@ -84,14 +86,14 @@ function laneTerminalMeta(
     const isErr = reason === "error_interrupted"
     return {
       label: getAttentionReasonLabel(reason),
-      dotClass: isErr ? "bg-destructive" : "bg-warning",
+      dotClass: isErr ? "bg-destructive" : "bg-info",
       textClass: isErr ? "text-destructive-foreground" : undefined,
     }
   }
   if (status === "running") {
     return {
       label: "进行中",
-      dotClass: "bg-info",
+      dotClass: "bg-[var(--brand-dot)]",
     }
   }
   return {
@@ -104,7 +106,6 @@ function StepPillButton({
   task,
   step,
   focusedBotId,
-  lowPowerFlow,
   nodeKey,
   onSelectStep,
 }: {
@@ -113,49 +114,48 @@ function StepPillButton({
   focusedBotId: string | null
   lowPowerFlow: boolean
   nodeKey: string
-  onSelectStep: (anchorEl: HTMLElement, task: BotGroupBoardTask, step: BoardTaskStep) => void
+  onSelectStep: (
+    anchorEl: HTMLElement,
+    task: BotGroupBoardTask,
+    step: BoardTaskStep
+  ) => void
 }) {
   const isMemberMatch = Boolean(focusedBotId && step.botId === focusedBotId)
   const duration = formatTaskBoardStepDuration(step.durationMs)
   const rawName = step.name || step.roleLabel
   const shortName = formatShortBotLabel(rawName)
-  const stateTone =
-    step.state === "running"
-      ? "border-info-border/80 bg-info-soft/45 text-foreground hover:bg-info-soft/65"
-      : step.state === "error"
-        ? "border-destructive-border/70 bg-destructive-soft/40 text-destructive-foreground"
-        : step.state === "waiting" || step.state === "unclaimed"
-          ? "border-border bg-background text-foreground hover:bg-muted/60"
-          : "border-border/80 bg-background text-foreground hover:bg-muted/60"
-
   return (
     <button
       type="button"
+      data-state={step.state}
       data-flow-node={nodeKey}
       title={rawName}
       onClick={(e) => onSelectStep(e.currentTarget, task, step)}
       className={cn(
-        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 pl-1.5 text-xs transition-colors",
-        stateTone,
-        isMemberMatch && "ring-1 ring-foreground/40 border-foreground/45 bg-accent/60"
+        "tb-node inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs",
+        isMemberMatch &&
+          "border-foreground/45 bg-accent/60 ring-1 ring-foreground/40"
       )}
     >
       {step.botId ? (
         <BotAvatar
           avatar={step.avatar}
           seed={step.botId || rawName}
-          size="xs"
+          size="sm"
           preferStatic
-          className="size-4"
+          className="size-[26px]"
         />
       ) : (
-        <span className="size-1.5 rounded-full bg-warning" />
+        <span className="size-1.5 rounded-full bg-info" />
       )}
-      <span data-i18n-ignore="true" className="max-w-[88px] truncate font-medium">
+      <span
+        data-i18n-ignore="true"
+        className="max-w-[88px] truncate font-medium"
+      >
         {shortName}
       </span>
       {step.state === "running" ? (
-        <Spinner className={cn("size-3 text-info", lowPowerFlow && "animate-none")} />
+        <Spinner className="size-3 text-[var(--brand-dot)] motion-reduce:animate-none" />
       ) : step.state === "done" ? (
         <CheckCircle2Icon className="size-3 text-success" />
       ) : step.state === "error" ? (
@@ -164,7 +164,9 @@ function StepPillButton({
         <AlertCircleIcon className="size-3 text-warning-foreground" />
       ) : null}
       {duration && (
-        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{duration}</span>
+        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+          {duration}
+        </span>
       )}
     </button>
   )
@@ -185,12 +187,16 @@ function StepColumnsStrip({
   focusedBotId: string | null
   lowPowerFlow: boolean
   onExpandChain: (trackId: string) => void
-  onSelectStep: (anchorEl: HTMLElement, task: BotGroupBoardTask, step: BoardTaskStep) => void
+  onSelectStep: (
+    anchorEl: HTMLElement,
+    task: BotGroupBoardTask,
+    step: BoardTaskStep
+  ) => void
 }) {
   if (columns.length === 0) return null
 
   return (
-    <div className="relative z-10 flex items-center gap-5 md:gap-7">
+    <div className="tb-strip relative z-10 flex">
       {columns.map((item) => {
         if (item.kind === "collapsed") {
           return (
@@ -199,7 +205,7 @@ function StepColumnsStrip({
               type="button"
               data-flow-node={`${trackPrefix}:collapsed`}
               onClick={() => onExpandChain(trackPrefix)}
-              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-dashed border-border bg-muted/60 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground tabular-nums"
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-muted/60 px-2 text-[11px] font-medium text-muted-foreground tabular-nums transition-colors hover:bg-muted hover:text-foreground"
             >
               <span>+{item.steps.length}步</span>
             </button>
@@ -222,8 +228,10 @@ function StepColumnsStrip({
               <button
                 type="button"
                 data-flow-node={`${trackPrefix}:overflow:${item.col}`}
-                onClick={(e) => onSelectStep(e.currentTarget, task, item.overflowSteps[0]!)}
-                className="inline-flex h-6 items-center rounded-md border border-dashed border-border bg-muted/50 px-2 text-[11px] text-muted-foreground hover:text-foreground tabular-nums"
+                onClick={(e) =>
+                  onSelectStep(e.currentTarget, task, item.overflowSteps[0]!)
+                }
+                className="inline-flex h-6 items-center rounded-md bg-muted/50 px-2 text-[11px] text-muted-foreground tabular-nums hover:text-foreground"
               >
                 +{item.overflowSteps.length}并行
               </button>
@@ -237,6 +245,7 @@ function StepColumnsStrip({
 
 function FlowLaneRow({
   lane,
+  renderActions,
   hideGroupBadge,
   focusedBotId,
   lowPowerFlow,
@@ -245,6 +254,7 @@ function FlowLaneRow({
   onSelectTarget,
 }: {
   lane: FlowTaskLaneUnit
+  renderActions: (task: BotGroupBoardTask) => React.ReactNode
   hideGroupBadge: boolean
   focusedBotId: string | null
   lowPowerFlow: boolean
@@ -263,9 +273,27 @@ function FlowLaneRow({
   )
   const meta = laneTerminalMeta(lane.effectiveStatus, lane.attentionReason)
 
+  const targetTask =
+    lane.kind === "single"
+      ? lane.task
+      : (lane.allTasks.find(
+          (task) =>
+            task.effectiveStatus === lane.effectiveStatus &&
+            task.attentionReason === lane.attentionReason
+        ) ?? lane.primaryTask)
+  const elapsed = formatTaskBoardStepDuration(
+    (lane.kind === "single" ? [lane.task] : lane.allTasks).reduce(
+      (sum, task) => sum + boardProgress(task).duration,
+      0
+    )
+  )
   const measureEdges = React.useCallback(() => {
     const root = innerRef.current
-    if (!root || root.offsetWidth === 0 || window.innerWidth < 768) {
+    if (
+      !root ||
+      root.offsetWidth === 0 ||
+      getComputedStyle(root).flexDirection === "column"
+    ) {
       setSvgEdges([])
       return
     }
@@ -307,11 +335,11 @@ function FlowLaneRow({
       startKey: string,
       cols: FlowTrackColumnItem[],
       trackPrefix: string,
-      endKey: string,
-      fallbackTone: SvgEdgeSegment["tone"]
+      endKey?: string,
+      fallbackTone: SvgEdgeSegment["tone"] = "done"
     ) => {
       if (cols.length === 0) {
-        connect(startKey, endKey, fallbackTone, `${trackPrefix}:direct`)
+        if (endKey) connect(startKey, endKey, fallbackTone, `${trackPrefix}:direct`)
         return
       }
       let prevKeys = [startKey]
@@ -340,25 +368,19 @@ function FlowLaneRow({
         }
         prevKeys = curKeys
       }
-      for (const pk of prevKeys) {
-        connect(pk, endKey, fallbackTone, `${pk}->${endKey}`)
+      // 仅在存在真实下游汇聚节点（如 merge）时绘末尾连线，不再向最右侧 .tb-end 汇总胶囊画跨屏长线。
+      if (endKey) {
+        for (const pk of prevKeys) {
+          connect(pk, endKey, fallbackTone, `${pk}->${endKey}`)
+        }
       }
     }
-
-    const terminalTone: SvgEdgeSegment["tone"] =
-      lane.effectiveStatus === "done"
-        ? "done"
-        : lane.effectiveStatus === "running"
-          ? "running"
-          : lane.attentionReason === "error_interrupted"
-            ? "error"
-            : "waiting"
 
     if (lane.kind === "single") {
       const cols = packBoardTaskSteps(lane.task.steps, {
         expanded: expandedTrackIds.has(lane.id),
       })
-      connectColumns(`origin:${lane.task.id}`, cols, lane.id, `terminal:${lane.id}`, terminalTone)
+      connectColumns(`origin:${lane.task.id}`, cols, lane.id)
     } else {
       const mergeKey = `merge:${lane.mergeGroup.id}`
       lane.branches.forEach((branch) => {
@@ -366,13 +388,19 @@ function FlowLaneRow({
         const cols = packBoardTaskSteps(branch.preSteps, {
           expanded: expandedTrackIds.has(trackId),
         })
-        connectColumns(`origin:${branch.task.id}`, cols, trackId, mergeKey, "merge")
+        connectColumns(
+          `origin:${branch.task.id}`,
+          cols,
+          trackId,
+          mergeKey,
+          "merge"
+        )
       })
       const postTrackId = `${lane.id}:post`
       const postCols = packBoardTaskSteps(lane.postSteps, {
         expanded: expandedTrackIds.has(postTrackId),
       })
-      connectColumns(mergeKey, postCols, postTrackId, `terminal:${lane.id}`, terminalTone)
+      connectColumns(mergeKey, postCols, postTrackId)
     }
 
     setSvgEdges(segments)
@@ -396,11 +424,21 @@ function FlowLaneRow({
         onSelectTarget({ kind: "task", anchorEl: e.currentTarget, task })
       }
       className={cn(
-        "relative z-10 flex w-full shrink-0 flex-col gap-1 rounded-lg border border-border/80 bg-background px-2.5 py-2 text-left transition-colors hover:border-foreground/30 md:w-[216px]",
-        !isPrimary && "border-dashed bg-background/85"
+        "tb-origin relative z-10 flex shrink-0 flex-col gap-1 py-2 text-left",
+        !isPrimary && "opacity-80"
       )}
     >
-      <span data-i18n-ignore="true" className="truncate text-xs font-semibold text-foreground">
+      <span
+        data-i18n-ignore="true"
+        className="truncate text-[13px] font-semibold text-foreground"
+      >
+        <span
+          className={cn(
+            "mr-1.5 inline-block size-1.5 rounded-full",
+            laneTerminalMeta(task.effectiveStatus, task.attentionReason)
+              .dotClass
+          )}
+        />
         {task.title}
       </span>
       <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
@@ -421,20 +459,17 @@ function FlowLaneRow({
   return (
     <div
       className={cn(
-        "relative overflow-x-auto rounded-lg border border-border/70 bg-card/85 px-3.5 py-2.5 transition-colors duration-150 hover:border-border",
+        "tb-row group/card relative overflow-x-auto",
         isDimmed && "opacity-30",
-        isHighlighted && "border-foreground/30 bg-card shadow-2xs"
+        isHighlighted && "tb-focused"
       )}
     >
-      <div
-        ref={innerRef}
-        className="relative flex flex-col items-stretch justify-start gap-3 md:flex-row md:items-center md:gap-6"
-      >
+      <div ref={innerRef} className="tb-lane relative flex">
         {/* 桌面端 SVG 贝塞尔过程连线层 */}
         {svgEdges.length > 0 && (
           <svg
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-0 hidden h-full w-full overflow-visible md:block"
+            className="pointer-events-none absolute inset-0 z-0 h-full w-full overflow-visible"
           >
             {svgEdges.map((edge) => {
               const dashed = edge.tone === "waiting" || edge.tone === "error"
@@ -444,7 +479,7 @@ function FlowLaneRow({
                   d={edge.d}
                   fill="none"
                   stroke={getEdgeStrokeColor(edge.tone)}
-                  strokeWidth={edge.tone === "merge" ? 1.5 : 1.25}
+                  strokeWidth={1}
                   strokeLinecap="round"
                   strokeDasharray={dashed ? "3 5" : undefined}
                   opacity={dashed ? 0.55 : 0.7}
@@ -458,7 +493,7 @@ function FlowLaneRow({
           <>
             {renderOriginCard(lane.task)}
             {lane.task.steps.length > 0 && (
-              <div className="min-w-0 shrink-0 overflow-x-auto py-0.5">
+              <div className="min-w-0 shrink-0 py-0.5">
                 <StepColumnsStrip
                   task={lane.task}
                   columns={packBoardTaskSteps(lane.task.steps, {
@@ -487,19 +522,31 @@ function FlowLaneRow({
           />
         )}
 
-        <div className="relative z-10 flex shrink-0 items-center">
+        <div className="tb-end relative z-10 flex shrink-0 items-center">
           <button
             type="button"
             data-flow-node={`terminal:${lane.id}`}
             onClick={(e) => {
-              const targetTask = lane.kind === "single" ? lane.task : lane.primaryTask
-              onSelectTarget({ kind: "task", anchorEl: e.currentTarget, task: targetTask })
+              onSelectTarget({
+                kind: "task",
+                anchorEl: e.currentTarget,
+                task: targetTask,
+              })
             }}
-            className="inline-flex h-6 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-muted/60"
+            className="inline-flex h-6 items-center gap-1.5 rounded-md bg-background px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-muted/60"
           >
-            <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", meta.dotClass)} />
-            <span className={meta.textClass}>{meta.label}</span>
+            <span
+              aria-hidden="true"
+              className={cn("size-1.5 shrink-0 rounded-full", meta.dotClass)}
+            />
+            {elapsed && (
+              <span className="font-mono tabular-nums">{elapsed}</span>
+            )}
+            {(lane.effectiveStatus === "attention" || !elapsed) && (
+              <span className={meta.textClass}>{meta.label}</span>
+            )}
           </button>
+          {renderActions(targetTask)}
         </div>
       </div>
     </div>
@@ -516,7 +563,10 @@ function MergedLaneInner({
   onSelectTarget,
 }: {
   lane: MergedFlowLaneUnit
-  renderOriginCard: (task: BotGroupBoardTask, isPrimary?: boolean) => React.ReactNode
+  renderOriginCard: (
+    task: BotGroupBoardTask,
+    isPrimary?: boolean
+  ) => React.ReactNode
   focusedBotId: string | null
   lowPowerFlow: boolean
   expandedTrackIds: ReadonlySet<string>
@@ -529,7 +579,7 @@ function MergedLaneInner({
   })
 
   return (
-    <div className="relative z-10 flex min-w-0 shrink-0 flex-col items-stretch gap-3 md:flex-row md:items-center md:gap-6">
+    <div className="tb-branch relative z-10 flex shrink-0">
       <div className="flex flex-col gap-2">
         {lane.branches.map((branch) => {
           const trackId = `${lane.id}:branch:${branch.task.id}`
@@ -537,13 +587,10 @@ function MergedLaneInner({
             expanded: expandedTrackIds.has(trackId),
           })
           return (
-            <div
-              key={branch.task.id}
-              className="flex flex-col gap-2 md:flex-row md:items-center md:gap-5"
-            >
+            <div key={branch.task.id} className="tb-branch flex">
               {renderOriginCard(branch.task, branch.isPrimary)}
               {preCols.length > 0 && (
-                <div className="shrink-0 overflow-x-auto py-0.5">
+                <div className="shrink-0 py-0.5">
                   <StepColumnsStrip
                     task={branch.task}
                     columns={preCols}
@@ -573,7 +620,7 @@ function MergedLaneInner({
             allTasks: lane.allTasks,
           })
         }
-        className="inline-flex h-7 w-fit shrink-0 items-center gap-1.5 rounded-md border border-border bg-secondary/80 px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
+        className="inline-flex h-7 w-fit shrink-0 items-center gap-1.5 rounded-md bg-secondary px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
       >
         <GitMergeIcon className="size-3.5 text-muted-foreground" />
         <span data-i18n-ignore={lane.mergeGroup.label ? "true" : undefined}>
@@ -582,7 +629,7 @@ function MergedLaneInner({
       </button>
 
       {postCols.length > 0 && (
-        <div className="min-w-0 shrink-0 overflow-x-auto py-0.5">
+        <div className="min-w-0 shrink-0 py-0.5">
           <StepColumnsStrip
             task={lane.primaryTask}
             columns={postCols}
@@ -603,23 +650,30 @@ function MergedLaneInner({
 /** 需求维度横向过程流向图（纵轴=需求轨道，横轴=接力过程链，支持合并分支与成员反选高亮）。 */
 export function TaskBoardFlowView({
   tasks,
+  renderActions,
   mergeGroups,
-  activeMembers,
+  focusedBotId,
   hideGroupBadge = false,
   onSelectTarget,
 }: {
+  renderActions: (task: BotGroupBoardTask) => React.ReactNode
   tasks: readonly BotGroupBoardTask[]
   mergeGroups: readonly BotGroupBoardMergeGroup[]
-  activeMembers: readonly TaskBoardActiveMember[]
+  focusedBotId: string | null
   hideGroupBadge?: boolean
   onSelectTarget: (target: TaskBoardPopoverTarget) => void
 }) {
-  const [focusedBotId, setFocusedBotId] = React.useState<string | null>(null)
   const [showAllLanes, setShowAllLanes] = React.useState(false)
-  const [expandedTrackIds, setExpandedTrackIds] = React.useState<Set<string>>(() => new Set())
+  const [expandedTrackIds, setExpandedTrackIds] = React.useState<Set<string>>(
+    () => new Set()
+  )
 
   const lanes = React.useMemo(
-    () => buildTaskBoardLaneUnits(tasks, mergeGroups),
+    () =>
+      buildTaskBoardLaneUnits(
+        tasks.map((task) => ({ ...task, steps: boardSteps(task) })),
+        mergeGroups
+      ),
     [tasks, mergeGroups]
   )
   const { visibleLanes, collapsedLanes } = React.useMemo(
@@ -631,24 +685,6 @@ export function TaskBoardFlowView({
     [visibleLanes]
   )
 
-  const sortedMembers = React.useMemo(
-    () =>
-      [...activeMembers].sort((a, b) => {
-        if (a.busy !== b.busy) return a.busy ? -1 : 1
-        return b.laneCount - a.laneCount || a.name.localeCompare(b.name, "zh-CN")
-      }),
-    [activeMembers]
-  )
-
-  React.useEffect(() => {
-    if (!focusedBotId) return
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setFocusedBotId(null)
-    }
-    window.addEventListener("keydown", handleEsc)
-    return () => window.removeEventListener("keydown", handleEsc)
-  }, [focusedBotId])
-
   const handleToggleExpandTrack = React.useCallback((trackId: string) => {
     setExpandedTrackIds((prev) => {
       const next = new Set(prev)
@@ -659,83 +695,11 @@ export function TaskBoardFlowView({
   }, [])
 
   return (
-    <div className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/60 bg-muted/20 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <WorkflowIcon className="size-3.5 text-muted-foreground" />
-          <span>需求流向</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-0.5 w-3.5 rounded bg-border" />
-            <span>已交棒</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-0.5 w-3.5 rounded bg-info" />
-            <span>进行中</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-0 w-3.5 border-t border-dashed border-warning/80" />
-            <span>待拍板</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <GitMergeIcon className="size-3 text-muted-foreground" />
-            <span>合并分支</span>
-          </span>
-        </div>
-      </div>
-
-      {sortedMembers.length > 0 && (
-        <div className="relative border-b border-border/50 pb-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto pr-6">
-            {sortedMembers.map((member) => {
-              const active = focusedBotId === member.botId
-              const shortName = formatShortBotLabel(member.name)
-              return (
-                <button
-                  key={member.botId}
-                  type="button"
-                  title={member.name}
-                  aria-pressed={active}
-                  onClick={() =>
-                    setFocusedBotId((prev) => (prev === member.botId ? null : member.botId))
-                  }
-                  className={cn(
-                    "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[11.5px] transition-colors",
-                    active
-                      ? "border-border bg-card font-medium text-foreground shadow-2xs"
-                      : "border-transparent bg-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-                  )}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "size-1.5 shrink-0 rounded-full",
-                      member.busy
-                        ? "bg-success animate-pulse motion-reduce:animate-none"
-                        : "bg-muted-foreground/45"
-                    )}
-                  />
-                  <span data-i18n-ignore="true" className="max-w-[92px] truncate">
-                    {shortName}
-                  </span>
-                  <span className="text-[11px] text-muted-foreground/75 tabular-nums">
-                    {member.laneCount}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute top-0 right-0 bottom-2 w-6 bg-gradient-to-l from-muted/35 to-transparent"
-          />
-        </div>
-      )}
-
-      <div className="flex flex-col gap-2">
+    <div className="tb-flow" data-low={lowPowerFlow}>
+      <div className="flex flex-col gap-1.5">
         {visibleLanes.map((lane) => (
           <FlowLaneRow
+            renderActions={renderActions}
             key={lane.id}
             lane={lane}
             hideGroupBadge={hideGroupBadge}
@@ -752,7 +716,7 @@ export function TaskBoardFlowView({
         <button
           type="button"
           onClick={() => setShowAllLanes((prev) => !prev)}
-          className="flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-border/70 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground tabular-nums"
+          className="flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs text-muted-foreground tabular-nums transition-colors hover:bg-muted/50 hover:text-foreground"
         >
           <span>已折叠 {collapsedLanes.length} 条更早需求</span>
           <ChevronDownIcon className="size-3.5" />

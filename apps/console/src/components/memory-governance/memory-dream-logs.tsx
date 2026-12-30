@@ -259,7 +259,7 @@ export function DreamLogsSection({
                   </button>
 
                   {expanded && (
-                    <div className="mx-3.5 space-y-3.5 border-t border-border/45 py-3.5">
+                    <div className="mx-3.5 space-y-3.5 border-t border-border/70 py-3.5">
                       {loadingRunId === run.runId ? (
                         <div className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground">
                           <Spinner />
@@ -275,7 +275,7 @@ export function DreamLogsSection({
                             <div
                               key={merge.mergeId}
                               className={cn(
-                                "rounded-xl bg-card p-3 space-y-2.5",
+                                "rounded-[var(--radius-xl)] bg-[var(--surface-l2)] p-3 space-y-2.5 shadow-[var(--rc-elev-l2)]",
                                 merge.rolledBack && "opacity-75",
                               )}
                             >
@@ -363,7 +363,7 @@ export function DreamLogsSection({
                                       {merge.targetEntry.syncPending && <DreamSyncPendingBadge />}
                                     </span>
                                   </div>
-                                  <div className="flex flex-1 flex-col gap-2 rounded-lg bg-card px-3.5 py-3">
+                                  <div className="flex flex-1 flex-col gap-2 rounded-[var(--radius-lg)] bg-[var(--surface-l2)] px-3.5 py-3 shadow-[var(--rc-elev-l2)]">
                                     {merge.targetEntry.uri && (
                                       <div className="break-all font-mono text-xs text-muted-foreground">
                                         {merge.targetEntry.uri}

@@ -1060,6 +1060,8 @@ export interface BotGroupTimelineResponse {
   messages: BotGroupMessage[];
   latestSeq: number;
   hasMore: boolean;
+  hasMoreOlder: boolean;
+  hasMoreNewer: boolean;
   targetFound?: boolean;
   liveActivities: BotGroupLiveMemberActivity[];
 }
@@ -1107,8 +1109,27 @@ export interface UpdateBotGroupInput {
   orchestration?: Partial<BotGroupOrchestrationConfig>;
 }
 
+export interface BotGroupLiveDeltaPayload {
+  /** 权威配对键 = activityKey（与 live.turnId、message.meta.liveTurnId 一致） */
+  turnId: string;
+  botId: string;
+  botName: string;
+  botAvatar?: TaskBotAvatarConfig;
+  isLead?: boolean;
+  model?: string;
+  /** 单 turnId 内单调递增序号（1, 2, 3...），前端用于防乱序/去重 */
+  seq: number;
+  mode: "append" | "replace" | "clear";
+  delta?: string;
+  text?: string;
+  /** 超单轮缓冲上限 64KB 时置 true */
+  truncated?: boolean;
+  startedAt?: string;
+  updatedAt: string;
+}
+
 export interface BotGroupStreamEvent {
-  type: "message" | "live" | "group" | "memory" | "task_board_changed" | "todos_changed" | "ask_updated" | "pause_updated" | "ping";
+  type: "message" | "live" | "live_delta" | "group" | "memory" | "task_board_changed" | "todos_changed" | "ask_updated" | "pause_updated" | "ping";
   groupId: string;
   seq?: number;
   payload: unknown;
@@ -1308,6 +1329,12 @@ export interface BotGroupGitChangesMeta {
   commitState?: BotGroupGitCommitState;
   /** 本轮改动中仍处于未提交状态的文件数（不受 files 截断上限影响）。 */
   uncommittedCount?: number;
+  /** 变更归属置信度：verified=单写者且同工作树可证明；unverified=并发写者或跨工作树待核对。 */
+  attribution?: "verified" | "unverified";
+  attributionReason?: "concurrent_writers" | "cross_worktree" | "unknown";
+  /** 脱敏后的工作树标识名（仅 basename，不泄漏宿主机敏感绝对路径）。 */
+  worktreePath?: string;
+  baseHeadSha?: string;
 }
 
 export function truncateUtf8(text: string, maxBytes: number): { text: string; truncated: boolean } {

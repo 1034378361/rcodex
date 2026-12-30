@@ -748,7 +748,7 @@ function CatalogSources({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">
             <span className="tabular-nums">
               共 {total} 项 · 第 {page} / {totalPages} 页
             </span>

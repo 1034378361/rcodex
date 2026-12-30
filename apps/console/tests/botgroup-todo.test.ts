@@ -84,3 +84,36 @@ test("附件只发送ID，编辑未改省略、删除清空，未上传完不允
   for (const status of ["uploading", "failed"] as const)
     assert.throws(() => todoFilePatch([{ key: "k", status, file: {} as File }]))
 })
+
+import fs from "node:fs"
+import path from "node:path"
+
+test("待办池抽屉重构回归守卫：消除 50/50 空洞、修复 /5 上限文案、统一双形态卡片与一体化录入卡", () => {
+  const root = path.resolve(import.meta.dirname, "..")
+  const drawer = fs.readFileSync(path.join(root, "src/components/botgroup-todo-drawer.tsx"), "utf8")
+  const card = fs.readFileSync(path.join(root, "src/components/botgroup-todo-card.tsx"), "utf8")
+  const attachments = fs.readFileSync(path.join(root, "src/components/botgroup-todo-attachments.tsx"), "utf8")
+  const segmented = fs.readFileSync(path.join(root, "src/components/ui/trail-segmented.tsx"), "utf8")
+
+  assert.match(segmented, /\[&_svg\]:size-3/)
+  assert.doesNotMatch(attachments, /count \+ "\/5"/)
+  assert.match(attachments, /count \+ "\/" \+ todoFileLimit/)
+
+  assert.match(drawer, /@container\/todo-composer/)
+  assert.doesNotMatch(drawer, /@\[376px\]\/todo-composer/)
+  assert.match(drawer, /@\[440px\]\/todo-composer:flex-row/)
+  assert.match(drawer, /hover:not-disabled:not-focus-visible:shadow-none focus-visible:shadow-none/)
+  assert.match(drawer, /hover:not-focus-within:shadow-\[var\(--rc-elev-input-hover\)\]/)
+  assert.match(drawer, /setDoneExpanded\(null\)/)
+  assert.match(drawer, /清理全部/)
+  assert.match(drawer, /<ScrollMaskArea className="min-h-0 flex-1 bg-\[var\(--surface-l0\)\]\/70/)
+  assert.doesNotMatch(drawer, /<ScrollMaskArea className="max-h-\[72%\]/)
+  assert.match(drawer, /aria-expanded=\{showDoneSection\}/)
+  assert.match(drawer, /const showDoneSection = doneExpanded \?\? activeItems\.length === 0/)
+
+  assert.doesNotMatch(card, /w-\[2\.5px\]/)
+  assert.doesNotMatch(card, /line-through/)
+  assert.match(card, /<AiShimmerStatus\b/)
+  assert.match(card, /<AnimatedTrashIcon\b/)
+  assert.match(card, /className="pl-6"/)
+})

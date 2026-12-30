@@ -551,7 +551,7 @@ export function OfficeDeliverablePreviewStage({
             {effectiveDegraded && (
               <div className={cn("flex items-center justify-between gap-2 rounded-xl bg-[var(--warning-soft)] px-3 py-2 text-xs text-[var(--warning-foreground)]", (isImageViewportMode || (showMultiPageControls && effectivePageMode === "continuous")) && "mx-3.5 mt-2.5")}>
                 <span>{manifest?.degradeHint || "当前环境暂未启用高清排版预览组件，已切换为简洁阅读模式（原文件排版不受影响）。"}</span>
-                <button type="button" aria-label="关闭提示" onClick={() => setDegradeDismissedKey(activeKey)} className="inline-flex size-6 shrink-0 items-center justify-center rounded-md opacity-75 hover:bg-black/10 hover:opacity-100 max-sm:size-11">
+                <button type="button" aria-label="关闭提示" onClick={() => setDegradeDismissedKey(activeKey)} className="inline-flex size-6 shrink-0 items-center justify-center rounded-md opacity-75 hover:bg-foreground/[0.06] hover:opacity-100 dark:hover:bg-white/[0.08] max-sm:size-11">
                   <XIcon className="size-3.5" />
                 </button>
               </div>

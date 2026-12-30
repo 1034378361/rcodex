@@ -119,12 +119,12 @@ export function SystemManagedWorkspaceCard({
       <div className="mb-2 flex items-center justify-between gap-2 px-1">
         <h3 className="text-xs font-medium text-muted-foreground">默认工作空间根目录</h3>
         {snapshot && (
-          <Badge variant={snapshot.isDefault ? "secondary" : "info"}>
+          <Badge variant={snapshot.isDefault ? "default" : "info"}>
             {snapshot.isDefault ? "默认" : "自定义"}
           </Badge>
         )}
       </div>
-      <div className="flex flex-col gap-3 rounded-2xl bg-card p-5">
+      <div className="flex flex-col gap-3 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-5 shadow-[var(--rc-elev-l2)]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <HardDriveIcon className="size-4 text-muted-foreground" />
@@ -182,7 +182,7 @@ export function SystemManagedWorkspaceCard({
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
+                variant="secondary"
                 disabled={loading || saving || restoring}
               >
                 <FolderOpenIcon className="size-3.5" />

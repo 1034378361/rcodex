@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -24,12 +24,23 @@ export interface DeployPendingRecord {
   note?: string;
 }
 
+export type BuildVerificationStatus = "verified" | "mismatch" | "missing";
+
 export interface RuntimeBuildStamp {
+  schemaVersion?: number;
   gitCommit?: string;
   shortCommit?: string;
   consoleV2Hash?: string;
+  entrySha256?: string;
+  keyFiles?: Record<string, string>;
   builtAt: string;
   gatewayVersion: string;
+}
+
+export interface RuntimeBuildVerification {
+  status: BuildVerificationStatus;
+  reason?: "build_stamp_missing" | "legacy_stamp_schema" | "artifact_digest_mismatch";
+  mismatchedFiles?: string[];
 }
 
 export const DEFAULT_DEPLOY_PENDING_TTL_MS = 5 * 60 * 1000;
@@ -52,6 +63,7 @@ export function loadRuntimeBuildStamp(distDir: string): RuntimeBuildStamp | unde
     const parsed = JSON.parse(raw) as Partial<RuntimeBuildStamp>;
     if (!parsed || typeof parsed !== "object") return undefined;
     const stamp: RuntimeBuildStamp = {
+      ...(typeof parsed.schemaVersion === "number" ? { schemaVersion: parsed.schemaVersion } : {}),
       ...(typeof parsed.gitCommit === "string" && parsed.gitCommit ? { gitCommit: parsed.gitCommit } : {}),
       ...(typeof parsed.shortCommit === "string" && parsed.shortCommit
         ? { shortCommit: parsed.shortCommit }
@@ -61,6 +73,12 @@ export function loadRuntimeBuildStamp(distDir: string): RuntimeBuildStamp | unde
       ...(typeof parsed.consoleV2Hash === "string" && parsed.consoleV2Hash
         ? { consoleV2Hash: parsed.consoleV2Hash }
         : {}),
+      ...(typeof parsed.entrySha256 === "string" && parsed.entrySha256
+        ? { entrySha256: parsed.entrySha256 }
+        : {}),
+      ...(parsed.keyFiles && typeof parsed.keyFiles === "object" && !Array.isArray(parsed.keyFiles)
+        ? { keyFiles: parsed.keyFiles as Record<string, string> }
+        : {}),
       builtAt: typeof parsed.builtAt === "string" ? parsed.builtAt : new Date().toISOString(),
       gatewayVersion: typeof parsed.gatewayVersion === "string" ? parsed.gatewayVersion : "",
     };
@@ -68,6 +86,43 @@ export function loadRuntimeBuildStamp(distDir: string): RuntimeBuildStamp | unde
   } catch {
     return undefined;
   }
+}
+
+/** 核对构建印章摘要与磁盘运行产物是否一致，绝不把旧印章或 Git HEAD 当作已验证版本。 */
+export function verifyRuntimeBuildStamp(
+  distDir: string,
+  stamp: RuntimeBuildStamp | undefined,
+): RuntimeBuildVerification {
+  if (!stamp) return { status: "missing", reason: "build_stamp_missing" };
+  if (stamp.schemaVersion !== 2 || !stamp.entrySha256) {
+    return { status: "mismatch", reason: "legacy_stamp_schema" };
+  }
+  const declaredKeyFiles = stamp.keyFiles && typeof stamp.keyFiles === "object" ? stamp.keyFiles : undefined;
+  if (!declaredKeyFiles || Object.keys(declaredKeyFiles).length === 0 || !declaredKeyFiles["index.js"]) {
+    return { status: "mismatch", reason: "artifact_digest_mismatch", mismatchedFiles: ["index.js"] };
+  }
+  const filesToCheck: Record<string, string> = {
+    ...declaredKeyFiles,
+    "index.js": stamp.entrySha256,
+  };
+  const mismatchedFiles: string[] = [];
+  for (const [relPath, expectedHash] of Object.entries(filesToCheck)) {
+    if (!relPath || relPath.includes("..") || path.isAbsolute(relPath)) {
+      mismatchedFiles.push(relPath);
+      continue;
+    }
+    try {
+      const buf = readFileSync(path.join(distDir, relPath));
+      const actualHash = createHash("sha256").update(buf).digest("hex");
+      if (actualHash !== expectedHash) mismatchedFiles.push(relPath);
+    } catch {
+      mismatchedFiles.push(relPath);
+    }
+  }
+  if (mismatchedFiles.length > 0) {
+    return { status: "mismatch", reason: "artifact_digest_mismatch", mismatchedFiles };
+  }
+  return { status: "verified" };
 }
 
 export function resolveDeployPendingPath(dataDirectoryPath: string): string {
@@ -124,11 +179,17 @@ export async function clearDeployPending(dataDirectoryPath: string): Promise<voi
 export async function consumeDeployPendingOnStartup(input: {
   dataDirectoryPath: string;
   runningCommit?: string;
+  buildVerification?: BuildVerificationStatus;
   currentPid?: number;
   now?: () => Date;
   onVerified: (
     record: DeployPendingRecord,
-    meta: { commitMatched: boolean; runningCommit?: string; newPid: number },
+    meta: {
+      commitMatched: boolean;
+      runningCommit?: string;
+      newPid: number;
+      buildVerification?: BuildVerificationStatus;
+    },
   ) => Promise<void>;
 }): Promise<{
   consumed: boolean;
@@ -161,14 +222,16 @@ export async function consumeDeployPendingOnStartup(input: {
   };
   await writeDeployPending(input.dataDirectoryPath, verifyingRecord);
 
+  const stampValid = input.buildVerification === undefined || input.buildVerification === "verified";
   const commitMatched = Boolean(
-    input.runningCommit && commitShaMatches(record.targetCommit, input.runningCommit),
+    stampValid && input.runningCommit && commitShaMatches(record.targetCommit, input.runningCommit),
   );
   try {
     await input.onVerified(verifyingRecord, {
       commitMatched,
       ...(input.runningCommit ? { runningCommit: input.runningCommit } : {}),
       newPid,
+      ...(input.buildVerification ? { buildVerification: input.buildVerification } : {}),
     });
   } finally {
     // 消费完立即原子移除 deploy-pending.json，防止下次启动重复消费

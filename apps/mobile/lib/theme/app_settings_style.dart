@@ -15,9 +15,17 @@ abstract final class AppSettingsStyle {
     final density =
         base.extension<AppDensityTokens>() ??
         AppDensityTokens(AppDisplayDensity.platformDefault);
+    final isDark =
+        ThemeData.estimateBrightnessForColor(tokens.pageBackground) ==
+        Brightness.dark;
+    // 明暗不对称输入底：浅色清亮白底 + 0.5dp 轻微边，暗色深凹槽 + 极淡白边。
+    final inputFill = isDark ? tokens.surfaceWell : tokens.surface;
+    final inputBorderColor = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : tokens.border.withValues(alpha: 0.78);
     final input = OutlineInputBorder(
       borderRadius: BorderRadius.circular(density.controlRadius),
-      borderSide: BorderSide.none,
+      borderSide: BorderSide(color: inputBorderColor, width: 0.5),
     );
     const pill = StadiumBorder();
     final button = AppButtonStyle.action.copyWith(
@@ -41,7 +49,7 @@ abstract final class AppSettingsStyle {
       ),
       inputDecorationTheme: base.inputDecorationTheme.copyWith(
         filled: true,
-        fillColor: tokens.surfaceSoft,
+        fillColor: inputFill,
         border: input,
         enabledBorder: input,
         disabledBorder: input,

@@ -116,7 +116,7 @@ export function SettingsShellMobileNav({
           "sticky top-0 z-20 flex flex-col gap-2.5 border-b px-4 py-3",
           isOffice
             ? "border-[var(--office-hairline)] bg-[var(--office-bg)]"
-            : "border-border/50 bg-background"
+            : "border-border/85 bg-background"
         )}
       >
         <div className="flex items-center gap-2">

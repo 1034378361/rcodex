@@ -56,7 +56,7 @@ export function LocalTelemetrySetting({
       className={
         embedded
           ? "flex items-start justify-between gap-4 px-5 py-4"
-          : "flex items-start justify-between gap-4 rounded-2xl bg-card p-5"
+          : "flex items-start justify-between gap-4 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-5 shadow-[var(--rc-elev-l2)]"
       }
     >
       <div className="flex min-w-0 gap-3">

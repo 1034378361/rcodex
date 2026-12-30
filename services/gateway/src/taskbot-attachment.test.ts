@@ -231,7 +231,7 @@ test("TaskBot 对话附件上传、安全预览下载、纯附件发送、防伪
     assert.equal(imgGetRes.statusCode, 200);
     assert.equal(imgGetRes.headers.get("content-type"), "image/png");
     assert.equal(imgGetRes.headers.get("x-content-type-options"), "nosniff");
-    assert.equal(imgGetRes.headers.get("cache-control"), "private, max-age=2592000, immutable");
+    assert.equal(imgGetRes.headers.get("cache-control"), "private, max-age=31536000, immutable");
     assert.ok(imgGetRes.headers.get("content-disposition")?.startsWith("inline;"));
     assert.deepEqual(imgGetRes.bodyBuffer(), pngBytes);
 
@@ -263,6 +263,27 @@ test("TaskBot 对话附件上传、安全预览下载、纯附件发送、防伪
     assert.equal(htmlGetRes.statusCode, 200);
     assert.equal(htmlGetRes.headers.get("content-type"), "application/octet-stream");
     assert.ok(htmlGetRes.headers.get("content-disposition")?.startsWith("attachment;"));
+
+    const htmlTag = htmlGetRes.headers.get("etag");
+    assert.ok(htmlTag);
+    const cached = new MockHttpResponse();
+    await handleTaskBotAttachmentRoute({
+      method: "GET",
+      pathname: `/taskbots/${botA.id}/chat/attachments/${String(htmlAtt.id)}`,
+      authorized: true,
+      req: { headers: { "if-none-match": htmlTag } } as never,
+      res: cached as never,
+      service,
+    });
+    await cached.finished;
+    assert.equal(cached.statusCode, 304);
+    assert.equal(cached.bodyBuffer().length, 0);
+    for (const response of [htmlGetRes, cached]) {
+      assert.equal(response.headers.get("cache-control"), "private, max-age=31536000, immutable");
+      assert.equal(response.headers.get("vary"), "Authorization");
+      assert.equal(response.headers.get("etag"), htmlTag);
+      assert.ok(response.headers.get("last-modified"));
+    }
 
     // 4. 跨 Bot 越权下载 & 路径穿越 ID 拦截
     const crossDownloadRes = new MockHttpResponse();

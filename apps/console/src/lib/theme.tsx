@@ -96,7 +96,7 @@ function getSystemTheme(): "light" | "dark" {
 }
 
 function syncThemeColorMeta(resolved: "light" | "dark") {
-  const color = resolved === "dark" ? "#0e1015" : "#f7f7f8"
+  const color = resolved === "dark" ? "#111113" : "#FBFAF6"
   let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (!meta) {
     meta = document.createElement("meta")

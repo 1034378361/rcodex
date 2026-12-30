@@ -24,3 +24,25 @@ test("成员流水原位展示全部步骤，文本占满可用宽度并换行",
   assert.match(row, /whitespace-pre-wrap \[overflow-wrap:anywhere\]/)
   assert.doesNotMatch(row, /truncate|Tooltip/)
 })
+
+test("多智能体执行详情条固定在顶部且自动换行，不被下方步骤挤压或滚出视口", () => {
+  const src = source("components/botgroup-mention-ui.tsx")
+  assert.match(src, /data-testid="botgroup-live-agent-tabs"/)
+  const tabsBlock = src.split('data-testid="botgroup-live-agent-tabs"')[1]!.split("</div>")[0]!
+  assert.match(tabsBlock, /shrink-0/, "多智能体切换条必须带 shrink-0 防止 flex-col 压缩消失")
+  assert.match(tabsBlock, /flex-wrap/, "多智能体切换条必须支持换行防止右侧裁切")
+  assert.match(tabsBlock, /waiting_input/, "多智能体切换条必须识别待拍板状态")
+  assert.match(src, /flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain/)
+})
+
+test("打断全部成员与打断此成员均使用纯图标按钮并保留完整无障碍标签", () => {
+  const src = source("components/botgroup-mention-ui.tsx")
+  const allBtn = src.split('data-testid="botgroup-interrupt-all-button"')[1]!.split("</Button>")[0]!
+  assert.match(allBtn, /aria-label=/)
+  assert.match(allBtn, /<CircleStopIcon|<SquareIcon/)
+  assert.doesNotMatch(allBtn, /确认打断？/)
+  const oneBtn = src.split('data-testid="botgroup-interrupt-member-button"')[1]!.split("</Button>")[0]!
+  assert.match(oneBtn, /aria-label=/)
+  assert.match(oneBtn, /<SquareIcon/)
+  assert.doesNotMatch(oneBtn, /打断此成员|确认打断？/)
+})

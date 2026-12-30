@@ -705,7 +705,7 @@ void main() {
       expect(find.byKey(const ValueKey('botgroup-steer-preview-bar')), findsOneWidget);
       expect(find.textContaining('中途追加（不中断当前工作）'), findsOneWidget);
 
-      // 4. 长按消息正文触发局部自由划词选区，点击选区菜单「更多操作」或头部操作按钮弹出快捷菜单（含复制全文、@追问、打开拍板面板）
+      // 划词菜单与底栏共享精简操作。
       await tester.longPress(find.text('已整理好交互建议，请拍板'));
       await tester.pumpAndSettle();
       expect(find.byType(SelectableRegion), findsWidgets);
@@ -713,9 +713,10 @@ void main() {
       await tester.tap(find.text('更多操作'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('botgroup-msg-menu-2')), findsOneWidget);
-      expect(find.text('复制全文'), findsOneWidget);
-      expect(find.text('@ 交互专家 追问'), findsOneWidget);
-      expect(find.text('打开拍板面板'), findsOneWidget);
+      expect(find.text('转交他群'), findsOneWidget);
+      expect(find.text('复制全文'), findsNothing);
+      expect(find.text('@ 交互专家 追问'), findsNothing);
+      expect(find.text('打开拍板面板'), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();

@@ -148,14 +148,21 @@ esac
   await writeExecutable(
     path.join(fakeBin, "unzip"),
     `#!/usr/bin/env bash
-if [ "\${1:-}" = "-Z1" ]; then
-  printf '%s\n' 'lib/arm64-v8a/libapp.so'
-  if [ "\${TEST_APK_ABIS:-arm64}" = "extra" ]; then
-    printf '%s\n' 'lib/armeabi-v7a/libflutter_zxing.so' 'lib/x86_64/libsurface_util_jni.so'
+  if [ "\${1:-}" = "-Z1" ]; then
+    printf '%s\n' 'lib/arm64-v8a/libapp.so'
+    if [ "\${TEST_APK_ABIS:-arm64}" = "extra" ]; then
+      printf '%s\n' 'lib/armeabi-v7a/libflutter_zxing.so' 'lib/x86_64/libsurface_util_jni.so'
+    fi
+    exit 0
   fi
-  exit 0
-fi
-exit 64
+  if [ "\${1:-}" = "-p" ] && [ "\${3:-}" = "lib/arm64-v8a/libapp.so" ]; then
+    if [ -n "\${TEST_LIBAPP_CONTENT:-}" ]; then
+      printf '%s' "\${TEST_LIBAPP_CONTENT}"
+      exit 0
+    fi
+    exit 1
+  fi
+  exit 64
 `,
   );
 
@@ -271,6 +278,85 @@ test("APK 混入旧 ABI 时统一构建直接失败", async () => {
 
   assert.equal(result.status, 1, result.stderr || result.stdout);
   assert.match(result.stderr, /APK 混入了已停用 ABI/);
+});
+
+test("flutter clean 自动备份并还原既有正式 APK/IPA（含构建失败场景）", async () => {
+  const fixture = await createFixture({ configureExit: 0, flutterMode: "unrelated" });
+  fixture.env.RCODEX_SKIP_APK_SIGNATURE_CHECK = "1";
+  const outDir = path.join(fixture.appDir, "build", "app", "outputs", "flutter-apk");
+  await mkdir(outDir, { recursive: true });
+  await writeFile(path.join(outDir, "rCodex-latest.apk"), "old-latest-apk\n", "utf8");
+  await writeFile(path.join(outDir, "rCodex-latest.ipa"), "old-latest-ipa\n", "utf8");
+
+  // 模拟 flutter clean 清空整个 build 目录。
+  const flutterPath = path.join(path.dirname(fixture.commandLog), "bin", "flutter");
+  const originalFlutter = await readFile(flutterPath, "utf8");
+  await writeExecutable(
+    flutterPath,
+    originalFlutter.replace(
+      'if [ "${1:-}" != "build" ]; then',
+      'if [ "${1:-}" = "clean" ]; then rm -rf ' +
+        shellQuote(path.join(fixture.appDir, "build")) +
+        '; exit 0; fi\nif [ "${1:-}" != "build" ]; then',
+    ),
+  );
+
+  const result = runBuild(fixture);
+  assert.equal(result.status, 7, result.stderr || result.stdout);
+  assert.equal(
+    await readFile(path.join(outDir, "rCodex-latest.apk"), "utf8"),
+    "old-latest-apk\n",
+  );
+  assert.equal(
+    await readFile(path.join(outDir, "rCodex-latest.ipa"), "utf8"),
+    "old-latest-ipa\n",
+  );
+  assert.match(result.stdout, /已备份 2 个既有发布产物/);
+  assert.match(result.stdout, /已还原 2 个既有发布产物/);
+});
+
+test("--skip-clean 且 libapp.so 与旧包哈希完全一致时阻断，显式放行才通过", async () => {
+  const fixture = await createFixture();
+  const outDir = path.join(fixture.appDir, "build", "app", "outputs", "flutter-apk");
+  await mkdir(outDir, { recursive: true });
+  await writeFile(path.join(outDir, "rCodex-latest.apk"), "old-latest-apk\n", "utf8");
+
+  const runSkipClean = (extraEnv = {}) =>
+    spawnSync(
+      "bash",
+      [
+        buildScript,
+        "--app-dir",
+        fixture.appDir,
+        "--version",
+        "2.2.9-skip-clean-test",
+        "--build-number",
+        "612281630",
+        "--flavor",
+        "prod",
+        "--skip-clean",
+      ],
+      {
+        cwd: repositoryRoot,
+        env: {
+          ...fixture.env,
+          RCODEX_SKIP_APK_SIGNATURE_CHECK: "1",
+          TEST_LIBAPP_CONTENT: "same-libapp-bytes",
+          ...extraEnv,
+        },
+        encoding: "utf8",
+      },
+    );
+
+  const blocked = runSkipClean();
+  assert.equal(blocked.status, 1, blocked.stderr || blocked.stdout);
+  assert.match(blocked.stderr, /--skip-clean 构建产物 lib\/arm64-v8a\/libapp\.so 与旧包/);
+
+  const allowed = runSkipClean({ RCODEX_ALLOW_SAME_LIBAPP: "1" });
+  assert.equal(allowed.status, 0, allowed.stderr || allowed.stdout);
+  assert.match(allowed.stderr, /已传入 --skip-clean/);
+  assert.match(allowed.stderr, /lib\/arm64-v8a\/libapp\.so SHA-256 相同/);
+  assert.match(allowed.stdout, /APK lib\/arm64-v8a\/libapp\.so SHA-256:/);
 });
 
 test("prod Gradle 与正式发布入口共同拒绝非 arm64 ABI", async () => {

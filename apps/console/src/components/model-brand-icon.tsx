@@ -87,7 +87,15 @@ const MODEL_PATTERNS: Array<{ pattern: RegExp; key: string }> = [
   { pattern: /mistral|mixtral|pixtral|codestral/i, key: "mistral" },
 ]
 
-const FALLBACK_COLORS = ["#6366F1", "#EC4899", "#F59E0B", "#10B981", "#8B5CF6", "#EF4444"]
+// 6 色 WCAG AA 实测色板（白字 #FFFFFF 对比度均 ≥ 5.32:1）
+const FALLBACK_COLORS = [
+  "#157347", // Emerald 5.87:1
+  "#0F6E6E", // Teal 6.04:1
+  "#3B49C8", // Indigo 7.06:1
+  "#7A32A8", // Plum 7.37:1
+  "#B82A5B", // Rose 5.97:1
+  "#C03E1E", // Vermilion 5.32:1
+]
 
 function fallbackColor(text: string): string {
   let hash = 0
@@ -174,10 +182,11 @@ export function ModelBrandIcon({
         width: size,
         height: size,
         backgroundColor: fallbackColor(label),
-        fontSize: Math.max(9, Math.round(size * 0.56)),
+        fontSize: size >= 22 ? 11.5 : Math.max(10, Math.round(size * 0.62)),
+        borderRadius: Math.min(8, Math.max(4, Math.round(size * 0.28))),
       }}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full font-bold leading-none text-white",
+        "inline-flex shrink-0 items-center justify-center font-bold leading-none text-white",
         className
       )}
     >

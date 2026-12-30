@@ -8,6 +8,8 @@ import 'package:remote_vibecoding_mobile/services/chat_image_save_service.dart';
 import 'package:remote_vibecoding_mobile/widgets/app_toast.dart';
 import 'package:remote_vibecoding_mobile/widgets/chat_image_viewer.dart';
 
+import 'image_pager_gesture_helper.dart';
+
 final _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
 );
@@ -78,6 +80,70 @@ void main() {
     expect(find.text('2 / 20'), findsOneWidget);
     expect(loads.toSet().length, lessThanOrEqualTo(4));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('聊天图横拖过半屏后双指放大起始页', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatImageViewerScreen(
+          source: _source(0),
+          items: [
+            for (var i = 0; i < 3; i++)
+              ChatImageViewerItem(
+                key: '$i',
+                resolveSource: (_) async => _source(i),
+              ),
+          ],
+        ),
+      ),
+    );
+    await _settle(tester);
+    await checkPinchAfterPageDrag(tester);
+  });
+
+  testWidgets('首指已横拖时第二指接管缩放，不翻页', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatImageViewerScreen(
+          source: _source(0),
+          items: [
+            for (var i = 0; i < 3; i++)
+              ChatImageViewerItem(
+                key: '$i',
+                resolveSource: (_) async => _source(i),
+              ),
+          ],
+        ),
+      ),
+    );
+    await _settle(tester);
+    final center = tester.getCenter(find.byType(InteractiveViewer));
+    final left = await tester.startGesture(
+      center - const Offset(40, 0),
+      pointer: 1,
+    );
+    await left.moveBy(const Offset(-22, 0));
+    await tester.pump();
+    await left.moveBy(const Offset(-25, 0));
+    await tester.pump();
+    final right = await tester.startGesture(
+      center + const Offset(40, 0),
+      pointer: 2,
+    );
+    await tester.pump();
+    for (var i = 0; i < 2; i++) {
+      await left.moveBy(const Offset(-12, 0));
+      await right.moveBy(const Offset(12, 0));
+      await tester.pump();
+    }
+    await left.up();
+    await right.up();
+    await tester.pumpAndSettle();
+    final transform = tester
+        .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+        .transformationController!;
+    expect(transform.value.getMaxScaleOnAxis(), greaterThan(1.2));
+    expect(find.text('1 / 3'), findsOneWidget);
   });
 
   testWidgets('双指放大后拖动图片不翻页，缩回后继续横滑', (tester) async {

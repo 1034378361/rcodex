@@ -1,3 +1,4 @@
+import {applyQualityCheck, type QualityCheckChange} from "./botgroup-quality-check.js";
 import {applyWork, type WorkChange} from "./botgroup-work-review.js";
 import { randomUUID } from "node:crypto";
 import type { PersistedTaskRecord, PersistedDispatchIntent } from "./botgroup-task-ledger.js";
@@ -12,13 +13,21 @@ export interface HandoffReceipt {
   state:"accepted"|"committed"|"cancelled"|"interrupted"|"rejected";
   intents?:string[];
   change?:WorkChange;
+  qualityCheck?:QualityCheckChange;
 }
 
 function requireValid(ok:unknown): asserts ok {
   if(!ok) throw new BotGroupValidationError("交棒记录不可用，请核对任务","botgroup_ledger_unavailable",503);
 }
 
-export function reserveReceipt(t:PersistedTaskRecord,sourceIntent:string,turnId:string,targets:string[],change?:WorkChange) {
+export function reserveReceipt(
+  t:PersistedTaskRecord,
+  sourceIntent:string,
+  turnId:string,
+  targets:string[],
+  change?:WorkChange,
+  qualityCheck?:QualityCheckChange,
+) {
   const rows=t.handoffReceipts ??= [];
   const old=rows.find(row=>row.turnId===turnId);
   requireValid(t.status==="running" && t.intents.some(i=>i.intentId===sourceIntent && i.status==="dispatched"));
@@ -28,7 +37,7 @@ export function reserveReceipt(t:PersistedTaskRecord,sourceIntent:string,turnId:
   }
   requireValid(rows.length<128 && targets.length && targets.every(Boolean));
   const id=randomUUID();
-  rows.push({id,sourceIntent,turnId,targets,change,state:"accepted",acceptedAt:new Date().toISOString()});
+  rows.push({id,sourceIntent,turnId,targets,change,qualityCheck,state:"accepted",acceptedAt:new Date().toISOString()});
   return id;
 }
 
@@ -37,6 +46,10 @@ export function bindReceipt(t:PersistedTaskRecord,id:string,intents:PersistedDis
   requireValid(row?.state==="accepted" && intents.every(i=>row.targets.includes(i.targetBotId)));
   row.state="committed";
   row.intents=intents.map(i=>i.intentId);
+  if(row.qualityCheck){
+    applyQualityCheck(t,row.qualityCheck,intents[0]!);
+    delete row.qualityCheck;
+  }
   if(row.change){
     const stale=applyWork(t,row.change,intents[0]!);
     delete row.change;

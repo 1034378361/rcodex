@@ -30,6 +30,7 @@ import {
   type TaskBotHeartbeatState,
 } from "@/lib/gateway-api"
 import { platformApi, type NotificationChannelItem } from "@/lib/platform-api"
+import { cn } from "@/lib/utils"
 
 function heartbeatStatusLabel(status?: string): { text: string; tone: "ok" | "alert" | "muted" | "error" | "running" } {
   switch (status) {
@@ -235,11 +236,11 @@ export function TaskBotHeartbeatPanel({
               运行中
             </Badge>
           ) : enabled ? (
-            <Badge variant="secondary" className="text-[11px]">
+            <Badge variant="default" className="text-[11px]">
               调度中 · 每 {intervalMinutes} 分钟
             </Badge>
           ) : (
-            <Badge variant="outline" className="text-[11px] text-muted-foreground">
+            <Badge variant="default" className="text-[11px] text-muted-foreground">
               未开启
             </Badge>
           )}
@@ -292,7 +293,12 @@ export function TaskBotHeartbeatPanel({
               <Switch id="hb-enabled" checked={enabled} onCheckedChange={setEnabled} />
             </Label>
 
-            <FieldGroup>
+            <FieldGroup
+              className={cn(
+                "transition-[opacity,filter] duration-200 motion-reduce:transition-none",
+                !enabled && "opacity-50 saturate-[0.35]"
+              )}
+            >
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field>
                   <FieldLabel>巡检间隔（分钟）</FieldLabel>
@@ -488,8 +494,8 @@ export function TaskBotHeartbeatPanel({
                                 : badge.tone === "alert"
                                   ? "warning"
                                   : badge.tone === "error"
-                                    ? "destructive"
-                                    : "outline"
+                                    ? "danger"
+                                    : "default"
                             }
                             className="text-[11px]"
                           >

@@ -3,7 +3,7 @@ import { SearchIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
-export const catalogHeader = "flex min-h-[52px] shrink-0 flex-wrap items-center gap-2.5 border-b border-border/60 px-4 py-2 md:px-6"
+export const catalogHeader = "flex min-h-[52px] shrink-0 flex-wrap items-center gap-2.5 border-b border-border/70 px-4 py-2 md:px-6"
 export const catalogBody = "mx-auto w-full max-w-7xl px-4 py-3.5 sm:px-5"
 export const catalogGrid = "grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3"
 

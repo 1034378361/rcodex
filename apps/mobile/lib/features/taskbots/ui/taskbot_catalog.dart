@@ -34,10 +34,10 @@ class TaskBotCatalog extends StatefulWidget {
 class _CatalogState extends State<TaskBotCatalog> {
   final search = TextEditingController();
   final collapsed = <String>{};
-  bool flat = false, dirty = false, searching = false;
+  bool flat = true, dirty = false, searching = false;
   String? filter;
   String get storageKey =>
-      'bots.tags.${widget.config.baseUrl}.${widget.config.username}.${widget.config.activeRemoteNodeId}';
+      'bots.tags.v2.${widget.config.baseUrl}.${widget.config.username}.${widget.config.activeRemoteNodeId}';
   @override
   void initState() {
     super.initState();
@@ -55,7 +55,7 @@ class _CatalogState extends State<TaskBotCatalog> {
       final prefs = await SharedPreferences.getInstance();
       if (!mounted || dirty) return;
       setState(() {
-        flat = prefs.getBool(storageKey) ?? false;
+        flat = prefs.getBool(storageKey) ?? true;
         collapsed.addAll(prefs.getStringList('$storageKey.fold') ?? []);
       });
     } catch (_) {
@@ -212,23 +212,19 @@ class _CatalogState extends State<TaskBotCatalog> {
       pool,
       filter: filter,
       query: search.text,
+      grouped: !flat,
     );
     final labels = {for (final t in pool) t.toLowerCase(): t};
     final rows = <Object>[];
     final pins = buckets[pinnedBucket];
     final count = buckets.values.fold<int>(0, (n, v) => n + v.length);
-    final mixed = pins != null && pins.length < count;
     if (flat) {
-      if (mixed) rows.add(MapEntry(pinnedBucket, pins));
+      // 平铺时用行内图钉标识置顶，筛选后保持列表原有的活跃顺序。
       if (pins != null) rows.addAll(pins);
-      if (mixed) {
-        rows.add(
-          const Divider(indent: 10, endIndent: 10, height: 6, thickness: .5),
-        );
-      }
       final matches = buckets.values.expand((b) => b).toSet();
       rows.addAll(widget.bots.where((b) => !b.isPinned && matches.contains(b)));
     } else {
+      final mixed = pins != null && pins.length < count;
       for (final entry in buckets.entries) {
         rows.add(entry);
         if (!isFolded(entry.key)) rows.addAll(entry.value);
@@ -378,28 +374,9 @@ class _CatalogState extends State<TaskBotCatalog> {
             final bots = entry.value;
             final key = entry.key;
             final pinned = key == pinnedBucket;
-            final folded = !flat && isFolded(key);
-            final waiting = !folded
-                ? 0
-                : bots
-                      .where(
-                        (b) =>
-                            b.stats.pendingInputCount > 0 ||
-                            b.pendingApprovalCount > 0 ||
-                            b.stats.awaitingConfirmation > 0,
-                      )
-                      .length;
-            final running = !folded
-                ? 0
-                : bots
-                      .where(
-                        (b) =>
-                            b.runningChatCount > 0 ||
-                            b.stats.runningScheduleCount > 0 ||
-                            (b.scheduleSummary?.runningCount ?? 0) > 0 ||
-                            (b.heartbeatState?.running ?? false),
-                      )
-                      .length;
+            final folded = isFolded(key);
+            final waiting = folded ? bots.where(taskBotWaiting).length : 0;
+            final running = folded ? bots.where(taskBotRunning).length : 0;
             return ListTile(
               dense: true,
               minTileHeight: 44,
@@ -448,14 +425,14 @@ class _CatalogState extends State<TaskBotCatalog> {
                         ),
                       ),
                     ),
-                  if (!flat && !filtering)
+                  if (!filtering)
                     Icon(
                       folded ? Icons.expand_more : Icons.expand_less,
                       size: 16,
                     ),
                 ],
               ),
-              onTap: flat || filtering
+              onTap: filtering
                   ? null
                   : () {
                       setState(() {

@@ -61,15 +61,17 @@ function extractNodeText(node: React.ReactNode): string {
 }
 
 const InsidePreContext = React.createContext(false)
+const StreamingMarkdownContext = React.createContext(false)
 
 function CollapsibleMarkdownPre({
   children,
   className: preClassName,
   ...rest
 }: React.ComponentPropsWithoutRef<"pre">) {
+  const streaming = React.useContext(StreamingMarkdownContext)
   const rawText = extractNodeText(children)
   const lineCount = countCodeBlockLines(rawText)
-  const collapsible = shouldCollapseCodeBlock(rawText)
+  const collapsible = !streaming && shouldCollapseCodeBlock(rawText)
   const [expanded, setExpanded] = React.useState(false)
 
   if (!collapsible) {
@@ -95,7 +97,7 @@ function CollapsibleMarkdownPre({
         >
           {children}
         </pre>
-        <div className="flex items-center justify-end border-t border-border/60 bg-muted/95 px-2.5 py-1">
+        <div className="flex items-center justify-end border-t border-border/70 bg-muted/95 px-2.5 py-1">
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
@@ -168,6 +170,7 @@ export const MarkdownContent = React.memo(function MarkdownContent({
   imageSessionId,
   previewShell,
   disableImageRequests,
+  streaming = false,
   className,
   onOpenFileLink,
   renderFileLink,
@@ -186,6 +189,8 @@ export const MarkdownContent = React.memo(function MarkdownContent({
   previewShell?: "office" | "dev"
   /** 只读文档不自动请求文中嵌入的外部或相对资源。 */
   disableImageRequests?: boolean
+  /** 流式吐字期暂缓长代码块自动折叠，避免输出中途塌高跳动（CLS = 0）。 */
+  streaming?: boolean
   className?: string
   onOpenFileLink?: (href: string, label: string, context?: FileLinkContext) => void
   /** 可选：自定义包装本地文件链接（如挂载右键上下文菜单）。 */
@@ -330,16 +335,18 @@ export const MarkdownContent = React.memo(function MarkdownContent({
   )
 
   return (
-    <div data-i18n-ignore="true" className={cn("rc-prose", className)}>
-      {markdownMediaBlocks(content, { disableImageRequests, imageBotId, imageGroupId }).map((block,index) =>
-        typeof block === "string" ? <ReactMarkdown key={index}
-        remarkPlugins={[remarkGfm]}
-        urlTransform={safeMarkdownUrlTransform}
-        components={components}
-      >
-        {block || ""}
-      </ReactMarkdown> : <InlineImageGallery key={index} items={block} owner={{group:imageGroupId,bot:imageBotId,session:imageSessionId}} openFile={openFile} previewShell={previewShell}/>
-      )}
-    </div>
+    <StreamingMarkdownContext.Provider value={streaming}>
+      <div data-i18n-ignore="true" className={cn("rc-prose", className)}>
+        {markdownMediaBlocks(content, { disableImageRequests, imageBotId, imageGroupId }).map((block,index) =>
+          typeof block === "string" ? <ReactMarkdown key={index}
+          remarkPlugins={[remarkGfm]}
+          urlTransform={safeMarkdownUrlTransform}
+          components={components}
+        >
+          {block || ""}
+        </ReactMarkdown> : <InlineImageGallery key={index} items={block} owner={{group:imageGroupId,bot:imageBotId,session:imageSessionId}} openFile={openFile} previewShell={previewShell}/>
+        )}
+      </div>
+    </StreamingMarkdownContext.Provider>
   )
 })

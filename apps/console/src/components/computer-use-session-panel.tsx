@@ -93,8 +93,8 @@ function SafeInputBar({
     <form
       className={cn(
         fullscreen
-          ? "flex items-center gap-1 rounded-2xl border border-border/80 bg-background/96 p-1.5 shadow-lg dark:border-border dark:bg-card/96"
-          : "shrink-0 border-t border-border/60 bg-background/95 px-3 py-2"
+          ? "flex items-center gap-1 rounded-[var(--radius-2xl)] bg-[var(--surface-l4)] p-1.5 shadow-[var(--rc-elev-l4)]"
+          : "shrink-0 border-t border-border/70 bg-background/95 px-3 py-2"
       )}
       onSubmit={(event) => {
         event.preventDefault()
@@ -108,7 +108,7 @@ function SafeInputBar({
       <div
         className={cn(
           "flex h-9 w-full items-center gap-1 rounded-lg border border-input bg-card pr-1 pl-1.5 transition-shadow focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20 dark:bg-card/85",
-          fullscreen && "rounded-xl border-border/60"
+          fullscreen && "rounded-xl border-border/85"
         )}
       >
         <Tooltip>
@@ -151,7 +151,7 @@ function SafeInputBar({
               ? "隐私模式：输入密码或验证码"
               : "输入中文、验证码或密码，回车发送"
           }
-          className="min-w-0 flex-1 bg-transparent px-1.5 text-xs text-foreground outline-none placeholder:text-muted-foreground/65 disabled:opacity-50"
+          className="min-w-0 flex-1 bg-transparent px-1.5 text-xs text-foreground outline-none placeholder:text-muted-meta disabled:opacity-50"
         />
 
         <div className="flex shrink-0 items-center gap-0.5">
@@ -406,7 +406,7 @@ function SessionPanel({
       aria-label="浏览器任务"
     >
       {fullscreen && (
-        <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-background/96 px-4">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background/96 px-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <GlobeIcon className="size-4 shrink-0 text-muted-foreground" />
             <span className="truncate text-sm font-semibold tracking-tight">
@@ -440,7 +440,7 @@ function SessionPanel({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="secondary"
               className="h-7 gap-1.5"
               onClick={onExitFullscreen}
             >
@@ -482,7 +482,7 @@ function SessionPanel({
         state.connection === "connected" && (
           <p
             role="status"
-            className="shrink-0 border-b border-border/60 bg-muted/50 px-3.5 py-2 text-xs text-muted-foreground"
+            className="shrink-0 border-b border-border/70 bg-muted/50 px-3.5 py-2 text-xs text-muted-foreground"
           >
             其他窗口正在操作，稍后可接管
           </p>
@@ -553,7 +553,7 @@ function SessionPanel({
         {readOnlyHint && !enabled && (
           <span
             role="status"
-            className="pointer-events-none absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-border/80 bg-popover/96 px-3 py-1 text-xs text-popover-foreground shadow-md"
+            className="pointer-events-none absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-[var(--surface-l4)] px-3 py-1 text-xs text-popover-foreground shadow-[var(--rc-elev-l4)]"
           >
             点击「暂停并接管」即可操作页面
           </span>
@@ -568,7 +568,7 @@ function SessionPanel({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="secondary"
               onClick={handleReconnect}
             >
               重新连接
@@ -584,7 +584,7 @@ function SessionPanel({
                 setFloatingInputCollapsed(false)
                 requestAnimationFrame(() => inputRef.current?.focus())
               }}
-              className="absolute right-4 bottom-4 z-30 inline-flex h-9 items-center gap-1.5 rounded-full border border-border/80 bg-background/96 px-3.5 text-xs font-medium text-foreground shadow-md transition-colors hover:bg-card"
+              className="absolute right-4 bottom-4 z-30 inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--surface-l4)] px-3.5 text-xs font-medium text-foreground shadow-[var(--rc-elev-l4)] transition-colors hover:bg-card"
             >
               <KeyboardIcon className="size-3.5" />
               <span>安全输入</span>

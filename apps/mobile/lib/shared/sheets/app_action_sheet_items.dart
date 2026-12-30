@@ -216,7 +216,7 @@ class AppActionSheetRow extends StatelessWidget {
                   Icon(
                     Icons.chevron_right_rounded,
                     size: 18,
-                    color: tokens.textMuted.withValues(alpha: 0.72),
+                    color: tokens.textMuted,
                   ),
                 ],
               ],

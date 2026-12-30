@@ -14,41 +14,40 @@ import type { SessionSummaryItem } from "../src/lib/sessions-api.ts"
 
 const CONSOLE_ROOT = path.resolve(import.meta.dirname, "..")
 
-test("协作群顶栏采用三组纯图标工具轨（lg+）与窄屏三按钮加···收拢（<lg）", () => {
-  const triggerSrc = fs.readFileSync(
-    path.join(CONSOLE_ROOT, "src/components/botgroup-interaction-flow.tsx"),
-    "utf8",
-  )
-  const viewSrc = fs.readFileSync(
-    path.join(CONSOLE_ROOT, "src/views/botgroups-view.tsx"),
-    "utf8",
-  )
+test("群顶栏保留视图分段、高频操作、折叠菜单及窄屏入口", () => {
+  const src = fs.readFileSync(path.join(CONSOLE_ROOT, "src/views/botgroups-view.tsx"), "utf8")
+  const header = src.slice(src.indexOf('className="trail-tools'), src.indexOf("</header>", src.indexOf('className="trail-tools')))
+  const [tools, menu] = header.split("<DropdownMenuContent")
+  assert.match(tools, /对话[\s\S]*BotGroupInteractionFlowTrigger[\s\S]*segmented/)
+  for (const label of ["文件", "Git 变更", "任务看板", "更多操作"]) {
+    assert.ok(tools.includes(`aria-label="${label}"`))
+  }
+  assert.equal((tools.match(/<Tooltip>/g) ?? []).length, 3)
+  for (const key of ["liveActivities.length", "todoBadge?.counts.ready", "todoBadge?.counts.interrupted",
+    "scheduleSummary?.runningCount", "attentionCount"]) assert.ok(tools.includes(key))
+  for (const key of ["toggleProcessExpanded", "openSessionsSheetWithGuard", "openTodos", "TodoBadge",
+    "openSchedulesSheetWithGuard", "toggleEditGroupDrawer", "WorkspacePluginPanelTriggers inMenu",
+    "openGitSheetWithGuard", "setTaskBoardDrawerOpen"]) assert.ok(menu.includes(key))
+  assert.equal((menu.match(/className="lg:hidden"/g) ?? []).length, 2)
+  assert.ok(header.includes("activeGroup.workspacePath?.trim()"))
+})
 
-  assert.match(triggerSrc, /iconOnly\?:\s*boolean/)
-  assert.match(triggerSrc, /size="icon-sm"/)
-  assert.match(triggerSrc, /relative size-7 transition-all/)
+test("全站顶栏统一瘦身至 52px 且协作群左侧合并单行（5 枚紧凑头像 + 低调分支微标）", () => {
+  const trailShell = fs.readFileSync(path.join(CONSOLE_ROOT, "src/trail-shell.css"), "utf8")
+  const trailGroups = fs.readFileSync(path.join(CONSOLE_ROOT, "src/views/trail-groups.css"), "utf8")
+  const bgView = fs.readFileSync(path.join(CONSOLE_ROOT, "src/views/botgroups-view.tsx"), "utf8")
+  const wsBadge = fs.readFileSync(path.join(CONSOLE_ROOT, "src/components/botgroup-workspace-badge.tsx"), "utf8")
 
-  // 页头防折行与三组纯图标竖线分隔
-  assert.match(viewSrc, /<div className="flex shrink-0 flex-nowrap items-center gap-0\.5">/)
-  assert.match(viewSrc, /<BotGroupInteractionFlowTrigger[\s\S]*?iconOnly/)
-  assert.match(viewSrc, /className="hidden items-center gap-0\.5 lg:flex"/)
-  assert.equal(
-    viewSrc.match(/<span aria-hidden="true" className="mx-1 h-3\.5 w-px bg-border\/75" \/>/g)?.length,
-    2,
-  )
-
-  // 窄屏（<lg）仅外露交互流/会话/文件，其余收纳进 DropdownMenu「···」
-  assert.match(viewSrc, /className="flex items-center gap-0\.5 lg:hidden"/)
-  assert.match(viewSrc, /<MoreHorizontalIcon \/>/)
-  assert.match(viewSrc, /<DropdownMenuCheckboxItem[\s\S]*?checked=\{processExpanded\}/)
-  assert.match(viewSrc, /<DropdownMenuItem onClick=\{toggleEditGroupDrawer\}>[\s\S]*?群设置/)
-
-  // 过程消息双态图标与语义提示，以及 Git 变更分支图标
-  assert.doesNotMatch(viewSrc, /FileDiffIcon/)
-  assert.match(viewSrc, /\{processExpanded \? <ListChevronsDownUpIcon \/> : <ListChevronsUpDownIcon \/>\}/)
-  assert.match(viewSrc, /\{processExpanded \? "收起过程消息" : "展开过程消息"\}/)
-  assert.match(viewSrc, /aria-label="Git 变更"[\s\S]*?<GitBranchIcon \/>/)
-  assert.match(viewSrc, /<DropdownMenuItem onClick=\{\(\) => openGitSheetWithGuard\(\)\}>[\s\S]*?<GitBranchIcon \/>[\s\S]*?Git 变更/)
+  assert.doesNotMatch(trailShell, /height:\s*64px/)
+  assert.equal((trailShell.match(/height:\s*52px/g) ?? []).length >= 2, true)
+  assert.match(trailShell, /padding:\s*0 16px/)
+  assert.match(trailGroups, /@container \(max-width: 820px\)/)
+  assert.match(bgView, /trail-group-header flex h-\[52px\]/)
+  assert.match(bgView, /orderedMembers\.slice\(0, 5\)/)
+  assert.match(bgView, /orderedMembers\.length - 5/)
+  assert.match(bgView, /<BotGroupWorkspaceBadge\b/)
+  assert.match(wsBadge, /<CopyMorphButton\b/)
+  assert.match(wsBadge, /FolderGit2Icon/)
 })
 
 test("内部和归档会话不占小点或待审批数字，普通会话保持可见", () => {

@@ -1,8 +1,16 @@
-import { createElement, memo, useId } from "react"
-import { nodes, shapes } from "./catalog"
+import { memo } from "react"
+import { shapes } from "./catalog"
 import { useI18n } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
+import { honorAsset } from "./honor-asset"
 import "./sculpture.css"
+
+// Vite 只打入带内容哈希的 URL，图片由浏览器按需加载。
+const assets = import.meta.glob<string>("./honors/*.svg", {
+  eager: true,
+  import: "default",
+  query: "?url&no-inline",
+})
 
 export type IconProps = {
   id: string
@@ -23,38 +31,19 @@ export const Sculpture = memo(function Sculpture({
   locked = false,
 }: IconProps) {
   const { t } = useI18n()
-  const uid = "honor" + useId().replace(/[^a-zA-Z0-9_-]/g, "")
-  if (!Object.hasOwn(shapes, id)) return null
-  const shape = shapes[id]
-  const frame =
-    shape.frames.length === 2 ? Number(warning) : Math.max(0, stage - 1)
-  const label = t(name || shape.name)
-  function draw(index: number, key: number): React.ReactElement | null {
-    const [tag, attrs, children] = nodes[index]
-    if (size <= 24 && attrs.className === "rcb-detail-lg") return null
-    const props = { ...attrs }
-    for (const attr of ["id", "fill", "stroke"])
-      if (props[attr]?.includes("@"))
-        props[attr] = props[attr].replace("@", uid)
-    return createElement(tag, { ...props, key }, children?.map(draw))
-  }
+  const path = honorAsset(id, size, stage, warning)
+  if (!path || !assets[path]) return null
+  const label = t(name || shapes[id].name)
   return (
-    <svg
-      viewBox="0 0 120 120"
+    <img
+      src={assets[path]}
+      alt={warning ? label + " · " + t("保级预警") : label}
+      title={label}
       width={size}
       height={size}
-      role="img"
-      aria-label={label}
-      className={cn(
-        "shrink-0",
-        size <= 24 && "v3-sm",
-        locked || stage === 0
-          ? "opacity-40 contrast-50 grayscale"
-          : size >= 48 && "drop-shadow-md"
-      )}
-    >
-      <title>{label}</title>
-      {(shape.frames[frame] ?? shape.frames[0]).map(draw)}
-    </svg>
+      decoding="async"
+      draggable={false}
+      className={cn("honor-art", (locked || stage === 0) && "honor-muted")}
+    />
   )
 })

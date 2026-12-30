@@ -554,10 +554,10 @@ export function VoiceProviderModelPicker({
                       type="button"
                       onClick={() => handleSelectProvider(prov.key)}
                       className={cn(
-                        "flex min-h-[36px] w-full items-center gap-2 rounded-[9px] px-2 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+                        "flex min-h-[36px] w-full items-center gap-2 rounded-[var(--radius-lg)] px-2 py-1.5 text-left transition-[background-color,box-shadow,color] duration-[var(--rc-motion-micro)] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
                         isFocused
-                          ? "bg-[var(--office-seg-active)] font-semibold text-[var(--office-fg)] shadow-2xs"
-                          : "text-[var(--office-fg-secondary)] hover:bg-[var(--office-hover)]/60 hover:text-[var(--office-fg)]"
+                          ? "bg-[var(--surface-l2)] font-semibold text-foreground shadow-[var(--rc-elev-l2)]"
+                          : "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground dark:hover:bg-white/[0.055]"
                       )}
                     >
                       <ModelBrandIcon
@@ -671,7 +671,7 @@ export function VoiceProviderModelPicker({
         {/* 窄屏 / 移动端（<640px）：顶部横向服务商胶囊条（语音服务置顶 + 轻竖线分隔） + 全宽搜索与列表 */}
         <div className="flex max-h-[72dvh] flex-col sm:hidden">
           <div className="bg-[var(--office-sidebar)] px-2 py-1.5">
-            <div className="office-no-scrollbar office-scroll-fade-x flex items-center gap-1.5 overflow-x-auto">
+            <div className="office-no-scrollbar flex items-center gap-1.5 overflow-x-auto">
               {(() => {
                 const voiceEntries = entries.filter((e) => e.isVoiceService)
                 const otherEntries = entries.filter((e) => !e.isVoiceService)
@@ -684,10 +684,10 @@ export function VoiceProviderModelPicker({
                       type="button"
                       onClick={() => handleSelectProvider(prov.key)}
                       className={cn(
-                        "inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+                        "inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs transition-[background-color,box-shadow,color] duration-[var(--rc-motion-micro)] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
                         isFocused
-                          ? "bg-[var(--office-seg-active)] font-semibold text-[var(--office-fg)] shadow-2xs"
-                          : "bg-transparent text-[var(--office-fg-secondary)] hover:bg-[var(--office-hover)]/60"
+                          ? "bg-[var(--surface-l2)] font-semibold text-foreground shadow-[var(--rc-elev-l2)]"
+                          : "bg-transparent text-muted-foreground hover:bg-foreground/[0.045] dark:hover:bg-white/[0.055]"
                       )}
                     >
                       <ModelBrandIcon

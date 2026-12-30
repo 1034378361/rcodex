@@ -1,3 +1,4 @@
+import { previewHeaders, readPreviewBytes } from "../file-preview-cache.js";
 import { BOTGROUP_MAX_ATTACHMENTS_PER_MESSAGE } from "./botgroup-attachment.js";
 import { resolveLocalLink, verifyRootPath, type FileRoot, type FileFact } from "../file-access/unified-file-resolver.js";
 import { imageMetadata, serveImageVariant } from "../image-thumbnail-service.js";
@@ -434,13 +435,19 @@ async function resolveGroupLinkTargetInScope(input: {
 }
 
 /** 读取 BOT 群内文本/代码文件内容（严格 UTF-8 与 10 MB 预览上限保护）。 */
-export async function readBotGroupTextFile(input: {
+type TextFileInput = {
   service: BotGroupService;
   groupId: string;
   scope: BotGroupFileScope;
   relativePath: string;
   allowedFilesystemRoots: string[];
-}): Promise<BotGroupTextFile> {
+};
+
+export function readBotGroupTextFile(input: TextFileInput): Promise<BotGroupTextFile>;
+export function readBotGroupTextFile(input: TextFileInput, req: http.IncomingMessage): Promise<ResolvedBotGroupFile & { content: string | null }>;
+export async function readBotGroupTextFile(
+  input: TextFileInput, req?: http.IncomingMessage,
+): Promise<ResolvedBotGroupFile & { content: string | null }> {
   const file = await resolveRegularGroupFile({
     ...input,
     maxBytes: MAX_SESSION_FILE_PREVIEW_BYTES,
@@ -453,7 +460,9 @@ export async function readBotGroupTextFile(input: {
       415,
     );
   }
-  const bytes = await fs.readFile(file.absolutePath);
+  const bytes = await readPreviewBytes(file, req, () =>
+    new BotGroupValidationError("文件已变化，请重新打开", "botgroup_file_changed", 412));
+  if (bytes === null) return { ...file, content: null };
   if (bytes.length > MAX_SESSION_FILE_PREVIEW_BYTES) {
     throw new BotGroupValidationError(
       "文件超出在线预览体积上限（10 MB），请直接下载查看",
@@ -693,7 +702,7 @@ export async function handleBotGroupFileRoute(input: {
       }
       const file = await openReferencedBotGroupFile({ ...fileAccess, fileToken });
       try {
-        if (contentMatch) await sendReferencedFileContent(input.res, file);
+        if (contentMatch) await sendReferencedFileContent(input.req, input.res, file);
         else await sendReferencedFileDownload(input.req, input.res, file, input.searchParams, path.dirname(input.service.store.rootDir));
       } finally {
         await file.handle.close();
@@ -709,14 +718,21 @@ export async function handleBotGroupFileRoute(input: {
         scope,
         relativePath,
         allowedFilesystemRoots: input.allowedFilesystemRoots,
-      });
-      input.res.writeHead(200, {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Content-Length": Buffer.byteLength(file.content, "utf8"),
-        "Cache-Control": "private, no-store",
+      }, input.req);
+      const headers = {
+        ...previewHeaders(file.etag, new Date(file.modifiedAt)),
         "X-RCodex-File-Path": encodeURIComponent(file.relativePath),
         "X-RCodex-File-Scope": file.scope,
-        "Last-Modified": new Date(file.modifiedAt).toUTCString(),
+      };
+      if (file.content === null) {
+        input.res.writeHead(304, headers);
+        input.res.end();
+        return true;
+      }
+      input.res.writeHead(200, {
+        ...headers,
+        "Content-Type": "text/plain; charset=utf-8",
+        "Content-Length": Buffer.byteLength(file.content, "utf8"),
       });
       input.res.end(file.content);
       return true;
@@ -745,6 +761,7 @@ export async function handleBotGroupFileRoute(input: {
         if (sessionFileETag(stats) !== file.etag) {
           throw new BotGroupValidationError("文件已变化，请重新下载", "image_file_changed", 412);
         }
+        input.res.setHeader("Vary", "Authorization");
         if (await serveImageVariant(input.req, input.res, input.searchParams,
           { handle, stats, absolutePath: file.absolutePath }, path.dirname(input.service.store.rootDir), scope === "attachments")) return true;
         const fallbackName = file.displayName.replaceAll(/[^A-Za-z0-9._-]/g, "_") || "image";

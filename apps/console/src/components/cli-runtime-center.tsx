@@ -149,7 +149,7 @@ export function CliRuntimeCenter({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
       {/* 单头顶栏（高 54px，零多余说明条） */}
-      <header className="flex min-h-[54px] shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-border/60 bg-card px-4 py-2.5 sm:px-5">
+      <header className="flex min-h-[54px] shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-border/70 bg-card px-4 py-2.5 sm:px-5">
         <div className="flex min-w-0 items-baseline gap-2.5">
           <SheetTitle className="truncate text-[15px] font-semibold text-foreground">
             {t("CLI 运行时")}
@@ -231,7 +231,7 @@ export function CliRuntimeCenter({
         <div className="mx-auto flex w-full flex-col gap-4 pb-8">
           {/* 串行更新队列进度条 */}
           {batchProgress && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-card px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-xl)] bg-[var(--surface-l2)] px-3.5 py-2.5 text-xs shadow-[var(--rc-elev-l2)]">
               <div className="flex items-center gap-2 text-foreground">
                 <Spinner className="size-3.5" />
                 <span className="tabular-nums">
@@ -254,7 +254,7 @@ export function CliRuntimeCenter({
               <span>{t("正在读取本地 CLI 运行时状态…")}</span>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-2xl bg-card">
+            <div className="overflow-hidden rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]">
               {runtimes.map((rt) => {
                 const readiness = resolveRuntimeReadiness(rt)
                 const ready = isRuntimeReady(rt)
@@ -274,7 +274,7 @@ export function CliRuntimeCenter({
                 return (
                   <div
                     key={rt.id}
-                    className="flex flex-col gap-2.5 border-b border-border/50 px-4 py-3.5 transition-colors last:border-b-0 hover:bg-accent/35"
+                    className="flex flex-col gap-2.5 border-b border-border/70 px-4 py-3.5 transition-colors last:border-b-0 hover:bg-accent/35"
                   >
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       {/* 左区：34x34 品牌方托 + 信息双行 */}

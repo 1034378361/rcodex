@@ -162,7 +162,7 @@ function TaskBotTagEditorBody({
         <Button
           type="button"
           size="xs"
-          variant="outline"
+          variant="secondary"
           disabled={disabled || !draftInput.trim()}
           onClick={handleAddFromInput}
         >
@@ -279,7 +279,7 @@ export function TaskBotTagPopover({
         sideOffset={6}
         showBackdrop={false}
         onClick={(e) => e.stopPropagation()}
-        className="w-[min(288px,calc(100vw-24px))] rounded-xl bg-popover p-2.5 shadow-md ring-1 ring-foreground/10 duration-150 motion-reduce:duration-0"
+        className="w-[min(288px,calc(100vw-24px))] rounded-[var(--radius-xl)] p-2.5"
       >
         <TaskBotTagEditorBody
           tags={normalizedTags}

@@ -209,7 +209,7 @@ export function DevecoAccountPanel({ provider }: { provider: ProviderConfigItem 
             <Button
               type="button"
               size="xs"
-              variant="outline"
+              variant="secondary"
               disabled={busy || disabled || !installed}
               onClick={() => void handleStartLogin()}
               className="h-6.5 bg-card px-2 text-[11.5px]"
@@ -223,7 +223,7 @@ export function DevecoAccountPanel({ provider }: { provider: ProviderConfigItem 
               <Button
                 type="button"
                 size="xs"
-                variant="outline"
+                variant="secondary"
                 disabled={busy || disabled}
                 onClick={() => void handleStartLogin()}
                 className="h-6.5 bg-card px-2 text-[11.5px]"

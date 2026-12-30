@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -306,6 +307,16 @@ Future<LeaderboardBadgeCatalog> _loadCatalog() async {
   return LeaderboardBadgeCatalog.fromJsonString(raw);
 }
 
+void expectHonorAsset(String key, String filename) {
+  final asset = find.byWidgetPredicate((widget) =>
+      widget is SvgPicture &&
+      widget.bytesLoader is SvgAssetLoader &&
+      (widget.bytesLoader as SvgAssetLoader).assetName ==
+          'assets/leaderboard/honors/$filename.svg');
+  expect(find.descendant(of: find.byKey(ValueKey(key)), matching: asset),
+      findsOneWidget, reason: '$key → $filename');
+}
+
 void main() {
   late LeaderboardBadgeCatalog catalog;
 
@@ -587,7 +598,7 @@ void main() {
     mode = 'ok';
     await tester.tap(find.text('本周榜'));
     await tester.pumpAndSettle();
-    expect(find.text('DevUser1'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('leaderboard-row-1')), matching: find.textContaining('DevUser1')), findsOneWidget);
 
     mode = 'error';
     await tester.tap(find.text('总榜'));
@@ -648,6 +659,8 @@ void main() {
     expect(find.text('第 1 / 3 页'), findsOneWidget);
 
     // 点击定位我自动翻到第 3 页
+    await tester.ensureVisible(find.byKey(const ValueKey('leaderboard-locate-me-btn')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('leaderboard-locate-me-btn')));
     await tester.pumpAndSettle();
     expect(find.text('第 3 / 3 页'), findsOneWidget);
@@ -709,6 +722,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.byKey(const ValueKey('leaderboard-private-join-btn')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('leaderboard-private-join-btn')));
     await tester.pumpAndSettle();
 
@@ -806,10 +821,74 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('320dp 窄屏 × 2.0x 大字号 × 亮暗双主题 × 英文模式零溢出且无中文残留', (
+  testWidgets('满槽替换可取消，选择副槽只提交一次并保留主槽', (tester) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var ids = ['mastery_forge', 'fourth', 'third'];
+    var writes = 0;
+    final client = MockClient((req) async {
+      if (req.url.path.endsWith('/badges')) {
+        final data = _badgesJson(equipped: ids);
+        final list = data['challengeBadges'] as List<Map<String, dynamic>>;
+        for (final id in ['third', 'fourth']) {
+          list.add({...list.first, 'id': id, 'name': id, 'equipped': ids.contains(id)});
+        }
+        return _utf8Json(data);
+      }
+      if (req.method == 'PATCH') {
+        writes++;
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        ids = List<String>.from(body['equippedBadgeIds'] as List);
+        return _utf8Json({'ok': true, 'profile': body});
+      }
+      if (req.url.path.endsWith('/leaderboard')) return _utf8Json(_boardJson());
+      return _utf8Json({'enabled': true, 'lockedByEnv': false, 'tokenReportIntervalMinutes': 60});
+    });
+    addTearDown(client.close);
+    final repo = LeaderboardRepository(gatewayApi: GatewayApi(environment: _TestEnv(client)));
+    addTearDown(repo.dispose);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppThemeFactory.warmPaper(),
+      home: TokenUsageDashboardScreen(
+        namespaceId: 'replace',
+        config: _kTestConfig,
+        service: _fakeUsageService(),
+        leaderboardRepository: repo,
+        leaderboardAvatarService: LeaderboardAvatarService(),
+        badgeCatalog: catalog,
+        initialTab: TokenUsageDashboardTab.badges,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final pin = find.byKey(const ValueKey('badge-pin-challenge_high_steady'));
+    await tester.ensureVisible(pin);
+    await tester.pumpAndSettle();
+    await tester.tap(pin);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('replace-third')), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(writes, 0);
+    await tester.tap(pin);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('replace-third')));
+    await tester.pumpAndSettle();
+    expect(writes, 1);
+    expect(ids, ['mastery_forge', 'fourth', 'challenge_high_steady']);
+    expectHonorAsset('showcase-2', 'challenge_high_steady');
+    expect(find.descendant(of: find.byKey(const ValueKey('showcase-2')),
+        matching: find.text('高产常青')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+
+  for (final width in [320.0,360.0,390.0]) {
+  testWidgets('${width}dp 窄屏 × 2.0x 大字号 × 亮暗双主题 × 英文模式零溢出且无中文残留', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(320, 720);
+    tester.view.physicalSize = Size(width, 720);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -819,7 +898,9 @@ void main() {
         return _utf8Json(_boardJson());
       }
       if (req.url.path == '/console-api/leaderboard/badges') {
-        return _utf8Json(_badgesJson());
+        final data = _badgesJson();
+        (data['masteryBadges'] as List<Map<String, dynamic>>)[1]['progressRatio'] = .70;
+        return _utf8Json(data);
       }
       return _utf8Json(<String, dynamic>{
         'enabled': true,
@@ -838,6 +919,7 @@ void main() {
     ]) {
       AppText.setLocalePreset(entry.$3);
       final repo = LeaderboardRepository(gatewayApi: GatewayApi(environment: _TestEnv(client)));
+      await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(
         MaterialApp(
           theme: entry.$2,
@@ -861,6 +943,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'Leaderboard ${entry.$1}');
 
+      final seats = [for(final rank in [2,1,3]) tester.getRect(find.byKey(ValueKey('leaderboard-row-$rank')))];
+      expect(seats[0].left, lessThan(seats[1].left));
+      expect(seats[1].left, lessThan(seats[2].left));
+      expectHonorAsset('leaderboard-row-2', 'mastery_forge-4-sm');
+      expectHonorAsset('leaderboard-row-4', 'mastery_forge-4-sm');
+      expect(seats[0].top - seats[1].top, closeTo(10,.1));
       if (entry.$3 == AppLocalePreset.en) {
         final texts = tester
             .widgetList<Text>(find.byType(Text))
@@ -881,6 +969,11 @@ void main() {
         find.text(entry.$3 == AppLocalePreset.en ? 'Badges' : '成就馆'),
       );
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('sprint-mastery_burst')), findsOneWidget);
+      expect(find.byKey(const ValueKey('showcase-0')), findsOneWidget);
+      expectHonorAsset('showcase-0', 'mastery_forge-4');
+      expectHonorAsset('badge-card-mastery_forge', 'mastery_forge-4');
+      expectHonorAsset('sprint-mastery_burst', 'mastery_burst-1');
       expect(tester.takeException(), isNull, reason: 'Badges ${entry.$1}');
 
       if (entry.$3 == AppLocalePreset.en) {
@@ -900,6 +993,7 @@ void main() {
     }
   });
 
+  }
   test('账号自定义头像上传后后台同步 96×96 榜单缩略图，失败不回滚账号保存', () async {
     var leaderboardUploadCalls = 0;
     var failLeaderboardUpload = false;
@@ -1158,6 +1252,8 @@ void main() {
     expect(contrast, greaterThanOrEqualTo(4.5));
 
     // P1-3: 点击段位区弹出段位标准表（6 阶 + 当前高亮）
+    await tester.ensureVisible(find.text('首席').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('首席').first);
     await tester.pumpAndSettle();
     final tierTable = find.byKey(const ValueKey('tier-standards-table'));
@@ -1213,7 +1309,7 @@ void main() {
     // P2-2: 成就馆进化主章罗马数字紧跟主标题
     await tester.tap(find.text('成就馆'));
     await tester.pumpAndSettle();
-    expect(find.text('算力熔炉 IV'), findsOneWidget);
+    expect(find.text('算力熔炉 IV'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
 
@@ -1227,7 +1323,16 @@ void main() {
 
     final client = MockClient((req) async {
       if (req.url.path == '/console-api/leaderboard') {
-        return _utf8Json(_boardJson(publicOptIn: true, myRank: 1));
+        final board = _boardJson(publicOptIn: true, myRank: 1);
+        final crowns = board['crowns'] as List<Map<String, dynamic>>;
+        crowns.add({'id': 'crown_weekly_consul', 'name': '周榜执政官'});
+        final rows = board['items'] as List<Map<String, dynamic>>;
+        rows.first['heldCrownIds'] = [
+          'crown_weekly_consul',
+          'crown_daily_sovereign',
+          'crown_unknown',
+        ];
+        return _utf8Json(board);
       }
       if (req.url.path == '/console-api/leaderboard/badges') {
         return _utf8Json(_badgesJson());
@@ -1267,6 +1372,8 @@ void main() {
     expect(tester.takeException(), isNull);
 
     // 1. 段位标准与赛季履历弹层
+    await tester.ensureVisible(find.text('首席').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('首席').first);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: 'Tier sheet overflow');
@@ -1292,6 +1399,14 @@ void main() {
     await tester.tap(devRow);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: 'Developer sheet overflow');
+    final honors = find.ancestor(
+      of: find.text('佩戴徽章'),
+      matching: find.byType(SingleChildScrollView),
+    ).first;
+    for (final label in ['今日榜首', '周榜执政官', '王冠', '算力熔炉']) {
+      expect(find.descendant(of: honors, matching: find.text(label)), findsOneWidget);
+    }
+    expect(find.textContaining('crown_'), findsNothing);
     Navigator.of(tester.element(find.text('总消耗'))).pop();
     await tester.pumpAndSettle();
 
@@ -1324,6 +1439,16 @@ void main() {
     await tester.tap(badgeCard);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: 'Badge detail sheet overflow');
+    final stageOne = find.byKey(const ValueKey('preview-stage-1'));
+    expectHonorAsset('badge-stage-preview', 'mastery_forge-4');
+    await tester.ensureVisible(stageOne);
+    await tester.pumpAndSettle();
+    await tester.tap(stageOne);
+    await tester.pumpAndSettle();
+    final preview = tester.widget<LeaderboardBadgeSculpture>(find.byKey(const ValueKey('badge-stage-preview')));
+    expect(preview.size, 120);
+    expect(preview.stage, 1);
+    expectHonorAsset('badge-stage-preview', 'mastery_forge-1');
     Navigator.of(tester.element(find.text('全网达成率'))).pop();
     await tester.pumpAndSettle();
   });

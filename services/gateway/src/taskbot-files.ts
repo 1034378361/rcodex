@@ -1,3 +1,4 @@
+import { previewHeaders, readPreviewBytes } from "./file-preview-cache.js";
 import { resolveLocalLink, isAbsoluteLink, readonlyRoot, belongsToPeer, verifyRootPath, type FileRoot, type FileFact } from "./file-access/unified-file-resolver.js";
 import { createHash } from "node:crypto";
 import { imageMetadata, serveImageVariant } from "./image-thumbnail-service.js";
@@ -634,7 +635,7 @@ export async function resolveTaskBotFileForDispatch(input: {
 }
 
 /** 读取小助手内文本/代码文件内容（严格 UTF-8 与 10 MB 预览上限保护）。 */
-export async function readTaskBotTextFile(input: {
+type TextFileInput = {
   resolveAntigravityHomeDir?: ResolveArtifactHome;
   service: TaskBotService;
   botId: string;
@@ -643,7 +644,13 @@ export async function readTaskBotTextFile(input: {
   allowedFilesystemRoots: string[];
   builtinReadonlyRoots?: readonly string[];
   dataDir?: string;
-}): Promise<TaskBotTextFile> {
+};
+
+export function readTaskBotTextFile(input: TextFileInput): Promise<TaskBotTextFile>;
+export function readTaskBotTextFile(input: TextFileInput, req: http.IncomingMessage): Promise<ResolvedTaskBotFile & { content: string | null }>;
+export async function readTaskBotTextFile(
+  input: TextFileInput, req?: http.IncomingMessage,
+): Promise<ResolvedTaskBotFile & { content: string | null }> {
   const file = await resolveRegularBotFile({
     ...input,
     maxBytes: MAX_SESSION_FILE_PREVIEW_BYTES,
@@ -656,8 +663,9 @@ export async function readTaskBotTextFile(input: {
       415,
     );
   }
-  const handle = await fs.open(file.absolutePath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
-  const bytes = await handle.readFile().finally(() => handle.close());
+  const bytes = await readPreviewBytes(file, req, () =>
+    new TaskBotValidationError("文件已变化，请重新打开", "taskbot_file_changed", 412));
+  if (bytes === null) return { ...file, content: null };
   if (bytes.length > MAX_SESSION_FILE_PREVIEW_BYTES) {
     throw new TaskBotValidationError(
       "文件超出在线预览体积上限（10 MB），请直接下载查看",
@@ -1028,15 +1036,21 @@ export async function handleTaskBotFileRoute(input: {
         allowedFilesystemRoots: input.allowedFilesystemRoots,
         builtinReadonlyRoots: input.builtinReadonlyRoots,
         dataDir: input.dataDir,
-      });
-      input.res.writeHead(200, {
-        "Content-Type": "text/plain; charset=utf-8",
-        "X-Content-Type-Options": "nosniff",
-        "Content-Length": Buffer.byteLength(file.content, "utf8"),
-        "Cache-Control": "private, no-store",
+      }, input.req);
+      const headers = {
+        ...previewHeaders(file.etag, new Date(file.modifiedAt)),
         "X-RCodex-File-Path": encodeURIComponent(file.relativePath),
         "X-RCodex-File-Scope": file.scope,
-        "Last-Modified": new Date(file.modifiedAt).toUTCString(),
+      };
+      if (file.content === null) {
+        input.res.writeHead(304, headers);
+        input.res.end();
+        return true;
+      }
+      input.res.writeHead(200, {
+        ...headers,
+        "Content-Type": "text/plain; charset=utf-8",
+        "Content-Length": Buffer.byteLength(file.content, "utf8"),
       });
       input.res.end(file.content);
       return true;
@@ -1068,6 +1082,7 @@ export async function handleTaskBotFileRoute(input: {
         if (sessionFileETag(stats) !== file.etag) {
           throw new TaskBotValidationError("文件已变化，请重新下载", "image_file_changed", 412);
         }
+        input.res.setHeader("Vary", "Authorization");
         if (await serveImageVariant(input.req, input.res, input.searchParams,
           { handle, stats, absolutePath: file.absolutePath }, path.dirname(input.service.store.rootDir), false)) return true;
         const fallbackName = file.displayName.replaceAll(/[^A-Za-z0-9._-]/g, "_") || "image";

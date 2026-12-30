@@ -3,16 +3,21 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 const alertVariants = cva(
-  "group/alert relative grid w-full gap-0.5 rounded-lg border px-2.5 py-2 text-left text-sm has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-18 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current *:[svg:not([class*='size-'])]:size-4",
+  "group/alert relative grid w-full gap-0.5 rounded-[var(--radius-xl)] border-0 px-3.5 py-2.5 text-left text-sm has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-18 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current *:[svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default: "bg-card text-card-foreground",
-        info: "border-info-border bg-info-soft text-info-foreground *:data-[slot=alert-description]:text-info-foreground/90 *:[svg]:text-info",
+        default:
+          "bg-[var(--surface-l2)] text-card-foreground shadow-[var(--rc-elev-l2)]",
+        info:
+          "bg-info-soft text-info-foreground shadow-[inset_0_0_0_1px_var(--info-border)] *:data-[slot=alert-description]:text-info-foreground/90 *:[svg]:text-info",
         warning:
-          "border-warning-border bg-warning-soft text-warning-foreground *:data-[slot=alert-description]:text-warning-foreground *:[svg]:text-warning-foreground",
+          "bg-warning-soft text-warning-foreground shadow-[inset_0_0_0_1px_var(--warning-border)] *:data-[slot=alert-description]:text-warning-foreground *:[svg]:text-warning-foreground",
+        danger:
+          "bg-destructive-soft text-destructive-foreground shadow-[inset_0_0_0_1px_var(--destructive-border)] *:data-[slot=alert-description]:text-destructive-foreground/90 *:[svg]:text-destructive",
+        /** @deprecated 兼容存量调用，等同于 `danger` */
         destructive:
-          "border-destructive-border bg-destructive-soft text-destructive-foreground *:data-[slot=alert-description]:text-destructive-foreground/90 *:[svg]:text-destructive",
+          "bg-destructive-soft text-destructive-foreground shadow-[inset_0_0_0_1px_var(--destructive-border)] *:data-[slot=alert-description]:text-destructive-foreground/90 *:[svg]:text-destructive",
       },
     },
     defaultVariants: {

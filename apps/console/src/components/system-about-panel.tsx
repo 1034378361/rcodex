@@ -10,12 +10,12 @@ import {
   GlobeIcon,
   MessageSquareWarningIcon,
   QrCodeIcon,
-  RefreshCwIcon,
   RotateCwIcon,
   UsersIcon,
   WifiOffIcon,
 } from "lucide-react"
 import { RcLogoAvatar } from "@/components/rc-logo-avatar"
+import { AnimatedRefreshIcon } from "@/components/ui/motion/animated-icons"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { ConfirmAlertDialog } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
@@ -379,7 +379,7 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
               </p>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <MetaText className="font-mono">v{displayVersion}</MetaText>
-                <span aria-hidden="true" className="text-[11.5px] text-muted-foreground/60 select-none">
+                <span aria-hidden="true" className="text-[11.5px] text-muted-meta select-none">
                   ·
                 </span>
                 <MetaText className="font-mono">GNU AGPL-3.0</MetaText>
@@ -442,7 +442,7 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
               {loading ? (
                 <Spinner data-icon="inline-start" />
               ) : (
-                <RefreshCwIcon data-icon="inline-start" />
+                <AnimatedRefreshIcon data-icon="inline-start" />
               )}
               <span>{hasManifestFailure ? t("重试") : t("检查更新")}</span>
             </Button>
@@ -600,7 +600,7 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
             </div>
 
             {canToggleNotes && notesExpanded && (
-              <ul className="mt-2 flex flex-col gap-1.5 border-t border-border/40 pt-2">
+              <ul className="mt-2 flex flex-col gap-1.5 border-t border-border/70 pt-2">
                 {presentation.releaseHighlights.map((item, idx) => (
                   <li
                     key={`${idx}-${item}`}
@@ -741,7 +741,7 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
         >
           {t("隐私政策")}
         </a>
-        <span aria-hidden="true" className="text-muted-foreground/50">
+        <span aria-hidden="true" className="text-muted-meta">
           ·
         </span>
         <a
@@ -752,7 +752,7 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
         >
           {t("用户协议")}
         </a>
-        <span aria-hidden="true" className="text-muted-foreground/50">
+        <span aria-hidden="true" className="text-muted-meta">
           ·
         </span>
         <MetaText className="font-mono">GNU AGPL-3.0</MetaText>
@@ -779,7 +779,7 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
                 </span>
                 <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
                   <Button type="button" size="sm" variant="secondary" onClick={handleRetryQr}>
-                    <RefreshCwIcon data-icon="inline-start" />
+                    <AnimatedRefreshIcon data-icon="inline-start" />
                     <span>{t("重新加载")}</span>
                   </Button>
                   <Button
@@ -806,7 +806,7 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
                   aria-busy={qrStatus === "loading"}
                 >
                   {qrStatus === "loading" && (
-                    <Skeleton className="size-full rounded-lg bg-[#efeee9]" />
+                    <Skeleton className="size-full rounded-lg bg-[var(--surface-well)]" />
                   )}
                   <img
                     key={qrCacheBust}

@@ -562,7 +562,7 @@ export function TaskBotGroupDispatchPopover({
         initialFocus={target.triggerSource === "auto" ? false : undefined}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleListKeyDown}
-        className="w-[min(304px,calc(100vw-24px))] max-h-[380px] gap-1.5 overflow-hidden rounded-xl bg-popover p-2 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-150 motion-reduce:duration-0"
+        className="w-[min(304px,calc(100vw-24px))] max-h-[380px] gap-1.5 overflow-hidden rounded-[var(--radius-xl)] p-2 text-sm text-popover-foreground"
       >
         {/* 1. 顶部 1 行极轻摘要（无大标题栏、无关闭大叉） */}
         <div className="flex min-w-0 items-center justify-between gap-2 px-1.5 py-1 text-xs text-muted-foreground">
@@ -606,7 +606,7 @@ export function TaskBotGroupDispatchPopover({
             <Button
               type="button"
               size="xs"
-              variant="outline"
+              variant="secondary"
               onClick={() => setRetry((value) => value + 1)}
             >
               重试
@@ -619,7 +619,7 @@ export function TaskBotGroupDispatchPopover({
         ) : (
           <>
             {showSearch && (
-              <InputGroup className="h-7.5 shrink-0 bg-muted/45">
+              <InputGroup className="h-7.5 shrink-0">
                 <InputGroupAddon align="inline-start">
                   <SearchIcon className="size-3.5 text-muted-foreground" />
                 </InputGroupAddon>
@@ -673,7 +673,7 @@ export function TaskBotGroupDispatchPopover({
               onOpenChange={(nextOpen) => {
                 if (!busy) setAdvancedExpanded(nextOpen)
               }}
-              className="border-t border-border/60 pt-1.5"
+              className="border-t border-border/70 pt-1.5"
             >
               <CollapsibleTrigger
                 render={

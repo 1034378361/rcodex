@@ -9,6 +9,11 @@ import { Card } from "@/components/ui/card"
 import { catalogHeader, catalogBody, catalogGrid, CatalogSearch, useCatalogQuery } from "@/components/catalog-controls"
 import * as React from "react"
 import {
+  AnimatedRefreshIcon,
+  AnimatedSlidersIcon,
+  AnimatedTrashIcon,
+} from "@/components/ui/motion/animated-icons"
+import {
   AlertCircleIcon,
   AlertTriangleIcon,
   CopyIcon,
@@ -18,11 +23,8 @@ import {
   PaperclipIcon,
   PencilIcon,
   PlusIcon,
-  RefreshCwIcon,
-  SlidersHorizontalIcon,
   SparklesIcon,
   StoreIcon,
-  Trash2Icon,
   UploadIcon,
   ChevronDownIcon,
   UsersIcon,
@@ -55,7 +57,7 @@ import {
 } from "@/components/ui/empty"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { SidebarTrigger } from "@/components/ui/sidebar"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -364,7 +366,6 @@ export function SkillsView({
         >
           <header className={catalogHeader}>
             <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-              <SidebarTrigger className="md:hidden" />
               <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">技能</h1>
               <TabsList className="h-8">
                 <TabsTrigger value="skills" className="gap-1.5 px-1.5 text-xs sm:px-3">
@@ -390,34 +391,21 @@ export function SkillsView({
           <ScrollArea viewportRef={scrollViewportRef} className="min-h-0 flex-1">
             <div className={catalogBody}>
               <TabsContent value="skills" className="mt-0 space-y-3">
-                <div className="tonal-surface flex flex-wrap items-center justify-between gap-2.5 rounded-xl p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 py-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <CatalogSearch value={query} onChange={setQuery} placeholder="搜索技能名称或描述…" />
-                    <div className="inline-flex flex-wrap gap-1.5" role="group" aria-label="来源筛选">
-                      {(
-                        [
-                          { value: "all", label: "全部" },
-                          { value: "local", label: "本地" },
-                          { value: "git", label: "Git" },
-                          { value: "adopted", label: "已纳管" },
-                          { value: "v1-plugin", label: "旧插件" },
-                        ] as const
-                      ).map((opt) => (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setSourceFilter(opt.value)}
-                          className={cn(
-                            "h-7 rounded-full px-2.5 text-xs font-medium transition-colors",
-                            sourceFilter === opt.value
-                              ? "bg-primary text-primary-foreground"
-                              : "bg-secondary text-muted-foreground hover:bg-accent hover:text-foreground",
-                          )}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
+                    <SegmentedControl
+                      aria-label="来源筛选"
+                      value={sourceFilter}
+                      onValueChange={setSourceFilter}
+                      options={[
+                        { value: "all", label: "全部" },
+                        { value: "local", label: "本地" },
+                        { value: "git", label: "Git" },
+                        { value: "adopted", label: "已纳管" },
+                        { value: "v1-plugin", label: "旧插件" },
+                      ]}
+                    />
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -434,7 +422,7 @@ export function SkillsView({
                           />
                         }
                       >
-                        <RefreshCwIcon className={cn("size-3.5", syncingAll && "animate-spin")} />
+                        <AnimatedRefreshIcon className={cn("size-3.5", syncingAll && "animate-spin")} />
                       </TooltipTrigger>
                       <TooltipContent>重新同步全部引擎</TooltipContent>
                     </Tooltip>
@@ -442,7 +430,7 @@ export function SkillsView({
                     <Button
                       type="button"
                       size="sm"
-                      variant="secondary"
+                      variant="ghost"
                       onClick={() => setAdoptOpen(true)}
                     >
                       <FolderSearchIcon data-icon="inline-start" />
@@ -561,14 +549,14 @@ export function SkillsView({
                         <Card
                           variant="surface"
                           key={`${skill.origin}:${skill.id}`}
-                          className="flex flex-col justify-between gap-2 rounded-xl p-3"
+                          className="flex flex-col justify-between gap-2 rounded-xl p-3 transition-[box-shadow,background-color,transform] duration-[160ms] ease-[var(--rc-ease-out)] hover:shadow-[var(--rc-elev-l2-hover)] motion-reduce:transition-none"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex min-w-0 items-center gap-1.5">
                               <span className="truncate text-sm font-semibold text-foreground">
                                 {skill.name || skill.id}
                               </span>
-                              <Badge variant="secondary" className="h-5 px-1.5 text-[11px] font-normal">
+                              <Badge variant="default" className="h-5 px-1.5 text-[11px] font-normal">
                                 {tag.label}
                               </Badge>
                               {updatesBySkillId.has(skill.id) && (
@@ -644,7 +632,7 @@ export function SkillsView({
                                         variant="destructive"
                                         onClick={() => setDeleteTarget(skill)}
                                       >
-                                        <Trash2Icon />
+                                        <AnimatedTrashIcon />
                                         删除
                                       </DropdownMenuItem>
                                     </>
@@ -663,7 +651,7 @@ export function SkillsView({
                           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                             {!isLegacy && <ShareButton localId={skill.id} />}
                             {isLegacy ? (
-                              <Badge variant="secondary" className="h-5 px-2 text-[11px] font-normal">
+                              <Badge variant="default" className="h-5 px-2 text-[11px] font-normal">
                                 {bindingSummary.shortLabel}
                               </Badge>
                             ) : (
@@ -678,14 +666,14 @@ export function SkillsView({
                                     : "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80",
                                 )}
                               >
-                                <SlidersHorizontalIcon className="size-2.5 opacity-75" />
+                                <AnimatedSlidersIcon className="size-2.5 opacity-75" />
                                 <span>{bindingSummary.shortLabel}</span>
                               </button>
                             )}
 
                             {restrictedRuntimeCount !== null && (
                               <Badge
-                                variant="secondary"
+                                variant="default"
                                 className="h-5 px-1.5 text-[11px] font-normal text-muted-foreground"
                               >
                                 {`限 ${restrictedRuntimeCount} 引擎`}
@@ -752,7 +740,7 @@ export function SkillsView({
                                       onClick={() => void handleSyncProjections()}
                                       className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline disabled:opacity-50"
                                     >
-                                      <RefreshCwIcon
+                                      <AnimatedRefreshIcon
                                         className={cn("size-3", syncingAll && "animate-spin")}
                                       />
                                       重新同步

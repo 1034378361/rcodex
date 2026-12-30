@@ -1,3 +1,12 @@
+import '../../../models/content_preview_kind.dart';
+import '../../../widgets/gateway_file_actions.dart'
+    show openRemoteTextDocumentPreview, previewBudget;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:rcodex_protocol/models/message_quote_ref.dart';
+import '../../../utils/app_haptics.dart';
+import '../../../widgets/app_toast.dart';
+import 'botgroup_hit_targets.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import '../../../widgets/dispatch/dispatch_body.dart';
 import '../../../models/attachment_file_cache_key.dart';
 import 'dart:async';
@@ -11,6 +20,7 @@ import '../../../models/session_attachment.dart';
 import '../../../theme/app_layout_tokens.dart';
 import '../../../theme/app_motion.dart';
 import '../../../theme/app_theme_tokens.dart';
+import '../../../theme/app_wallpaper_probe.dart';
 import '../../../widgets/account_avatar.dart';
 import '../../../widgets/chat_image_preview.dart';
 import '../../../widgets/pending_image_strip.dart';
@@ -33,6 +43,7 @@ import '../state/botgroup_message_api.dart';
 export '../../../widgets/message_meta_formatters.dart';
 
 part 'botgroup_message_presence.dart';
+part 'botgroup_message_footer.dart';
 part 'botgroup_message_attachments.dart';
 part 'botgroup_pending_user_message_card.dart';
 
@@ -40,6 +51,7 @@ class BotGroupMessageCard extends StatelessWidget {
   const BotGroupMessageCard({
     super.key,
     required this.message,
+    this.continuation = false,
     this.groupId,
     this.gatewayConfig,
     this.namespaceId,
@@ -59,9 +71,11 @@ class BotGroupMessageCard extends StatelessWidget {
     this.onOpenLiveDetail,
     this.onJumpToReply,
     this.onLongPressMessage,
+    this.onQuote,
     this.onMentionAvatar,
   });
 
+  final bool continuation;
   final BotGroupMessageModel message;
   final String? groupId;
   final AuthConfig? gatewayConfig;
@@ -82,6 +96,7 @@ class BotGroupMessageCard extends StatelessWidget {
   final ValueChanged<String>? onOpenLiveDetail;
   final ValueChanged<int>? onJumpToReply;
   final VoidCallback? onLongPressMessage;
+  final ValueChanged<MessageQuoteRef>? onQuote;
   final VoidCallback? onMentionAvatar;
 
   @override
@@ -91,6 +106,8 @@ class BotGroupMessageCard extends StatelessWidget {
     if (message.kind == 'stage_event') return _stageEvent(context, tokens);
 
     final isUser = message.senderType == 'user';
+    // 列表已留 12dp，窄屏减少额外留白，给代码块保留阅读宽度。
+    final rightInset = MediaQuery.sizeOf(context).width <= 360 ? 10.0 : 20.0;
     final dispatched = isUser && message.dispatchedFrom != null;
     Widget wrapBody(Widget child) => dispatched
         ? DispatchBody(
@@ -105,6 +122,8 @@ class BotGroupMessageCard extends StatelessWidget {
         profile?.effectiveDisplayNameFor(effectiveConfig) ?? message.senderName;
     Widget nameLabel(BuildContext context) => Text(
       senderName(),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
       style: Theme.of(
         context,
       ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
@@ -150,335 +169,376 @@ class BotGroupMessageCard extends StatelessWidget {
       senderMember: senderMember,
     );
 
-    final body = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: isUser
-          ? MainAxisAlignment.end
-          : MainAxisAlignment.start,
+    final body = Column(
+      crossAxisAlignment: isUser
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
       children: [
-        if (!isUser) ...[
-          Builder(
-            builder: (context) {
-              final avatar = TaskBotAvatarScope.resolveAvatar(
-                context,
-                direct: message.senderAvatar,
-                member: senderMember?.avatar,
-                botId: message.senderBotId ?? senderMember?.botId,
-              );
-              final coreAvatar = avatar != null
-                  ? TaskBotAvatar(avatar: avatar, size: 32)
-                  : CircleAvatar(
-                      radius: 16,
-                      backgroundColor: tokens.primary.withValues(alpha: 0.14),
-                      child: Text(
-                        message.senderName.isNotEmpty
-                            ? message.senderName.substring(0, 1)
-                            : 'B',
-                        style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(
-                              color: tokens.primary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                      ),
-                    );
-              final badge = AgentAvatarBadge(
-                size: 32,
-                state: presenceState,
-                cutoutColor: tokens.surface,
-                child: coreAvatar,
-              );
-              if (message.senderType != 'bot' || onMentionAvatar == null) {
-                return badge;
-              }
-              return _MentionAvatar(onMentionAvatar!, badge);
-            },
-          ),
-          const SizedBox(width: 8),
-        ],
-        Flexible(
-          child: Column(
-            crossAxisAlignment: isUser
-                ? CrossAxisAlignment.end
-                : CrossAxisAlignment.start,
+        if (!continuation) ...[
+          Wrap(
+            alignment: isUser ? WrapAlignment.end : WrapAlignment.start,
+            spacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onLongPress: onLongPressMessage,
-                child: Wrap(
-                  spacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (profile == null)
-                      nameLabel(context)
-                    else
-                      ListenableBuilder(
-                        listenable: profile,
-                        builder: (context, _) => nameLabel(context),
-                      ),
-                    if (!isUser && message.senderIsLead)
-                      Text(
-                        context.tr('负责人'),
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: tokens.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    if (modelAndEffort != null)
-                      Text(
-                        modelAndEffort,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: tokens.textMuted,
-                        ),
-                      ),
-                    if (usage != null && usageLabel.isNotEmpty)
-                      Tooltip(
-                        message: formatBotGroupUsageTooltip(context, usage),
-                        child: Text(
-                          usageLabel,
-                          key: ValueKey('botgroup-msg-usage-${message.seq}'),
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(
-                                color: tokens.textMuted,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                        ),
-                      ),
-                    if (timeLabel.isNotEmpty)
-                      Text(
-                        timeLabel,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: tokens.textMuted,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    if (onLongPressMessage != null)
-                      InkWell(
-                        key: ValueKey('botgroup-msg-actions-${message.seq}'),
-                        borderRadius: BorderRadius.circular(999),
-                        onTap: onLongPressMessage,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 2,
-                          ),
-                          child: Icon(
-                            Icons.more_horiz_rounded,
-                            size: 16,
-                            color: tokens.textMuted,
-                          ),
-                        ),
-                      ),
-                  ],
+              if (isUser && timeLabel.isNotEmpty) _clock(context, timeLabel),
+              if (profile == null)
+                nameLabel(context)
+              else
+                ListenableBuilder(
+                  listenable: profile,
+                  builder: (context, _) => nameLabel(context),
                 ),
-              ),
-              const SizedBox(height: 4),
-              if (message.kind == 'chat' &&
-                  message.senderType == 'bot' &&
-                  message.plan != null &&
-                  !message.plan!.isEmpty &&
-                  message.content.trim() != '[PASS]') ...[
-                ArchivedPlanCard(plan: message.plan!),
-                if (message.quote != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: MessageQuoteBubbleBlock(
-                      quote: message.quote!,
-                      onSolidBubble: isUser && !dispatched,
-                      onTap: () {
-                        final seq = message.quote!.seq;
-                        if (seq != null && seq > 0 && onJumpToReply != null) {
-                          onJumpToReply!(seq);
-                        }
-                      },
+              if (!isUser && message.senderIsLead)
+                Text(
+                  context.tr('负责人'),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: tokens.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              if (modelAndEffort != null)
+                Text(
+                  modelAndEffort,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelSmall?.copyWith(color: tokens.textMuted),
+                ),
+              if (usage != null && usageLabel.isNotEmpty)
+                Tooltip(
+                  message: formatBotGroupUsageTooltip(context, usage),
+                  child: Text(
+                    usageLabel,
+                    key: ValueKey('botgroup-msg-usage-${message.seq}'),
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: tokens.textMuted,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                if (message.content.trim().isNotEmpty)
-                  const SizedBox(height: 4),
-              ],
-              if (message.quote != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: MessageQuoteBubbleBlock(
-                    quote: message.quote!,
-                    onSolidBubble: isUser && !dispatched,
-                    onTap: () {
-                      final seq = message.quote!.seq;
-                      if (seq != null && seq > 0 && onJumpToReply != null) {
-                        onJumpToReply!(seq);
-                      }
-                    },
+                ),
+              if (!isUser && timeLabel.isNotEmpty)
+                Text(
+                  timeLabel,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: tokens.textMuted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
-                ),
-              if (message.content.trim().isNotEmpty)
-                Container(
-                  padding: isUser
-                      ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
-                      : const EdgeInsets.symmetric(vertical: 2),
-                  decoration: isUser
-                      ? BoxDecoration(
-                          border: dispatched
-                              ? Border(
-                                  left: BorderSide(
-                                    width: 2,
-                                    color: tokens.primary,
-                                  ),
-                                )
-                              : null,
-                          color:
-                              dispatched ||
-                                  Theme.of(context).brightness ==
-                                      Brightness.dark
-                              ? tokens.surfaceSoft
-                              : tokens.primarySoft,
-                          borderRadius: BorderRadius.circular(14),
-                        )
-                      : null,
-                  child: isUser && !dispatched
-                      ? BotGroupUserMessageRichText(
-                          content: message.content,
-                          members: members,
-                          selectable: true,
-                        )
-                      : wrapBody(
-                          SelectionArea(
-                            contextMenuBuilder:
-                                (selectionContext, selectableRegionState) {
-                                  final buttonItems = [
-                                    ...selectableRegionState
-                                        .contextMenuButtonItems,
-                                    if (onLongPressMessage != null)
-                                      ContextMenuButtonItem(
-                                        label: selectionContext.tr('更多操作'),
-                                        onPressed: () {
-                                          ContextMenuController.removeAny();
-                                          onLongPressMessage!();
-                                        },
-                                      ),
-                                  ];
-                                  return AdaptiveTextSelectionToolbar.buttonItems(
-                                    anchors: selectableRegionState
-                                        .contextMenuAnchors,
-                                    buttonItems: buttonItems,
-                                  );
-                                },
-                            child: MarkdownMessageContent(
-                              text: message.content,
-                              messageSeq: message.seq,
-                              groupImageSessionId: message.imageSessionId,
-                              foregroundColor: tokens.textPrimary,
-                              codeBackgroundColor: tokens.surface,
-                              quoteAccentColor: tokens.primary,
-                              gatewayConfig: gatewayConfig,
-                              botGroupId: (groupId?.trim().isNotEmpty == true)
-                                  ? groupId!.trim()
-                                  : message.groupId.trim(),
-                              namespaceId: namespaceId,
-                              gatewayApi: gatewayApi,
-                              allowHtmlPreview: !isUser,
-                              extraInlineSyntaxes: [
-                                BotGroupInlineCodeMentionSyntax(members),
-                                BotGroupMentionInlineSyntax(members),
-                              ],
-                              extraBuilders: {
-                                'bg-mention': BotGroupMentionElementBuilder(
-                                  members,
-                                ),
-                              },
-                              syntaxCacheKey:
-                                  buildBotGroupMentionSyntaxCacheKey(members),
-                              // 正文区交由外层 SelectionArea 统一托管跨段落选区，不与单段 SelectableText 嵌套冲突。
-                              selectable: false,
-                            ),
-                          ),
-                        ),
-                ),
-              if (askState != null)
-                BotGroupAskUserCard(
-                  question:
-                      (message.askUserQuestion?.trim().isNotEmpty == true ||
-                          message.askUserOptions.isNotEmpty)
-                      ? message.askUserQuestion
-                      : context.tr('请回复确认此问题'),
-                  options: message.askUserOptions,
-                  senderName: message.senderName,
-                  status: askState.status,
-                  resolved: askState.isResolved,
-                  resolvedSummary: askState.matchedReply,
-                  sending: askSending,
-                  dismissing: askDismissing,
-                  onOption: onOption,
-                  onConfirmReply: onConfirmAskReply ?? (_) async => false,
-                  onPrefillReply: onPrefillDraft ?? (_) {},
-                  onDismiss: onDismissAsk,
-                ),
-              if (message.attachments.isNotEmpty)
-                _BotGroupMessageAttachments(
-                  groupId: groupId?.trim().isNotEmpty == true
-                      ? groupId!.trim()
-                      : message.groupId.trim(),
-                  alignEnd: isUser,
-                  attachments: message.attachments,
-                  gatewayConfig: gatewayConfig,
-                  namespaceId: namespaceId,
-                  gatewayApi: gatewayApi,
-                ),
-              if (isUser)
-                BotGroupMessageDeliveryBadges(
-                  message: message,
-                  members: members,
-                ),
-              if (message.handoffs.isNotEmpty)
-                BotGroupDelegationCards(
-                  senderName: senderName(),
-                  dispatchSeq: message.seq,
-                  handoffs: message.handoffs,
-                  members: members,
-                  messages: allMessages,
-                  liveActivities: liveActivities,
-                  onOpenLiveDetail: onOpenLiveDetail,
-                  onJumpToReply: onJumpToReply,
-                ),
-              if (!isUser &&
-                  ((message.memoryTrace?.hasActivity ?? false) ||
-                      ((memoryCaptureOverride ?? message.memoryCapture)
-                              ?.hasActivity ??
-                          false)))
-                BotGroupMemorySection(
-                  memoryTrace: message.memoryTrace,
-                  memoryCapture: memoryCaptureOverride ?? message.memoryCapture,
-                  gatewayConfig: gatewayConfig,
-                  gatewayApi: gatewayApi,
                 ),
             ],
           ),
-        ),
-        if (isUser) ...[
-          const SizedBox(width: 8),
-          AccountUserAvatar(
-            store: profile,
-            size: 32,
-            authConfig: effectiveConfig,
+          const SizedBox(height: 3),
+        ],
+        if (message.kind == 'chat' &&
+            message.senderType == 'bot' &&
+            message.plan != null &&
+            !message.plan!.isEmpty &&
+            message.content.trim() != '[PASS]') ...[
+          ArchivedPlanCard(plan: message.plan!),
+          if (message.quote != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: MessageQuoteBubbleBlock(
+                quote: message.quote!,
+                onSolidBubble: isUser && !dispatched,
+                onTap: () {
+                  final seq = message.quote!.seq;
+                  if (seq != null && seq > 0 && onJumpToReply != null) {
+                    onJumpToReply!(seq);
+                  }
+                },
+              ),
+            ),
+          if (message.content.trim().isNotEmpty) const SizedBox(height: 4),
+        ],
+        if (message.quote != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: MessageQuoteBubbleBlock(
+              quote: message.quote!,
+              onSolidBubble: isUser && !dispatched,
+              onTap: () {
+                final seq = message.quote!.seq;
+                if (seq != null && seq > 0 && onJumpToReply != null) {
+                  onJumpToReply!(seq);
+                }
+              },
+            ),
+          ),
+        if (message.content.trim().isNotEmpty)
+          Container(
+            padding: isUser
+                ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
+                : EdgeInsets.zero,
+            decoration: isUser
+                ? BoxDecoration(
+                    border: dispatched
+                        ? Border(
+                            left: BorderSide(width: 2, color: tokens.primary),
+                          )
+                        : null,
+                    color:
+                        dispatched ||
+                            Theme.of(context).brightness == Brightness.dark
+                        ? tokens.surfaceSoft
+                        : tokens.primarySoft,
+                    borderRadius: BorderRadius.circular(14),
+                  )
+                : null,
+            child: wrapBody(
+              SelectionArea(
+                contextMenuBuilder: (selectionContext, selectableRegionState) {
+                  final buttonItems = [
+                    ...selectableRegionState.contextMenuButtonItems,
+                    if (onLongPressMessage != null)
+                      ContextMenuButtonItem(
+                        label: selectionContext.tr('更多操作'),
+                        onPressed: () {
+                          ContextMenuController.removeAny();
+                          onLongPressMessage!();
+                        },
+                      ),
+                  ];
+                  return AdaptiveTextSelectionToolbar.buttonItems(
+                    anchors: selectableRegionState.contextMenuAnchors,
+                    buttonItems: buttonItems,
+                  );
+                },
+                child: isUser && !dispatched
+                    ? BotGroupUserMessageRichText(
+                        content: message.content,
+                        members: members,
+                        selectable: false,
+                      )
+                    : MarkdownMessageContent(
+                        text: message.content,
+                        messageSeq: message.seq,
+                        groupImageSessionId: message.imageSessionId,
+                        foregroundColor: tokens.textPrimary,
+                        codeBackgroundColor: tokens.surface,
+                        quoteAccentColor: tokens.primary,
+                        gatewayConfig: gatewayConfig,
+                        botGroupId: (groupId?.trim().isNotEmpty == true)
+                            ? groupId!.trim()
+                            : message.groupId.trim(),
+                        namespaceId: namespaceId,
+                        gatewayApi: gatewayApi,
+                        allowHtmlPreview: !isUser,
+                        extraInlineSyntaxes: [
+                          BotGroupInlineCodeMentionSyntax(members),
+                          BotGroupMentionInlineSyntax(members),
+                        ],
+                        extraBuilders: {
+                          'bg-mention': BotGroupMentionElementBuilder(members),
+                        },
+                        syntaxCacheKey: buildBotGroupMentionSyntaxCacheKey(
+                          members,
+                        ),
+                        // 正文区交由外层 SelectionArea 统一托管跨段落选区，不与单段 SelectableText 嵌套冲突。
+                        selectable: false,
+                      ),
+              ),
+            ),
+          ),
+        if (askState != null)
+          BotGroupAskUserCard(
+            question:
+                (message.askUserQuestion?.trim().isNotEmpty == true ||
+                    message.askUserOptions.isNotEmpty)
+                ? message.askUserQuestion
+                : context.tr('请回复确认此问题'),
+            options: message.askUserOptions,
+            senderName: message.senderName,
+            status: askState.status,
+            resolved: askState.isResolved,
+            resolvedSummary: askState.matchedReply,
+            sending: askSending,
+            dismissing: askDismissing,
+            onOption: onOption,
+            onConfirmReply: onConfirmAskReply ?? (_) async => false,
+            onPrefillReply: onPrefillDraft ?? (_) {},
+            onDismiss: onDismissAsk,
+          ),
+        if (message.attachments.isNotEmpty)
+          _BotGroupMessageAttachments(
+            groupId: groupId?.trim().isNotEmpty == true
+                ? groupId!.trim()
+                : message.groupId.trim(),
+            alignEnd: isUser,
+            attachments: message.attachments,
+            gatewayConfig: gatewayConfig,
+            namespaceId: namespaceId,
             gatewayApi: gatewayApi,
           ),
-        ],
+        if (message.handoffs.isNotEmpty)
+          BotGroupDelegationCards(
+            senderName: senderName(),
+            dispatchSeq: message.seq,
+            handoffs: message.handoffs,
+            members: members,
+            messages: allMessages,
+            liveActivities: liveActivities,
+            onOpenLiveDetail: onOpenLiveDetail,
+            onJumpToReply: onJumpToReply,
+          ),
+        if (!isUser &&
+            ((message.memoryTrace?.hasActivity ?? false) ||
+                ((memoryCaptureOverride ?? message.memoryCapture)
+                        ?.hasActivity ??
+                    false)))
+          BotGroupMemorySection(
+            memoryTrace: message.memoryTrace,
+            memoryCapture: memoryCaptureOverride ?? message.memoryCapture,
+            gatewayConfig: gatewayConfig,
+            gatewayApi: gatewayApi,
+          ),
       ],
     );
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOut,
-      padding: highlighted
-          ? const EdgeInsets.symmetric(horizontal: 6, vertical: 6)
-          : EdgeInsets.zero,
-      decoration: BoxDecoration(
+    final open = onLongPressMessage;
+    return Semantics(
+      customSemanticsActions: {
+        CustomSemanticsAction(label: context.tr('更多操作')): ?open,
+        if (!isUser && onMentionAvatar != null)
+          CustomSemanticsAction(label: '@ ${message.senderName}'):
+              onMentionAvatar!,
+      },
+      child: Material(
         color: highlighted
-            ? tokens.warning.withValues(alpha: 0.12)
+            ? tokens.warning.withValues(alpha: .12)
             : Colors.transparent,
         borderRadius: BorderRadius.circular(14),
+        animationDuration: AppMotion.resolve(context, AppMotion.standard),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            isUser
+                ? _userColumn(
+                    body,
+                    continuation: continuation,
+                    avatar: AccountUserAvatar(
+                      store: profile,
+                      size: 32,
+                      authConfig: effectiveConfig,
+                      gatewayApi: gatewayApi,
+                    ),
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 38.5,
+                        child: continuation
+                            ? null
+                            : Builder(
+                                builder: (context) {
+                                  final avatar =
+                                      TaskBotAvatarScope.resolveAvatar(
+                                        context,
+                                        direct: message.senderAvatar,
+                                        member: senderMember?.avatar,
+                                        botId:
+                                            message.senderBotId ??
+                                            senderMember?.botId,
+                                      );
+                                  final coreAvatar = avatar != null
+                                      ? TaskBotAvatar(avatar: avatar, size: 32)
+                                      : CircleAvatar(
+                                          radius: 16,
+                                          backgroundColor: tokens.primary
+                                              .withValues(alpha: 0.14),
+                                          child: Text(
+                                            message.senderName.isNotEmpty
+                                                ? message.senderName.substring(
+                                                    0,
+                                                    1,
+                                                  )
+                                                : 'B',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelMedium
+                                                ?.copyWith(
+                                                  color: tokens.primary,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                        );
+                                  final badge = AgentAvatarBadge(
+                                    size: 32,
+                                    state: presenceState,
+                                    cutoutColor: tokens.surface,
+                                    child: coreAvatar,
+                                  );
+                                  if (message.senderType != 'bot' ||
+                                      onMentionAvatar == null) {
+                                    return badge;
+                                  }
+                                  return _MentionAvatar(
+                                    onMentionAvatar!,
+                                    badge,
+                                  );
+                                },
+                              ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(right: rightInset),
+                          child: body,
+                        ),
+                      ),
+                    ],
+                  ),
+            _MessageFooter(
+              message: message,
+              rightInset: rightInset,
+              members: members,
+              onOpen: onLongPressMessage,
+              onQuote: onQuote,
+              metadata: continuation && usageLabel.isNotEmpty
+                  ? [
+                      usageLabel,
+                      if (timeLabel.isNotEmpty) timeLabel,
+                    ].join(' · ')
+                  : '',
+            ),
+          ],
+        ),
       ),
-      child: body,
     );
   }
 }
+
+Widget _clock(BuildContext context, String text) => Text(
+  text,
+  maxLines: 1,
+  overflow: TextOverflow.ellipsis,
+  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+    color: context.appThemeTokens.textMuted,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  ),
+);
+
+double _userBodyWidth(double available) => (available * .90).clamp(0.0, 520.0);
+
+Widget _userColumn(
+  Widget child, {
+  required bool continuation,
+  required Widget? avatar,
+}) => Row(
+  crossAxisAlignment: CrossAxisAlignment.start,
+  children: [
+    Expanded(
+      child: LayoutBuilder(
+        builder: (_, bounds) => Align(
+          alignment: Alignment.centerRight,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: _userBodyWidth(bounds.maxWidth),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    ),
+    const SizedBox(width: 9),
+    SizedBox(width: 32, child: continuation ? null : avatar),
+  ],
+);

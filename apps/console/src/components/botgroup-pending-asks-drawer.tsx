@@ -1,3 +1,5 @@
+import { CompactFilter } from "@/components/ui/compact-filter"
+import { ConfirmAlertDialog } from "@/components/ui/alert-dialog"
 import * as React from "react"
 import {
   ArrowUpRightIcon,
@@ -50,7 +52,8 @@ export function BotGroupPendingAsksDrawer({
   onJumpToAsk: (groupId: string, seq: number) => void
   onMutated?: () => void
 }) {
-  const { isEnglish } = useI18n()
+  const { isEnglish, t } = useI18n()
+  const [confirmation, setConfirmation] = React.useState<{ dismiss: boolean; run: () => void } | null>(null)
   const [items, setItems] = React.useState<CrossGroupPendingAskItem[]>([])
   const [loading, setLoading] = React.useState(false)
   const [loadError, setLoadError] = React.useState<unknown>(null)
@@ -91,6 +94,7 @@ export function BotGroupPendingAsksDrawer({
 
   React.useEffect(() => {
     if (!open) {
+      setConfirmation(null)
       clearTimers()
       return
     }
@@ -210,14 +214,28 @@ export function BotGroupPendingAsksDrawer({
     setActiveIndex((idx) => (idx + 1) % items.length)
   }
 
+  const guard = (run: () => void, dismiss = false) => {
+    if (submitting || confirmation) return
+    if (dismiss || (customMode && customText.trim())) setConfirmation({ dismiss, run })
+    else run()
+  }
+  const switchGroup = (id: string) => {
+    const bucket = groupBuckets.find(group => group.groupId === id)
+    if (!bucket || id === current?.groupId) return
+    guard(() => {
+      resetReplyInputs()
+      setActiveIndex(bucket.firstIdx)
+    })
+  }
+
   const hasValidReply = customMode ? customText.trim().length > 0 : selectedOption !== null
   const isLast = items.length === 1
 
   return (
-    <Sheet open={open} onOpenChange={(next) => { if (!submitting) onOpenChange(next) }}>
+    <Sheet open={open} onOpenChange={(next) => { if (!next) guard(() => onOpenChange(false)) }}>
       <SheetContent
         side="right"
-        className="flex w-[min(460px,92vw)] flex-col gap-0 border-0 bg-popover p-0 shadow-xl ring-1 ring-border/60"
+        className="flex w-[min(460px,92vw)] flex-col gap-0 border-0 bg-[var(--trail-drawer-bg)] p-0 shadow-[var(--trail-drawer-shadow)]"
       >
         {/* 顶栏 */}
         <div className="flex items-center justify-between gap-2 px-5 pt-5 pb-3 pr-12">
@@ -237,29 +255,30 @@ export function BotGroupPendingAsksDrawer({
               variant="ghost"
               size="xs"
               disabled={submitting}
-              onClick={handleSkip}
+              onClick={() => guard(handleSkip)}
             >
               {isEnglish ? "Skip" : "跳过"}
             </Button>
           )}
         </div>
 
-        {/* 横向群队列切换条 */}
+        {/* 群队列切换条 */}
         {groupBuckets.length >= 2 && (
-          <div className="flex gap-1.5 overflow-x-auto px-5 pb-3">
-            {groupBuckets.map((bucket) => {
+          <div className="flex flex-wrap gap-1.5 px-5 pb-3">
+            {groupBuckets.length >= 3 ? (
+              <CompactFilter label={t("协作群")} disabled={submitting} value={current?.groupId ?? null}
+                options={groupBuckets.map(g => ({ value: g.groupId, label: g.groupName + " (" + g.count + ")" }))}
+                onChange={switchGroup} />
+            ) : groupBuckets.map((bucket) => {
               const active = current?.groupId === bucket.groupId
               return (
                 <button
                   key={bucket.groupId}
                   type="button"
                   disabled={submitting}
-                  onClick={() => {
-                    resetReplyInputs()
-                    setActiveIndex(bucket.firstIdx)
-                  }}
+                  onClick={() => switchGroup(bucket.groupId)}
                   className={cn(
-                    "max-w-[160px] shrink-0 truncate rounded-full px-2.5 py-1 text-xs transition-colors tabular-nums",
+                    "max-w-[160px] max-md:min-h-11 shrink-0 truncate rounded-full px-2.5 py-1 text-xs transition-colors tabular-nums",
                     active
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted text-muted-foreground hover:text-foreground",
@@ -336,10 +355,10 @@ export function BotGroupPendingAsksDrawer({
                   variant="ghost"
                   size="xs"
                   className="shrink-0"
-                  onClick={() => {
+                  onClick={() => guard(() => {
                     onJumpToAsk(current.groupId, current.seq)
                     onOpenChange(false)
-                  }}
+                  })}
                 >
                   {isEnglish ? "Source" : "原群上下文"}
                   <ArrowUpRightIcon data-icon="inline-end" className="size-3.5" />
@@ -376,7 +395,7 @@ export function BotGroupPendingAsksDrawer({
                             "mt-0.5 flex size-[18px] shrink-0 items-center justify-center rounded-full",
                             active
                               ? "bg-primary text-primary-foreground"
-                              : "bg-card ring-1 ring-border",
+                              : "bg-[var(--trail-drawer-surface)]",
                           )}
                         >
                           {active && <CheckIcon className="size-3" />}
@@ -416,10 +435,7 @@ export function BotGroupPendingAsksDrawer({
                         <button
                           type="button"
                           className="text-muted-foreground hover:text-foreground"
-                          onClick={() => {
-                            setCustomMode(false)
-                            setCustomText("")
-                          }}
+                          onClick={() => guard(resetReplyInputs)}
                         >
                           {isEnglish ? "Back to options" : "返回选项"}
                         </button>
@@ -431,7 +447,7 @@ export function BotGroupPendingAsksDrawer({
                       disabled={submitting}
                       onChange={(e) => setCustomText(e.target.value)}
                       placeholder={isEnglish ? "Write your reply…" : "输入回复内容"}
-                      className="min-h-[88px] rounded-xl border-0 bg-card text-[13px] shadow-none"
+                      className="min-h-[88px] rounded-[var(--radius-xl)] text-[13px]"
                     />
                   </div>
                 )}
@@ -448,7 +464,7 @@ export function BotGroupPendingAsksDrawer({
               variant="ghost"
               size="sm"
               disabled={submitting}
-              onClick={() => void handleDismiss()}
+              onClick={() => guard(handleDismiss, true)}
             >
               {isEnglish ? "Dismiss" : "忽略此项"}
             </Button>
@@ -474,6 +490,14 @@ export function BotGroupPendingAsksDrawer({
             </Button>
           </div>
         )}
+        <ConfirmAlertDialog open={!!confirmation} onOpenChange={next => { if (!next) setConfirmation(null) }}
+          title={confirmation?.dismiss ? t("忽略此项？") : t("放弃已输入的回复？")}
+          description={confirmation?.dismiss ? t("此项将从待拍板列表移除。") : t("回复尚未发送。")}
+          cancelLabel={t("继续编辑")} confirmLabel={confirmation?.dismiss ? t("忽略此项") : t("放弃")}
+          onConfirm={() => {
+            setConfirmation(null)
+            confirmation?.run()
+          }} />
       </SheetContent>
     </Sheet>
   )

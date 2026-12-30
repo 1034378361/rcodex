@@ -9,16 +9,24 @@ import {
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import {
+  Empty,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   InitialLoadErrorCard,
   StaleCacheBanner,
 } from "@/components/ui/stale-cache-banner"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { type TaskBoardRange } from "@/lib/gateway-api"
-import { splitBoardColumns } from "@/lib/task-board-model"
+import {
+  TASK_BOARD_FLOW_GPU_LOAD_SHEDDING_THRESHOLD,
+  splitBoardColumns,
+} from "@/lib/task-board-model"
 import {
   SettleInterruptedBanner,
   SettleInterruptedDialog,
@@ -49,11 +57,13 @@ export function TaskBoardGroupDrawer({
   onJumpToMessage: (seq: number) => void
   onBadgeSync?: () => void
 }) {
-  const [range, setRange] = React.useState<Exclude<TaskBoardRange, "open">>("today")
+  const [range, setRange] =
+    React.useState<Exclude<TaskBoardRange, "open">>("today")
   const [collapsedSections, setCollapsedSections] = React.useState<Set<string>>(
     () => new Set()
   )
-  const [drillTarget, setDrillTarget] = React.useState<TaskBoardPopoverTarget | null>(null)
+  const [drillTarget, setDrillTarget] =
+    React.useState<TaskBoardPopoverTarget | null>(null)
   const [settleDialogOpen, setSettleDialogOpen] = React.useState(false)
 
   const {
@@ -75,7 +85,10 @@ export function TaskBoardGroupDrawer({
   })
 
   const tasks = React.useMemo(() => data?.tasks ?? [], [data?.tasks])
-  const settleGroupIds = React.useMemo(() => (groupId ? [groupId] : []), [groupId])
+  const settleGroupIds = React.useMemo(
+    () => (groupId ? [groupId] : []),
+    [groupId]
+  )
   const settle = useSettleInterrupted({
     active: open && Boolean(groupId),
     groupIds: settleGroupIds,
@@ -86,16 +99,25 @@ export function TaskBoardGroupDrawer({
     },
   })
 
+  const { refreshActiveTasks } = settle
   React.useEffect(() => {
     if (!open || refreshSignal === 0) return
     void refresh(true)
-    void settle.refreshActiveTasks()
-  }, [open, refreshSignal, refresh, settle.refreshActiveTasks])
+    void refreshActiveTasks()
+  }, [open, refreshSignal, refresh, refreshActiveTasks])
 
   React.useEffect(() => {
     if (!open) return
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !drillTarget && !settleDialogOpen) {
+      if (
+        e.key === "Escape" &&
+        !e.defaultPrevented &&
+        !document.querySelector(
+          '[data-slot="popover-content"],[role="dialog"]'
+        ) &&
+        !drillTarget &&
+        !settleDialogOpen
+      ) {
         onClose()
       }
     }
@@ -107,6 +129,7 @@ export function TaskBoardGroupDrawer({
 
   const columns = splitBoardColumns(tasks)
   const hasAny =
+    columns.unclaimed.length > 0 ||
     columns.attention.length > 0 ||
     columns.running.length > 0 ||
     columns.done.length > 0
@@ -123,7 +146,7 @@ export function TaskBoardGroupDrawer({
   const sections = [
     {
       key: "attention",
-      title: "待关注",
+      title: "待拍板与异常",
       items: columns.attention,
       dotClass: "bg-warning-foreground",
       highlightCount: true,
@@ -133,6 +156,13 @@ export function TaskBoardGroupDrawer({
       title: "进行中",
       items: columns.running,
       dotClass: "bg-info",
+      highlightCount: false,
+    },
+    {
+      key: "unclaimed",
+      title: "待认领",
+      items: columns.unclaimed,
+      dotClass: "bg-muted-foreground",
       highlightCount: false,
     },
     {
@@ -154,33 +184,28 @@ export function TaskBoardGroupDrawer({
   return (
     <aside
       aria-label="本群任务看板"
-      className="flex h-full w-[min(380px,100vw)] shrink-0 flex-col border-l border-border/70 bg-background max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-40 max-xl:shadow-xl"
+      className="tb-drawer flex h-full w-[min(380px,100vw)] shrink-0 flex-col border-l border-[var(--trail-drawer-hairline)] max-xl:fixed max-xl:inset-y-2 max-xl:right-2 max-xl:z-40 max-xl:h-auto max-xl:rounded-[18px] max-xl:border-0 max-xl:bg-[var(--surface-l0)] max-xl:shadow-[var(--trail-drawer-shadow)] max-md:inset-0 max-md:w-full max-md:rounded-none"
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3.5 py-2.5">
+      <div className="flex h-[52px] shrink-0 items-center justify-between gap-2 px-4">
         <div className="flex min-w-0 items-center gap-2">
           <KanbanIcon className="size-4 shrink-0 text-muted-foreground" />
-          <span className="truncate text-sm font-semibold text-foreground">任务看板</span>
+          <span className="truncate text-[15px] font-semibold tracking-tight text-foreground">
+            任务看板
+          </span>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          <ToggleGroup
-            variant="outline"
-            size="sm"
-            spacing={0}
+          <TrailSegmented
             aria-label="时间范围"
-            value={[range]}
-            onValueChange={(vals) => {
-              const next = vals[0]
-              if (next === "today" || next === "7d") setRange(next)
-            }}
-          >
-            <ToggleGroupItem value="today" className="h-6 px-2 text-[11px]">
-              今日
-            </ToggleGroupItem>
-            <ToggleGroupItem value="7d" className="h-6 px-2 text-[11px]">
-              近 7 天
-            </ToggleGroupItem>
-          </ToggleGroup>
+            size="xs"
+            layoutId="tb-drawer-range"
+            value={range}
+            onValueChange={setRange}
+            options={[
+              { value: "today", label: "今日" },
+              { value: "7d", label: "近 7 天" },
+            ]}
+          />
 
           {onOpenGlobalBoard && (
             <Button
@@ -197,18 +222,19 @@ export function TaskBoardGroupDrawer({
 
           <Button
             type="button"
-            size="icon-xs"
+            size="icon"
             variant="ghost"
+            className="size-8 rounded-[10px] text-muted-foreground hover:text-foreground"
             onClick={onClose}
             aria-label="关闭任务看板"
           >
-            <XIcon className="size-3.5" />
+            <XIcon className="size-4" />
           </Button>
         </div>
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-3 p-3">
+        <div className="flex flex-col gap-3 px-3 pt-2 pb-4">
           {errorText && data && (
             <StaleCacheBanner
               error={errorText}
@@ -239,7 +265,6 @@ export function TaskBoardGroupDrawer({
             </Empty>
           ) : (
             sections.map((section) => {
-              if (section.items.length === 0) return null
               const collapsed = collapsedSections.has(section.key)
               return (
                 <div key={section.key} className="flex flex-col gap-1.5">
@@ -255,15 +280,21 @@ export function TaskBoardGroupDrawer({
                       ) : (
                         <ChevronDownIcon className="size-3.5 text-muted-foreground" />
                       )}
-                      <span className={`size-1.5 shrink-0 rounded-full ${section.dotClass}`} />
+                      <span
+                        className={`size-1.5 shrink-0 rounded-full ${section.dotClass}`}
+                      />
                       <span>{section.title}</span>
                     </span>
                     <Badge
-                      variant={section.highlightCount ? "outline" : "secondary"}
+                      variant={
+                        section.highlightCount && section.items.length > 0
+                          ? "warning"
+                          : "default"
+                      }
                       className={
-                        section.highlightCount
-                          ? "h-4.5 border-warning-border/80 bg-warning-soft/50 px-1.5 text-[11px] text-warning-foreground tabular-nums"
-                          : "h-4.5 px-1.5 text-[11px] tabular-nums"
+                        section.highlightCount && section.items.length > 0
+                          ? "h-4.5 px-1.5 text-[11px] tabular-nums"
+                          : "h-4.5 px-1.5 text-[11px] text-muted-foreground tabular-nums"
                       }
                     >
                       {section.items.length}
@@ -280,21 +311,37 @@ export function TaskBoardGroupDrawer({
                       {section.items.map((task) => {
                         const candidate = settle.getCandidateForTask(task)
                         const isSettling = Boolean(
-                          candidate && settle.settlingTaskIds.has(candidate.taskId)
+                          candidate &&
+                          settle.settlingTaskIds.has(candidate.taskId)
                         )
                         return (
                           <TaskBoardMiniCard
                             key={task.id}
                             task={task}
+                            lowPowerFlow={
+                              columns.running.length >=
+                              TASK_BOARD_FLOW_GPU_LOAD_SHEDDING_THRESHOLD
+                            }
                             hideGroupBadge
-                            selected={drillTarget?.kind === "task" && drillTarget.task.id === task.id}
+                            selected={
+                              drillTarget?.kind === "task" &&
+                              drillTarget.task.id === task.id
+                            }
                             busy={busyTaskId === task.id || isSettling}
                             canManualSettle={Boolean(candidate)}
                             onSelect={(anchorEl, item) =>
-                              setDrillTarget({ kind: "task", anchorEl, task: item })
+                              setDrillTarget({
+                                kind: "task",
+                                anchorEl,
+                                task: item,
+                              })
                             }
-                            onQuickMarkDone={(item) => void mutateTask(item, "mark_done")}
-                            onQuickSettle={(item) => void settle.settleSingle(item)}
+                            onQuickMarkDone={(item) =>
+                              void mutateTask(item, "mark_done")
+                            }
+                            onQuickSettle={(item) =>
+                              void settle.settleSingle(item)
+                            }
                             onJumpToMessage={handleDrawerJump}
                           />
                         )
@@ -313,7 +360,9 @@ export function TaskBoardGroupDrawer({
         allTasks={tasks}
         hideGroupBadge
         busyTaskId={busyTaskId}
-        canManualSettleTask={(task) => Boolean(settle.getCandidateForTask(task))}
+        canManualSettleTask={(task) =>
+          Boolean(settle.getCandidateForTask(task))
+        }
         onOpenChange={(nextOpen) => {
           if (!nextOpen) setDrillTarget(null)
         }}

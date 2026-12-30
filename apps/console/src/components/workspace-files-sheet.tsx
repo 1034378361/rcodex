@@ -1,4 +1,5 @@
 import { copyTextToClipboard } from "@/lib/clipboard-files"
+import { classifyLocalFile } from "@/lib/local-files"
 import { useDirectoryUpload } from "@/components/directory-upload"
 import * as React from "react"
 import {
@@ -13,6 +14,7 @@ import {
   FileIcon,
   FileTextIcon,
   FolderOpenIcon,
+  ImageIcon,
   Maximize2Icon,
   MoreHorizontalIcon,
   PanelLeftCloseIcon,
@@ -52,7 +54,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { toast } from "@/components/ui/toast"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useLazyFileTree } from "@/hooks/use-lazy-file-tree"
@@ -164,8 +166,26 @@ export function WorkspaceFilesSheet({
     content: string
     truncated?: boolean
   } | null>(null)
+  const [previewKind, setPreviewKind] = React.useState<"text" | "image" | "binary" | null>(null)
+  const [imageUrl, setImageUrl] = React.useState("")
+  const imageUrlRef = React.useRef("")
   const [loadingFile, setLoadingFile] = React.useState(false)
   const [fileError, setFileError] = React.useState("")
+
+  const revokeImageUrl = React.useCallback(() => {
+    if (imageUrlRef.current) {
+      URL.revokeObjectURL(imageUrlRef.current)
+      imageUrlRef.current = ""
+    }
+    setImageUrl("")
+  }, [])
+
+  React.useEffect(() => () => {
+    if (imageUrlRef.current) {
+      URL.revokeObjectURL(imageUrlRef.current)
+      imageUrlRef.current = ""
+    }
+  }, [])
 
   const [treeCollapsed, setTreeCollapsed] = React.useState(false)
   const [dirHighlight, setDirHighlight] = React.useState("")
@@ -244,10 +264,12 @@ export function WorkspaceFilesSheet({
       setSelectedFilePath(targetRelPath)
       setSelectedFileSize(options?.sizeBytes ?? null)
       setFileError("")
+      revokeImageUrl()
 
       if (preferred) {
         fileEpoch.cancel()
         setFilePreview(null)
+        setPreviewKind(null)
         setLoadingFile(false)
         setActiveViewerMatch(preferred)
         setViewerMode("canvas")
@@ -255,11 +277,47 @@ export function WorkspaceFilesSheet({
       }
 
       setActiveViewerMatch(null)
+      const localKind = classifyLocalFile(fileName)
+      if (localKind === "binary" || localKind === "video") {
+        fileEpoch.cancel()
+        setFilePreview(null)
+        setPreviewKind("binary")
+        setLoadingFile(false)
+        return
+      }
+
       const req = fileEpoch.begin()
       setLoadingFile(true)
+      setFilePreview(null)
+      if (localKind === "image") {
+        setPreviewKind("image")
+        try {
+          const blob = await sessionsApi.downloadWorkspaceFileBlob(workspacePath, targetRelPath, req.signal)
+          if (!req.isCurrent()) return
+          const nextUrl = URL.createObjectURL(blob)
+          imageUrlRef.current = nextUrl
+          setImageUrl(nextUrl)
+        } catch (err) {
+          if (isAbortError(err) || !req.isCurrent()) return
+          const msg = err instanceof Error ? err.message : "读取图片失败"
+          setFileError(msg)
+          toast.add({ title: "读取图片失败", description: msg, type: "error" })
+        } finally {
+          if (req.isCurrent()) setLoadingFile(false)
+        }
+        return
+      }
+
+      setPreviewKind("text")
       try {
         const resp = await sessionsApi.readWorkspaceFile(workspacePath, targetRelPath, req.signal)
         if (!req.isCurrent()) return
+        // 兜底识别无扩展名或误标后缀的二进制文件，避免将字节流当文本渲染成乱码
+        if (resp.content.includes("\u0000")) {
+          setFilePreview(null)
+          setPreviewKind("binary")
+          return
+        }
         setFilePreview({
           path: resp.path || targetRelPath,
           content: resp.content,
@@ -275,7 +333,7 @@ export function WorkspaceFilesSheet({
         if (req.isCurrent()) setLoadingFile(false)
       }
     },
-    [workspacePath, fileEpoch, plugins]
+    [workspacePath, fileEpoch, plugins, revokeImageUrl]
   )
 
   // 切换工作区时重置选中文件与预览缓存
@@ -283,18 +341,21 @@ export function WorkspaceFilesSheet({
     if (lastWorkspaceRef.current === workspacePath) return
     lastWorkspaceRef.current = workspacePath
     fileEpoch.cancel()
+    revokeImageUrl()
     setSelectedFilePath("")
     setSelectedFileSize(null)
     setActiveViewerMatch(null)
     setFilePreview(null)
+    setPreviewKind(null)
     setFileError("")
-  }, [workspacePath, fileEpoch])
+  }, [workspacePath, fileEpoch, revokeImageUrl])
 
   // 打开抽屉时加载根目录（支持 initialFilePath / initialDirPath 精确定位）
   React.useEffect(() => {
     if (!open || !workspacePath) {
       tree.cancelAll()
       fileEpoch.cancel()
+      revokeImageUrl()
       return
     }
     if (initialDirPath !== undefined) {
@@ -360,13 +421,13 @@ export function WorkspaceFilesSheet({
     <Sheet open={open} onOpenChange={next => { if (next || upload.canClose()) onOpenChange(next) }}>
       <SheetContent {...upload.dropProps} className="data-[side=right]:w-[min(96vw,72rem)] gap-0 p-0 sm:max-w-5xl">
         {/* 紧凑单区顶栏：标题与图标工具栏，避免顶部无效空间预留 */}
-        <SheetHeader className="shrink-0 gap-1.5 border-b border-border/60 px-4 py-3 pr-12">
+        <SheetHeader className="shrink-0 gap-1.5 px-5 py-3 pr-14">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <FolderOpenIcon className="size-4 shrink-0 text-primary" />
               <SheetTitle className="truncate text-sm">工作区文件</SheetTitle>
               {tree.rootEntries.length > 0 && (
-                <Badge variant="secondary" className="h-5 px-1.5 text-[10px] tabular-nums">
+                <Badge variant="default" className="h-5 px-1.5 text-[10px] tabular-nums">
                   {dirCount} 目录 · {fileCount} 文件
                 </Badge>
               )}
@@ -494,7 +555,7 @@ export function WorkspaceFilesSheet({
           {/* 左列：原地展开文件树（移动端选中文件后自动切换至代码区） */}
           <div
             className={cn(
-              "min-h-0 flex-col border-border/60 md:border-r",
+              "min-h-0 flex-col bg-[var(--trail-drawer-rail-bg)]",
               treeCollapsed ? "hidden" : selectedFilePath ? "hidden md:flex" : "flex"
             )}
           >
@@ -611,7 +672,7 @@ export function WorkspaceFilesSheet({
             )}
           >
             {selectedFilePath && (
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/80 px-3 py-2">
+              <div className="flex shrink-0 items-center justify-between gap-2 bg-[var(--trail-drawer-surface)] px-3 py-2">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <Tooltip>
                     <TooltipTrigger
@@ -623,8 +684,10 @@ export function WorkspaceFilesSheet({
                           aria-label="返回文件列表"
                           className="md:hidden"
                           onClick={() => {
+                            revokeImageUrl()
                             setSelectedFilePath("")
                             setFilePreview(null)
+                            setPreviewKind(null)
                             setFileError("")
                           }}
                         />
@@ -634,30 +697,29 @@ export function WorkspaceFilesSheet({
                     </TooltipTrigger>
                     <TooltipContent side="bottom">返回文件列表</TooltipContent>
                   </Tooltip>
-                  <FileCodeIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  {previewKind === "image" ? (
+                    <ImageIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  ) : previewKind === "binary" ? (
+                    <FileIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <FileCodeIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  )}
                   <span className="truncate font-mono text-xs font-medium">{selectedFilePath}</span>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   {activeViewerMatch && selectedViewerSource && (
                     <>
-                      <ToggleGroup
-                        variant="outline"
-                        size="sm"
-                        value={[viewerMode]}
-                        onValueChange={(vals) => {
-                          const next = vals[vals.length - 1]
-                          if (next === "canvas" || next === "source") setViewerMode(next)
-                        }}
-                      >
-                        <ToggleGroupItem value="canvas" className="h-6 gap-1 px-2 text-[11px]">
-                          <EyeIcon className="size-3" />
-                          画布
-                        </ToggleGroupItem>
-                        <ToggleGroupItem value="source" className="h-6 gap-1 px-2 text-[11px]">
-                          <Code2Icon className="size-3" />
-                          源码
-                        </ToggleGroupItem>
-                      </ToggleGroup>
+                      <TrailSegmented<"canvas" | "source">
+                        aria-label="视图模式"
+                        layoutId="workspace-files-viewer-mode"
+                        size="xs"
+                        value={viewerMode}
+                        onValueChange={setViewerMode}
+                        options={[
+                          { value: "canvas", label: "画布", icon: <EyeIcon className="size-3" /> },
+                          { value: "source", label: "源码", icon: <Code2Icon className="size-3" /> },
+                        ]}
+                      />
                       <FileOpenWithDropdown
                         source={selectedViewerSource}
                         onOpen={(req) =>
@@ -667,7 +729,7 @@ export function WorkspaceFilesSheet({
                           })
                         }
                         trigger={
-                          <Button type="button" size="xs" variant="outline" className="h-6 px-2 text-[11px]">
+                          <Button type="button" size="xs" variant="secondary" className="h-6 px-2 text-[11px]">
                             打开方式
                           </Button>
                         }
@@ -707,7 +769,7 @@ export function WorkspaceFilesSheet({
                       <Button
                         type="button"
                         size="xs"
-                        variant="outline"
+                        variant="secondary"
                         className="h-6 gap-1 px-2 text-[11px]"
                         onClick={() => void selectedViewerSource.downloadOriginal()}
                       >
@@ -716,13 +778,25 @@ export function WorkspaceFilesSheet({
                       </Button>
                     </>
                   )}
-                  {!activeViewerMatch && filePreview && (
-                    <Badge variant="outline" className="h-5 font-mono text-[10px] tabular-nums">
+                  {!activeViewerMatch && (previewKind === "image" || previewKind === "binary") && selectedViewerSource && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="secondary"
+                      className="h-6 gap-1 px-2 text-[11px]"
+                      onClick={() => void selectedViewerSource.downloadOriginal()}
+                    >
+                      <DownloadIcon className="size-3" />
+                      下载
+                    </Button>
+                  )}
+                  {!activeViewerMatch && previewKind === "text" && filePreview && (
+                    <Badge variant="default" className="h-5 font-mono text-[10px] tabular-nums">
                       {codeLines.length} 行
                     </Badge>
                   )}
-                  {!activeViewerMatch && filePreview?.truncated && (
-                    <Badge variant="secondary" className="h-5 text-[10px]">
+                  {!activeViewerMatch && previewKind === "text" && filePreview?.truncated && (
+                    <Badge variant="default" className="h-5 text-[10px]">
                       文件较大已截断
                     </Badge>
                   )}
@@ -752,6 +826,40 @@ export function WorkspaceFilesSheet({
                     <EmptyTitle className="text-xs text-destructive">{fileError}</EmptyTitle>
                   </EmptyHeader>
                 </Empty>
+              ) : previewKind === "image" && imageUrl ? (
+                <div className="flex min-h-full items-center justify-center p-6">
+                  <img
+                    src={imageUrl}
+                    alt={selectedFilePath.split(/[/\\]/).pop() || selectedFilePath}
+                    className="max-h-[76vh] max-w-full rounded-[var(--radius-xl)] object-contain shadow-[var(--shadow-surface)]"
+                  />
+                </div>
+              ) : previewKind === "binary" ? (
+                <Empty className="my-12 border-0">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <FileIcon />
+                    </EmptyMedia>
+                    <EmptyTitle className="text-sm">
+                      {selectedFilePath.split(/[/\\]/).pop() || selectedFilePath}
+                    </EmptyTitle>
+                    <EmptyDescription className="text-xs">
+                      该文件为二进制或媒体文件，不支持文本预览，请直接下载查看。
+                    </EmptyDescription>
+                  </EmptyHeader>
+                  {selectedViewerSource && (
+                    <EmptyContent>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void selectedViewerSource.downloadOriginal()}
+                      >
+                        <DownloadIcon data-icon="inline-start" />
+                        下载文件
+                      </Button>
+                    </EmptyContent>
+                  )}
+                </Empty>
               ) : !filePreview ? (
                 <Empty className="border-0 py-16">
                   <EmptyHeader>
@@ -779,7 +887,7 @@ export function WorkspaceFilesSheet({
                         wrapLines ? "w-full min-w-0" : "w-max min-w-full"
                       )}
                     >
-                      <span className="mr-4 w-10 shrink-0 text-right text-[11px] text-muted-foreground/60 tabular-nums select-none">
+                      <span className="mr-4 w-10 shrink-0 text-right text-[11px] text-muted-meta tabular-nums select-none">
                         {idx + 1}
                       </span>
                       <span

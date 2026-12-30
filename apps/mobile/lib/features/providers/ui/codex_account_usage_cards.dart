@@ -69,9 +69,7 @@ class _ProviderUsagePanel extends StatelessWidget {
             child: LinearProgressIndicator(
               value: ratio,
               minHeight: 7,
-              backgroundColor: Theme.of(
-                context,
-              ).colorScheme.surfaceContainerHighest,
+              backgroundColor: context.appThemeTokens.surfaceWell,
             ),
           ),
         ],
@@ -197,7 +195,7 @@ class _RateLimitWindowRow extends StatelessWidget {
             child: LinearProgressIndicator(
               value: window.usedPercent / 100,
               minHeight: 7,
-              backgroundColor: colors.surfaceContainerHighest,
+              backgroundColor: context.appThemeTokens.surfaceWell,
             ),
           ),
           if (resetTime != null) ...[

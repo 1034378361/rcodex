@@ -139,7 +139,7 @@ class LeaderboardMyStatusCard extends StatelessWidget {
                     rankStatus.tierId,
                     fallback: rankStatus.tierName,
                   ),
-                  size: 48,
+                  size: 70,
                   warning: rankStatus.warning?.active == true,
                   catalog: catalog,
                 ),
@@ -227,7 +227,7 @@ class LeaderboardMyStatusCard extends StatelessWidget {
                       LeaderboardBadgeSculpture(
                         id: rs.tierId,
                         name: tierTitle,
-                        size: 50,
+                        size: 70,
                         warning: warning?.active == true,
                         catalog: catalog,
                       ),

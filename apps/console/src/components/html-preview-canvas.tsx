@@ -35,10 +35,12 @@ import {
 } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import type { BotGroupAttachment } from "@/lib/gateway-api"
+import type { HtmlPreviewLoadedAsset } from "@/lib/html-preview-protocol"
+import { HtmlSandboxIframe } from "@/components/html-preview-iframe"
 import {
   type HtmlArtifactLink,
   extractHtmlArtifactLinks,
@@ -57,6 +59,8 @@ export type HtmlPreviewViewport = "desktop" | "mobile"
  */
 export function HtmlSandboxPreviewBody({
   htmlContent,
+  previewAssets = null,
+  previewPartial = false,
   loading,
   error,
   fileName,
@@ -70,6 +74,8 @@ export function HtmlSandboxPreviewBody({
   onDownload,
 }: {
   htmlContent: string | null
+  previewAssets?: HtmlPreviewLoadedAsset[] | null
+  previewPartial?: boolean
   loading: boolean
   error: string
   fileName: string
@@ -110,7 +116,7 @@ export function HtmlSandboxPreviewBody({
           </EmptyHeader>
           <EmptyContent className="flex flex-wrap items-center justify-center gap-2">
             {onSwitchToSource && htmlContent !== null && (
-              <Button type="button" size="sm" variant="outline" onClick={onSwitchToSource}>
+              <Button type="button" size="sm" variant="secondary" onClick={onSwitchToSource}>
                 <Code2Icon data-icon="inline-start" />
                 查看源码
               </Button>
@@ -148,24 +154,34 @@ export function HtmlSandboxPreviewBody({
   }
 
   return (
-    <div
-      className={cn(
-        "flex min-h-0 flex-1 items-stretch justify-center overflow-hidden",
-        viewport === "mobile" ? "bg-muted/35 p-3 sm:p-5" : "bg-background"
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      {previewPartial && (
+        <div
+          role="status"
+          className="shrink-0 border-b border-warning/25 bg-warning-soft/55 px-3 py-1 text-[11px] text-warning-foreground"
+        >
+          部分依赖资源缺失或超出预览限制，已自动跳过，可下载到本地查看完整内容。
+        </div>
       )}
-    >
-      <iframe
-        key={reloadNonce}
-        title={fileName || "HTML 视觉稿沙箱预览"}
-        sandbox="allow-scripts"
-        srcDoc={htmlContent}
+      <div
         className={cn(
-          "h-full bg-white transition-[width,border-radius] duration-200",
-          viewport === "mobile"
-            ? "w-[390px] max-w-full rounded-xl border border-border/80 shadow-sm"
-            : "w-full border-0"
+          "flex min-h-0 flex-1 items-stretch justify-center overflow-hidden",
+          viewport === "mobile" ? "bg-muted/35 p-3 sm:p-5" : "bg-background"
         )}
-      />
+      >
+        <HtmlSandboxIframe
+          htmlContent={htmlContent}
+          previewAssets={previewAssets}
+          reloadNonce={reloadNonce}
+          title={fileName || "HTML 视觉稿沙箱预览"}
+          className={cn(
+            "h-full bg-white transition-[width,border-radius] duration-200",
+            viewport === "mobile"
+              ? "w-[390px] max-w-full rounded-xl border border-border/80 shadow-sm"
+              : "w-full border-0"
+          )}
+        />
+      </div>
     </div>
   )
 }
@@ -181,6 +197,8 @@ export function HtmlPreviewDialog({
   fileName,
   pathLabel,
   htmlContent,
+  previewAssets = null,
+  previewPartial = false,
   loading,
   error,
   browser = null,
@@ -193,6 +211,8 @@ export function HtmlPreviewDialog({
   fileName: string
   pathLabel?: string
   htmlContent: string | null
+  previewAssets?: HtmlPreviewLoadedAsset[] | null
+  previewPartial?: boolean
   loading: boolean
   error: string
   browser?: BrowserAction
@@ -254,7 +274,7 @@ export function HtmlPreviewDialog({
               <TooltipTrigger
                 render={
                   <Badge
-                    variant="secondary"
+                    variant="default"
                     className="hidden shrink-0 cursor-help gap-1 px-1.5 py-0 text-[10px] font-normal text-muted-foreground lg:inline-flex"
                   />
                 }
@@ -269,47 +289,31 @@ export function HtmlPreviewDialog({
           </div>
 
           <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
-            <ToggleGroup
-              variant="outline"
-              size="sm"
-              spacing={0}
-              value={[mode]}
-              onValueChange={(values) => {
-                const next = values[0] as HtmlPreviewMode | undefined
-                if (next === "preview" || next === "source") setMode(next)
-              }}
-            >
-              <ToggleGroupItem value="preview" aria-label="预览">
-                <EyeIcon className="size-3" />
-                <span className="hidden sm:inline">预览</span>
-              </ToggleGroupItem>
-              <ToggleGroupItem value="source" aria-label="源码">
-                <Code2Icon className="size-3" />
-                <span className="hidden sm:inline">源码</span>
-              </ToggleGroupItem>
-            </ToggleGroup>
+            <TrailSegmented<HtmlPreviewMode>
+              aria-label="预览模式"
+              layoutId="html-preview-canvas-mode"
+              size="xs"
+              value={mode}
+              onValueChange={setMode}
+              options={[
+                { value: "preview", label: <span className="hidden sm:inline">预览</span>, icon: <EyeIcon className="size-3" />, ariaLabel: "预览" },
+                { value: "source", label: <span className="hidden sm:inline">源码</span>, icon: <Code2Icon className="size-3" />, ariaLabel: "源码" },
+              ]}
+            />
 
             {mode === "preview" && (
-              <ToggleGroup
-                variant="outline"
-                size="sm"
-                spacing={0}
+              <TrailSegmented<HtmlPreviewViewport>
+                aria-label="预览视口"
+                layoutId="html-preview-canvas-viewport"
+                size="xs"
                 className="hidden sm:inline-flex"
-                value={[viewport]}
-                onValueChange={(values) => {
-                  const next = values[0] as HtmlPreviewViewport | undefined
-                  if (next === "desktop" || next === "mobile") setViewport(next)
-                }}
-              >
-                <ToggleGroupItem value="desktop" title="自适应宽屏">
-                  <MonitorIcon className="size-3" />
-                  <span className="hidden md:inline">自适应</span>
-                </ToggleGroupItem>
-                <ToggleGroupItem value="mobile" title="390px 窄屏预览">
-                  <SmartphoneIcon className="size-3" />
-                  <span className="hidden md:inline">390px</span>
-                </ToggleGroupItem>
-              </ToggleGroup>
+                value={viewport}
+                onValueChange={setViewport}
+                options={[
+                  { value: "desktop", label: <span className="hidden md:inline">自适应</span>, icon: <MonitorIcon className="size-3" />, ariaLabel: "自适应宽屏" },
+                  { value: "mobile", label: <span className="hidden md:inline">390px</span>, icon: <SmartphoneIcon className="size-3" />, ariaLabel: "390px 窄屏预览" },
+                ]}
+              />
             )}
 
             {mode === "preview" && htmlContent !== null && !loading && !error && (
@@ -360,7 +364,7 @@ export function HtmlPreviewDialog({
                     <Button
                       type="button"
                       size="xs"
-                      variant="outline"
+                      variant="secondary"
                       aria-label="下载"
                       disabled={downloading}
                       onClick={onDownload}
@@ -405,6 +409,8 @@ export function HtmlPreviewDialog({
         <HtmlSandboxPreviewBody
           browser={browser}
           htmlContent={htmlContent}
+          previewAssets={previewAssets}
+          previewPartial={previewPartial}
           loading={loading}
           error={error}
           fileName={fileName}

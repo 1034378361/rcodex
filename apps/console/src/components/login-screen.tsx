@@ -334,7 +334,7 @@ export function LoginScreen({
           <Button
             type="button"
             size="xs"
-            variant="outline"
+            variant="secondary"
             aria-label={resolved === "dark" ? "切换为浅色主题" : "切换为暗色主题"}
             title={resolved === "dark" ? "切换为浅色主题" : "切换为暗色主题"}
             onClick={cycleMode}
@@ -351,7 +351,7 @@ export function LoginScreen({
           <Button
             type="button"
             size="xs"
-            variant="outline"
+            variant="secondary"
             data-i18n-ignore="true"
             aria-label={isEnglish ? "Switch to 中文" : "切换为 English"}
             onClick={toggleLocale}
@@ -369,9 +369,9 @@ export function LoginScreen({
               <div className="relative grid size-13 place-items-center">
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute -inset-1.5 rounded-[17px] border border-[#D95D39]/40 motion-safe:animate-ping dark:border-[#F06440]/45"
+                  className="pointer-events-none absolute -inset-1.5 rounded-[17px] border border-[var(--brand-dot)]/40 motion-safe:animate-ping"
                 />
-                <div className="grid size-11 place-items-center rounded-[12px] border border-border bg-[#FAF9F6] text-[#141413] shadow-xs dark:bg-[#222225] dark:text-[#F4F4F2]">
+                <div className="grid size-11 place-items-center rounded-[12px] bg-[var(--surface-l3)] text-foreground shadow-[var(--rc-elev-l3)]">
                   <BrandBranchMark size={24} />
                 </div>
               </div>
@@ -383,7 +383,7 @@ export function LoginScreen({
           ) : (
             <>
               <div className="mb-6 flex flex-col items-start gap-3.5">
-                <div className="grid size-10 place-items-center rounded-[11px] border border-border bg-[#FAF9F6] text-[#141413] shadow-2xs dark:bg-[#222225] dark:text-[#F4F4F2]">
+                <div className="grid size-10 place-items-center rounded-[11px] bg-[var(--surface-l3)] text-foreground shadow-[var(--rc-elev-l3)]">
                   <BrandBranchMark size={22} />
                 </div>
                 <h1 className="text-[22px] leading-tight font-semibold tracking-tight text-foreground">
@@ -432,8 +432,8 @@ export function LoginScreen({
                         className={cn(
                           "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium transition-colors",
                           cliOpen
-                            ? "bg-[#F5F4F1] text-foreground dark:bg-[#242427]"
-                            : "text-muted-foreground hover:bg-[#F5F4F1] hover:text-foreground dark:hover:bg-[#242427]"
+                            ? "bg-[var(--surface-well)] text-foreground"
+                            : "text-muted-foreground hover:bg-[var(--surface-well)] hover:text-foreground"
                         )}
                       >
                         <TerminalIcon className="size-3" />
@@ -442,12 +442,12 @@ export function LoginScreen({
                     </div>
 
                     {cliOpen && (
-                      <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-[#F5F4F1] py-1.5 pr-1.5 pl-3 dark:bg-[#222225]">
+                      <div className="flex items-center justify-between gap-2 rounded-[var(--radius-xl)] bg-[var(--surface-well)] py-1.5 pr-1.5 pl-3 shadow-[var(--rc-elev-well)]">
                         <code
                           data-i18n-ignore="true"
                           className="flex min-w-0 items-center gap-1.5 truncate font-mono text-xs text-foreground"
                         >
-                          <span className="font-bold text-[#D95D39] select-none dark:text-[#F06440]">
+                          <span className="font-bold text-[var(--brand-dot)] select-none">
                             $
                           </span>
                           <span className="truncate">rcodex-gateway token</span>
@@ -486,7 +486,7 @@ export function LoginScreen({
                         onPaste={handleTokenPaste}
                         onChange={(e) => setTokenInput(e.target.value)}
                         placeholder="粘贴访问令牌或直登链接"
-                        className="h-[46px] rounded-xl border-border/80 bg-[#F5F4F1] pr-11 font-mono text-[13px] placeholder:font-sans focus-visible:bg-white dark:bg-[#222225] dark:focus-visible:bg-[#18181A]"
+                        className="h-[46px] rounded-[var(--radius-xl)] pr-11 font-mono text-[13px] placeholder:font-sans"
                       />
                       <button
                         type="button"
@@ -506,7 +506,7 @@ export function LoginScreen({
                     <span
                       aria-live="polite"
                       className={cn(
-                        "pointer-events-none absolute right-0.5 -bottom-5.5 inline-flex items-center gap-1 text-[11.5px] font-medium text-success-foreground transition-all duration-200",
+                        "pointer-events-none absolute right-0.5 -bottom-5.5 inline-flex items-center gap-1 text-[11.5px] font-medium text-success-foreground transition-[opacity,transform] duration-200 motion-reduce:transition-none",
                         extractedVisible ? "translate-y-0 opacity-100" : "-translate-y-0.5 opacity-0"
                       )}
                     >
@@ -563,7 +563,7 @@ export function LoginScreen({
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
                         placeholder="输入账号"
-                        className="h-[42px] rounded-xl border-border/80 bg-[#F5F4F1] focus-visible:bg-white dark:bg-[#222225] dark:focus-visible:bg-[#18181A]"
+                        className="h-[42px] rounded-[var(--radius-xl)]"
                         required
                       />
                     </Field>
@@ -578,7 +578,7 @@ export function LoginScreen({
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                           placeholder="输入密码"
-                          className="h-[42px] rounded-xl border-border/80 bg-[#F5F4F1] pr-11 focus-visible:bg-white dark:bg-[#222225] dark:focus-visible:bg-[#18181A]"
+                          className="h-[42px] rounded-[var(--radius-xl)] pr-11"
                           required
                         />
                         <button
@@ -607,7 +607,7 @@ export function LoginScreen({
                           value={captchaAnswer}
                           onChange={(e) => setCaptchaAnswer(e.target.value)}
                           placeholder="输入结果"
-                          className="h-[42px] min-w-0 flex-1 rounded-xl border-border/80 bg-[#F5F4F1] text-base tracking-wide focus-visible:bg-white sm:text-sm dark:bg-[#222225] dark:focus-visible:bg-[#18181A]"
+                          className="h-[42px] min-w-0 flex-1 rounded-[var(--radius-xl)] text-base tracking-wide sm:text-sm"
                           required
                         />
                         <button
@@ -616,7 +616,7 @@ export function LoginScreen({
                           disabled={loadingCaptcha}
                           title="点击刷新验证码"
                           aria-label="点击刷新验证码"
-                          className="flex h-[42px] w-[124px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-border bg-white px-1.5 transition-opacity hover:opacity-90 disabled:cursor-wait dark:border-white/20 dark:bg-[#11151D]"
+                          className="flex h-[42px] w-[124px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-[var(--radius-xl)] bg-[var(--input-bg)] px-1.5 shadow-[var(--rc-elev-input)] transition-opacity hover:opacity-90 disabled:cursor-wait"
                         >
                           {loadingCaptcha || !captcha?.imageSvg ? (
                             <RefreshCwIcon className="size-4 animate-spin text-muted-foreground" />
@@ -635,13 +635,13 @@ export function LoginScreen({
                         </button>
                         <Button
                           type="button"
-                          variant="outline"
+                          variant="secondary"
                           size="icon"
                           onClick={() => void refreshCaptcha()}
                           disabled={loadingCaptcha}
                           title="刷新验证码"
                           aria-label="刷新验证码"
-                          className="size-[42px] shrink-0 rounded-xl border-border/80 bg-[#F5F4F1] dark:bg-[#222225]"
+                          className="size-[42px] shrink-0 rounded-[var(--radius-xl)]"
                         >
                           <RefreshCwIcon
                             className={loadingCaptcha ? "size-4 animate-spin" : "size-4"}
@@ -693,7 +693,7 @@ export function LoginScreen({
                   <button
                     type="button"
                     onClick={() => switchMode(mode === "token" ? "password" : "token")}
-                    className="rounded-lg px-3 py-1.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-[#F5F4F1] hover:text-foreground dark:hover:bg-[#242427]"
+                    className="rounded-[var(--radius-lg)] px-3 py-1.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-[var(--surface-well)] hover:text-foreground"
                   >
                     {mode === "token" ? "使用账号密码登录" : "使用访问令牌登录"}
                   </button>

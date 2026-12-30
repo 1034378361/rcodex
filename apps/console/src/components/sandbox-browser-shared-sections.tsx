@@ -276,7 +276,7 @@ function NumericSuffixField({
               : "border border-[var(--destructive)] bg-background ring-1 ring-[var(--destructive)]/25 focus-within:ring-[var(--destructive)]/40"
             : isOffice
               ? "bg-[var(--office-card)] shadow-[0_0_0_1px_var(--office-hairline)] focus-within:ring-2 focus-within:ring-[var(--ring)]"
-              : "border border-border/60 bg-background focus-within:ring-2 focus-within:ring-[var(--ring)]"
+              : "border border-border/85 bg-background focus-within:ring-2 focus-within:ring-[var(--ring)]"
         )}
       >
         <input

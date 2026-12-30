@@ -9,6 +9,8 @@ class _Viewer extends StatefulWidget {
 }
 
 class _ViewerState extends State<_Viewer> {
+  bool locked = false;
+  int? heldPage;
   late int index = widget.tile.index;
   late final controller = PageController(initialPage: index);
   @override
@@ -24,22 +26,39 @@ class _ViewerState extends State<_Viewer> {
       backgroundColor: const Color(0xff0b0c0e),
       body: Stack(
         children: [
-          PageView.builder(
+          ImagePagerGestures(
             controller: controller,
-            itemCount: tile.items.length,
-            onPageChanged: (i) => setState(() => index = i),
-            itemBuilder: (_, i) => i != index
-                ? const SizedBox.shrink()
-                : _Tile(
-                    key: ValueKey(i),
-                    loader: tile.loader,
-                    items: tile.items,
-                    index: i,
-                    auto: true,
-                    viewer: true,
-                    openFile: tile.openFile,
-                    initial: i == tile.index ? widget.initial : null,
-                  ),
+            onHoldPage: (page) {
+              // 只额外保留首指按下时的图，普通翻页松手后释放。
+              final release = page == null && heldPage != index;
+              if (!release) {
+                heldPage = page;
+                return;
+              }
+              setState(() => heldPage = null);
+            },
+            child: PageView.builder(
+              controller: controller,
+              physics: locked ? const NeverScrollableScrollPhysics() : null,
+              itemCount: tile.items.length,
+              onPageChanged: (i) => setState(() => index = i),
+              itemBuilder: (_, i) => i != index && i != heldPage
+                  ? const SizedBox.shrink()
+                  : _Tile(
+                      key: ValueKey(i),
+                      loader: tile.loader,
+                      items: tile.items,
+                      index: i,
+                      auto: true,
+                      viewer: true,
+                      onLock: (value) {
+                        if (index != i) return;
+                        setState(() => locked = value);
+                      },
+                      openFile: tile.openFile,
+                      initial: i == tile.index ? widget.initial : null,
+                    ),
+            ),
           ),
           Positioned(
             top: 0,
@@ -124,24 +143,18 @@ extension _Original on _TileState {
     return Stack(
       fit: StackFit.expand,
       children: [
-        Dismissible(
+        PinchImageView(
           key: ValueKey(href),
-          direction: DismissDirection.down,
-          confirmDismiss: (_) async {
-            Navigator.pop(context);
-            return false;
-          },
-          child: InteractiveViewer(
-            maxScale: 6,
-            child: Image.memory(
-              image.bytes,
-              fit: BoxFit.contain,
-              gaplessPlayback: true,
-              errorBuilder: (_, _, _) => Center(
-                child: Text(
-                  context.tr('图片加载失败'),
-                  style: const TextStyle(color: Colors.white),
-                ),
+          onLock: widget.onLock!,
+          onDismiss: () => Navigator.maybePop(context),
+          child: Image.memory(
+            image.bytes,
+            fit: BoxFit.contain,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => Center(
+              child: Text(
+                context.tr('图片加载失败'),
+                style: const TextStyle(color: Colors.white),
               ),
             ),
           ),

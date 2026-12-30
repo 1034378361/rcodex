@@ -148,7 +148,7 @@ export function BundleDetail({
                 : failure(error, t)}
               <Button
                 size="sm"
-                variant="outline"
+                variant="secondary"
                 onClick={() => {
                   setData(undefined)
                   setError(undefined)
@@ -238,7 +238,7 @@ export function BundleDetail({
               </label>
               <AlertDialogFooter>
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   disabled={busy}
                   onClick={() => {
                     setAck(false)

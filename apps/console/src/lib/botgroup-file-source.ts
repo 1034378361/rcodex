@@ -14,6 +14,7 @@ import { botGroupFileRoute, supportsSystemFileType, type BotGroupFileLocator, ty
 import { blobToBase64, triggerBrowserBlobDownload, type FileActionSource, type FileViewerSource } from "./file-viewer-source.ts"
 import { getActiveRemoteNode } from "./remote-node-selection.ts"
 import { isDirectLocalGateway, setLocalAppOpenEnabled } from "./local-app-open-state.ts"
+import { isAllowedHtmlPreviewScope } from "./html-preview-protocol.ts"
 
 export class LocalAppUnavailableError extends Error {}
 
@@ -184,6 +185,12 @@ function makeResolvedSource(
   const source: FileViewerSource = {
     groupId,
     sourceKey: JSON.stringify(["botgroup", groupId, referenced ? "reference" : file.scope, referenced ? link?.href : file.relativePath]),
+    htmlPreviewTarget:
+      !referenced &&
+      isAllowedHtmlPreviewScope(file.scope) &&
+      file.relativePath
+        ? { groupId, scope: file.scope, path: file.relativePath }
+        : undefined,
     fileName,
     displayPath,
     sizeBytes: file.size,

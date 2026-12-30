@@ -410,7 +410,7 @@ export function OfficeAudioSyncBar({
   return (
     <section
       aria-label="语音播报条"
-      className="fixed right-5 bottom-5 z-40 w-[min(460px,calc(100vw-32px))] overflow-hidden rounded-[20px] border border-[var(--office-hairline-strong)] bg-[var(--office-card)] text-[var(--office-fg)] shadow-[var(--office-shadow-lift)] max-sm:right-3 max-sm:bottom-3 max-sm:left-3 max-sm:w-auto max-sm:rounded-2xl"
+      className="fixed right-5 bottom-5 z-40 w-[min(460px,calc(100vw-32px))] overflow-hidden rounded-[var(--radius-2xl)] border border-[var(--office-hairline-strong)] bg-[var(--office-card)] text-[var(--office-fg)] shadow-[var(--office-shadow-lift)] max-sm:right-3 max-sm:bottom-3 max-sm:left-3 max-sm:w-auto max-sm:rounded-2xl"
     >
       {/* 原生音频默认静音，仅用户显式点击才播放 */}
       <audio

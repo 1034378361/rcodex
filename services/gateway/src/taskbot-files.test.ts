@@ -1,3 +1,4 @@
+import { checkFileCache } from "./file-cache-test-helper.js";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import http from "node:http";
@@ -182,6 +183,7 @@ test("无绑定仓库的单个小助手无需会话即可浏览交付物、解�
   );
   assert.equal(mdResp.status, 200);
   assert.match(await mdResp.text(), /转化率提升 18%/);
+  await checkFileCache(`${baseUrl}/taskbots/solo-analyst/workspace-files`, "notes.md", path.join(botDir, "notes.md"), auth);
 });
 
 test("绑定仓库的单个小助手支持 workspace 与 home 双作用域解析，并阻断越界与符号链接", async (t) => {

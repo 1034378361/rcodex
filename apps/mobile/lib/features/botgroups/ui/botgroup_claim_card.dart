@@ -1,7 +1,7 @@
 part of 'botgroup_markdown_mentions.dart';
 
 /// 独立左对齐成员接手消息条目（对齐 Console `BotGroupClaimMessages`）：
-/// - 有具体分工说明 `note` 时展示完整消息条目（32dp 头像 + 元信息头 + 状态胶囊 + 可展开正文）；
+/// - 有具体分工说明 `note` 时展示完整消息条目（26dp 头像 + 元信息头 + 状态胶囊 + 可展开正文）；
 /// - `note` 为空时取消“已接手跟进。”假消息：已完成自动隐去，进行中展示极轻单行状态条，失败/中断展示紧凑单行提示。
 class BotGroupClaimMessageItem extends StatefulWidget {
   const BotGroupClaimMessageItem({
@@ -73,18 +73,25 @@ class _BotGroupClaimMessageItemState extends State<BotGroupClaimMessageItem> {
     );
     final timeLabel = formatBotGroupMessageClock(widget.userCreatedAt);
 
+    // 与普通成员消息共用相同的头像占位和正文起点，换行不回到头像下方。
+    final rightInset = MediaQuery.sizeOf(context).width <= 360 ? 10.0 : 20.0;
     return Row(
       key: ValueKey('botgroup-claim-msg-${widget.userMessageSeq}-$targetBotId'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildMemberAvatar(
-          context,
-          tokens: tokens,
-          member: member,
-          displayName: displayName,
-          size: 32,
+        SizedBox.square(
+          dimension: 38.5,
+          child: Center(
+            child: _buildMemberAvatar(
+              context,
+              tokens: tokens,
+              member: member,
+              displayName: displayName,
+              size: 32,
+            ),
+          ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -141,18 +148,21 @@ class _BotGroupClaimMessageItemState extends State<BotGroupClaimMessageItem> {
                   _buildStatusBadge(context, info.status, targetBotId),
                 ],
               ),
-              const SizedBox(height: 3),
-              GestureDetector(
-                onTap: () => setState(() => _expandedNote = !_expandedNote),
-                child: Text(
-                  trimmedNote,
-                  maxLines: _expandedNote ? null : 4,
-                  overflow: _expandedNote
-                      ? TextOverflow.visible
-                      : TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: tokens.textSecondary,
-                    height: 1.45,
+              const SizedBox(height: 4),
+              Padding(
+                padding: EdgeInsets.only(right: rightInset),
+                child: GestureDetector(
+                  onTap: () => setState(() => _expandedNote = !_expandedNote),
+                  child: Text(
+                    trimmedNote,
+                    maxLines: _expandedNote ? null : 4,
+                    overflow: _expandedNote
+                        ? TextOverflow.visible
+                        : TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: tokens.textSecondary,
+                      height: 1.45,
+                    ),
                   ),
                 ),
               ),

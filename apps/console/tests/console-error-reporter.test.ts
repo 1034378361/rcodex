@@ -5,6 +5,7 @@ import path from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
 import {
+  buildConsoleErrorFingerprint,
   buildConsoleErrorReportPayload,
   CONSOLE_ERROR_DEDUP_WINDOW_MS,
   CONSOLE_ERROR_MAX_REPORTS_PER_LIFECYCLE,
@@ -248,4 +249,93 @@ test("vite.config 与打包/服务脚本包含 Source Map 默认关闭与 .map �
 
   const svcSh = fs.readFileSync(path.join(ROOT_DIR, "scripts/gateway_service.sh"), "utf8")
   assert.match(svcSh, /dist\/console-v2.*\*\.map/)
+})
+
+test("B06: 错误指纹纳入脱敏 resource，同构建同页 10s 内不同模块独立上报且支持 retryState", async () => {
+  resetConsoleErrorReporterForTest()
+  const sent: Array<Record<string, unknown>> = []
+  const mockFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+    return new Response(null, { status: 204 })
+  }) as typeof fetch
+  const enabledStorage = { getItem: () => null }
+
+  const errA = new TypeError("Failed to fetch dynamically imported module: https://internal/assets/sessions-view-a1b2c3d4.js?tok=SECRET")
+  const errB = new TypeError("Failed to fetch dynamically imported module: https://internal/assets/botgroups-view-e5f6g7h8.js?tok=SECRET")
+  const fpA = buildConsoleErrorFingerprint(buildConsoleErrorReportPayload(errA, "view", "ConsoleView", "sessions"))
+  const fpB = buildConsoleErrorFingerprint(buildConsoleErrorReportPayload(errB, "view", "ConsoleView", "sessions"))
+  assert.notEqual(fpA, fpB, "不同模块 resource 必须生成独立指纹")
+  assert.ok(fpA.includes("/assets/sessions-view-a1b2c3d4.js"))
+  assert.doesNotMatch(fpA, /SECRET|internal/)
+
+  // 同构建同页 10 秒内不同模块各自上报
+  assert.equal(
+    reportConsoleClientError(errA, "view", "ConsoleView", {
+      token: "tok-1",
+      storage: enabledStorage,
+      fetchImpl: mockFetch,
+      route: "sessions",
+      retryState: "retrying",
+      now: 100_000,
+    }),
+    true
+  )
+  assert.equal(
+    reportConsoleClientError(errB, "view", "ConsoleView", {
+      token: "tok-1",
+      storage: enabledStorage,
+      fetchImpl: mockFetch,
+      route: "sessions",
+      retryState: "recovered",
+      now: 103_000,
+    }),
+    true
+  )
+  // 同一模块 60 秒内仍限频去重
+  assert.equal(
+    reportConsoleClientError(errA, "view", "ConsoleView", {
+      token: "tok-1",
+      storage: enabledStorage,
+      fetchImpl: mockFetch,
+      route: "sessions",
+      now: 110_000,
+    }),
+    false
+  )
+  assert.equal(sent.length, 2)
+  assert.equal(sent[0]?.retryState, "retrying")
+  assert.equal(sent[1]?.retryState, "recovered")
+  assert.equal(
+    buildConsoleErrorReportPayload(errA, "view", "ConsoleView", "sessions", "invalid_state").retryState,
+    undefined
+  )
+
+  // 同一资源超过 60s 后可再次上报，且单页仍受 20 条上限保护
+  assert.equal(
+    reportConsoleClientError(errA, "view", "ConsoleView", {
+      token: "tok-1",
+      storage: enabledStorage,
+      fetchImpl: mockFetch,
+      route: "sessions",
+      retryState: "failed",
+      now: 100_000 + CONSOLE_ERROR_DEDUP_WINDOW_MS,
+    }),
+    true
+  )
+  assert.equal(sent[2]?.retryState, "failed")
+  for (let i = 0; i < 25; i += 1) {
+    reportConsoleClientError(
+      new TypeError(`Failed to fetch dynamically imported module: /assets/chunk-${i}-a1b2c3d4.js`),
+      "view",
+      "ConsoleView",
+      {
+        token: "tok-1",
+        storage: enabledStorage,
+        fetchImpl: mockFetch,
+        now: 200_000 + i,
+      }
+    )
+  }
+  assert.equal(sent.length, CONSOLE_ERROR_MAX_REPORTS_PER_LIFECYCLE)
+  await Promise.resolve()
 })

@@ -160,7 +160,7 @@ export function UiStylePackImportDialog({
       <DialogContent
         disableBlur
         showCloseButton={false}
-        className="w-[min(480px,calc(100vw-24px))] rounded-[20px] border border-[var(--office-hairline-strong,var(--border))] bg-[var(--office-card,var(--card))] p-5 text-[var(--office-fg,var(--foreground))] shadow-[var(--office-shadow-lift)]"
+        className="w-[min(480px,calc(100vw-24px))] rounded-[var(--radius-2xl)] border border-[var(--office-hairline-strong,var(--border))] bg-[var(--office-card,var(--card))] p-5 text-[var(--office-fg,var(--foreground))] shadow-[var(--office-shadow-lift)]"
       >
         <DialogHeader className="flex-row items-center justify-between gap-2 space-y-0">
           <DialogTitle className="text-[15px] font-semibold">导入自定义风格</DialogTitle>

@@ -271,7 +271,7 @@ class _UnifiedModelRow extends StatelessWidget {
                               ? (isDark
                                     ? const Color(0xFF60A5FA)
                                     : const Color(0xFF2563EB))
-                              : tokens.textMuted.withValues(alpha: 0.55),
+                              : tokens.textMuted,
                         ),
                         if (fastActive) ...[
                           const SizedBox(width: 1),

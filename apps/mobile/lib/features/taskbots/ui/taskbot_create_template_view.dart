@@ -311,7 +311,7 @@ class TaskBotTemplateCreateView extends StatelessWidget {
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: tokens.surfaceRaised,
+                                      color: tokens.surfaceWell,
                                       borderRadius: BorderRadius.circular(6),
                                     ),
                                     child: Text(

@@ -5,6 +5,7 @@ class BotGroupPendingUserMessageCard extends StatefulWidget {
   const BotGroupPendingUserMessageCard({
     super.key,
     required this.localId,
+    this.continuation = false,
     required this.senderName,
     required this.content,
     required this.createdAt,
@@ -21,6 +22,7 @@ class BotGroupPendingUserMessageCard extends StatefulWidget {
     this.onDismiss,
   });
 
+  final bool continuation;
   final String localId;
   final String senderName;
   final String content;
@@ -129,248 +131,232 @@ class _BotGroupPendingUserMessageCardState
         showUploading || showStaticLiveSending || showDelayedTextSpinner;
     final showSpinner = showUploading || showDelayedTextSpinner;
 
-    return Row(
-      key: ValueKey('botgroup-pending-msg-${widget.localId}'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        Flexible(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Wrap(
-                spacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
+    return _userColumn(
+      continuation: widget.continuation,
+      avatar: widget.continuation
+          ? null
+          : AccountUserAvatar(
+              store: AppScope.of(context).accountProfile,
+              size: 32,
+              authConfig: widget.authConfig,
+            ),
+
+      Column(
+        key: ValueKey('botgroup-pending-msg-${widget.localId}'),
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (!widget.continuation) ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (timeLabel.isNotEmpty) _clock(context, timeLabel),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
                     widget.senderName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  if (timeLabel.isNotEmpty)
-                    Text(
-                      timeLabel,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: tokens.textMuted,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              if (widget.content.trim().isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: bubbleColor,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: BotGroupUserMessageRichText(
-                    content: widget.content,
-                    members: widget.members,
-                  ),
-                ),
-              if (widget.pendingImages.isNotEmpty)
-                PendingImageStrip(images: widget.pendingImages),
-              if (widget.attachmentNames.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final name in widget.attachmentNames)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: tokens.surfaceSoft,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.attach_file_rounded,
-                              size: 13,
-                              color: tokens.textSecondary,
-                            ),
-                            const SizedBox(width: 4),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 160),
-                              child: Text(
-                                name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(color: tokens.textSecondary),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
                 ),
               ],
-              if (!widget.failed)
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 140),
-                  child: showSendingStatus
-                      ? Padding(
-                          key: ValueKey(
-                            'botgroup-pending-status-${showSpinner ? 'spin' : 'text'}',
-                          ),
-                          padding: const EdgeInsets.only(top: 5),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (showSpinner) ...[
-                                SizedBox.square(
-                                  key: const ValueKey(
-                                    'botgroup-pending-spinner',
-                                  ),
-                                  dimension: 11,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 1.8,
-                                    color: tokens.primary,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                              ],
-                              Text(
-                                showUploading
-                                    ? context.tr('正在上传附件…')
-                                    : context.tr('发送中…'),
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(color: tokens.textMuted),
-                              ),
-                            ],
-                          ),
-                        )
-                      : const SizedBox.shrink(
-                          key: ValueKey('botgroup-pending-status-hidden'),
-                        ),
-                )
-              else ...[
-                const SizedBox(height: 5),
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    Row(
+            ),
+            const SizedBox(height: 3),
+          ],
+          if (widget.content.trim().isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: bubbleColor,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: BotGroupUserMessageRichText(
+                content: widget.content,
+                members: widget.members,
+              ),
+            ),
+          if (widget.pendingImages.isNotEmpty)
+            PendingImageStrip(images: widget.pendingImages),
+          if (widget.attachmentNames.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final name in widget.attachmentNames)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceSoft,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          Icons.error_outline_rounded,
-                          size: 14,
-                          color: tokens.danger,
+                          Icons.attach_file_rounded,
+                          size: 13,
+                          color: tokens.textSecondary,
                         ),
                         const SizedBox(width: 4),
                         ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 180),
+                          constraints: const BoxConstraints(maxWidth: 160),
                           child: Text(
-                            (widget.errorMessage?.trim().isNotEmpty == true)
-                                ? '${context.tr('发送失败')} · ${widget.errorMessage!.trim()}'
-                                : context.tr('发送失败'),
+                            name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  color: tokens.danger,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                ?.copyWith(color: tokens.textSecondary),
                           ),
                         ),
                       ],
                     ),
-                    if (widget.onRetry != null)
-                      TextButton(
-                        key: ValueKey(
-                          'botgroup-pending-retry-${widget.localId}',
-                        ),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          minimumSize: const Size(
-                            AppLayoutTokens.minimumTouchTarget,
-                            AppLayoutTokens.minimumTouchTarget,
-                          ),
-                          tapTargetSize: MaterialTapTargetSize.padded,
-                        ),
-                        onPressed: widget.onRetry,
-                        child: Text(
-                          context.tr('重试'),
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(
+                  ),
+              ],
+            ),
+          ],
+          if (!widget.failed)
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 140),
+              child: showSendingStatus
+                  ? Padding(
+                      key: ValueKey(
+                        'botgroup-pending-status-${showSpinner ? 'spin' : 'text'}',
+                      ),
+                      padding: const EdgeInsets.only(top: 5),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (showSpinner) ...[
+                            SizedBox.square(
+                              key: const ValueKey('botgroup-pending-spinner'),
+                              dimension: 11,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.8,
                                 color: tokens.primary,
-                                fontWeight: FontWeight.w700,
                               ),
-                        ),
-                      ),
-                    if (widget.onEditToDraft != null)
-                      TextButton(
-                        key: ValueKey(
-                          'botgroup-pending-edit-${widget.localId}',
-                        ),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Text(
+                            showUploading
+                                ? context.tr('正在上传附件…')
+                                : context.tr('发送中…'),
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: tokens.textMuted),
                           ),
-                          minimumSize: const Size(
-                            AppLayoutTokens.minimumTouchTarget,
-                            AppLayoutTokens.minimumTouchTarget,
-                          ),
-                          tapTargetSize: MaterialTapTargetSize.padded,
-                        ),
-                        onPressed: widget.onEditToDraft,
-                        child: Text(
-                          context.tr('编辑'),
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(color: tokens.textSecondary),
+                        ],
+                      ),
+                    )
+                  : const SizedBox.shrink(
+                      key: ValueKey('botgroup-pending-status-hidden'),
+                    ),
+            )
+          else ...[
+            const SizedBox(height: 5),
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.error_outline_rounded,
+                      size: 14,
+                      color: tokens.danger,
+                    ),
+                    const SizedBox(width: 4),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 180),
+                      child: Text(
+                        (widget.errorMessage?.trim().isNotEmpty == true)
+                            ? '${context.tr('发送失败')} · ${widget.errorMessage!.trim()}'
+                            : context.tr('发送失败'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: tokens.danger,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                    if (widget.onDismiss != null)
-                      IconButton(
-                        key: ValueKey(
-                          'botgroup-pending-dismiss-${widget.localId}',
-                        ),
-                        icon: Icon(
-                          Icons.close_rounded,
-                          size: 16,
-                          color: tokens.textMuted,
-                        ),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: AppLayoutTokens.minimumTouchTarget,
-                          minHeight: AppLayoutTokens.minimumTouchTarget,
-                        ),
-                        onPressed: widget.onDismiss,
-                        tooltip: context.tr('移除'),
-                      ),
+                    ),
                   ],
                 ),
+                if (widget.onRetry != null)
+                  TextButton(
+                    key: ValueKey('botgroup-pending-retry-${widget.localId}'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      minimumSize: const Size(
+                        AppLayoutTokens.minimumTouchTarget,
+                        AppLayoutTokens.minimumTouchTarget,
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    onPressed: widget.onRetry,
+                    child: Text(
+                      context.tr('重试'),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: tokens.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                if (widget.onEditToDraft != null)
+                  TextButton(
+                    key: ValueKey('botgroup-pending-edit-${widget.localId}'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      minimumSize: const Size(
+                        AppLayoutTokens.minimumTouchTarget,
+                        AppLayoutTokens.minimumTouchTarget,
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    onPressed: widget.onEditToDraft,
+                    child: Text(
+                      context.tr('编辑'),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ),
+                if (widget.onDismiss != null)
+                  IconButton(
+                    key: ValueKey('botgroup-pending-dismiss-${widget.localId}'),
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 16,
+                      color: tokens.textMuted,
+                    ),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: AppLayoutTokens.minimumTouchTarget,
+                      minHeight: AppLayoutTokens.minimumTouchTarget,
+                    ),
+                    onPressed: widget.onDismiss,
+                    tooltip: context.tr('移除'),
+                  ),
               ],
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        AccountUserAvatar(
-          store: AppScope.of(context).accountProfile,
-          size: 32,
-          authConfig: widget.authConfig,
-        ),
-      ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

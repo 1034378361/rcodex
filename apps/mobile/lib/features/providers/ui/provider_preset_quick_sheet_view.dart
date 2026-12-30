@@ -9,6 +9,7 @@ import '../../../models/agent_provider_config.dart';
 import '../../../models/auth_config.dart';
 import '../../../models/provider_presets.dart';
 import '../../../theme/app_settings_style.dart';
+import '../../../theme/app_theme_tokens.dart';
 import '../../../widgets/app_floating_app_bar.dart';
 import '../../../widgets/settings_scaffold.dart';
 import '../../../widgets/provider_icon.dart';
@@ -111,7 +112,7 @@ class _ProviderPresetQuickSheetState extends State<ProviderPresetQuickSheet> {
                     height: 38,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
+                      color: context.appThemeTokens.surfaceSoft,
                       borderRadius: AppSettingsStyle.controlRadius,
                       border: Border.all(color: colors.outlineVariant),
                     ),

@@ -267,12 +267,12 @@ export function TaskBotProjectPickerPopover({
         align="start"
         showBackdrop
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[360px] w-[280px] max-w-[calc(100vw-24px)] flex-col gap-1.5 overflow-hidden rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-md"
+        className="flex max-h-[360px] w-[280px] max-w-[calc(100vw-24px)] flex-col gap-1.5 overflow-hidden rounded-[var(--radius-xl)] p-1.5 text-popover-foreground"
       >
         <PopoverClose className="sr-only">关闭项目选择器</PopoverClose>
 
         {showSearch && (
-          <InputGroup className="h-8 shrink-0 rounded-lg bg-muted/60">
+          <InputGroup className="h-8 shrink-0">
             <InputGroupAddon align="inline-start">
               <SearchIcon className="size-3.5" />
             </InputGroupAddon>
@@ -302,7 +302,7 @@ export function TaskBotProjectPickerPopover({
               <Button
                 type="button"
                 size="xs"
-                variant="outline"
+                variant="secondary"
                 onClick={() => void loadProjects(true)}
               >
                 重试
@@ -350,7 +350,7 @@ export function TaskBotProjectPickerPopover({
                       <span className="truncate text-xs">{project.name}</span>
                       {project.isBotDefaultWorkspace && (
                         <Badge
-                          variant="secondary"
+                          variant="default"
                           className="h-4 shrink-0 px-1.5 text-[10px] font-normal"
                         >
                           默认

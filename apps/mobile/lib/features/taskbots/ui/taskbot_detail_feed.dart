@@ -44,15 +44,17 @@ extension _TaskBotDetailFeed on _TaskBotDetailPresentation {
             () => downloadAndSaveRemoteFile(
               context,
               fileName: att.name,
-              download: (c, p) => widget.gatewayApi.downloadTaskBotWorkspaceFile(
-                widget.config,
-                botId: detailBot.id,
-                scope: scope,
-                path: downloadPath,
-                fileName: att.name,
-                cancellation: c,
-                onProgress: p,
-              ),
+              download: (c, p) =>
+                  widget.gatewayApi.downloadTaskBotWorkspaceFile(
+                    widget.config,
+                    namespaceId: widget.namespaceId,
+                    botId: detailBot.id,
+                    scope: scope,
+                    path: downloadPath,
+                    fileName: att.name,
+                    cancellation: c,
+                    onProgress: p,
+                  ),
             ),
           ),
         );

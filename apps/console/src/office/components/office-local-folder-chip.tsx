@@ -7,6 +7,7 @@ import {
   UnlinkIcon,
 } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { cn } from "@/lib/utils"
 import {
   fetchOfficeLocalFolders,
@@ -190,37 +191,20 @@ export function OfficeModeSegmentPill({
   onChange: (nextPlanMode: boolean) => void
 }) {
   return (
-    <div
-      role="group"
+    <TrailSegmented<"direct" | "plan">
+      value={planMode ? "plan" : "direct"}
+      onValueChange={(next) => onChange(next === "plan")}
       aria-label="执行方式"
-      className="inline-flex h-8 shrink-0 items-center rounded-[10px] bg-[var(--office-muted)] p-0.5"
-    >
-      <button
-        type="button"
-        aria-pressed={!planMode}
-        onClick={() => onChange(false)}
-        className={cn(
-          "inline-flex h-7 items-center rounded-[8px] px-2 text-[11px] font-medium whitespace-nowrap transition-colors @[500px]/office-composer:px-2.5 @[500px]/office-composer:text-[11.5px] max-sm:min-h-[36px]",
-          !planMode
-            ? "bg-[var(--office-seg-active)] text-[var(--office-fg)] shadow-2xs"
-            : "text-[var(--office-fg-muted)] hover:text-[var(--office-fg)]"
-        )}
-      >
-        直接做
-      </button>
-      <button
-        type="button"
-        aria-pressed={planMode}
-        onClick={() => onChange(true)}
-        className={cn(
-          "inline-flex h-7 items-center rounded-[8px] px-2 text-[11px] font-medium whitespace-nowrap transition-colors @[500px]/office-composer:px-2.5 @[500px]/office-composer:text-[11.5px] max-sm:min-h-[36px]",
-          planMode
-            ? "bg-[var(--office-seg-active)] text-[var(--office-fg)] shadow-2xs"
-            : "text-[var(--office-fg-muted)] hover:text-[var(--office-fg)]"
-        )}
-      >
-        先出计划
-      </button>
-    </div>
+      layoutId="office-local-folder-plan-mode"
+      size="xs"
+      options={[
+        { value: "direct", label: "直接做" },
+        { value: "plan", label: "先出计划" },
+      ]}
+      className="shrink-0"
+      trackClassName="h-8 rounded-[10px] p-0.5"
+      itemClassName="h-7 rounded-[8px] px-2 text-[11px] @[500px]/office-composer:px-2.5 @[500px]/office-composer:text-[11.5px] max-sm:min-h-[36px]"
+      thumbClassName="rounded-[8px]"
+    />
   )
 }

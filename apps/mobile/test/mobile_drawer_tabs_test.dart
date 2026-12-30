@@ -361,13 +361,13 @@ void main() {
       );
     });
 
-    test('sortDrawerTaskBotsForTab 与 sortDrawerBotGroupsForTab 按待办 > 运行 > 活跃排序', () {
+    test('智能体抽屉按活跃，协作群仍按待办 > 运行 > 活跃排序', () {
       final bots = sortDrawerTaskBotsForTab([
         _makeBot('recent', updatedAt: '2026-12-13T12:00:00Z'),
         _makeBot('running', active: 1, updatedAt: '2026-12-13T10:00:00Z'),
         _makeBot('waiting', awaiting: 1, updatedAt: '2026-12-13T09:00:00Z'),
       ]);
-      expect(bots.map((b) => b.id).toList(), ['waiting', 'running', 'recent']);
+      expect(bots.map((b) => b.id).toList(), ['recent', 'running', 'waiting']);
 
       final groups = sortDrawerBotGroupsForTab([
         _makeGroup('recent', lastMessageAt: '2026-12-13T12:00:00Z'),
@@ -898,7 +898,8 @@ void main() {
           find.byKey(const ValueKey('drawer-category-tabs')),
         );
         expect(tokenRect.bottom, lessThanOrEqualTo(tabsRect.top));
-        // 用量卡与下方分类 Tab 左右对齐，上下留白分别为 8dp 和 10dp。
+        // 没有待办时，入口不占用垂直空间或分类栏宽度。
+        expect(find.text('待我处理'), findsNothing);
         expect(tokenRect.top - namespaceRect.bottom, closeTo(8, 0.5));
         expect(tabsRect.top - tokenRect.bottom, closeTo(10, 0.5));
         expect(tokenRect.left, closeTo(tabsRect.left, 0.5));

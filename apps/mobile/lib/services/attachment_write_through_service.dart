@@ -87,6 +87,8 @@ class AttachmentWriteThroughService {
           continue;
         }
         final source = switch (scope) {
+          AttachmentCacheScope.taskbotFile ||
+          AttachmentCacheScope.botgroupFile => null,
           AttachmentCacheScope.session =>
             ChatImageSourceModel.fromSessionAttachment(
               config: config,
@@ -109,6 +111,7 @@ class AttachmentWriteThroughService {
               namespaceId: namespaceId,
             ),
         };
+        if (source == null) continue;
         final handle = await file.open();
         try {
           final bytes = await handle.read(length);

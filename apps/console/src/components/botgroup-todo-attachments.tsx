@@ -98,7 +98,7 @@ export function TodoFilePicker({ editor }: { editor: Editor }) {
           onClick={() => ref.current?.click()}
         >
           <PaperclipIcon className="size-3.5" />
-          {count > 0 && count + "/5"}
+          {count > 0 && count + "/" + todoFileLimit}
         </Button>
       </FileHint>
     </>
@@ -110,7 +110,7 @@ export function TodoDropOverlay({ editor }: { editor: Editor }) {
   return (
     <div
       className={cn(
-        "pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed text-sm",
+        "pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[var(--radius-xl)] border-[1.5px] border-dashed text-sm",
         editor.full
           ? "border-warning-border bg-warning-soft/95 text-warning-foreground"
           : "border-[var(--brand-dot)] bg-[color-mix(in_srgb,var(--brand-dot)_10%,var(--card))] text-foreground"
@@ -296,7 +296,7 @@ function FileTile({
     <div
       ref={target}
       className={cn(
-        "relative inline-flex min-w-0 items-center gap-1 rounded-lg text-xs",
+        "relative inline-flex min-w-0 items-center gap-1 rounded-[var(--radius-lg)] text-xs",
         broken
           ? "h-7 max-w-[200px] bg-muted/45 px-2 text-muted-foreground"
           : image
@@ -399,17 +399,19 @@ export function TodoAttachments({
   items,
   editor,
   preview,
+  className,
 }: {
   group: string
   items?: BotGroupAttachment[]
   editor?: Editor
   preview: (v: TodoPreview) => void
+  className?: string
 }) {
   const list = editor?.files ?? existingFiles(items)
   if (!list.length) return null
   return (
     <div
-      className="flex min-w-0 flex-wrap items-center gap-1.5 pt-1"
+      className={cn("flex min-w-0 flex-wrap items-center gap-1.5 pt-1", className)}
       onClick={(e) => e.stopPropagation()}
     >
       {[...list]
@@ -478,7 +480,7 @@ export function TodoLightbox({
             <img
               src={url}
               alt={value.attachment.originalName}
-              className="max-h-[68vh] max-w-full rounded-lg object-contain"
+              className="max-h-[68vh] max-w-full rounded-[calc(var(--radius-xl)-8px)] object-contain"
             />
           )}
         </div>

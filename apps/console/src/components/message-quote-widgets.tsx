@@ -1,3 +1,4 @@
+import { AnimatePresence, m, useReducedMotion } from "motion/react"
 import { XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { MessageQuoteRef } from "@/lib/message-quote"
@@ -20,46 +21,63 @@ export function MessageQuoteDraftBar({
   onCancel: () => void
   className?: string
 }) {
-  if (!quote) return null
-  const sender = resolveQuoteSenderLabel(quote)
+  const shouldReduceMotion = useReducedMotion()
+  const sender = quote ? resolveQuoteSenderLabel(quote) : ""
   return (
-    <div
-      role="status"
-      aria-label={`回复 ${sender}`}
-      className={cn(
-        "mb-2 flex items-center gap-2.5 rounded-lg bg-muted/55 px-3 py-2",
-        className
+    <AnimatePresence initial={false}>
+      {quote && (
+        <m.div
+          key={quote.messageId || quote.seq || "active-quote"}
+          role="status"
+          aria-label={`回复 ${sender}`}
+          initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.96, y: 4 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={
+            shouldReduceMotion
+              ? { opacity: 0, transition: { duration: 0 } }
+              : { opacity: 0, scale: 0.96, y: 2, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] } }
+          }
+          transition={
+            shouldReduceMotion
+              ? { duration: 0 }
+              : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }
+          }
+          className={cn(
+            "mb-2 flex items-center gap-2.5 rounded-lg bg-muted/55 px-3 py-2",
+            className
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className="h-7 w-[2.5px] shrink-0 rounded-full bg-primary/65"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-xs font-semibold text-foreground">
+              回复 {sender}
+              {quote.seq ? (
+                <span className="ml-1 font-normal text-muted-foreground tabular-nums">
+                  #{quote.seq}
+                </span>
+              ) : null}
+            </div>
+            <div className="truncate text-[12.5px] text-muted-foreground">
+              {quote.excerpt}
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            aria-label="取消引用"
+            title="取消引用 (Esc)"
+            onClick={onCancel}
+            className="shrink-0 text-muted-foreground hover:text-foreground"
+          >
+            <XIcon className="size-3.5" />
+          </Button>
+        </m.div>
       )}
-    >
-      <span
-        aria-hidden="true"
-        className="h-7 w-[2.5px] shrink-0 rounded-full bg-primary/65"
-      />
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-xs font-semibold text-foreground">
-          回复 {sender}
-          {quote.seq ? (
-            <span className="ml-1 font-normal text-muted-foreground tabular-nums">
-              #{quote.seq}
-            </span>
-          ) : null}
-        </div>
-        <div className="truncate text-[12.5px] text-muted-foreground">
-          {quote.excerpt}
-        </div>
-      </div>
-      <Button
-        type="button"
-        size="icon-xs"
-        variant="ghost"
-        aria-label="取消引用"
-        title="取消引用 (Esc)"
-        onClick={onCancel}
-        className="shrink-0 text-muted-foreground hover:text-foreground"
-      >
-        <XIcon className="size-3.5" />
-      </Button>
-    </div>
+    </AnimatePresence>
   )
 }
 
@@ -76,8 +94,8 @@ export function MessageQuoteBubbleBlock({
   onClick,
 }: {
   quote: MessageQuoteRef
-  /** solid: 用户实底气泡内同色系软底；surface: 助手/协作群浅底气泡 */
-  variant?: "solid" | "surface"
+  /** solid: 主色实底气泡；user-bubble: 用户语义软底气泡（bg-user-bubble）；surface: 助手/协作群浅底气泡 */
+  variant?: "solid" | "surface" | "user-bubble"
   onPrimaryBubble?: boolean
   deleted?: boolean
   loading?: boolean
@@ -85,7 +103,9 @@ export function MessageQuoteBubbleBlock({
   onClick?: (quote: MessageQuoteRef) => void
 }) {
   const sender = resolveQuoteSenderLabel(quote)
-  const isSolid = onPrimaryBubble ?? variant === "solid"
+  const resolvedVariant = onPrimaryBubble ? "solid" : variant
+  const isSolid = resolvedVariant === "solid"
+  const isUserBubble = resolvedVariant === "user-bubble"
   const handleJump = onJump ?? onClick
 
   return (
@@ -97,7 +117,9 @@ export function MessageQuoteBubbleBlock({
         "mb-2 flex w-full items-start gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors",
         isSolid
           ? "bg-primary-foreground/12 hover:bg-primary-foreground/18"
-          : "bg-muted/60 hover:bg-muted/85",
+          : isUserBubble
+            ? "bg-foreground/[0.06] hover:bg-foreground/[0.10]"
+            : "bg-muted/60 hover:bg-muted/85",
         handleJump && !loading ? "cursor-pointer" : "cursor-default"
       )}
     >
@@ -117,7 +139,12 @@ export function MessageQuoteBubbleBlock({
         >
           {sender}
           {quote.seq ? (
-            <span className="ml-1 font-normal opacity-75 tabular-nums">
+            <span
+              className={cn(
+                "ml-1 font-normal tabular-nums",
+                isSolid ? "opacity-75" : "text-muted-foreground"
+              )}
+            >
               #{quote.seq}
             </span>
           ) : null}

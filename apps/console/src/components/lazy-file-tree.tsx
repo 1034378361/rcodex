@@ -28,7 +28,7 @@ function TreeIndentGuides({ depth }: { depth: number }) {
       {Array.from({ length: visualDepth }, (_, idx) => (
         <span
           key={idx}
-          className="ml-1.5 inline-block w-2 shrink-0 border-l border-border/55"
+          className="ml-1.5 inline-block w-2 shrink-0 border-l border-border/85"
         />
       ))}
     </span>
@@ -213,7 +213,7 @@ export function LazyFileTree<T extends LazyTreeEntry>({
                 {entry.displayName || entry.name}
               </span>
               {depth > MAX_VISUAL_TREE_DEPTH && (
-                <span className="shrink-0 font-mono text-[10px] text-muted-foreground/70 tabular-nums">
+                <span className="shrink-0 font-mono text-[10px] text-muted-meta tabular-nums">
                   L{depth + 1}
                 </span>
               )}
@@ -262,7 +262,7 @@ export function LazyFileTree<T extends LazyTreeEntry>({
                 {renderFileMeta ? renderFileMeta(entry) : null}
               </div>
               {depth > MAX_VISUAL_TREE_DEPTH && (
-                <span className="shrink-0 font-mono text-[10px] text-muted-foreground/70 tabular-nums">
+                <span className="shrink-0 font-mono text-[10px] text-muted-meta tabular-nums">
                   L{depth + 1}
                 </span>
               )}

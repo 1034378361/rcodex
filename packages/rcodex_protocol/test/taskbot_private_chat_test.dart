@@ -8,7 +8,7 @@ void main() {
     'updatedAt': '2030-01-01',
     'activitySummary': {'lastActiveAt': '2030-01-02'},
   });
-  test('私聊优先，群活动与配置不影响排序，清空恢复创建时间顺序', () {
+  test('私聊清空不丢失其他活动时间，配置不覆盖动作', () {
     final newer = TaskBotModel.fromJson({
       'id': 'b',
       'createdAt': '2026-01-02',
@@ -37,6 +37,6 @@ void main() {
     expect(cleared.lastMessageRole, isNull);
     expect(cleared.lastMessagePreview, isNull);
     expect(TaskBotModel.fromJson(cleared.toJson()).createdAt, bot.createdAt);
-    expect(sortTaskBotsLikeConsole([cleared, newer]).first, newer);
+    expect(sortTaskBotsLikeConsole([cleared, newer]).first, cleared);
   });
 }

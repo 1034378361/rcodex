@@ -97,6 +97,7 @@ export function OfficeOnDemandPreviewPane({
       onLockAnchor={onLockAnchor}
       className={cn(
         "min-h-0 flex-1",
+        // 白名单：桌面端非 Sheet 右侧内嵌预览栏，仅保留左缘发丝线分隔，不叠外浮卡阴影
         !isSheet && "rounded-none border-0 border-l border-[var(--office-hairline)] shadow-none"
       )}
     />

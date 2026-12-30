@@ -108,7 +108,7 @@ export function PrecisionMarkerList({
         )}
 
         {markers.length === 0 ? (
-          <div className="flex h-full min-h-[220px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--office-hairline-strong)] bg-[var(--office-card-warm)] px-6 text-center">
+          <div className="flex h-full min-h-[220px] flex-col items-center justify-center gap-2 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] px-6 text-center shadow-[var(--rc-elev-l2)]">
             <span className="text-[13px] font-medium text-[var(--office-fg-secondary)]">
               还没有添加标注
             </span>

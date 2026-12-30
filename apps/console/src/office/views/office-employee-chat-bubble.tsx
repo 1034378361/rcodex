@@ -10,6 +10,8 @@ import {
   PresentationIcon,
 } from "lucide-react"
 import { MarkdownContent } from "@/components/markdown-content"
+import { CopyMorphButton } from "@/components/ui/motion/morph-button"
+import { copyTextToClipboard } from "@/lib/clipboard-files"
 import {
   gatewayApi,
   type TaskBot,
@@ -403,41 +405,84 @@ export function OfficeEmployeeChatBubble({
 
       {/* 单条回复轻动作行：朗读 / 存为文件（无框透明轻钮，去药丸汤） */}
       {message.content.trim().length > 0 && (
-        <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5">
-          {onPlayBriefing && (
-            <button
-              type="button"
-              onClick={() => onPlayBriefing(message.content)}
-              className="inline-flex h-7 items-center gap-1 rounded-[10px] px-2 text-xs font-medium text-[var(--office-fg-secondary)] transition-colors hover:bg-[var(--office-card)] hover:text-[var(--office-fg)] max-sm:min-h-[44px] max-sm:px-3"
-            >
-              <HeadphonesIcon className="size-3.5" />
-              <span>朗读</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onSaveDeliverable(message.id, message.content)}
-            className={cn(
-              "inline-flex h-7 items-center gap-1 rounded-[10px] px-2 text-xs font-medium transition-colors hover:bg-[var(--office-card)] max-sm:min-h-[44px] max-sm:px-3",
-              saved
-                ? "text-[var(--success)]"
-                : "text-[var(--office-fg-secondary)] hover:text-[var(--office-fg)]"
-            )}
-          >
-            {saved ? (
-              <>
-                <CheckIcon className="size-3.5" />
-                <span>已保存</span>
-              </>
-            ) : (
-              <>
-                <BookmarkPlusIcon className="size-3.5" />
-                <span>存为文件</span>
-              </>
-            )}
-          </button>
-        </div>
+        <OfficeBubbleActions
+          content={message.content}
+          messageId={message.id}
+          saved={saved}
+          onPlayBriefing={onPlayBriefing}
+          onSaveDeliverable={onSaveDeliverable}
+        />
       )}
+    </div>
+  )
+}
+
+function OfficeBubbleActions({
+  content,
+  messageId,
+  saved,
+  onPlayBriefing,
+  onSaveDeliverable,
+}: {
+  content: string
+  messageId: string
+  saved: boolean
+  onPlayBriefing?: (content: string) => void
+  onSaveDeliverable: (msgId: string, content: string) => void
+}) {
+  const [copied, setCopied] = React.useState(false)
+  React.useEffect(() => {
+    if (!copied) return
+    const timer = window.setTimeout(() => setCopied(false), 1800)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5">
+      <CopyMorphButton
+        copied={copied}
+        copyLabel="复制回复"
+        copiedLabel="已复制"
+        size="icon-xs"
+        className="size-7 rounded-[10px] text-[var(--office-fg-secondary)] hover:bg-[var(--office-card)] hover:text-[var(--office-fg)] max-sm:min-h-[44px] max-sm:min-w-[44px]"
+        onCopy={() => {
+          copyTextToClipboard(content)
+            .then(() => setCopied(true))
+            .catch(() => {})
+        }}
+      />
+      {onPlayBriefing && (
+        <button
+          type="button"
+          onClick={() => onPlayBriefing(content)}
+          className="inline-flex h-7 items-center gap-1 rounded-[10px] px-2 text-xs font-medium text-[var(--office-fg-secondary)] transition-colors hover:bg-[var(--office-card)] hover:text-[var(--office-fg)] max-sm:min-h-[44px] max-sm:px-3"
+        >
+          <HeadphonesIcon className="size-3.5" />
+          <span>朗读</span>
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => onSaveDeliverable(messageId, content)}
+        className={cn(
+          "inline-flex h-7 items-center gap-1 rounded-[10px] px-2 text-xs font-medium transition-colors hover:bg-[var(--office-card)] max-sm:min-h-[44px] max-sm:px-3",
+          saved
+            ? "text-[var(--success)]"
+            : "text-[var(--office-fg-secondary)] hover:text-[var(--office-fg)]"
+        )}
+      >
+        {saved ? (
+          <>
+            <CheckIcon className="size-3.5" />
+            <span>已保存</span>
+          </>
+        ) : (
+          <>
+            <BookmarkPlusIcon className="size-3.5" />
+            <span>存为文件</span>
+          </>
+        )}
+      </button>
     </div>
   )
 }

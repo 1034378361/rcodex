@@ -33,7 +33,7 @@ export async function writeArchive(file: string, raw: string) {
   await replaceSegmentFile(file, file.endsWith(".gz") ? await compress(raw, { level: 4 }) : raw);
 }
 
-export async function readSegment(file: string) {
+export async function readSegmentSnapshot(file: string) {
   const base = path.basename(file);
   if (base !== "messages.ndjson" && !archivePattern.test(base)) throw new Error("群消息段文件名无效");
   const bytes = await optional(file);
@@ -42,6 +42,13 @@ export async function readSegment(file: string) {
     file.endsWith(".gz") ? await decompress(bytes, { maxOutputLength: 64 * 1024 * 1024 }) : bytes
   ).toString("utf8");
   const latest = await readOverlay(file);
+  return { raw, latest };
+}
+
+export async function readSegment(file: string) {
+  const snapshot = await readSegmentSnapshot(file);
+  if (!snapshot) return undefined;
+  const { raw, latest } = snapshot;
   if (!latest.size) return raw;
   return raw
     .split("\n")

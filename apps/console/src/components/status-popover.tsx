@@ -69,11 +69,11 @@ export function StatusPopover({
         sideOffset={sideOffset}
         className={cn("w-72 p-0", contentClassName)}
       >
-        <div className="flex items-center justify-between border-b border-border/60 px-3.5 py-2.5">
+        <div className="flex items-center justify-between border-b border-border/70 px-3.5 py-2.5">
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold">系统状态</span>
             {gatewayVersion && (
-              <Badge variant="secondary" className="h-4 px-1.5 text-[10px] tabular-nums">
+              <Badge variant="default" className="h-4 px-1.5 text-[10px] tabular-nums">
                 v{gatewayVersion}
               </Badge>
             )}

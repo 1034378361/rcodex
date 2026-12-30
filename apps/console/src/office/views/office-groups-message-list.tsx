@@ -1,5 +1,6 @@
 import * as React from "react"
 import { BookmarkPlusIcon, CheckIcon, HeadphonesIcon } from "lucide-react"
+import { AiShimmerStatus } from "@/components/ui/motion/ai-shimmer-status"
 import { BotGroupMemberMentionPill } from "@/components/botgroup-member-mention-pill"
 import { resolveGroupMemberByToken } from "@/lib/botgroup-delegation"
 import {
@@ -107,6 +108,21 @@ export function OfficeGroupsMessageList({
 }: OfficeGroupsMessageListProps) {
   const [htmlSource, setHtmlSource] = React.useState<OfficeHtmlSource | null>(null)
   React.useEffect(() => setHtmlSource(null), [activeGroup?.id])
+  const initialMsgKeysRef = React.useRef<{ groupId?: string; keys: Set<string>; seeded: boolean }>({
+    groupId: undefined,
+    keys: new Set(),
+    seeded: false,
+  })
+  if (initialMsgKeysRef.current.groupId !== activeGroup?.id) {
+    initialMsgKeysRef.current = {
+      groupId: activeGroup?.id,
+      keys: new Set(messages.map((m) => String(m.id || m.seq))),
+      seeded: messages.length > 0,
+    }
+  } else if (!initialMsgKeysRef.current.seeded && messages.length > 0) {
+    initialMsgKeysRef.current.keys = new Set(messages.map((m) => String(m.id || m.seq)))
+    initialMsgKeysRef.current.seeded = true
+  }
   if (messages.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 py-12 text-center">
@@ -197,8 +213,10 @@ export function OfficeGroupsMessageList({
           )
         }
 
+        const isFreshArrive =
+          initialMsgKeysRef.current.seeded && !initialMsgKeysRef.current.keys.has(msgKey)
         return (
-          <div key={msgKey} className="flex items-start gap-2.5">
+          <div key={msgKey} className={cn("flex items-start gap-2.5", isFreshArrive && "rc-stream-arrive")}>
             <OfficeEmployeeAvatar
               avatar={msg.senderAvatar ?? senderBot?.avatar}
               seed={senderBot?.id || msg.senderBotId || msg.senderName}
@@ -293,7 +311,7 @@ export function OfficeGroupsMessageList({
       {sending && (
         <div className="inline-flex self-start items-center gap-2 rounded-full bg-[var(--office-muted)] px-3 py-1.5 text-xs text-[var(--office-fg-secondary)]">
           <span className="rc-office-pulse size-1.5 rounded-full bg-[var(--office-vermilion)]" />
-          <span>专家们正在接力处理…</span>
+          <AiShimmerStatus running stageKey="relay" label="专家们正在接力处理…" />
         </div>
       )}
     </div>

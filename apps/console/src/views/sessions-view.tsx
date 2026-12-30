@@ -1,7 +1,13 @@
+import { TrailDirectoryToggle } from "@/components/trail-directory-toggle"
+import { TrailDirectory } from "@/components/trail-directory"
+import { TrailEmptyScenery } from "@/components/trail-empty-scenery"
+import { useI18n } from "@/lib/i18n"
 import type { FileLinkContext } from "@/lib/session-returned-attachments"
 import { ConsoleErrorBoundary } from "@/components/console-error-boundary"
 import { appendQuotedPath, recordRecentChatTarget, usePendingChatQuote } from "@/lib/pending-chat-quote"
 import { useListSnapshot } from "@/hooks/use-list-snapshot"
+import { useSendReadyPulse } from "@/hooks/use-send-ready-pulse"
+import { ComposerShell, useComposerSendFeedback } from "@/components/composer-shell"
 import { ListLoadError } from "@/components/list-load-error"
 import { EditMessageContext, useMessageReedit } from "@/components/message-reedit"
 import * as React from "react"
@@ -10,7 +16,6 @@ import {
   ArrowDownIcon,
   ArrowLeftIcon,
   ArrowUpIcon,
-  BrainIcon,
   CheckCircle2Icon,
   CheckIcon,
   ChevronLeftIcon,
@@ -36,12 +41,10 @@ import {
   PencilIcon,
   PinIcon,
   PlusIcon,
-  RefreshCwIcon,
   SearchIcon,
   ShieldAlertIcon,
   ShieldCheckIcon,
   SquareIcon,
-  Trash2Icon,
   WifiOffIcon,
   WrapTextIcon,
   XIcon,
@@ -184,7 +187,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
@@ -261,10 +263,18 @@ import {
 } from "@/lib/session-attachment-input"
 import { cn } from "@/lib/utils"
 import {
+  AiShimmerStatus,
+  AnimatedFolderOpenIcon,
+  AnimatedRefreshIcon,
+  AnimatedTrashIcon,
+  AttentionListItem,
+  MorphButton,
+} from "@/components/ui/motion"
+import {
   SIDEBAR_ITEM_ACTIVE_CLASS,
   SIDEBAR_ITEM_BASE_CLASS,
   SIDEBAR_ITEM_INACTIVE_CLASS,
-  SIDEBAR_RAIL_SURFACE_CLASS,
+  SIDEBAR_LIST_VIEWPORT_CLASS,
 } from "@/lib/sidebar-item-style"
 import {
   buildSessionTimeline,
@@ -347,13 +357,44 @@ export function SessionsView({
   active = true,
   onSessionsSync,
   onOpenProviders,
+  bots,
+  groups,
+  loadingBots,
+  botsError,
+  onRefreshBots,
+  loadingGroups,
+  groupsError,
+  onRefreshGroups,
+  recentBotIds,
+  recentGroupIds,
+  onOpenTaskBots,
+  onOpenTemplates,
+  onOpenBotGroups,
+  onSentToTaskBot,
+  onSentToBotGroup,
 }: {
   telemetrySession?: string
   onTelemetryOpened?: (id:undefined)=>void
   active?: boolean
   onSessionsSync?: (sessions: SessionSummaryItem[]) => void
   onOpenProviders?: () => void
+  bots?: readonly import("@/lib/gateway-api").TaskBot[]
+  groups?: readonly import("@/lib/gateway-api").BotGroup[]
+  loadingBots?: boolean
+  botsError?: string | null
+  onRefreshBots?: () => void
+  loadingGroups?: boolean
+  groupsError?: string | null
+  onRefreshGroups?: () => void
+  recentBotIds?: readonly string[]
+  recentGroupIds?: readonly string[]
+  onOpenTaskBots?: () => void
+  onOpenTemplates?: () => void
+  onOpenBotGroups?: () => void
+  onSentToTaskBot?: (botId: string) => void
+  onSentToBotGroup?: (groupId: string) => void
 } = {}) {
+  const { t } = useI18n()
   const { catalog, loaded: catalogLoaded } = useModelCatalogState()
   const goToProviders = React.useCallback(() => {
     if (onOpenProviders) {
@@ -380,6 +421,7 @@ export function SessionsView({
   const [openTabIds, setOpenTabIds] = React.useState<string[]>(initialTabsPref.order)
   const [selectedId, setSelectedId] = React.useState(initialTabsPref.activeId)
   const [unreadTabIds, setUnreadTabIds] = React.useState<Set<string>>(() => new Set())
+  const [directoryHidden, setDirectoryHidden] = React.useState(false)
   const [mobileShowDetail, setMobileShowDetail] = React.useState(false)
   const [detail, setDetail] = React.useState<SessionSummaryItem | null>(null)
   const [eventPages, setEventPages] = React.useState<SessionEventPage[]>([])
@@ -465,6 +507,12 @@ export function SessionsView({
     pendingFile?: File
   } | null>(null)
   const [sending, setSending] = React.useState(false)
+  const sendReadyPulse = useSendReadyPulse({
+    contextKey: selectedId,
+    hasContent: draft.trim().length > 0 || pendingFiles.length > 0,
+    busySending: sending,
+  })
+  const sendFeedback = useComposerSendFeedback()
   const [interrupting, setInterrupting] = React.useState(false)
   const interruptLockRef = React.useRef(false)
   const [followUpQueuesBySession, setFollowUpQueuesBySession] = React.useState<
@@ -2734,6 +2782,7 @@ export function SessionsView({
     if (!activeSession || (!draft.trim() && pendingFiles.length === 0) || sending || interrupting) {
       return
     }
+    sendFeedback.triggerSendFeedback()
     const prompt = draft.trim()
     const rememberMatch = prompt.match(/^\/remember(?:\s+([\s\S]+))?$/i)
     if (rememberMatch && pendingFiles.length === 0) {
@@ -3218,19 +3267,50 @@ export function SessionsView({
   return (
     <div className="relative flex h-full min-h-0 min-w-0 overflow-hidden">
       {/* 左侧会话目录（窄屏选中会话或新建草稿后收起，避免 360px 视口横向溢出） */}
-      <aside
+      <TrailDirectory selection={selectedId}
         className={cn(
-          "flex w-full shrink-0 flex-col border-r border-border/60 md:w-72",
-          SIDEBAR_RAIL_SURFACE_CLASS,
-          mobileShowDetail && (activeSession || isCreateDraftActive) ? "hidden md:flex" : "flex"
+          "flex w-full shrink-0 flex-col border-r border-[var(--trail-drawer-hairline)] md:w-72",
+          "trail-directory trail-chat-list",
+          mobileShowDetail && (activeSession || isCreateDraftActive) ? "hidden md:flex" : "flex",
+          directoryHidden && activeSession && "md:hidden"
         )}
       >
-        <div className="flex h-[52px] border-b border-border/60 shrink-0 items-center justify-between px-3">
+        <div className="trail-sky flex shrink-0 items-center justify-between px-3">
           <div className="flex items-center gap-1.5">
-            <SidebarTrigger className="-ml-1 md:hidden" />
-            <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">会话</h1>
+            <h1 className="text-[15px] font-semibold leading-tight tracking-[-0.01em] text-foreground">会话</h1>
           </div>
           <div className="flex items-center gap-0.5">
+            {activeSession && <TrailDirectoryToggle collapsed={false} onChange={setDirectoryHidden} />}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    onClick={() => openCreateSessionDraft()}
+                    aria-label="新建会话"
+                  />
+                }
+              >
+                <PlusIcon />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">新建会话</TooltipContent>
+            </Tooltip>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 px-3 pb-2">
+          <InputGroup className="h-8 min-w-0 flex-1 rounded-[var(--radius-lg)] border-0 bg-[var(--input-bg)] shadow-[var(--rc-elev-input)] has-[[data-slot=input-group-control]:focus-visible]:shadow-[var(--rc-elev-input-focus)]">
+            <InputGroupAddon align="inline-start">
+              <SearchIcon className="size-3.5" />
+            </InputGroupAddon>
+            <InputGroupInput
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="搜索会话或目录"
+              className="text-xs"
+            />
+          </InputGroup>
             {groupedSessions.length > 1 && (
               <Tooltip>
                 <TooltipTrigger
@@ -3282,36 +3362,6 @@ export function SessionsView({
               </TooltipTrigger>
               <TooltipContent side="bottom">导入本地 CLI 会话</TooltipContent>
             </Tooltip>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    onClick={() => openCreateSessionDraft()}
-                    aria-label="新建会话"
-                  />
-                }
-              >
-                <PlusIcon />
-              </TooltipTrigger>
-              <TooltipContent side="bottom">新建会话</TooltipContent>
-            </Tooltip>
-          </div>
-        </div>
-
-        <div className="px-3 pb-2">
-          <InputGroup className="h-8">
-            <InputGroupAddon align="inline-start">
-              <SearchIcon className="size-3.5" />
-            </InputGroupAddon>
-            <InputGroupInput
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              placeholder="搜索会话标题或目录…"
-              className="text-xs"
-            />
-          </InputGroup>
         </div>
 
         {/* 吸顶待审批聚合跳转条：避免后台阻塞会话藏在折叠分组中 */}
@@ -3320,7 +3370,7 @@ export function SessionsView({
             <button
               type="button"
               onClick={handleJumpToNextPendingApproval}
-              className="flex w-full items-center justify-between gap-2 rounded-lg border border-warning-border bg-warning-soft px-2.5 py-1.5 text-left text-xs font-medium text-warning-foreground transition-colors hover:brightness-98"
+              className="flex w-full items-center justify-between gap-2 rounded-[10px] bg-warning-soft px-2.5 py-1.5 text-left text-xs font-medium text-warning-foreground transition-colors hover:brightness-98"
             >
               <span className="flex min-w-0 items-center gap-1.5">
                 <ShieldAlertIcon className="size-3.5 shrink-0 text-warning-foreground" />
@@ -3333,7 +3383,10 @@ export function SessionsView({
           </div>
         )}
 
-        <ScrollArea className="min-h-0 flex-1 px-2 pb-3">
+        <ScrollArea
+          viewportClassName={SIDEBAR_LIST_VIEWPORT_CLASS}
+          className="min-h-0 flex-1"
+        >
           <ListLoadError message={loadError} cached={sessions.length > 0} loading={loadingList} retry={() => void loadList()} />
           {loadError && !sessions.length ? null : (!hasLoadedOnce || loadingList) && sessions.length === 0 ? (
             <div className="flex flex-col gap-2 p-2">
@@ -3343,13 +3396,18 @@ export function SessionsView({
               <Skeleton className="h-12 w-full rounded-lg" />
             </div>
           ) : sessions.length === 0 ? (
-            <Empty className="border-0 py-10">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <MessageSquareIcon />
-                </EmptyMedia>
-                <EmptyTitle className="text-sm">暂无匹配会话</EmptyTitle>
+            <Empty className="gap-3 border-0 px-4 py-10">
+              <EmptyHeader className="gap-2">
+                <TrailEmptyScenery route="sessions" compact className="mb-1 md:hidden" />
+                <EmptyTitle className="text-[14px] font-medium text-foreground">暂无匹配会话</EmptyTitle>
+                <p className="text-[12.5px] text-muted-foreground md:hidden">直接开启研发会话或日常对话</p>
               </EmptyHeader>
+              <EmptyContent className="md:hidden">
+                <Button size="sm" onClick={() => openCreateSessionDraft()}>
+                  <PlusIcon data-icon="inline-start" />
+                  新建会话
+                </Button>
+              </EmptyContent>
             </Empty>
           ) : (
             <div className="flex flex-col gap-2">
@@ -3375,11 +3433,11 @@ export function SessionsView({
                 return (
                   <React.Fragment key={group.key}>
                     {isFirstWorkspaceGroup && prevGroup && (
-                      <div className="mt-1 flex items-center gap-2 px-1.5 pt-2 border-t border-border/50">
+                      <div className="mt-2 flex items-center gap-2 px-1.5 pt-1">
                         <span className="text-[11px] font-medium tracking-wide text-muted-foreground/85">
                           研发目录
                         </span>
-                        <span className="text-[10px] text-muted-foreground/65 tabular-nums">
+                        <span className="text-[10px] text-muted-meta tabular-nums">
                           {workspaceGroupCount}
                         </span>
                       </div>
@@ -3388,12 +3446,10 @@ export function SessionsView({
                       {/* 项目/日常分组头部：加粗高亮 + 图标 + 数量胶囊 + 点击折叠 + 悬停快捷新建 */}
                       <div
                         className={cn(
-                          "group/proj flex items-center gap-1 rounded-lg px-1.5 py-1.5 transition-colors",
+                          "group/proj flex items-center gap-1 rounded-[10px] px-1.5 py-1.5 transition-colors",
                           isCollapsed && containsSelected
-                            ? "bg-accent/65 text-foreground"
-                            : group.kind === "general"
-                              ? "bg-primary/8 text-foreground hover:bg-primary/14"
-                              : "bg-muted/40 text-foreground/90 hover:bg-muted/75"
+                            ? "bg-foreground/[0.06] text-foreground"
+                            : "bg-transparent text-foreground/85 hover:bg-foreground/[0.04]"
                         )}
                       >
                         <button
@@ -3464,14 +3520,14 @@ export function SessionsView({
                         </div>
                       </div>
 
-                    {/* 项目下属会话列表：左侧细引导线明确父子层级 */}
+                    {/* 项目下属会话通过缩进区分层级 */}
                     {!isCollapsed && (
-                      <div className="ml-3 flex flex-col gap-1 border-l border-border/60 pl-2">
+                      <div className="ml-3 flex flex-col gap-1.5 pl-2">
                         {group.items.map((item) => {
                           const active = item.id === selectedId
                           const running = item.status === "running" || item.status === "starting"
                           const hasPending = (item.pendingApprovalCount ?? 0) > 0
-                          return (
+                          const rowNode = (
                             <div
                               key={item.id}
                               className={cn(
@@ -3486,7 +3542,7 @@ export function SessionsView({
                                   openSessionTab(item.id)
                                   setMobileShowDetail(true)
                                 }}
-                                className="flex min-w-0 flex-1 flex-col gap-1 px-2.5 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset rounded-[10px]"
+                                className="flex min-w-0 flex-1 flex-col gap-1 rounded-[14px] px-2.5 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                               >
                                 <div className="flex items-center gap-1.5">
                                   {running && <Spinner className="size-3 shrink-0" />}
@@ -3573,13 +3629,24 @@ export function SessionsView({
                                       onClick={() => handleDeleteSession(item)}
                                       className="text-destructive focus:text-destructive"
                                     >
-                                      <Trash2Icon />
+                                      <AnimatedTrashIcon />
                                       永久删除
                                     </DropdownMenuItem>
                                   </DropdownMenuGroup>
                                 </DropdownMenuContent>
                               </DropdownMenu>
                             </div>
+                          )
+                          return group.items.length <= 60 ? (
+                            <AttentionListItem
+                              key={item.id}
+                              active={false}
+                              className="bg-transparent p-0 shadow-none hover:bg-transparent dark:hover:bg-transparent"
+                            >
+                              {rowNode}
+                            </AttentionListItem>
+                          ) : (
+                            rowNode
                           )
                         })}
                       </div>
@@ -3591,7 +3658,7 @@ export function SessionsView({
             </div>
           )}
         </ScrollArea>
-      </aside>
+      </TrailDirectory>
 
       {/* 右侧主对话区 */}
       <section
@@ -3639,13 +3706,16 @@ export function SessionsView({
                   }
                 }}
               >
-                <RefreshCwIcon data-icon="inline-start" />
+                <AnimatedRefreshIcon data-icon="inline-start" />
                 立即刷新
               </Button>
             </AlertAction>
           </Alert>
         )}
-        {isCreateDraftActive ? (
+        {isCreateDraftActive ||
+        (!activeSession &&
+          !(loadError && !sessions.length) &&
+          (!catalogLoaded || catalog.some((p) => p.enabled))) ? (
           <SessionCreateDraft
             catalog={catalog}
             catalogLoaded={catalogLoaded}
@@ -3666,35 +3736,31 @@ export function SessionsView({
             onCreated={handleCreated}
             onPreviewImage={({url,name,file}) => setPreviewImage({url,name,pendingFile:file})}
             onBackMobile={() => setMobileShowDetail(false)}
+            bots={bots}
+            groups={groups}
+            loadingBots={loadingBots}
+            botsError={botsError}
+            onRefreshBots={onRefreshBots}
+            loadingGroups={loadingGroups}
+            groupsError={groupsError}
+            onRefreshGroups={onRefreshGroups}
+            recentBotIds={recentBotIds}
+            recentGroupIds={recentGroupIds}
+            onOpenTaskBots={onOpenTaskBots}
+            onOpenTemplates={onOpenTemplates}
+            onOpenBotGroups={onOpenBotGroups}
+            onSentToTaskBot={onSentToTaskBot}
+            onSentToBotGroup={onSentToBotGroup}
           />
         ) : !activeSession && loadError && !sessions.length ? null : !activeSession ? (
-          catalogLoaded && !catalog.some((p) => p.enabled) ? (
-            <div className="flex min-h-0 flex-1 overflow-y-auto px-4 py-6">
-              <SessionColdStartGuide onGoProviders={goToProviders} />
-            </div>
-          ) : (
-            <Empty className="m-auto max-w-md border-0">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <MessageSquareIcon />
-                </EmptyMedia>
-                <EmptyTitle>选择或新建一个会话</EmptyTitle>
-                <EmptyDescription>
-                  在左侧挑选历史会话继续对话，或直接发起新的研发与分析任务。
-                </EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent>
-                <Button size="sm" onClick={() => openCreateSessionDraft()}>
-                  <PlusIcon data-icon="inline-start" />
-                  新建会话
-                </Button>
-              </EmptyContent>
-            </Empty>
-          )
+          <div className="flex min-h-0 flex-1 overflow-y-auto px-4 py-6">
+            <SessionColdStartGuide onGoProviders={goToProviders} />
+          </div>
         ) : (
           <>
-            <header className="flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2 md:px-6 xl:flex-nowrap xl:gap-4">
-              <div className="flex min-w-0 flex-1 items-start gap-2">
+            <header className="trail-header flex shrink-0 items-center gap-2 border-b border-border/70">
+              {directoryHidden && <TrailDirectoryToggle collapsed onChange={setDirectoryHidden} />}
+              <div className="flex min-w-0 flex-1 items-center gap-2">
                 <Button
                   type="button"
                   size="icon-sm"
@@ -3707,22 +3773,22 @@ export function SessionsView({
                 </Button>
                 <div className="flex min-w-0 flex-col gap-0.5">
                 <div className="flex items-center gap-2">
-                  <h2 className="truncate text-base font-semibold leading-[1.35] tracking-[-0.01em]">{sessionTitle(activeSession)}</h2>
+                  <h2 className="truncate text-[15px] font-semibold leading-[1.25] tracking-[-0.01em]">{sessionTitle(activeSession)}</h2>
                   {isRunning && (
                     <Badge variant="info">
                       <Spinner data-icon="inline-start" />
-                      运行中
+                      <AiShimmerStatus running stageKey="session-running" label="运行中" />
                     </Badge>
                   )}
                 </div>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <div className="flex overflow-hidden whitespace-nowrap items-center gap-2 text-[11.5px] leading-tight text-muted-foreground">
                   {activeSession.workspacePath && (
                     <span className="flex items-center gap-1 truncate">
                       <FolderGit2Icon className="size-3.5 shrink-0" />
                       <span className="truncate">{activeSession.workspacePath}</span>
                     </span>
                   )}
-                  <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-flex shrink-0 items-center gap-1.5">
                     <ModelBrandIcon
                       modelId={
                         activeSession.modelLabel ||
@@ -3742,7 +3808,7 @@ export function SessionsView({
                 </div>
               </div>
 
-              <div className="flex max-w-full flex-wrap items-center gap-1">
+              <div className="trail-tools ml-auto flex shrink-0 items-center gap-1">
                 <ComputerUseTriggerButton
                   capabilityStatus={computerUse.capabilityStatus}
                   open={browserOpen}
@@ -3762,7 +3828,25 @@ export function SessionsView({
                     <TooltipTrigger
                       render={
                         <Button
-                          size="sm"
+                          size="icon-sm"
+                          variant="ghost"
+                          aria-label="工作区文件"
+                          onClick={() => setFsSheetOpen(true)}
+                        />
+                      }
+                    >
+                      <AnimatedFolderOpenIcon />
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom">工作区文件</TooltipContent>
+                  </Tooltip>
+                )}
+
+                {activeSession.workspacePath && (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          size="icon-sm"
                           variant="ghost"
                           aria-label="工作区 Git"
                           onClick={() => {
@@ -3773,29 +3857,20 @@ export function SessionsView({
                             )
                             setGitSheetOpen(true)
                           }}
-                          className="max-w-36 gap-1.5"
+                          className="relative"
                         />
                       }
                     >
                       <GitBranchIcon data-icon="inline-start" className="text-primary" />
-                      <span className="truncate font-mono text-xs">
-                        {gitSummary?.workspacePath === activeSession.workspacePath &&
-                        gitSummary.branch
-                          ? gitSummary.branch
-                          : "Git"}
-                      </span>
-                      {gitSummary?.workspacePath === activeSession.workspacePath &&
-                        gitSummary.changeCount > 0 && (
-                          <Badge
-                            variant="outline"
-                            className="h-4 border-border/80 px-1.5 text-[10px] font-normal text-muted-foreground tabular-nums"
-                          >
-                            {gitSummary.changeCount}
-                          </Badge>
-                        )}
+                      {gitSummary?.workspacePath === activeSession.workspacePath && gitSummary.changeCount > 0 && (
+                        <span className="trail-dot" />
+                      )}
                     </TooltipTrigger>
                     <TooltipContent side="bottom">
                       Git 分支、工作区变更与提交历史
+                      {gitSummary?.workspacePath === activeSession.workspacePath && (
+                        <span> · {gitSummary.branch} ({gitSummary.changeCount})</span>
+                      )}
                     </TooltipContent>
                   </Tooltip>
                 )}
@@ -3808,23 +3883,17 @@ export function SessionsView({
                           render={
                             <Button
                               size="icon-sm"
-                              variant={activeSession.memoryMode === "off" ? "ghost" : "secondary"}
-                              disabled={savingRuntime}
-                              aria-label="切换本会话长期记忆模式"
+                              variant="ghost"
+                              className="relative" aria-label="更多操作"
                             />
                           }
                         />
                       }
                     >
-                      <BrainIcon />
+                      <MoreHorizontalIcon />
+                      {changedFilesTotal > 0 && <span className="trail-dot" />}
                     </TooltipTrigger>
-                    <TooltipContent side="bottom">
-                      {activeSession.memoryMode === "off"
-                        ? "长期记忆：已关闭"
-                        : activeSession.memoryMode === "read-only"
-                          ? "长期记忆：仅召回"
-                          : "长期记忆：自动读写"}
-                    </TooltipContent>
+                    <TooltipContent>更多操作</TooltipContent>
                   </Tooltip>
                   <DropdownMenuContent align="end" className="min-w-36">
                     <DropdownMenuGroup>
@@ -3837,69 +3906,28 @@ export function SessionsView({
                           }
                         }}
                       >
-                        <DropdownMenuRadioItem value="auto">自动读写</DropdownMenuRadioItem>
-                        <DropdownMenuRadioItem value="read-only">仅召回</DropdownMenuRadioItem>
-                        <DropdownMenuRadioItem value="off">已关闭</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem disabled={savingRuntime} value="auto">自动读写</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem disabled={savingRuntime} value="read-only">仅召回</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem disabled={savingRuntime} value="off">已关闭</DropdownMenuRadioItem>
                       </DropdownMenuRadioGroup>
                     </DropdownMenuGroup>
+                    {changedFilesTotal > 0 && (
+                      <DropdownMenuItem onClick={() => {
+                        setDiffSheetOpen(true)
+                        if (changedFiles[0]?.path) openDiffForFile(changedFiles[0].path)
+                      }}>
+                        <FileDiffIcon />代码改动审阅 <span className="tabular-nums">{changedFilesTotal}</span>
+                      </DropdownMenuItem>
+                    )}
+                    <WorkspacePluginPanelTriggers inMenu
+                      onBeforeOpen={() => {
+                        setBrowserOpen(false)
+                        setFsSheetOpen(false)
+                        setDiffSheetOpen(false)
+                      }}
+                    />
                   </DropdownMenuContent>
                 </DropdownMenu>
-
-                {activeSession.workspacePath && (
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
-                          aria-label="工作区文件"
-                          onClick={() => setFsSheetOpen(true)}
-                        />
-                      }
-                    >
-                      <FolderOpenIcon />
-                    </TooltipTrigger>
-                    <TooltipContent side="bottom">工作区文件</TooltipContent>
-                  </Tooltip>
-                )}
-
-                {changedFilesTotal > 0 && (
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`查看改动文件（${changedFilesTotal}）`}
-                          onClick={() => {
-                            setDiffSheetOpen(true)
-                            if (changedFiles[0]?.path) openDiffForFile(changedFiles[0].path)
-                          }}
-                          className="gap-1 px-2"
-                        />
-                      }
-                    >
-                      <FileDiffIcon data-icon="inline-start" />
-                      <Badge
-                        variant="outline"
-                        className="h-4 border-border/80 px-1.5 text-[10px] font-normal text-muted-foreground tabular-nums"
-                      >
-                        {changedFilesTotal}
-                      </Badge>
-                    </TooltipTrigger>
-                    <TooltipContent side="bottom">
-                      代码改动审阅（{changedFilesTotal} 个文件）
-                    </TooltipContent>
-                  </Tooltip>
-                )}
-
-                <WorkspacePluginPanelTriggers
-                  onBeforeOpen={() => {
-                    setBrowserOpen(false)
-                    setFsSheetOpen(false)
-                    setDiffSheetOpen(false)
-                  }}
-                />
               </div>
             </header>
 
@@ -3911,9 +3939,9 @@ export function SessionsView({
                   <MessageScrollerViewport
                     ref={setViewportRef}
                     preserveScrollOnPrepend={false}
-                    className="px-3 py-4 md:px-5"
+                    className="trail-feed pt-4 pb-8"
                   >
-                    <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-7">
+                    <MessageScrollerContent className="mx-auto w-full max-w-[720px] gap-7">
                       {timeline.length > 0 && (
                         <div ref={olderSentinelRef} aria-hidden="true" className="h-px w-full shrink-0" />
                       )}
@@ -4103,7 +4131,7 @@ export function SessionsView({
               const planAllDone = planTotalCount > 0 && planDoneCount === planTotalCount
 
               return (
-                <div className="mx-auto w-full max-w-3xl shrink-0 px-5 pt-1 pb-4">
+                <div className="trail-composer mx-auto w-[calc(100%-40px)] max-w-[720px] shrink-0 pt-1 pb-[18px]">
                   <PendingAttachmentsStrip
                     files={pendingFiles}
                     onRemove={(idx, removedFile) => {
@@ -4160,7 +4188,7 @@ export function SessionsView({
                                   ) : ps.status === "in_progress" || ps.status === "inProgress" ? (
                                     <Spinner className="size-3.5 shrink-0 text-info" />
                                   ) : (
-                                    <CircleIcon className="size-3.5 shrink-0 text-muted-foreground/50" />
+                                    <CircleIcon className="size-3.5 shrink-0 text-muted-meta" />
                                   )}
                                   <span
                                     className={cn(
@@ -4214,9 +4242,9 @@ export function SessionsView({
                             return (
                               <Item
                                 key={ap.id}
-                                variant="outline"
+                                variant="muted"
                                 size="sm"
-                                className="items-start border-warning-border border-l-[3px] border-l-warning bg-warning-soft"
+                                className="trail-approval items-start border-transparent bg-warning-soft"
                               >
                                 <ItemMedia variant="icon" className="mt-0.5 text-warning-foreground">
                                   <ShieldAlertIcon />
@@ -4366,7 +4394,11 @@ export function SessionsView({
                     resetKeys={[activeSession.id]}
                     getDraftText={getDraftText}
                   >
-                  <InputGroup
+                  <ComposerShell
+                    busy={isRunning}
+                    dragActive={composerDragActive}
+                    dockJoined={hasDockTray}
+                    recoil={sendFeedback.recoiling}
                     onDragOver={(e) => {
                       if (!Array.from(e.dataTransfer?.types || []).includes("Files")) return
                       e.preventDefault()
@@ -4393,14 +4425,14 @@ export function SessionsView({
                       }
                       if (attachmentFiles.length > 0) appendFiles(attachmentFiles)
                     }}
-                    className={cn(
-                      "h-auto flex-col items-stretch border-border/80 bg-card shadow-xs transition-colors focus-within:border-foreground/30",
-                      hasDockTray ? "rounded-t-none rounded-b-2xl" : "rounded-2xl",
-                      composerDragActive && "border-primary/60 bg-primary/[0.03] ring-2 ring-primary/20"
-                    )}
+                  >
+                  <InputGroup
+                    className="h-auto flex-col items-stretch border-0 bg-transparent shadow-none ring-0 focus-within:border-transparent focus-within:ring-0 has-[[data-slot=input-group-control]:focus-visible]:shadow-none dark:bg-transparent"
                   >
                     {reedit.bar}
-                    {activeSession && (
+                    {activeSession &&
+                      ((followUpQueuesBySession[activeSession.id]?.items?.length ?? 0) > 0 ||
+                        Boolean(activeSessionQuote)) && (
                       <div className="px-3 pt-2">
                         <SessionFollowUpQueueBar
                           queue={followUpQueuesBySession[activeSession.id]}
@@ -4417,7 +4449,11 @@ export function SessionsView({
                           <MessageQuoteDraftBar
                             quote={activeSessionQuote}
                             onCancel={handleClearActiveQuote}
-                            className="mt-1.5"
+                            className={
+                              (followUpQueuesBySession[activeSession.id]?.items?.length ?? 0) > 0
+                                ? "mt-1.5"
+                                : undefined
+                            }
                           />
                         )}
                       </div>
@@ -4427,6 +4463,12 @@ export function SessionsView({
                       rows={1}
                       value={draft}
                       onChange={(e) => setDraft(e.target.value)}
+                      onCompositionStart={sendReadyPulse.onCompositionStart}
+                      onCompositionEnd={(e) =>
+                        sendReadyPulse.onCompositionEnd(
+                          e.currentTarget.value.trim().length > 0 || pendingFiles.length > 0
+                        )
+                      }
                       onPaste={(e) => {
                         const files = extractClipboardFiles(e.clipboardData)
                         if (files.length === 0) return
@@ -4453,7 +4495,7 @@ export function SessionsView({
                             : "执行中：可直接发送中途引导，支持粘贴图片或附件"
                           : "输入消息或粘贴附件，Enter 发送"
                       }
-                      className="max-h-36 min-h-11 resize-none px-4 pt-3 pb-1 text-sm"
+                      className="max-h-36 min-h-11 resize-none px-4 pt-3 pb-1 text-[14px] leading-[22px] tracking-normal md:min-h-14 md:pt-[18px]"
                     />
                     <ComposerUrlStrip text={draft} />
                 <InputGroupAddon align="block-end" className="justify-between px-3 pb-2.5">
@@ -4542,79 +4584,87 @@ export function SessionsView({
                       usedTokens={effectiveContextUsed}
                       contextWindow={effectiveContextWindow}
                     />
-                    {isRunning && !draft.trim() && pendingFiles.length === 0 ? (
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              type="button"
-                              size="icon-sm"
-                              variant="destructive"
-                              disabled={interrupting}
-                              onClick={handleInterrupt}
-                              aria-label="停止生成"
-                            />
-                          }
-                        >
-                          {interrupting ? <Spinner /> : <SquareIcon />}
-                        </TooltipTrigger>
-                        <TooltipContent side="top">立即中断当前执行</TooltipContent>
-                      </Tooltip>
-                    ) : (
-                      <div className="flex items-center gap-1.5">
-                        {isRunning && (
+                    {(() => {
+                      const hasDraftOrFiles = Boolean(draft.trim()) || pendingFiles.length > 0
+                      const showStopOnly = isRunning && !hasDraftOrFiles
+                      return (
+                        <div className="flex items-center gap-1.5">
+                          {!showStopOnly && isRunning && (
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <Button
+                                    type="button"
+                                    size="xs"
+                                    variant="secondary"
+                                    disabled={!hasDraftOrFiles || sending || interrupting}
+                                    onClick={() => void handleSend({ interrupt: true })}
+                                    className="rc-composer-aux-enter h-7 border-destructive/35 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                  />
+                                }
+                              >
+                                <SquareIcon className="mr-1 size-3 fill-current" />
+                                打断并发送
+                              </TooltipTrigger>
+                              <TooltipContent side="top">
+                                强制中断当前执行，并立即发送本条消息
+                              </TooltipContent>
+                            </Tooltip>
+                          )}
                           <Tooltip>
                             <TooltipTrigger
                               render={
-                                <Button
+                                <MorphButton
                                   type="button"
-                                  size="xs"
-                                  variant="outline"
-                                  disabled={
-                                    (!draft.trim() && pendingFiles.length === 0) ||
-                                    sending ||
-                                    interrupting
+                                  size="icon-sm"
+                                  variant={showStopOnly ? "destructive" : "default"}
+                                  stateKey={
+                                    showStopOnly
+                                      ? interrupting
+                                        ? "stopping"
+                                        : "stop"
+                                      : sending
+                                        ? "sending"
+                                        : "send"
                                   }
-                                  onClick={() => void handleSend({ interrupt: true })}
-                                  className="h-7 border-destructive/35 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                />
+                                  disabled={
+                                    showStopOnly
+                                      ? interrupting
+                                      : !hasDraftOrFiles || sending || interrupting
+                                  }
+                                  onClick={showStopOnly ? handleInterrupt : () => void handleSend()}
+                                  aria-label={showStopOnly ? "停止生成" : "发送"}
+                                  className={!showStopOnly ? sendReadyPulse.pulseClassName || undefined : undefined}
+                                >
+                                  {showStopOnly ? (
+                                    interrupting ? (
+                                      <Spinner />
+                                    ) : (
+                                      <SquareIcon />
+                                    )
+                                  ) : sending ? (
+                                    <Spinner />
+                                  ) : (
+                                    <ArrowUpIcon className={sendFeedback.launchClassName || undefined} />
+                                  )}
+                                </MorphButton>
                               }
-                            >
-                              <SquareIcon className="mr-1 size-3 fill-current" />
-                              打断并发送
-                            </TooltipTrigger>
+                            />
                             <TooltipContent side="top">
-                              强制中断当前执行，并立即发送本条消息
+                              {showStopOnly
+                                ? "立即中断当前执行"
+                                : isRunning
+                                  ? "中途引导发送（不打断当前执行，Enter）"
+                                  : "发送消息（Enter）"}
                             </TooltipContent>
                           </Tooltip>
-                        )}
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                size="icon-sm"
-                                disabled={
-                                  (!draft.trim() && pendingFiles.length === 0) ||
-                                  sending ||
-                                  interrupting
-                                }
-                                onClick={() => void handleSend()}
-                                aria-label="发送"
-                              />
-                            }
-                          >
-                            {sending ? <Spinner /> : <ArrowUpIcon />}
-                          </TooltipTrigger>
-                          <TooltipContent side="top">
-                            {isRunning ? "中途引导发送（不打断当前执行，Enter）" : "发送消息（Enter）"}
-                          </TooltipContent>
-                        </Tooltip>
-                      </div>
-                    )}
+                        </div>
+                      )
+                    })()}
                   </div>
                 </InputGroupAddon>
               </InputGroup>
+                  </ComposerShell>
                   </ConsoleErrorBoundary>
                 </div>
               )
@@ -4677,7 +4727,7 @@ export function SessionsView({
               required
             />
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setRenameTarget(null)}>
+              <Button type="button" variant="secondary" onClick={() => setRenameTarget(null)}>
                 取消
               </Button>
               <Button type="submit">保存</Button>
@@ -4689,12 +4739,12 @@ export function SessionsView({
       {/* 改动文件 + 分页 Diff 审阅抽屉（单页最多 300 行，横纵滚动完整阅读代码） */}
       <Sheet open={diffSheetOpen} onOpenChange={setDiffSheetOpen}>
         <SheetContent className="w-[min(96vw,90rem)] gap-0 p-0 sm:max-w-[90rem]">
-          <SheetHeader className="shrink-0 gap-1 border-b border-border/60 px-4 py-3 pr-12">
+          <SheetHeader className="shrink-0 gap-1 px-5 py-3 pr-14">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <FileDiffIcon className="size-4 shrink-0 text-primary" />
                 <SheetTitle className="truncate text-sm">代码改动审阅</SheetTitle>
-                <Badge variant="secondary" className="h-5 px-1.5 text-[10px] tabular-nums">
+                <Badge variant="default" className="h-5 px-1.5 text-[10px] tabular-nums">
                   {debouncedChangedFilesQuery
                     ? `${changedFilesFilteredTotal} / ${changedFilesTotal}`
                     : changedFilesTotal}
@@ -4761,12 +4811,12 @@ export function SessionsView({
           >
             <div
               className={cn(
-                "min-h-0 flex-col border-border/60 md:border-r",
+                "min-h-0 flex-col bg-[var(--trail-drawer-rail-bg)]",
                 diffListCollapsed ? "hidden" : activeDiffPath ? "hidden md:flex" : "flex"
               )}
             >
               {(changedFilesTotal > 8 || changedFilesQuery.length > 0) && (
-                <div className="shrink-0 border-b border-border/60 p-2">
+                <div className="shrink-0 border-b border-border/70 p-2">
                   <div className="relative flex items-center">
                     <SearchIcon className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
                     <Input
@@ -4805,7 +4855,7 @@ export function SessionsView({
                         f.status === "added"
                           ? { text: "新增", variant: "success" as const }
                           : f.status === "deleted"
-                            ? { text: "删除", variant: "destructive" as const }
+                            ? { text: "删除", variant: "danger" as const }
                             : f.status === "renamed"
                               ? { text: "重命名", variant: "warning" as const }
                               : null
@@ -4843,7 +4893,7 @@ export function SessionsView({
                       <Button
                         type="button"
                         size="xs"
-                        variant="outline"
+                        variant="secondary"
                         className="w-full"
                         disabled={loadingChangedFiles}
                         onClick={() =>
@@ -4856,11 +4906,13 @@ export function SessionsView({
                       >
                         {loadingChangedFiles && <Spinner data-icon="inline-start" />}
                         <span>
-                          加载更多（已显示 {changedFiles.length} /{" "}
-                          {debouncedChangedFilesQuery
-                            ? changedFilesFilteredTotal
-                            : changedFilesTotal}
-                          ）
+                          {t(
+                            `加载更多（已显示 ${changedFiles.length} / ${
+                              debouncedChangedFilesQuery
+                                ? changedFilesFilteredTotal
+                                : changedFilesTotal
+                            }）`
+                          )}
                         </span>
                       </Button>
                     </div>
@@ -4876,7 +4928,7 @@ export function SessionsView({
               )}
             >
               {activeDiffPath && (
-                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/80 px-3 py-2">
+                <div className="flex shrink-0 items-center justify-between gap-2 bg-[var(--trail-drawer-surface)] px-3 py-2">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <Tooltip>
                       <TooltipTrigger

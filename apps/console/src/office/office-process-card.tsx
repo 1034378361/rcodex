@@ -14,6 +14,8 @@ import {
   mapPlanStepToOfficeItem,
 } from "@/office/office-process-mapper"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n"
+import { AiShimmerStatus } from "@/components/ui/motion"
 
 export interface OfficeProcessCardProps {
   steps: TimelineTraceStep[]
@@ -46,6 +48,7 @@ export function OfficeProcessCard({
   onJumpToApproval,
   className,
 }: OfficeProcessCardProps) {
+  const { isEnglish, t } = useI18n()
   const hasErrorStep = steps.some((s) => s.status === "error" || s.kind === "error")
   const status = deriveOfficeProcessCardStatus({
     isLiveTurn,
@@ -165,9 +168,12 @@ export function OfficeProcessCard({
                 aria-hidden="true"
                 className="rc-office-pulse size-2 shrink-0 rounded-full bg-[var(--office-vermilion)]"
               />
-              <span className="truncate font-medium text-[var(--office-fg)]">
-                正在{latestStepLabel}…
-              </span>
+              <AiShimmerStatus
+                running
+                stageKey={latestStepLabel}
+                label={isEnglish ? `${t(latestStepLabel)}…` : `正在${latestStepLabel}…`}
+                className="truncate font-medium text-[var(--office-fg)]"
+              />
             </>
           )}
           {status === "approval" && (

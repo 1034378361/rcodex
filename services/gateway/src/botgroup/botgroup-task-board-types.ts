@@ -15,7 +15,7 @@ export const BOARD_MAX_LIMIT_PER_COLUMN = 100;
 export const BOARD_PROJECTOR_VERSION = 4;
 
 export type BoardTaskColumnStatus = "attention" | "running" | "done" | "ignored";
-export type BoardTaskAttentionReason = "waiting_user" | "unclaimed" | "error_interrupted";
+export type BoardTaskAttentionReason = "waiting_user" | "unclaimed" | "error_interrupted" | "partial_cancelled";
 export type BoardStepState = "queued" | "running" | "done" | "waiting" | "error" | "unclaimed";
 
 export interface BoardTaskStep {

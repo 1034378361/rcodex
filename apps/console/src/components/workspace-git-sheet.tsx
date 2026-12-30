@@ -659,7 +659,7 @@ export function WorkspaceGitSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-[min(96vw,90rem)] gap-0 p-0 sm:max-w-[90rem]">
         {/* 紧凑单区顶栏：分支、Tab 与图标工具栏合一，消除顶部无效空间 */}
-        <SheetHeader className="shrink-0 gap-2 border-b border-border/60 px-4 py-3 pr-12">
+        <SheetHeader className="shrink-0 gap-2 px-5 py-3 pr-14">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <GitBranchIcon className="size-4 shrink-0 text-primary" />
@@ -671,12 +671,12 @@ export function WorkspaceGitSheet({
                     : "工作区 Git"}
               </SheetTitle>
               {status?.commit?.shortHash && (
-                <Badge variant="outline" className="h-5 font-mono text-[10px]">
+                <Badge variant="default" className="h-5 font-mono text-[10px]">
                   {status.commit.shortHash}
                 </Badge>
               )}
               {readOnly && (
-                <Badge variant="secondary" className="h-5 text-[10px]">
+                <Badge variant="default" className="h-5 text-[10px]">
                   只读
                 </Badge>
               )}
@@ -801,7 +801,7 @@ export function WorkspaceGitSheet({
             {/* 左列：按 Tab 展示变更文件 / 分支列表 / 提交历史（窄屏查看 Diff 时自动收起列表） */}
             <div
               className={cn(
-                "min-h-0 flex-col border-border/60 md:border-r",
+                "min-h-0 flex-col bg-[var(--trail-drawer-rail-bg)]",
                 listCollapsed ? "hidden" : activeDiff ? "hidden md:flex" : "flex"
               )}
             >
@@ -934,12 +934,12 @@ export function WorkspaceGitSheet({
                               </div>
                               <div className="flex shrink-0 items-center gap-1">
                                 {b.remote && (
-                                  <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                                  <Badge variant="default" className="h-4 px-1 text-[10px]">
                                     remote
                                   </Badge>
                                 )}
                                 {b.occupied && (
-                                  <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                                  <Badge variant="default" className="h-4 px-1 text-[10px]">
                                     占用中
                                   </Badge>
                                 )}
@@ -1000,7 +1000,7 @@ export function WorkspaceGitSheet({
                             </button>
 
                             {expanded && (
-                              <div className="ml-4 flex flex-col gap-0.5 border-l border-border/60 pl-2">
+                              <div className="ml-4 flex flex-col gap-0.5 border-l border-border/85 pl-2">
                                 {loadingCommitFiles === c.hash ? (
                                   <div className="py-2 text-[11px] text-muted-foreground">
                                     读取提交文件…
@@ -1104,7 +1104,7 @@ export function WorkspaceGitSheet({
                 </Empty>
               ) : (
                 <>
-                  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/80 px-3 py-2">
+                  <div className="flex shrink-0 items-center justify-between gap-2 bg-[var(--trail-drawer-surface)] px-3 py-2">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <Tooltip>
                         <TooltipTrigger

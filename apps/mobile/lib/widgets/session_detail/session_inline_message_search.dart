@@ -201,6 +201,7 @@ class _SessionInlineMessageSearchState
               // 搜索栏外层已经提供胶囊背景，输入区保持透明避免嵌套小方框。
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
+              disabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
             ),
           ),

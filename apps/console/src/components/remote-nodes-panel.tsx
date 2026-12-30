@@ -98,7 +98,7 @@ export function RemoteNodesPanel({ embedded = false }: { embedded?: boolean } = 
       {loadFailed && <p role="alert" className="text-sm text-destructive">无法加载远程主机，请刷新重试。</p>}
       {error && !form && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {candidates && (
-        <div className="rounded-2xl bg-card p-4">
+        <div className="rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-4 shadow-[var(--rc-elev-l2)]">
           <div className="mb-2 flex items-center justify-between gap-2">
             <h3 className="font-medium">SSH 配置中的主机</h3>
             <Button variant="ghost" size="sm" onClick={() => setCandidates(null)}>关闭</Button>
@@ -122,8 +122,8 @@ export function RemoteNodesPanel({ embedded = false }: { embedded?: boolean } = 
           </ul>
         </div>
       )}
-      {remoteNodes.length === 0 && !loadFailed && <Empty className="rounded-2xl border-0 bg-card text-sm text-muted-foreground">尚未添加远程主机。</Empty>}
-      <div className="divide-y divide-border/50 rounded-2xl bg-card px-4 empty:hidden">
+      {remoteNodes.length === 0 && !loadFailed && <Empty className="rounded-[var(--radius-2xl)] border-0 bg-[var(--surface-l2)] text-sm text-muted-foreground shadow-[var(--rc-elev-l2)]">尚未添加远程主机。</Empty>}
+      <div className="divide-y divide-border/50 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] px-4 shadow-[var(--rc-elev-l2)] empty:hidden">
         {remoteNodes.map((node) => {
           const connected = node.status === "connected"
           const selected = node.id === active.id

@@ -118,6 +118,7 @@ extension SessionsConnection on SessionsShellController {
           p2pTunnel.snapshot.isConnected);
 
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    needs.setForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.paused) {
       if (_shouldTrackP2pLifecycle) {
         p2pTunnel.handleAppPaused();
@@ -128,7 +129,6 @@ extension SessionsConnection on SessionsShellController {
       return;
     }
 
-    unawaited(needs.refresh());
     // App 回到前台说明用户已经重新建立交互上下文，立即尝试刷新桌面小组件与账号资料，
     // 避免小组件或个人头像/昵称停留在后台前的旧缓存状态。
     if (_shouldTrackP2pLifecycle) {
@@ -235,7 +235,9 @@ extension SessionsConnection on SessionsShellController {
         needs.event(event.payload!);
         return;
       }
-      if (event.type == 'gateway-ready') unawaited(needs.refresh());
+      if (event.type == 'gateway-ready') {
+        unawaited(needs.refresh(silent: true));
+      }
       _widgetRefreshService.requestRefreshForEvent(event);
       _dependencies.apnsPush.sessionActivity(input.namespace, event);
       if (event.type == 'botgroup-update') {

@@ -94,7 +94,7 @@ function ApprovalPreview({
 
   return (
     <div className="rounded-xl bg-muted text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-1 border-b border-border/60 px-2 py-1 text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-1 border-b border-border/70 px-2 py-1 text-muted-foreground">
         <span className="pl-1 font-medium">
           {command ? t("命令") : t("操作摘要")}
           {lines > 1 && <> · {t(`${lines} 行`)}</>}
@@ -200,7 +200,7 @@ export function ChatApprovalBar({
   return (
     <section
       className={cn(
-        "relative min-w-0 rounded-2xl border border-border bg-card text-card-foreground shadow-xs",
+        "trail-approval relative min-w-0 rounded-2xl border border-border bg-card text-card-foreground shadow-xs",
         className
       )}
     >
@@ -243,7 +243,7 @@ export function ChatApprovalBar({
         )}
         <ApprovalPreview key={text} text={text} command={Boolean(command)} />
       </div>
-      <div className="flex flex-wrap items-center gap-2 rounded-b-2xl border-t border-border/60 bg-muted/30 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2 rounded-b-2xl border-t border-foreground/[0.06] px-3 py-2 dark:border-white/[0.06]">
         {items.length > 1 && (
           <div className="flex items-center gap-1 text-xs text-muted-foreground">
             <Button
@@ -288,7 +288,7 @@ export function ChatApprovalBar({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="secondary"
               disabled={Boolean(busy)}
               className="hover:border-destructive/40 hover:text-destructive"
               onClick={() => void resolve("rejected")}

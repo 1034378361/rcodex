@@ -255,10 +255,38 @@ class _SessionRuntimeModelPanelState extends State<SessionRuntimeModelPanel> {
                   decoration: InputDecoration(
                     hintText: context.tr('搜索模型'),
                     filled: true,
-                    fillColor: tokens.surfaceRaised,
-                    border: const OutlineInputBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(24)),
-                      borderSide: BorderSide.none,
+                    fillColor:
+                        ThemeData.estimateBrightnessForColor(
+                              tokens.pageBackground,
+                            ) ==
+                            Brightness.dark
+                        ? tokens.surfaceWell
+                        : tokens.surfaceSoft,
+                    border: OutlineInputBorder(
+                      borderRadius: const BorderRadius.all(Radius.circular(24)),
+                      borderSide: BorderSide(
+                        color:
+                            ThemeData.estimateBrightnessForColor(
+                                  tokens.pageBackground,
+                                ) ==
+                                Brightness.dark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : tokens.border.withValues(alpha: 0.72),
+                        width: 0.5,
+                      ),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: const BorderRadius.all(Radius.circular(24)),
+                      borderSide: BorderSide(
+                        color:
+                            ThemeData.estimateBrightnessForColor(
+                                  tokens.pageBackground,
+                                ) ==
+                                Brightness.dark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : tokens.border.withValues(alpha: 0.72),
+                        width: 0.5,
+                      ),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(24),

@@ -1,0 +1,262 @@
+@layer components {
+  .trail-shell {
+    font-variant-numeric: tabular-nums;
+    --rc-font-sans: "Geist Variable", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    letter-spacing: 0.01em;
+  }
+  /* 仅默认主题（未启用风格包）使用晨光/暮色山径 SSOT 表面色，避免覆盖风格包注入的 :root 变量 */
+  :root:not([data-ui-style-pack]) .trail-shell {
+    --sidebar: var(--surface-l1);
+    --muted-foreground: #514C45;
+    font-family: var(--rc-font-sans);
+  }
+  :root:not(.dark):not([data-ui-style-pack]) .trail-shell [data-slot="sidebar-inner"] {
+    background-image: linear-gradient(180deg, rgba(255, 253, 248, 0.45) 0%, rgba(255, 253, 248, 0) 110px);
+    background-repeat: no-repeat;
+    box-shadow: inset -1px 0 0 rgba(27, 25, 23, 0.065);
+  }
+  .trail-shell [data-sidebar="group-label"] {
+    font-weight: 460;
+    letter-spacing: 0.05em;
+  }
+  .trail-rows { letter-spacing: 0; }
+  .trail-rows time { font-weight: 425; }
+  .trail-rows .truncate.text-xs { line-height: 1.52; }
+  .trail-rows .truncate.text-warning-foreground { font-weight: 500; }
+  .trail-shell [data-slot="sidebar"][data-state] { --sidebar-width: 200px; --sidebar-width-icon: 64px; }
+  .trail-shell [data-state="expanded"] [data-sidebar="header"] { padding: 14px 16px; }
+  .trail-shell [data-desktop-hide-brand] span { font-size: 20px; font-weight: 660; letter-spacing: -0.9px; }
+  .trail-shell [data-state="expanded"] [data-sidebar="group"] { padding-inline: 2px; }
+  .trail-shell [data-state="expanded"] [data-sidebar="menu-button"] {
+    height: 38px;
+    padding-inline: 12px;
+    gap: 12px;
+    border-radius: var(--radius-lg);
+    font-size: 14px;
+  }
+  .trail-shell [data-sidebar="menu-button"][data-active] svg { color: var(--brand-dot); }
+  .dark:not([data-ui-style-pack]) .trail-shell {
+    --muted-foreground: #b2b0b9;
+    --sidebar: var(--surface-l1);
+    --sidebar-accent: var(--surface-l2);
+    --sidebar-foreground: #d3d1d4;
+    --warning-foreground: #ffb861;
+  }
+  :is(.trail-groups, .trail-chat-list) {
+    background-color: var(--sidebar);
+  }
+  :root:not([data-ui-style-pack]) :is(.trail-groups, .trail-chat-list) {
+    background-color: var(--surface-l1-rail);
+  }
+  :root:not(.dark):not([data-ui-style-pack]) :is(.trail-groups, .trail-chat-list) {
+    box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.45);
+  }
+  .dark:not([data-ui-style-pack]) :is(.trail-groups, .trail-chat-list) {
+    background-color: var(--surface-l1-rail);
+  }
+  .trail-sky {
+    position: relative;
+    z-index: 10;
+    height: 52px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding-block: 0;
+    color: var(--foreground);
+  }
+  .trail-sky h1 { color: inherit; font-size: 16px; line-height: 1.35; }
+  .trail-shell .rail-foot { border-top: 1px solid var(--sidebar-border); padding: 10px 12px; }
+  .trail-shell .rail-foot [data-sidebar="menu"] { gap: 4px; }
+  .trail-shell .rail-foot button { border-radius: var(--radius-lg); }
+  .trail-shell [data-collapsible="icon"] .rail-foot { padding-inline: 16px; }
+  .trail-groups[data-rail-collapsed="false"] [data-slot="scroll-area"] { padding-top: 0; }
+  .trail-rows .trail-item { border-radius: var(--radius-xl); }
+  .trail-groups[data-rail-collapsed="false"] .trail-item { padding: 10px 11px; gap: 11px; }
+  .trail-rows .trail-item > div:last-child { gap: 4px; }
+  .trail-rows .truncate.text-sm { font-weight: 565; color: var(--foreground); }
+  .dark:not([data-ui-style-pack]) :is(.trail-groups, .trail-chat-list) .trail-current::before {
+    background: var(--surface-l2);
+    box-shadow: var(--rc-elev-l2);
+  }
+  /* 双侧等宽滚动槽，按对话容器取宽，避免滚动条把阅读轴向左推。 */
+  .trail-shell [data-slot="message-scroller"]:has(> .trail-feed) { container-type: inline-size; }
+  .trail-shell .trail-feed { scrollbar-gutter: stable both-edges; }
+  .trail-shell .trail-feed > [data-slot="message-scroller-content"] { width: calc(100cqw - 40px); }
+  .trail-shell [data-slot="message"] :is([data-slot="bubble-content"], .rc-prose) { font-size: 14px; line-height: 1.62; }
+  .trail-shell [data-slot="message"][data-align="end"] [data-slot="bubble-content"] {
+    border-radius: var(--radius-xl);
+    padding: 12px 16px;
+  }
+  .trail-sky > div { min-width: 0; }
+  .trail-sky h1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+  :is(.trail-group-header, .trail-header) {
+    container-type: inline-size;
+    height: 52px;
+    padding: 0 16px;
+    background-color: var(--sidebar);
+  }
+  :root:not(.dark):not([data-ui-style-pack]) :is(.trail-group-header, .trail-header) {
+    background-color: var(--surface-l1-rail);
+  }
+
+  .trail-switch { display: flex; padding: 3px; background: var(--surface-well); border-radius: var(--radius-xl); box-shadow: var(--rc-elev-well); }
+  .trail-switch button {
+    position: relative;
+    height: 28px;
+    padding-inline: 12px;
+    font-size: 12px;
+    border-radius: calc(var(--radius-xl) - 3px);
+    color: var(--muted-foreground);
+  }
+  .trail-switch button[aria-pressed="true"] {
+    background: var(--surface-l3);
+    background-image: var(--surface-l3-bg);
+    color: var(--foreground);
+    box-shadow: var(--rc-elev-l3);
+  }
+  .trail-tools .trail-dot {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--warning-foreground);
+  }
+
+  .trail-shell [data-slot="message-actions"] { flex-wrap: wrap; width: 100%; }
+  .trail-shell [data-slot="message-header"] { font-size: 12px; font-weight: 400; }
+  .trail-shell [data-slot="message-header"] > span:first-child { font-size: 13.5px; line-height: 1.5; font-weight: 600; }
+  .trail-shell [data-slot="message-avatar"] > * { border-radius: 50%; }
+  /* 嵌套于 ComposerShell 内的透明 InputGroup 必须严格同心继承内圆角，禁叠第二层 L3 底色与阴影 */
+  .trail-shell .trail-composer .rc-composer-surface > [data-slot="input-group"] {
+    background: transparent;
+    box-shadow: none;
+    opacity: 1;
+    border-radius: inherit;
+  }
+  .trail-composer [data-slot="input-group-control"]:empty::before { color: var(--muted-foreground); }
+
+  .trail-header .trail-tools { white-space: nowrap; }
+  .trail-header .trail-tools > button { padding: 0; }
+  .trail-chat-list time { font-size: 11.5px; }
+  .trail-chat-list .trail-item { border-radius: var(--radius-xl); }
+  .trail-header .trail-browser { position: relative; padding: 0; }
+  .trail-header .trail-browser > span:not([aria-hidden]) {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .trail-header .trail-browser > span[aria-hidden] { position: absolute; right: 2px; top: 2px; }
+  .trail-composer .trail-approval { border-radius: var(--radius-2xl); --card-spacing: 8px; }
+  .trail-composer .trail-approval :is(button, .rounded-xl, [data-slot="input-group"]) { border-radius: calc(var(--radius-2xl) - 8px); }
+  .trail-chat-list [data-slot="input-group"] { border-radius: var(--radius-lg); }
+
+  /* 微操跟随消息方向，静止时仍保持图标对比度。 */
+  .trail-feed [data-align="end"] [data-slot="message-actions"] { justify-content: flex-end; }
+  .trail-feed [data-slot="message-actions"]:not(:hover, :focus-within) { opacity: .85; }
+
+  @media (max-width: 767px) {
+    .trail-sky [data-sidebar="trigger"] { margin: 0; color: inherit; }
+  }
+  @container (max-width: 460px) {
+    .trail-switch button { padding-inline: 6px; }
+  }
+  @media (max-height: 840px) {
+    .trail-shell [data-state="expanded"] [data-sidebar="menu-button"] { height: 33px; }
+    .trail-shell [data-state="expanded"] [data-sidebar="header"] { padding-block: 12px; }
+  }
+  @container (max-width: 620px) {
+    .trail-header .trail-load { display: none; }
+  }
+  @container (max-width: 420px) {
+    .trail-header .trail-identity { display: none; }
+    .trail-header .trail-tools { gap: 0; }
+    .trail-header .trail-switch button { padding-inline: 4px; }
+  }
+}
+
+/* 需压过 Button 基础工具类（size-7/size-6/h-7/px-2.5/rounded-*）的 Trail 几何约束置于 @layer utilities */
+@layer utilities {
+  .trail-sky button:not([data-sidebar]) {
+    position: relative;
+    padding: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-lg);
+    color: var(--muted-foreground);
+    background: transparent;
+  }
+  .trail-sky button:not([data-sidebar]):hover {
+    color: var(--foreground);
+    background: var(--muted);
+  }
+  .trail-tools > button {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: var(--radius-lg);
+  }
+  .trail-shell [data-slot="message-actions"] > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 28px;
+    border-radius: var(--radius-sm);
+    color: var(--muted-foreground);
+  }
+  .trail-shell [data-slot="message-actions"] > button[data-size^="icon"] {
+    width: 28px;
+    padding: 0;
+  }
+  .trail-shell [data-slot="message-actions"] > button:hover {
+    color: var(--foreground);
+  }
+  @media (min-width: 768px) {
+    .trail-composer [data-slot="input-group-addon"] button { height: 30px; }
+    /* 仅纯图标按钮收为圆形，避免将「打断并新开 / 打断并发送」等图标+文字按钮误压为 30px 圆 */
+    .trail-composer [data-slot="input-group-addon"] button[data-size^="icon"] {
+      border-radius: 50%;
+      width: 30px;
+      height: 30px;
+    }
+  }
+  /* 晨光山径浅色「零边距阶梯光影」：压过 Tailwind utility 层的选中态与搜索框样式（带动态 layoutId 滑块的主导航放行透明底，避免双层 L2 叠加） */
+  :root:not(.dark):not([data-ui-style-pack]) .trail-shell [data-sidebar="menu-button"][data-active]:not([data-nav-motion="true"]) {
+    background-color: var(--surface-l2);
+    box-shadow: var(--rc-elev-l2);
+  }
+  :root:not(.dark):not([data-ui-style-pack]) :is(.trail-groups, .trail-chat-list) [data-slot="input-group"] {
+    background-color: var(--input-bg);
+    border-color: transparent;
+    box-shadow: var(--rc-elev-input);
+  }
+  :root:not(.dark):not([data-ui-style-pack]) :is(.trail-groups, .trail-chat-list) [data-slot="input-group"]:focus-within {
+    background-color: var(--input-bg);
+    border-color: transparent;
+    box-shadow: var(--rc-elev-input-focus);
+  }
+}
+
+/* 需压过 index.css 中未分层的 .trail-directory .trail-current::before 规则 */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.dark):not([data-ui-style-pack]) :is(.trail-groups, .trail-chat-list) .trail-current::before {
+    background-color: var(--surface-l2);
+    box-shadow: var(--rc-elev-l2);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not(.dark):not([data-ui-style-pack]) :is(.trail-groups, .trail-chat-list) .trail-current {
+    background-color: var(--surface-l2);
+    box-shadow: var(--rc-elev-l2);
+  }
+  .dark:not([data-ui-style-pack]) :is(.trail-groups, .trail-chat-list) .trail-current {
+    background-color: var(--surface-l2);
+    box-shadow: var(--rc-elev-l2);
+  }
+}

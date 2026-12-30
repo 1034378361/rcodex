@@ -306,7 +306,7 @@ class _ApprovalRequestCard extends StatelessWidget {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: tokens.warningSoft.withValues(alpha: 0.42),
+        color: tokens.surfaceSoft,
         borderRadius: AppSettingsStyle.panelRadius,
       ),
       child: Padding(
@@ -314,24 +314,40 @@ class _ApprovalRequestCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                _ApprovalChip(label: _requestLabel(context, requestMethod)),
-                if (cwd.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      _shortPath(cwd),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: tokens.textMuted,
-                        fontWeight: FontWeight.w600,
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final chip = _ApprovalChip(
+                  label: _requestLabel(context, requestMethod),
+                );
+                if (cwd.isEmpty) return chip;
+                return Row(
+                  children: [
+                    // 限制长英文审批类型最多占 60% 宽度，避免窄屏大字号下挤爆或溢出。
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth * 0.6,
+                      ),
+                      child: chip,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Semantics(
+                        label: cwd,
+                        excludeSemantics: true,
+                        child: Text(
+                          _shortPath(cwd),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: tokens.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ],
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 12),
             Text(

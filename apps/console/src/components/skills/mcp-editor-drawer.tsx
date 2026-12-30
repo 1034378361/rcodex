@@ -228,7 +228,7 @@ export function McpEditorDrawer({
         showCloseButton={!saving}
         className="flex w-full flex-col gap-0 p-0 sm:max-w-[440px]"
       >
-        <SheetHeader className="border-b border-border px-5 py-4">
+        <SheetHeader className="px-5 py-3 pr-14">
           <SheetTitle className="text-sm font-semibold">
             {isEdit ? "配置 MCP 工具" : "添加 MCP 工具"}
           </SheetTitle>
@@ -387,7 +387,7 @@ export function McpEditorDrawer({
               <Button
                 type="button"
                 size="xs"
-                variant="outline"
+                variant="secondary"
                 onClick={() =>
                   setSecretRows((prev) => [...prev, { key: "", value: "", savedMask: false }])
                 }
@@ -492,10 +492,10 @@ export function McpEditorDrawer({
           {error && <FieldError>{error}</FieldError>}
         </div>
 
-        <SheetFooter className="flex-row justify-end gap-2 border-t border-border px-5 py-3.5">
+        <SheetFooter className="flex-row justify-end gap-2 px-5 py-3.5">
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="sm"
             disabled={Boolean(saving)}
             onClick={() => onOpenChange(false)}
@@ -504,7 +504,7 @@ export function McpEditorDrawer({
           </Button>
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="sm"
             disabled={Boolean(saving)}
             onClick={() => void submitForm(true)}

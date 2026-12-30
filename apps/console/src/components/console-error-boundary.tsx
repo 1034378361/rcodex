@@ -343,7 +343,7 @@ function RecoveryCard({
             : "flex min-h-[60vh] w-full flex-1 items-center justify-center bg-background p-6 text-foreground"
         }
       >
-        <div className="flex w-full max-w-[360px] flex-col items-center gap-3 rounded-2xl border-0 bg-card px-6 py-7 text-center">
+        <div className="flex w-full max-w-[360px] flex-col items-center gap-3 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] px-6 py-7 text-center shadow-[var(--rc-elev-l2)]">
           <div className="flex size-11 items-center justify-center rounded-full bg-info-soft text-info-foreground">
             <RefreshCwIcon className="size-5" />
           </div>

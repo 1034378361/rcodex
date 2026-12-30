@@ -46,7 +46,7 @@ export function DispatchPolicyEditor({
   return (
     <section className="space-y-2 text-sm">
       <h2 className="font-semibold">{t("协作群直投")}</h2>
-      <div className="rounded-xl bg-card px-5 py-1">
+      <div className="rounded-[var(--radius-xl)] bg-[var(--surface-l2)] px-5 py-1 shadow-[var(--rc-elev-l2)]">
         {toggle(t("协作群直投授权"), value.enabled, (enabled) =>
           onChange({ ...value, enabled })
         )}

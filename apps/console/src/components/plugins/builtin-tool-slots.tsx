@@ -122,7 +122,7 @@ function DevLocalFoldersNavSlot() {
             disableBlur
             className="flex w-full flex-col bg-card p-4 text-foreground sm:max-w-[920px]"
           >
-            <SheetHeader className="border-b border-border/60 pb-3 text-left">
+            <SheetHeader className="px-5 py-3 pr-14 text-left">
               <SheetTitle>本地资料</SheetTitle>
               <SheetDescription>直连已授权目录浏览与检索，与代码仓库隔离</SheetDescription>
             </SheetHeader>

@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 import { useI18n } from "@/lib/i18n"
@@ -148,11 +149,11 @@ export function SettingsGeneralPanel({
                   "group flex flex-col gap-3 rounded-2xl p-4 text-left transition-[box-shadow,background-color,border-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   isOffice
                     ? selected
-                      ? "bg-[var(--office-card)] ring-[1.5px] ring-[var(--office-primary)]/70"
-                      : "bg-[var(--office-card)]"
+                      ? "bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2),0_0_0_1px_var(--office-fg)]"
+                      : "bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]"
                     : selected
-                      ? "bg-card ring-[1.5px] ring-primary/70"
-                      : "bg-card"
+                      ? "bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2),0_0_0_1px_color-mix(in_srgb,var(--foreground)_22%,transparent)]"
+                      : "bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]"
                 )}
               >
                 {/* 顶行状态锚点 */}
@@ -251,52 +252,33 @@ export function SettingsGeneralPanel({
             className="flex min-h-[54px] flex-wrap items-center justify-between gap-3 px-4 py-3"
           >
             <span className="text-[13px] font-medium">界面语言</span>
-            <div
-              role="radiogroup"
+            <SegmentedControl
               aria-label="界面语言"
-              className={cn(
-                "inline-flex rounded-[9px] p-0.5",
-                isOffice ? "bg-[var(--office-muted)]" : "bg-muted"
+              value={isEnglish ? "en" : "zh"}
+              onValueChange={(next) => {
+                if (next === (isEnglish ? "en" : "zh")) return
+                setLocale(next)
+                toast.add({
+                  title: next === "zh" ? "已切换为简体中文" : "Switched to English",
+                  type: "info",
+                })
+              }}
+              className="max-sm:h-auto"
+              trackClassName={isOffice ? "bg-[var(--office-muted)]" : undefined}
+              thumbClassName={
+                isOffice
+                  ? "bg-[var(--office-seg-active)] dark:bg-[var(--office-seg-active)]"
+                  : undefined
+              }
+              itemClassName={cn(
+                "min-w-[54px] max-sm:min-h-[44px]",
+                isOffice && "text-[var(--office-fg-secondary)] hover:text-[var(--office-fg)] aria-checked:text-[var(--office-fg)]"
               )}
-            >
-              {(
-                [
-                  { id: "zh", label: "中文" },
-                  { id: "en", label: "EN" },
-                ] as const
-              ).map((opt) => {
-                const active = (opt.id === "en") === isEnglish
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    data-i18n-ignore={opt.id === "zh" ? "true" : undefined}
-                    onClick={() => {
-                      if (active) return
-                      setLocale(opt.id)
-                      toast.add({
-                        title: opt.id === "zh" ? "已切换为简体中文" : "Switched to English",
-                        type: "info",
-                      })
-                    }}
-                    className={cn(
-                      "inline-flex h-7 min-w-[54px] items-center justify-center rounded-[7px] px-2.5 text-xs font-medium transition-colors max-sm:min-h-[44px]",
-                      active
-                        ? isOffice
-                          ? "bg-[var(--office-seg-active)] text-[var(--office-fg)] shadow-2xs"
-                          : "bg-card text-foreground shadow-2xs"
-                        : isOffice
-                          ? "text-[var(--office-fg-secondary)] hover:text-[var(--office-fg)]"
-                          : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                )
-              })}
-            </div>
+              options={[
+                { value: "zh", label: "中文", i18nIgnore: true },
+                { value: "en", label: "EN" },
+              ]}
+            />
           </div>
 
           {/* 底部额度栏（仅研发态） */}
@@ -383,10 +365,10 @@ export function SettingsGeneralPanel({
           disableBlur
           showCloseButton={false}
           className={cn(
-            "w-[min(420px,calc(100vw-2rem))] rounded-[18px] p-5 shadow-xl ring-1",
+            "w-[min(420px,calc(100vw-2rem))] rounded-[var(--radius-2xl)] border-0 p-5",
             isOffice
-              ? "border-0 bg-[var(--office-card)] text-[var(--office-fg)] ring-[var(--office-hairline-strong)]"
-              : "border-0 bg-card text-foreground ring-border/70"
+              ? "text-[var(--office-fg)]"
+              : "text-foreground"
           )}
         >
           <DialogHeader className="gap-0">

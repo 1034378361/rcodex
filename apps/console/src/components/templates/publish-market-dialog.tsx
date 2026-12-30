@@ -26,7 +26,8 @@ import { Alert } from "../ui/alert"
 import { Input } from "../ui/input"
 import { Button } from "../ui/button"
 import { Skeleton } from "../ui/skeleton"
-import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group"
+import { DynamicHeightBox } from "@/components/ui/motion/dynamic-height-box"
+import { TrailSegmented } from "../ui/trail-segmented"
 import { useI18n } from "@/lib/i18n"
 import { toast } from "../ui/toast"
 
@@ -148,6 +149,7 @@ export function PublishMarketDialog({
           </DialogTitle>
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-3 text-sm wrap-anywhere">
+          <DynamicHeightBox contentClassName="flex flex-col gap-4">
           {existing?.reviewStatus === "rejected" && (
             <Alert variant="destructive">
               {t("审核未通过")} ·{" "}
@@ -224,28 +226,18 @@ export function PublishMarketDialog({
                       </AccordionContent>
                     </AccordionItem>
                   </Accordion>
-                  <ToggleGroup
+                  <TrailSegmented<AuthorMode>
                     aria-label={t("署名方式")}
+                    layoutId="template-publish-author-mode"
                     disabled={busy}
-                    size="sm"
-                    className="flex-wrap rounded-lg bg-muted p-0.5"
-                    value={[mode]}
-                    onValueChange={(v) => {
-                      if (v[0]) select(v[0] as AuthorMode)
-                    }}
-                  >
-                    {named && (
-                      <ToggleGroupItem value="auto">
-                        {t("使用公开昵称")}
-                      </ToggleGroupItem>
-                    )}
-                    <ToggleGroupItem value="anonymous">
-                      {t("匿名代号")}
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="custom">
-                      {t("自定义署名")}
-                    </ToggleGroupItem>
-                  </ToggleGroup>
+                    value={mode}
+                    onValueChange={select}
+                    options={[
+                      ...(named ? [{ value: "auto" as AuthorMode, label: t("使用公开昵称") }] : []),
+                      { value: "anonymous", label: t("匿名代号") },
+                      { value: "custom", label: t("自定义署名") },
+                    ]}
+                  />
                   {mode === "custom" ? (
                     <Input
                       disabled={busy}
@@ -283,6 +275,7 @@ export function PublishMarketDialog({
               )}
             </>
           )}
+          </DynamicHeightBox>
         </div>
         {error && (
           <Alert
@@ -298,7 +291,7 @@ export function PublishMarketDialog({
             )}
           </Alert>
         )}
-        <DialogFooter className="border-t border-border/50 bg-muted/50 px-5 py-3.5">
+        <DialogFooter className="px-5 py-3.5">
           <Button variant="ghost" disabled={busy} onClick={close}>
             {t("取消")}
           </Button>

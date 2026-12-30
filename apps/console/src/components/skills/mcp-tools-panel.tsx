@@ -32,6 +32,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
@@ -167,29 +168,16 @@ export function McpToolsPanel({
         <div className="flex flex-wrap items-center gap-2">
           <CatalogSearch value={query} onChange={setQuery} placeholder="搜索 MCP 服务…" />
 
-          <div className="inline-flex flex-wrap gap-1.5" role="group" aria-label="协议筛选">
-            {(
-              [
-                { value: "all", label: "全部" },
-                { value: "stdio", label: "stdio" },
-                { value: "remote", label: "HTTP/SSE" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setProtocolFilter(opt.value)}
-                className={cn(
-                  "h-7 rounded-full px-2.5 text-xs font-medium transition-colors",
-                  protocolFilter === opt.value
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-secondary text-muted-foreground hover:bg-accent hover:text-foreground",
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            aria-label="协议筛选"
+            value={protocolFilter}
+            onValueChange={setProtocolFilter}
+            options={[
+              { value: "all", label: "全部" },
+              { value: "stdio", label: "stdio" },
+              { value: "remote", label: "HTTP/SSE" },
+            ]}
+          />
         </div>
 
         <Button

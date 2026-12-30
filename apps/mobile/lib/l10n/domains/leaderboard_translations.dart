@@ -4,6 +4,9 @@ import '../app_text.dart';
 
 /// 排行榜与成就馆英文字典（全量合并至 AppText，英文环境零中文残留）。
 const Map<String, String> leaderboardEnglish = <String, String>{
+  '待陈列': 'Empty',
+  '即将解锁': 'Nearly unlocked',
+  '选择要替换的徽章': 'Choose a badge to replace',
   '排行榜': 'Leaderboard',
   '成就馆': 'Badges',
   '今日榜': 'Today',
@@ -257,14 +260,16 @@ abstract final class LeaderboardText {
     if (AppText.isCurrentEnglish) {
       return _crownEn[crownId] ?? 'Crown';
     }
-    return fallback?.isNotEmpty == true ? fallback! : crownId;
+    final name = fallback?.trim();
+    return name == null || name.isEmpty || name == crownId ? '王冠' : name;
   }
 
   static String badgeName(String badgeId, {String? fallback}) {
     if (AppText.isCurrentEnglish) {
       return _badgeEn[badgeId] ?? 'Badge';
     }
-    return fallback?.isNotEmpty == true ? fallback! : badgeId;
+    final name = fallback?.trim();
+    return name == null || name.isEmpty || name == badgeId ? '徽章' : name;
   }
 
   static String materialName(String raw) {

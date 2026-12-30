@@ -24,10 +24,8 @@ class SettingsSegmentedControl<T> extends StatelessWidget {
     final isDark =
         ThemeData.estimateBrightnessForColor(tokens.pageBackground) ==
         Brightness.dark;
-    // 暗色下轨道沉底、滑块提亮浮起，避免选中态比底槽更暗的反色凹陷。
-    final trackColor = isDark
-        ? Color.lerp(tokens.pageBackground, tokens.surface, 0.45)!
-        : tokens.surfaceSoft;
+    // 明暗双主题轨道统一接入凹槽令牌 surfaceWell，与画布和浮块形成清晰景深。
+    final trackColor = tokens.surfaceWell;
     final thumbColor = isDark
         ? Color.lerp(tokens.surfaceRaised, tokens.primary, 0.14)!
         : tokens.surface;

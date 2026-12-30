@@ -5,6 +5,8 @@ import path from "node:path"
 import test from "node:test"
 import type { TaskBot } from "../src/lib/gateway-api.ts"
 import {
+  readTaskBotSidebarViewMode,
+  writeTaskBotSidebarViewMode,
   TASKBOT_MAX_TAGS,
   TASKBOT_PRESET_TAGS,
   TASKBOT_TAG_MAX_CHARS,
@@ -121,7 +123,7 @@ test("collectTaskBotTagPool 动态聚合频次并去重合并推荐标签", () =
   assert.ok(withPresets.some((i) => i.tag === "个人助手" && i.count === 0))
 })
 
-test("groupTaskBotsByPrimaryTag 严格防重复，每 Bot 仅落入 tags[0] 或末尾未分类并聚合组内计数", () => {
+test("groupTaskBotsByPrimaryTag 严格防重复，每 Bot 仅落入 tags[0] 或未分类并聚合组内计数", () => {
   const bots = [
     makeBot({
       id: "b1",
@@ -167,8 +169,8 @@ test("groupTaskBotsByPrimaryTag 严格防重复，每 Bot 仅落入 tags[0] 或�
       runningCount: g.runningCount,
     })),
     [
-      { label: "产品设计", ids: ["b2"], waitingCount: 1, runningCount: 0 },
       { label: "研发", ids: ["b1"], waitingCount: 1, runningCount: 1 },
+      { label: "产品设计", ids: ["b2"], waitingCount: 1, runningCount: 0 },
       { label: "未分类", ids: ["b3"], waitingCount: 0, runningCount: 1 },
     ]
   )
@@ -192,7 +194,9 @@ test("Console 侧栏、详情 Popover、创建抽屉与协作群加人已接入�
     "utf8"
   )
 
-  assert.match(viewSrc, /sidebarBots\.length > 5/)
+  assert.match(viewSrc, /sidebarBots\.length > 5 \|\| hasSidebarTags/)
+  assert.match(viewSrc, /matchesTaskBotTagFilter\(bot, effectiveTagFilter\) &&\s+matchesTaskBotSearchQuery\(bot, sidebarSearchQuery\)/)
+  assert.match(viewSrc, /setSidebarSearchQuery\(""\)\s+setActiveTagFilter\(""\)/)
   assert.match(viewSrc, /<TaskBotTagPopover/)
   assert.match(viewSrc, /<TaskBotTagChipsEditor/)
   assert.match(viewSrc, /tagMutationSeqRef/)
@@ -223,7 +227,7 @@ test("置顶跨标签优先，撤销乐观状态恢复原排序且不污染源�
     .map(b => b.id), ["b", "a", "c"])
 })
 
-test("群活动和配置更新不影响私聊时间，无消息按创建时间倒序", () => {
+test("群活动参与列表排序但不冒充私聊时间，无动作按创建时间倒序", () => {
   const bots = [
     { id: "a", lastActiveAt: "2030-01-01", updatedAt: "2030-01-01", createdAt: "2026-01-01" },
     { id: "b", lastMessageAt: "invalid", createdAt: "2026-01-02" },
@@ -231,7 +235,7 @@ test("群活动和配置更新不影响私聊时间，无消息按创建时间�
   ] as TaskBot[]
   assert.equal(resolveTaskBotPrivateChatAt(bots[0]), undefined)
   assert.equal(resolveTaskBotPrivateChatAt(bots[1]), undefined)
-  assert.deepEqual(sortPinnedBots(bots, new Map()).map(b => b.id), ["c", "b", "a"])
+  assert.deepEqual(sortPinnedBots(bots, new Map()).map(b => b.id), ["a", "c", "b"])
 })
 
 test("私聊副标题按阻塞、进行中、预览、简介和模型降级", () => {
@@ -300,4 +304,81 @@ test("筛选后的置顶区不重复进入标签组，空列表和单区不产�
   assert.deepEqual(splitSidebarBots(pinnedBots), { pinnedBots, regularBots: [] })
   assert.deepEqual(splitSidebarBots(regularBots), { pinnedBots: [], regularBots })
   assert.deepEqual(splitSidebarBots([]), { pinnedBots: [], regularBots: [] })
+})
+
+test("搜筛同行保留小列表标签入口，无标签不显示筛选控件，已选可单独清除", async (ctx) => {
+  const { createServer } = await import("vite")
+  const { createElement } = await import("react")
+  const { renderToStaticMarkup } = await import("react-dom/server")
+  const server = await createServer({
+    configFile: false,
+    root: CONSOLE_ROOT,
+    resolve: { alias: { "@": path.join(CONSOLE_ROOT, "src") } },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  })
+  ctx.after(() => server.close())
+  const { TaskBotSidebarFilter } = await server.ssrLoadModule("/src/components/taskbot-sidebar-filter.tsx")
+  const render = (tags: string[], active: string) =>
+    renderToStaticMarkup(createElement(TaskBotSidebarFilter, {
+      query: "Console", active, total: 2, ungrouped: 1,
+      tags: collectTaskBotTagPool([{ tags }], []),
+      onQueryChange() {}, onSelect() {},
+    }))
+
+  const empty = render([], "")
+  assert.match(empty, /搜索智能体/)
+  assert.doesNotMatch(empty, /按标签筛选|清除标签筛选/)
+  const initial = render(["研发"], "")
+  assert.match(initial, /按标签筛选/)
+  assert.doesNotMatch(initial, /清除标签筛选|overflow-x-auto/)
+  const selected = render(["研发"], "研发")
+  assert.match(selected, /清除标签筛选/)
+  assert.match(selected, />研发</)
+  assert.match(selected, /value="Console"/)
+  assert.match(render(["研发"], TASKBOT_UNGROUPED_KEY), />未分类</)
+})
+
+test("平铺为默认值，忽略旧分组缓存并记住 v2 显式选择", () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
+  const data = new Map<string, string>()
+  const key = "rcodex.console.taskbots.sidebarViewMode"
+  try {
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true, value: { getItem: data.get.bind(data), setItem: data.set.bind(data) },
+    })
+    assert.equal(readTaskBotSidebarViewMode(), "flat")
+    data.set(key, "grouped")
+    assert.equal(readTaskBotSidebarViewMode(), "flat")
+    writeTaskBotSidebarViewMode("grouped")
+    assert.equal(data.get(key + ".v2"), "grouped")
+    assert.equal(readTaskBotSidebarViewMode(), "grouped")
+    writeTaskBotSidebarViewMode("flat")
+    assert.equal(readTaskBotSidebarViewMode(), "flat")
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous)
+    else Reflect.deleteProperty(globalThis, "localStorage")
+  }
+})
+
+test("平铺只看置顶和活跃，未分类与小组按待办、运行、最大动作时间上浮", () => {
+  const bots = [
+    { id: "old", tags: ["big"], lastMessageAt: "2026-01-01", updatedAt: "2030-01-01" },
+    { id: "idle", tags: ["big"] },
+    { id: "reply", tags: ["small"], lastMessageAt: "2026-01-02" },
+    { id: "latest", lastActiveAt: "2026-01-03", lastMessageAt: "2025-02-01" },
+    { id: "pin", pinned: true },
+  ] as TaskBot[]
+  const order = () => sortPinnedBots(bots, new Map()).map(b => b.id)
+  const groups = () => groupTaskBotsByPrimaryTag(bots.slice(0,4), collectTaskBotTagPool(bots, [])).map(g=>g.key)
+  assert.deepEqual(order(), ["pin","latest","reply","old","idle"])
+  assert.deepEqual(groups(), [TASKBOT_UNGROUPED_KEY,"small","big"])
+  bots[3]!.lastActiveAt = undefined
+  bots[3]!.stats = { runningChatCount: 1 }
+  bots[2]!.stats = { awaitingConfirmation: 1 }
+  assert.deepEqual(groups(), ["small",TASKBOT_UNGROUPED_KEY,"big"])
+  bots[3]!.stats = { pendingApprovalCount: 1 }
+  bots[2]!.stats = { runningScheduleCount: 1 }
+  assert.deepEqual(groups(), [TASKBOT_UNGROUPED_KEY,"small","big"])
+  assert.deepEqual(order(), ["pin","reply","old","latest","idle"])
 })

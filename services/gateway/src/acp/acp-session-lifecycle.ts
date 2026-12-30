@@ -1,3 +1,4 @@
+import { detectStandaloneUpstreamErrorText } from "../session/session-upstream-error.js";
 import { actionMcpServers } from "../botgroup/botgroup-action-tool-policy.js";
 import {
   applyOfficePlanModePrompt,
@@ -82,6 +83,8 @@ export class AcpSessionLifecycle implements AgentRuntimeAdapter {
   private readonly archive: AcpContentArchive;
   /** 在异步目录准备之前同步占用的单飞插话锁，防止并发插话在 I/O 间隙顺序反转。 */
   private readonly steeringSessions = new Set<string>();
+  /** 仅缓存本轮有界末段助手输出（≤1KB），用于终态识别纯上游错误信封防伪装完成。 */
+  private readonly lastAssistantTextBySession = new Map<string, string>();
   readonly provider: AcpAgentProfile["provider"];
   readonly protocol = "acp" as const;
   readonly providerType: string;
@@ -709,33 +712,46 @@ export class AcpSessionLifecycle implements AgentRuntimeAdapter {
         break;
       }
       case "finished": {
+        let finalStatus = event.status;
+        let finalError = event.error;
+        if (finalStatus === "completed") {
+          if (typeof finalError === "string" && finalError.trim()) {
+            finalStatus = "failed";
+          } else {
+            const upstreamErr = detectStandaloneUpstreamErrorText(this.lastAssistantTextBySession.get(session.id));
+            if (upstreamErr.matched) {
+              finalStatus = "failed";
+              finalError = upstreamErr.summary ?? `${this.profile.provider} 上游返回错误，本轮未正常完成`;
+            }
+          }
+        }
         if (
-          event.status === "failed"
+          finalStatus === "failed"
           && !session.internalOrigin
           && this.failoverHooks
           && parseAntigravityQuotaWait({
-            errorText: event.rawError || event.error,
+            errorText: event.rawError || finalError,
             model: session.modelOverride,
           }).matched
         ) {
           void this.handleTurnFailover(
             session,
-            event.error,
+            finalError,
             event.rawError,
             event.interruptionReason,
           );
           break;
         }
         const quotaMatchedError =
-          event.status === "failed"
+          finalStatus === "failed"
           && event.rawError
           && parseAntigravityQuotaWait({
             errorText: event.rawError,
             model: session.modelOverride,
           }).matched
             ? event.rawError
-            : event.error;
-        this.finish(session, event.status, quotaMatchedError, event.interruptionReason);
+            : finalError;
+        this.finish(session, finalStatus, quotaMatchedError, event.interruptionReason);
         break;
       }
     }
@@ -756,7 +772,28 @@ export class AcpSessionLifecycle implements AgentRuntimeAdapter {
       return;
     }
     const preview = this.archive.project(sessionId, turnId, output);
+    this.captureAssistantTextForErrorGuard(sessionId, output);
     this.events.output({ sessionId, stream: "event", ...preview });
+  }
+
+  private captureAssistantTextForErrorGuard(sessionId: string, output: AcpOutputEvent): void {
+    const json = output.jsonPayload;
+    if (output.eventType === "item/agentMessage/delta") {
+      const delta = typeof json?.delta === "string" ? json.delta : "";
+      if (!delta) return;
+      const merged = `${this.lastAssistantTextBySession.get(sessionId) ?? ""}${delta}`;
+      this.lastAssistantTextBySession.set(sessionId, merged.length > 1024 ? merged.slice(0, 1024) : merged);
+      return;
+    }
+    if (output.eventType === "item/completed" || output.eventType === "item/updated") {
+      const item = json?.item;
+      if (item && typeof item === "object" && !Array.isArray(item)) {
+        const rec = item as Record<string, unknown>;
+        if (rec.type === "agentMessage" && typeof rec.text === "string") {
+          this.lastAssistantTextBySession.set(sessionId, rec.text.length > 1024 ? rec.text.slice(0, 1024) : rec.text);
+        }
+      }
+    }
   }
 
   private async handleTurnFailover(
@@ -883,6 +920,7 @@ export class AcpSessionLifecycle implements AgentRuntimeAdapter {
     interruptionReason?: RemoteSession["interruptionReason"],
   ): void {
     this.archive.clear(session.id);
+    this.lastAssistantTextBySession.delete(session.id);
     const at = new Date().toISOString();
     const canResume = Boolean(session.providerSessionId && session.providerConfigId);
     const finished = this.sessions.saveSession({

@@ -120,7 +120,7 @@ export function MarketCards(p: MarketProps) {
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden text-sm">
       <div
-        className={`min-w-0 flex-col gap-3 overflow-auto border-border/60 p-4 md:flex md:w-[44%] md:border-r lg:w-[48%] ${selected ? "hidden" : "flex w-full"}`}
+        className={`min-w-0 flex-col gap-3 overflow-auto border-border/85 p-4 md:flex md:w-[44%] md:border-r lg:w-[48%] ${selected ? "hidden" : "flex w-full"}`}
       >
         {!rows.length && (
           <Empty className="border-0">
@@ -161,7 +161,7 @@ export function MarketCards(p: MarketProps) {
                   select(item)
                 }
               }}
-              className="min-w-0 cursor-pointer gap-2 rounded-xl p-4 wrap-anywhere hover:bg-accent focus-visible:ring-2 aria-pressed:bg-primary/5 aria-pressed:ring-1 aria-pressed:ring-primary/25"
+              className="min-w-0 cursor-pointer gap-2 rounded-xl bg-card p-4 wrap-anywhere hover:bg-accent/60 focus-visible:ring-2 aria-pressed:bg-card aria-pressed:ring-[1.5px] aria-pressed:ring-foreground/22 aria-pressed:shadow-sm dark:aria-pressed:ring-foreground/28"
             >
               <strong data-i18n-ignore>{item.title}</strong>
               {own && <MarketStatus item={item} />}
@@ -173,7 +173,7 @@ export function MarketCards(p: MarketProps) {
               <span data-i18n-ignore className="line-clamp-2 text-xs">
                 {item.summary}
               </span>
-              <div className="mt-auto flex flex-wrap items-center justify-between gap-1 border-t border-border/50 pt-2">
+              <div className="mt-auto flex flex-wrap items-center justify-between gap-1 border-t border-border/70 pt-2">
                 {own ? (
                   <MetaText>
                     {t(getTemplateCategoryLabel(item.category))} ·{" "}

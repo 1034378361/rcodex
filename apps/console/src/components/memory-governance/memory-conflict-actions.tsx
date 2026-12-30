@@ -141,7 +141,7 @@ export function MemoryConflictActions({
             <Button
               key={action}
               size="sm"
-              variant="outline"
+              variant="secondary"
               disabled={locked}
               onClick={() => setPlan({ action, all: true })}
             >
@@ -178,7 +178,7 @@ export function MemoryConflictActions({
             <Button
               key={action}
               size="sm"
-              variant="outline"
+              variant="secondary"
               disabled={locked}
               onClick={() => setPlan({ action, all: false })}
             >

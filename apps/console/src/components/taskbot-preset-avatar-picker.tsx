@@ -41,10 +41,10 @@ export function TaskBotPresetAvatarPicker({
               onClick={() => onSelect(preset)}
               title={`${preset.name} · ${preset.role}`}
               className={cn(
-                "group relative flex flex-col items-center gap-1 rounded-xl border p-1.5 text-center transition-all focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+                "group relative flex flex-col items-center gap-1 rounded-[var(--radius-xl)] p-1.5 text-center transition-[background-color,box-shadow,transform] duration-[var(--rc-motion-micro)] active:scale-[0.975] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
                 isSelected
-                  ? "border-primary bg-primary/8 shadow-2xs"
-                  : "border-transparent bg-background/60 hover:border-border/80 hover:bg-background",
+                  ? "bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2),0_0_0_1.5px_var(--primary)]"
+                  : "bg-[var(--surface-well)]/60 hover:bg-[var(--surface-l2)] hover:shadow-[var(--rc-elev-l2)]",
                 busy && "pointer-events-none opacity-60"
               )}
             >

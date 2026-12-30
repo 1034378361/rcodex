@@ -266,10 +266,10 @@ export function UiStylePackSection({ variant }: { variant: "dev" | "office" }) {
           disableBlur
           showCloseButton={false}
           className={cn(
-            "w-[min(380px,calc(100vw-2rem))] rounded-2xl p-5 shadow-xl ring-1",
+            "w-[min(380px,calc(100vw-2rem))] rounded-[var(--radius-2xl)] border-0 p-5",
             isOffice
-              ? "border-0 bg-[var(--office-card)] text-[var(--office-fg)] ring-[var(--office-hairline-strong)]"
-              : "border-0 bg-card text-foreground ring-border/70"
+              ? "text-[var(--office-fg)]"
+              : "text-foreground"
           )}
         >
           <DialogHeader className="gap-0">

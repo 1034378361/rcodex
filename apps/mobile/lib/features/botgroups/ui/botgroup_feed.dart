@@ -1,3 +1,4 @@
+import 'botgroup_hit_targets.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../models/botgroup.dart';
@@ -45,6 +46,49 @@ final class ClaimMessageEntry extends TimelineEntry {
 final class PendingMessageEntry extends TimelineEntry {
   const PendingMessageEntry(this.pending);
   final PendingOutboundMessage pending;
+}
+
+// 按时间线相邻项判断，接手条和事件不能被跳过。待发消息等同本地用户消息。
+bool continuesGroup(TimelineEntry previous, TimelineEntry current) {
+  if (previous is ClaimMessageEntry || current is ClaimMessageEntry) {
+    return false;
+  }
+  BotGroupMessageModel? message(TimelineEntry e) =>
+      e is ChatMessageEntry ? e.message : null;
+  final a = message(previous), b = message(current);
+  if ((a?.kind ?? 'chat') != 'chat' || (b?.kind ?? 'chat') != 'chat') {
+    return false;
+  }
+  final sender = a?.senderType ?? 'user';
+  if (sender != (b?.senderType ?? 'user')) return false;
+  if (sender == 'bot') {
+    final id = a!.senderBotId ?? a.senderName;
+    if (id.isEmpty ||
+        id != (b!.senderBotId ?? b.senderName) ||
+        a.senderModel != b.senderModel ||
+        a.senderReasoningEffort != b.senderReasoningEffort) {
+      return false;
+    }
+  } else if (sender == 'user') {
+    final x = a?.dispatchedFrom, y = b?.dispatchedFrom;
+    if (x?.sourceBotId != y?.sourceBotId ||
+        x?.sourceThreadId != y?.sourceThreadId) {
+      return false;
+    }
+  } else {
+    return false;
+  }
+  DateTime? time(TimelineEntry e) => DateTime.tryParse(
+    e is PendingMessageEntry
+        ? e.pending.createdAt
+        : (e as ChatMessageEntry).message.createdAt ?? '',
+  )?.toLocal();
+  final start = time(previous), end = time(current);
+  return start != null &&
+      end != null &&
+      DateUtils.isSameDay(start, end) &&
+      !end.isBefore(start) &&
+      end.difference(start) <= const Duration(minutes: 5);
 }
 
 class BotGroupEntrances {
@@ -170,13 +214,19 @@ Widget buildBotGroupFeed(
   required VoidCallback loadFull,
   required VoidCallback loadOlder,
   required ValueChanged<String> openLive,
-  required Widget Function(BotGroupMessageModel) buildMessage,
+  required Widget Function(BotGroupMessageModel, bool) buildMessage,
 }) {
   final entries = buildTimelineEntries(
     chat,
     activities,
     outbound.pendingOutbound,
   );
+  // reverse 列表的分隔符位于当前条目的上方，与当前条目共用分组结果。
+  bool continuation(int index) {
+    final i = entries.length - 1 - index;
+    return i > 0 && continuesGroup(entries[i - 1], entries[i]);
+  }
+
   final tokens = context.appThemeTokens;
   late final emptyFeed = Padding(
     padding: EdgeInsets.only(top: hasTopBanners ? 0 : topBarInset),
@@ -209,89 +259,104 @@ Widget buildBotGroupFeed(
     child: entries.isEmpty
         ? (loading || error != null ? null : emptyFeed)
         : RepaintBoundary(
-            child: ValueListenableBuilder<double>(
-              valueListenable: dockHeightNotifier,
-              builder: (context, dockHeight, _) => ListView.separated(
-                controller: scrollController,
-                reverse: true,
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(
-                  14,
-                  hasTopBanners || showStaleBanner ? 12 : topBarInset,
-                  14,
-                  dockHeight + AppSystemUi.bottomSafeInset(context) + 12,
-                ),
-                itemCount: entries.length + (hasMore ? 1 : 0),
-                separatorBuilder: (_, _) => const SizedBox(height: 12),
-                itemBuilder: (context, index) {
-                  if (hasMore && index == entries.length) {
-                    return Center(
-                      child: loadingOlder
-                          ? const OlderEventsLoadingIndicator()
-                          : TextButton.icon(
-                              onPressed: loadOlder,
-                              icon: const Icon(Icons.history_rounded, size: 16),
-                              label: Text(context.tr('更早消息')),
-                            ),
-                    );
-                  }
-                  final entry = entries[entries.length - 1 - index];
-                  final Widget entryWidget = switch (entry) {
-                    PendingMessageEntry() => BotGroupPendingUserMessageCard(
-                      localId: entry.pending.localId,
-                      senderName: senderName,
-                      authConfig: config,
-                      content: entry.pending.content,
-                      createdAt: entry.pending.createdAt,
-                      members: chat.group.members,
-                      pendingImages: entry.pending.pendingAttachments
-                          .where(
-                            (e) => isSupportedSessionImageAttachment(e.name),
-                          )
-                          .toList(growable: false),
-                      attachmentNames: entry.pending.pendingAttachments
-                          .where(
-                            (e) => !isSupportedSessionImageAttachment(e.name),
-                          )
-                          .map((e) => e.name)
-                          .toList(growable: false),
-                      uploadingAttachments: entry.pending.uploadingAttachments,
-                      hasLiveActivities: activities.isNotEmpty,
-                      failed: entry.pending.failed,
-                      errorMessage: entry.pending.errorMessage,
-                      onRetry: entry.pending.failed && !outbound.sending
-                          ? () => unawaited(
-                              outbound.retryPendingOutbound(
-                                entry.pending.localId,
+            child: MessageHitScope(
+              child: ValueListenableBuilder<double>(
+                valueListenable: dockHeightNotifier,
+                builder: (context, dockHeight, _) => ListView.separated(
+                  controller: scrollController,
+                  reverse: true,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.fromLTRB(
+                    12,
+                    hasTopBanners || showStaleBanner ? 12 : topBarInset,
+                    12,
+                    dockHeight + AppSystemUi.bottomSafeInset(context) + 12,
+                  ),
+                  itemCount: entries.length + (hasMore ? 1 : 0),
+                  separatorBuilder: (_, index) =>
+                      SizedBox(height: continuation(index) ? 4 : 14),
+                  itemBuilder: (context, index) {
+                    if (hasMore && index == entries.length) {
+                      return Center(
+                        child: loadingOlder
+                            ? const OlderEventsLoadingIndicator()
+                            : TextButton.icon(
+                                onPressed: loadOlder,
+                                icon: const Icon(
+                                  Icons.history_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(context.tr('更早消息')),
                               ),
+                      );
+                    }
+                    final entry = entries[entries.length - 1 - index];
+                    final Widget entryWidget = switch (entry) {
+                      PendingMessageEntry() => BotGroupPendingUserMessageCard(
+                        continuation: continuation(index),
+                        localId: entry.pending.localId,
+                        senderName: senderName,
+                        authConfig: config,
+                        content: entry.pending.content,
+                        createdAt: entry.pending.createdAt,
+                        members: chat.group.members,
+                        pendingImages: entry.pending.pendingAttachments
+                            .where(
+                              (e) => isSupportedSessionImageAttachment(e.name),
                             )
-                          : null,
-                      onEditToDraft: entry.pending.failed && !outbound.sending
-                          ? () => outbound.editFailedOutbound(
-                              entry.pending.localId,
+                            .toList(growable: false),
+                        attachmentNames: entry.pending.pendingAttachments
+                            .where(
+                              (e) => !isSupportedSessionImageAttachment(e.name),
                             )
-                          : null,
-                      onDismiss: entry.pending.failed && !outbound.sending
-                          ? () => outbound.dismissFailedOutbound(
-                              entry.pending.localId,
-                            )
-                          : null,
-                    ),
-                    ClaimMessageEntry() => BotGroupClaimMessageItem(
-                      userMessageSeq: entry.userMessageSeq,
-                      userCreatedAt: entry.userCreatedAt,
-                      claim: entry.claim,
-                      claimsCount: entry.claimsCount,
-                      members: chat.group.members,
-                      messages: chat.messages,
-                      liveActivities: activities,
-                      isLatestUserTurn: entry.isLatestUserTurn,
-                      onOpenLiveSheet: openLive,
-                    ),
-                    ChatMessageEntry() => buildMessage(entry.message),
-                  };
-                  return entrances._wrapWithEntrance(entry, index, entryWidget);
-                },
+                            .map((e) => e.name)
+                            .toList(growable: false),
+                        uploadingAttachments:
+                            entry.pending.uploadingAttachments,
+                        hasLiveActivities: activities.isNotEmpty,
+                        failed: entry.pending.failed,
+                        errorMessage: entry.pending.errorMessage,
+                        onRetry: entry.pending.failed && !outbound.sending
+                            ? () => unawaited(
+                                outbound.retryPendingOutbound(
+                                  entry.pending.localId,
+                                ),
+                              )
+                            : null,
+                        onEditToDraft: entry.pending.failed && !outbound.sending
+                            ? () => outbound.editFailedOutbound(
+                                entry.pending.localId,
+                              )
+                            : null,
+                        onDismiss: entry.pending.failed && !outbound.sending
+                            ? () => outbound.dismissFailedOutbound(
+                                entry.pending.localId,
+                              )
+                            : null,
+                      ),
+                      ClaimMessageEntry() => BotGroupClaimMessageItem(
+                        userMessageSeq: entry.userMessageSeq,
+                        userCreatedAt: entry.userCreatedAt,
+                        claim: entry.claim,
+                        claimsCount: entry.claimsCount,
+                        members: chat.group.members,
+                        messages: chat.messages,
+                        liveActivities: activities,
+                        isLatestUserTurn: entry.isLatestUserTurn,
+                        onOpenLiveSheet: openLive,
+                      ),
+                      ChatMessageEntry() => buildMessage(
+                        entry.message,
+                        continuation(index),
+                      ),
+                    };
+                    return entrances._wrapWithEntrance(
+                      entry,
+                      index,
+                      entryWidget,
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -301,7 +366,12 @@ Widget buildBotGroupFeed(
   return Column(
     children: [
       Padding(
-        padding: EdgeInsets.fromLTRB(12, hasTopBanners ? 8 : topBarInset, 12, 0),
+        padding: EdgeInsets.fromLTRB(
+          12,
+          hasTopBanners ? 8 : topBarInset,
+          12,
+          0,
+        ),
         child: StaleCacheBanner(
           error: error,
           lastSyncedAt: lastSyncedAt,

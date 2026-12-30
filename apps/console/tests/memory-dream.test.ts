@@ -87,7 +87,7 @@ test("formatters, bucket parser, and activity check handle boundary inputs clean
 })
 
 test("dream consolidation exact and dynamic English translations cover key UI templates", () => {
-  assert.equal(translateConsoleText("记忆整理", "en"), "Memory Consolidation")
+  assert.equal(translateConsoleText("记忆整理", "en"), "Consolidate")
   assert.equal(translateConsoleText("所用模型", "en"), "Model")
   assert.equal(translateConsoleText("跟随群模型", "en"), "Follow group model")
   assert.equal(translateConsoleText("待同步", "en"), "Sync pending")

@@ -36,98 +36,6 @@ extension _NeedsEntry on _SessionsScreenState {
     );
   }
 
-  Widget _needsEntry(bool floating) {
-    final state = _shell.needs;
-    return ListenableBuilder(
-      listenable: state,
-      builder: (context, _) {
-        final tokens = context.appThemeTokens;
-        if (floating && state.total == 0) return const SizedBox.shrink();
-        final label = context.tr('待我处理');
-        final surface = state.total > 0
-            ? Color.alphaBlend(tokens.warningSoft, tokens.surface)
-            : tokens.surface;
-        return Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: floating ? 0 : 14,
-            vertical: floating ? 0 : 4,
-          ),
-          child: Semantics(
-            button: true,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _openNeeds(state),
-              child: SizedBox(
-                height: 44,
-                child: Center(
-                  widthFactor: floating ? 1 : null,
-                  child: Container(
-                    height: floating ? 36 : 44,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    decoration: floating
-                        ? AppFloatingStyle.surface(
-                            tokens,
-                          ).copyWith(color: surface)
-                        : BoxDecoration(
-                            color: surface,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                    child: Row(
-                      mainAxisSize: floating
-                          ? MainAxisSize.min
-                          : MainAxisSize.max,
-                      children: [
-                        Icon(
-                          Icons.inbox_outlined,
-                          size: 18,
-                          color: tokens.textPrimary,
-                        ),
-                        const SizedBox(width: 7),
-                        Flexible(
-                          fit: floating ? FlexFit.loose : FlexFit.tight,
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: tokens.textPrimary,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '  ${state.total}',
-                          style: TextStyle(
-                            color: tokens.textPrimary,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        if (!floating && state.running > 0) ...[
-                          const SizedBox(width: 10),
-                          const RunningDot(),
-                          Text(
-                            ' ${context.tr('运行中')} ${state.running}',
-                            style: TextStyle(
-                              color: tokens.textSecondary,
-                              fontSize: 12,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   Future<void> _openNeeds(NeedsInput state) async {
     if (state.opened || state.closed) return;
     state.opened = true;
@@ -143,6 +51,7 @@ extension _NeedsEntry on _SessionsScreenState {
       builder: (_) => NeedsSheet(state: state),
     );
     state.opened = false;
+    state.emit();
     if (target == null || !mounted || state.closed) return;
     final t = target['target'] as Need;
     closeDrawer();

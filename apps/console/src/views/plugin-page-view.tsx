@@ -14,7 +14,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { toast } from "@/components/ui/toast"
 import { usePluginHost } from "@/lib/plugin-slot-registry"
 import { pluginsApi, type PluginView } from "@/lib/plugins-api"
@@ -46,12 +45,11 @@ export function PluginPageView({
   if (!slot) {
     return (
       <div className="flex h-full min-h-0 flex-col bg-background">
-        <div className="flex min-h-[52px] shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2 md:px-6">
-          <SidebarTrigger className="md:hidden" />
+        <div className="flex min-h-[52px] shrink-0 items-center gap-3 border-b border-border/70 px-4 py-2 md:px-6">
           <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">扩展工具</h1>
         </div>
         <div className="flex flex-1 items-center justify-center p-6">
-          <Empty className="max-w-md border border-dashed border-border/80 bg-muted/15 py-10">
+          <Empty className="max-w-md rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] py-10 shadow-[var(--rc-elev-l2)]">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <PuzzleIcon />
@@ -78,13 +76,12 @@ export function PluginPageView({
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       {/* 桌面端由左侧栏与插件自身顶栏承担导航与操作，避免双层重复标题条；仅窄屏保留抽屉触发栏 */}
-      <div className="flex min-h-[52px] shrink-0 items-center justify-between gap-3 border-b border-border/60 px-4 py-2 md:hidden">
+      <div className="flex min-h-[52px] shrink-0 items-center justify-between gap-3 border-b border-border/70 px-4 py-2 md:hidden">
         <div className="flex min-w-0 items-center gap-2.5">
-          <SidebarTrigger />
           <h1 className="truncate text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">
             {slot.panel.title || slot.plugin.name}
           </h1>
-          <Badge variant="outline" className="h-5 px-1.5 text-[11px] font-normal">
+          <Badge variant="default" className="h-5 px-1.5 text-[11px] font-normal">
             {slot.plugin.name || slot.plugin.id}
           </Badge>
         </div>
@@ -92,7 +89,7 @@ export function PluginPageView({
         <Button
           type="button"
           size="xs"
-          variant="outline"
+          variant="secondary"
           onClick={() => setReloadNonce((n) => n + 1)}
         >
           <RefreshCwIcon data-icon="inline-start" />

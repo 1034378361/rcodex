@@ -1,3 +1,5 @@
+import { FilterSearch } from "@/components/ui/compact-filter"
+import { ArrowLeftIcon } from "lucide-react"
 import {
   InitialLoadErrorCard,
   StaleCacheBanner,
@@ -5,6 +7,7 @@ import {
 import { useListSnapshot } from "@/hooks/use-list-snapshot"
 import { MetaText, StatusDot } from "@/components/ui/tag-meta"
 import * as React from "react"
+import { AiShimmerStatus, AnimatedRefreshIcon, AnimatedTrashIcon, NumberFlowMetric } from "@/components/ui/motion"
 import {
   BellIcon,
   BotIcon,
@@ -15,10 +18,8 @@ import {
   PencilIcon,
   PlayIcon,
   PlusIcon,
-  RefreshCwIcon,
   SendIcon,
   SquareIcon,
-  Trash2Icon,
   UsersIcon,
   ZapIcon,
 } from "lucide-react"
@@ -67,7 +68,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
@@ -80,7 +80,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { toast } from "@/components/ui/toast"
 import { getConsoleDateLocale, useI18n } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
@@ -88,6 +88,7 @@ import {
   SIDEBAR_ITEM_ACTIVE_CLASS,
   SIDEBAR_ITEM_BASE_CLASS,
   SIDEBAR_ITEM_INACTIVE_CLASS,
+  SIDEBAR_LIST_VIEWPORT_CLASS,
   SIDEBAR_RAIL_SURFACE_CLASS,
 } from "@/lib/sidebar-item-style"
 import {
@@ -135,6 +136,19 @@ function formatDateTime(iso?: string): string {
   }
 }
 
+/** 清洗执行记录摘要中的原始 Markdown 标记符号（** / __ / > / # / `）。 */
+function cleanRunSummary(raw?: string): string {
+  if (!raw) return ""
+  return raw
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/^\s{0,3}(?:#{1,6}|>+|-|\*)\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
 export function AutomationView() {
   const { t } = useI18n()
   const catalog = useModelCatalog()
@@ -150,6 +164,29 @@ export function AutomationView() {
   const [plugins, setPlugins] = React.useState<ChannelPluginItem[]>([])
   const [scheduleOptions, setScheduleOptions] = React.useState<ScheduleOptionsResponse>({})
   const [selection, setSelection] = React.useState<Selection>({ kind: "channels" })
+  const [detailOpen, setDetailOpen] = React.useState(false)
+  const channelsSelected = React.useRef(false)
+  const showDetail = (next: Selection) => {
+    channelsSelected.current = next.kind === "channels"
+    setSelection(next)
+    setDetailOpen(true)
+  }
+  const [query, setQuery] = React.useState("")
+  const [status, setStatus] = React.useState("all")
+  const showFilters = schedules.length > 5
+  React.useEffect(() => {
+    if (showFilters) return
+    setQuery("")
+    setStatus("all")
+  }, [showFilters])
+  const filters = { all: t("全部"), running: t("运行中"), active: t("调度中"), paused: t("已暂停") }
+  const visibleSchedules = React.useMemo(() => {
+    if (!showFilters) return schedules
+    const keyword = query.trim().toLowerCase()
+    return schedules.filter(s =>
+      (status === "all" || (status === "running" ? isScheduleRunning(s) : s.status === status && !isScheduleRunning(s))) &&
+      [s.name, s.description].some(value => value?.toLowerCase().includes(keyword)))
+  }, [schedules, showFilters, query, status])
   const selectedSchedule =
     selection.kind === "schedule"
       ? schedules.find((s) => s.id === selection.id) ?? null
@@ -222,6 +259,7 @@ export function AutomationView() {
       if (plugResp) setPlugins(plugResp.plugins || [])
       if (optResp) setScheduleOptions(optResp)
       setSelection((prev) => {
+        if (channelsSelected.current && prev.kind === "channels") return prev
         if (prev.kind === "schedule" && nextScheds.some((s) => s.id === prev.id)) return prev
         if (nextScheds.length > 0) return { kind: "schedule", id: nextScheds[0].id }
         return { kind: "channels" }
@@ -361,7 +399,7 @@ export function AutomationView() {
       } else {
         const resp = await platformApi.createSchedule(payload)
         toast.add({ title: "定时任务已创建", type: "success" })
-        if (resp.schedule?.id) setSelection({ kind: "schedule", id: resp.schedule.id })
+        if (resp.schedule?.id) showDetail({ kind: "schedule", id: resp.schedule.id })
       }
       setEditorMode(null)
       await loadAll()
@@ -526,11 +564,15 @@ export function AutomationView() {
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden md:flex-row">
       {/* 左侧目录：定时任务 + 通知渠道 */}
-      <aside className={cn("flex h-2/5 min-h-0 w-full shrink-0 flex-col md:h-auto md:w-64 md:border-r md:border-border/60", SIDEBAR_RAIL_SURFACE_CLASS)}>
-        <div className="flex h-[52px] border-b border-border/60 shrink-0 items-center justify-between px-3">
+      <aside className={cn("flex h-full min-h-0 w-full shrink-0 flex-col md:h-auto md:w-64 md:border-r md:border-border/85", SIDEBAR_RAIL_SURFACE_CLASS, detailOpen && "max-md:hidden")}>
+        <div className="flex h-[52px] border-b border-border/70 shrink-0 items-center justify-between px-3">
           <div className="flex items-center gap-1.5">
-            <SidebarTrigger className="-ml-1 md:hidden" />
             <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">定时任务</h1>
+            {schedules.length > 0 && (
+              <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground tabular-nums">
+                <NumberFlowMetric value={schedules.length} />
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-0.5">
             <Button
@@ -549,12 +591,26 @@ export function AutomationView() {
               aria-label="刷新"
               title="刷新"
             >
-              <RefreshCwIcon />
+              <AnimatedRefreshIcon />
             </Button>
           </div>
         </div>
 
-        <ScrollArea className="min-h-0 flex-1 px-2 pb-4">
+        {showFilters && (
+          <div className="space-y-1 px-2 pt-2">
+            <FilterSearch label={t("搜索定时任务")} value={query} onChange={setQuery} />
+            <div className="flex flex-wrap gap-1">
+              {Object.entries(filters).map(([id, label]) => (
+                <button key={id} aria-pressed={status === id} onClick={() => setStatus(id)}
+                  className="rounded-md px-1.5 py-1 text-xs hover:bg-muted aria-pressed:bg-secondary max-md:min-h-11">{label}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        <ScrollArea
+          viewportClassName={SIDEBAR_LIST_VIEWPORT_CLASS}
+          className="min-h-0 flex-1"
+        >
           {loading ? (
             <div className="flex flex-col gap-2 p-2">
               <Skeleton className="h-11 w-full rounded-lg" />
@@ -564,7 +620,7 @@ export function AutomationView() {
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-0.5">
                 <div className="px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-                  定时任务 ({schedules.length})
+                  {t("定时任务")} ({visibleSchedules.length})
                 </div>
                 {schedulesError && schedules.length > 0 && (
                   <div className="px-1.5 pb-1.5">
@@ -590,8 +646,12 @@ export function AutomationView() {
                   </div>
                 ) : schedules.length === 0 ? (
                   <p className="px-2.5 py-2 text-xs text-muted-foreground">暂无定时任务</p>
+                ) : !visibleSchedules.length ? (
+                  <div className="p-2 text-xs">{t("无匹配结果")}
+                    <Button variant="ghost" onClick={() => { setQuery(""); setStatus("all") }}>{t("重置筛选")}</Button>
+                  </div>
                 ) : (
-                  schedules.map((s) => {
+                  visibleSchedules.map((s) => {
                     const active = selection.kind === "schedule" && selection.id === s.id
                     const running = isScheduleRunning(s)
                     const isActive = s.status === "active"
@@ -599,7 +659,7 @@ export function AutomationView() {
                       <button
                         key={s.id}
                         type="button"
-                        onClick={() => setSelection({ kind: "schedule", id: s.id })}
+                        onClick={() => showDetail({ kind: "schedule", id: s.id })}
                         className={cn(
                           "flex w-full items-center gap-2 px-2.5 py-2 text-left",
                           SIDEBAR_ITEM_BASE_CLASS,
@@ -622,9 +682,12 @@ export function AutomationView() {
                           <div className="flex items-center justify-between gap-1">
                             <span className="truncate text-sm font-medium">{s.name}</span>
                             {running && (
-                              <span className="shrink-0 text-[10px] font-medium text-success">
-                                运行中
-                              </span>
+                              <AiShimmerStatus
+                                running
+                                stageKey={s.id}
+                                label="运行中"
+                                className="shrink-0 text-[10px] font-medium text-success"
+                              />
                             )}
                           </div>
                           <div className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
@@ -647,7 +710,7 @@ export function AutomationView() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSelection({ kind: "channels" })}
+                  onClick={() => showDetail({ kind: "channels" })}
                   className={cn(
                     "flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left",
                     SIDEBAR_ITEM_BASE_CLASS,
@@ -668,7 +731,10 @@ export function AutomationView() {
       </aside>
 
       {/* 右侧详情区 */}
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <section className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-background", !detailOpen && "max-md:hidden")}>
+        <Button variant="ghost" className="min-h-11 shrink-0 self-start md:hidden" onClick={() => setDetailOpen(false)}>
+          <ArrowLeftIcon />{t("返回列表")}
+        </Button>
         {selectedSchedule ? (
           <ScrollArea className="min-h-0 flex-1 px-4 py-6 md:px-6" viewportClassName="[&>div]:max-w-full [&>div]:!block">
             <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 pb-8">
@@ -739,28 +805,28 @@ export function AutomationView() {
                     aria-label="删除定时任务"
                     onClick={() => setPendingDeleteSchedule(selectedSchedule)}
                   >
-                    <Trash2Icon />
+                    <AnimatedTrashIcon />
                   </Button>
                 </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-4">
-                <div className="flex flex-col gap-1 rounded-xl bg-muted/45 p-4">
+                <div className="flex flex-col gap-1 rounded-2xl tonal-surface p-4">
                   <span className="text-xs text-muted-foreground">调度规则</span>
                   <span className="font-mono text-sm font-medium">
                     {formatScheduleTrigger(selectedSchedule.trigger)}
                   </span>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="text-xs text-muted-foreground">
                     {selectedSchedule.trigger?.timezone || "Asia/Shanghai"}
                   </span>
                 </div>
-                <div className="flex flex-col gap-1 rounded-xl bg-muted/45 p-4">
+                <div className="flex flex-col gap-1 rounded-2xl tonal-surface p-4">
                   <span className="text-xs text-muted-foreground">下次计划执行</span>
                   <span className="text-sm font-medium tabular-nums">
                     {formatDateTime(selectedSchedule.nextRunAt)}
                   </span>
                 </div>
-                <div className="flex flex-col gap-1 rounded-xl bg-muted/45 p-4">
+                <div className="flex flex-col gap-1 rounded-2xl tonal-surface p-4">
                   <span className="text-xs text-muted-foreground">执行目标</span>
                   <span className="flex items-center gap-1.5 text-sm font-medium">
                     {selectedSchedule.executionMode === "taskbot" ? (
@@ -771,12 +837,12 @@ export function AutomationView() {
                     <span className="truncate">{scheduleModeLabel(selectedSchedule)}</span>
                   </span>
                   {selectedSchedule.workspacePath && (
-                    <span className="truncate font-mono text-[11px] text-muted-foreground">
+                    <span className="truncate font-mono text-xs text-muted-foreground">
                       {selectedSchedule.workspacePath}
                     </span>
                   )}
                 </div>
-                <div className="flex flex-col gap-1 rounded-xl bg-muted/45 p-4">
+                <div className="flex flex-col gap-1 rounded-2xl tonal-surface p-4">
                   <span className="text-xs text-muted-foreground">执行模型</span>
                   <span className="flex items-center gap-1.5 truncate font-mono text-xs font-medium">
                     <ModelBrandIcon
@@ -798,7 +864,7 @@ export function AutomationView() {
 
               <div className="flex flex-col gap-2">
                 <h3 className="text-xs font-medium text-muted-foreground">任务指令</h3>
-                <div className="rounded-xl bg-muted/35 p-4 text-sm leading-relaxed whitespace-pre-wrap">
+                <div className="rounded-2xl tonal-surface p-4 text-sm leading-relaxed whitespace-pre-wrap">
                   {selectedSchedule.prompt}
                 </div>
               </div>
@@ -873,7 +939,7 @@ export function AutomationView() {
                             {run.model || run.provider || "—"}
                           </TableCell>
                           <TableCell className="max-w-sm truncate text-xs text-muted-foreground">
-                            {run.error || run.errorCode || run.resultSummary || run.summary || "—"}
+                            {cleanRunSummary(run.error || run.errorCode || run.resultSummary || run.summary) || "—"}
                           </TableCell>
                           <TableCell className="text-right">
                             <Button
@@ -969,7 +1035,7 @@ export function AutomationView() {
                               className="text-muted-foreground hover:text-destructive"
                               aria-label="删除渠道"
                             >
-                              <Trash2Icon />
+                              <AnimatedTrashIcon />
                             </Button>
                           </div>
                         </div>
@@ -1048,7 +1114,7 @@ export function AutomationView() {
                                   disabled={busy}
                                   onClick={() => handlePluginAction(pl, "update")}
                                 >
-                                  <RefreshCwIcon className="size-3" />
+                                  <AnimatedRefreshIcon className="size-3" />
                                   更新
                                 </Button>
                               </>
@@ -1074,7 +1140,7 @@ export function AutomationView() {
           showCloseButton={!savingSchedule}
           className="flex max-h-[88vh] flex-col gap-0 p-0 sm:max-w-lg"
         >
-          <DialogHeader className="shrink-0 border-b border-border/70 px-5 pt-5 pb-3.5 pr-12">
+          <DialogHeader className="shrink-0 px-5 pt-5 pb-3.5 pr-12">
             <DialogTitle>{editorMode === "edit" ? "编辑定时任务" : "新建定时任务"}</DialogTitle>
             <DialogDescription>按 Cron 周期自动触发助手执行并汇总结果。</DialogDescription>
           </DialogHeader>
@@ -1093,38 +1159,19 @@ export function AutomationView() {
               </Field>
               <Field>
                 <FieldLabel>执行对象</FieldLabel>
-                <ToggleGroup
-                  variant="outline"
-                  size="sm"
-                  spacing={0}
+                <TrailSegmented<"taskbot" | "botgroup" | "assistant" | "development">
                   aria-label="执行对象"
-                  className="flex-wrap"
-                  value={[edMode]}
-                  onValueChange={(nextValues) => {
-                    const next = nextValues[0]
-                    if (
-                      next === "taskbot" ||
-                      next === "botgroup" ||
-                      next === "assistant" ||
-                      next === "development"
-                    ) {
-                      setEdMode(next)
-                    }
-                  }}
-                >
-                  <ToggleGroupItem value="taskbot" className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground">
-                    智能体
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="botgroup" className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground">
-                    协作群
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="assistant" className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground">
-                    日常助手
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="development" className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground">
-                    研发会话
-                  </ToggleGroupItem>
-                </ToggleGroup>
+                  layoutId="automation-ed-mode"
+                  size="xs"
+                  value={edMode}
+                  onValueChange={setEdMode}
+                  options={[
+                    { value: "taskbot", label: "智能体" },
+                    { value: "botgroup", label: "协作群" },
+                    { value: "assistant", label: "日常助手" },
+                    { value: "development", label: "研发会话" },
+                  ]}
+                />
               </Field>
 
               {edMode === "taskbot" && (
@@ -1156,32 +1203,17 @@ export function AutomationView() {
                   </Field>
                   <Field>
                     <FieldLabel>结果投递</FieldLabel>
-                    <ToggleGroup
-                      variant="outline"
-                      size="sm"
-                      spacing={0}
+                    <TrailSegmented<"source_session" | "isolated">
                       aria-label="结果投递"
-                      value={[edDeliveryMode]}
-                      onValueChange={(nextValues) => {
-                        const next = nextValues[0]
-                        if (next === "source_session" || next === "isolated") {
-                          setEdDeliveryMode(next)
-                        }
-                      }}
-                    >
-                      <ToggleGroupItem
-                        value="source_session"
-                        className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground"
-                      >
-                        写入智能体对话
-                      </ToggleGroupItem>
-                      <ToggleGroupItem
-                        value="isolated"
-                        className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground"
-                      >
-                        仅记历史
-                      </ToggleGroupItem>
-                    </ToggleGroup>
+                      layoutId="automation-ed-delivery"
+                      size="xs"
+                      value={edDeliveryMode}
+                      onValueChange={setEdDeliveryMode}
+                      options={[
+                        { value: "source_session", label: "写入智能体对话" },
+                        { value: "isolated", label: "仅记历史" },
+                      ]}
+                    />
                   </Field>
                 </div>
               )}
@@ -1216,30 +1248,18 @@ export function AutomationView() {
 
               <Field>
                 <FieldLabel>触发方式</FieldLabel>
-                <ToggleGroup
-                  variant="outline"
-                  size="sm"
-                  spacing={0}
+                <TrailSegmented<"cron" | "once" | "interval">
                   aria-label="触发方式"
-                  className="flex-wrap"
-                  value={[edTriggerType]}
-                  onValueChange={(nextValues) => {
-                    const next = nextValues[0]
-                    if (next === "cron" || next === "once" || next === "interval") {
-                      setEdTriggerType(next)
-                    }
-                  }}
-                >
-                  <ToggleGroupItem value="cron" className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground">
-                    Cron 周期
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="once" className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground">
-                    一次性时间
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="interval" className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground">
-                    固定间隔
-                  </ToggleGroupItem>
-                </ToggleGroup>
+                  layoutId="automation-ed-trigger"
+                  size="xs"
+                  value={edTriggerType}
+                  onValueChange={setEdTriggerType}
+                  options={[
+                    { value: "cron", label: "Cron 周期" },
+                    { value: "once", label: "一次性时间" },
+                    { value: "interval", label: "固定间隔" },
+                  ]}
+                />
               </Field>
 
               <div className="grid gap-3 sm:grid-cols-2">
@@ -1349,10 +1369,10 @@ export function AutomationView() {
               </Field>
               </FieldGroup>
             </div>
-            <DialogFooter className="shrink-0 border-t border-border/70 bg-background/95 px-5 py-3">
+            <DialogFooter className="shrink-0 bg-[var(--surface-l4)] px-5 py-3">
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 disabled={savingSchedule}
                 onClick={() => setEditorMode(null)}
               >
@@ -1373,7 +1393,7 @@ export function AutomationView() {
         onOpenChange={(o) => setRunDetail((prev) => ({ ...prev, open: o }))}
       >
         <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-2xl">
-          <SheetHeader className="shrink-0 border-b border-border/70 px-5 pt-5 pb-3.5 pr-12">
+          <SheetHeader className="shrink-0 px-5 py-3 pr-14">
             <SheetTitle>执行记录详情</SheetTitle>
             <SheetDescription>
               {runDetail.run

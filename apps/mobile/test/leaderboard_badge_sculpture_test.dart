@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:remote_vibecoding_mobile/features/usage/leaderboard/ui/badge_sculpture.dart';
 import 'package:remote_vibecoding_mobile/theme/warm_charcoal_theme.dart';
@@ -13,7 +14,9 @@ void main() {
   setUpAll(() {
     assetFile = File('assets/leaderboard/catalog.json');
     expect(assetFile.existsSync(), isTrue, reason: '离线徽章资产文件必须存在');
-    catalog = LeaderboardBadgeCatalog.fromJsonString(assetFile.readAsStringSync());
+    catalog = LeaderboardBadgeCatalog.fromJsonString(
+      assetFile.readAsStringSync(),
+    );
   });
 
   test('catalog.json 同源校验：567 节点、21 套 47 帧、<= 64 KiB、双尺寸零悬空渐变', () async {
@@ -55,7 +58,8 @@ void main() {
             expect(
               definedIds.contains(match.group(1)),
               isTrue,
-              reason: '${shape.id} frame $f size $size 存在悬空渐变引用 ${match.group(1)}',
+              reason:
+                  '${shape.id} frame $f size $size 存在悬空渐变引用 ${match.group(1)}',
             );
           }
 
@@ -86,9 +90,7 @@ void main() {
     expect(catalog.buildSvg(id: 'unknown_badge_id', size: 32), isNull);
   });
 
-  testWidgets('多尺寸（18/24/25/36/64dp）、锁定/警告、非法 id 与亮暗双主题渲染正常', (
-    tester,
-  ) async {
+  testWidgets('多尺寸（18/24/25/36/64dp）、锁定/警告、非法 id 与亮暗双主题渲染正常', (tester) async {
     final cache = LeaderboardPictureCache(maxEntries: 16);
     addTearDown(cache.clear);
 
@@ -163,28 +165,124 @@ void main() {
     }
   });
 
-  testWidgets('P0-1 引用计数 LRU 淘汰：在屏组件安全重绘不 UAF，卸载归零后立即释放', (
-    tester,
-  ) async {
+  test('品牌资源按尺寸与保级状态路由', () {
+    expect(
+      leaderboardHonorAsset('tier_origin', 32, warning: true),
+      endsWith('tier_origin-warning-sm.svg'),
+    );
+    expect(
+      leaderboardHonorAsset('tier_origin', 33, warning: true),
+      endsWith('tier_origin-warning.svg'),
+    );
+    expect(
+      leaderboardHonorAsset('crown_daily_sovereign', 26),
+      endsWith('sovereign-sm.svg'),
+    );
+    for (final stage in [-1, 0, 1, 6]) {
+      expect(
+        leaderboardHonorAsset('mastery_forge', 84, stage: stage),
+        endsWith('mastery_forge-1.svg'),
+      );
+    }
+    expect(leaderboardHonorAsset('mastery_future', 26), isNull);
+    expect(leaderboardHonorAsset('challenge_../forge', 84), isNull);
+  });
+
+  testWidgets('精通与挑战 62 份素材在亮暗主题均可加载，32dp 显式切换小图', (tester) async {
+    final images = <LeaderboardBadgeSculpture>[];
+    final paths = <String>[];
+    for (final shape in catalog.shapes.values) {
+      final mastery = shape.id.startsWith('mastery_');
+      if (!mastery && !shape.id.startsWith('challenge_')) continue;
+      for (var stage = 1; stage <= shape.frames.length; stage++) {
+        final frame = mastery ? '-$stage' : '';
+        for (final size in [32.0, 33.0]) {
+          final suffix = size <= 32 ? '-sm' : '';
+          paths.add('assets/leaderboard/honors/${shape.id}$frame$suffix.svg');
+          images.add(
+            LeaderboardBadgeSculpture(
+              id: shape.id,
+              size: size,
+              stage: stage,
+              catalog: catalog,
+            ),
+          );
+        }
+      }
+    }
+    expect(paths.toSet(), hasLength(62));
+    for (final theme in [
+      WarmPaperTheme.apply(ThemeData.light()),
+      WarmCharcoalTheme.apply(ThemeData.dark()),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(body: Wrap(children: images)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final assets = tester
+          .widgetList<SvgPicture>(find.byType(SvgPicture))
+          .map((w) => (w.bytesLoader as SvgAssetLoader).assetName);
+      expect(assets, orderedEquals(paths));
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('零阶精通使用首帧灰态，解锁后同一组件切换五阶原色', (tester) async {
+    for (var stage = 0; stage <= 5; stage++) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LeaderboardBadgeSculpture(
+              id: 'mastery_forge',
+              size: 120,
+              stage: stage,
+              catalog: catalog,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final svg = find.byType(SvgPicture);
+      final loader =
+          tester.widget<SvgPicture>(svg).bytesLoader as SvgAssetLoader;
+      expect(
+        loader.assetName,
+        endsWith('mastery_forge-${stage == 0 ? 1 : stage}.svg'),
+      );
+      expect(
+        find.ancestor(of: svg, matching: find.byType(ColorFiltered)),
+        stage == 0 ? findsOneWidget : findsNothing,
+      );
+    }
+  });
+
+  testWidgets('P0-1 引用计数 LRU 淘汰：在屏组件安全重绘不 UAF，卸载归零后立即释放', (tester) async {
+    // 用仅存在于旧目录的 ID 保留挂载、淘汰和释放路径。
+    final legacy = LeaderboardBadgeCatalog.fromJsonString(
+      assetFile.readAsStringSync().replaceAll('mastery_forge', 'legacy_forge'),
+    );
     final cache = LeaderboardPictureCache(maxEntries: 2);
-    final keyA = catalog.cacheKey(
-      id: 'tier_origin',
+    final keyA = legacy.cacheKey(
+      id: 'legacy_forge',
       frameIndex: 0,
       smallMode: false,
     );
-    final svgA = catalog.buildSvg(id: 'tier_origin', size: 36)!;
-    final keyB = catalog.cacheKey(
+    final svgA = legacy.buildSvg(id: 'legacy_forge', size: 36)!;
+    final keyB = legacy.cacheKey(
       id: 'crown_daily_sovereign',
       frameIndex: 0,
       smallMode: false,
     );
-    final svgB = catalog.buildSvg(id: 'crown_daily_sovereign', size: 36)!;
-    final keyC = catalog.cacheKey(
-      id: 'mastery_forge',
+    final svgB = legacy.buildSvg(id: 'crown_daily_sovereign', size: 36)!;
+    final keyC = legacy.cacheKey(
+      id: 'legacy_forge',
       frameIndex: 4,
       smallMode: false,
     );
-    final svgC = catalog.buildSvg(id: 'mastery_forge', stage: 5, size: 36)!;
+    final svgC = legacy.buildSvg(id: 'legacy_forge', stage: 5, size: 36)!;
 
     // 预加载并持有 1 份测试句柄以观察 keyA 生命周期
     final observerA = await cache.acquireOrLoad(keyA, svgA);
@@ -195,9 +293,9 @@ void main() {
         theme: WarmPaperTheme.apply(ThemeData.light()),
         home: Scaffold(
           body: LeaderboardBadgeSculpture(
-            id: 'tier_origin',
+            id: 'legacy_forge',
             size: 36,
-            catalog: catalog,
+            catalog: legacy,
             pictureCache: cache,
           ),
         ),
@@ -226,9 +324,9 @@ void main() {
         theme: WarmCharcoalTheme.apply(ThemeData.dark()),
         home: Scaffold(
           body: LeaderboardBadgeSculpture(
-            id: 'tier_origin',
+            id: 'legacy_forge',
             size: 36,
-            catalog: catalog,
+            catalog: legacy,
             pictureCache: cache,
           ),
         ),

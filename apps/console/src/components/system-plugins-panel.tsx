@@ -12,8 +12,8 @@ import {
   GitBranchIcon,
   PlusIcon,
   PuzzleIcon,
-  RefreshCwIcon,
 } from "lucide-react"
+import { AnimatedRefreshIcon } from "@/components/ui/motion/animated-icons"
 import { PluginAddDialog, type AddPluginInitialTab } from "@/components/plugins/plugin-add-dialog"
 import { BuiltinCapabilityPluginsSection } from "@/components/plugins/builtin-capability-plugins-section"
 import { PluginAuditDialog } from "@/components/plugins/plugin-audit-dialog"
@@ -673,7 +673,7 @@ export function SystemPluginsPanel({
         {rescanning ? (
           <Spinner data-icon="inline-start" />
         ) : (
-          <RefreshCwIcon data-icon="inline-start" />
+          <AnimatedRefreshIcon data-icon="inline-start" />
         )}
       </Button>
 

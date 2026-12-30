@@ -12,17 +12,26 @@ export function resolveTaskBotPrivateChatAt(bot: Pick<TaskBot, "lastMessageAt">)
   return timestamp(bot.lastMessageAt) ? bot.lastMessageAt : undefined
 }
 
+// 标签写入也会刷新 updatedAt，只有缺失动作与创建记录的旧数据才用它兜底。
+export function taskBotActivityMs(bot: TaskBot) {
+  return Math.max(
+    timestamp(bot.lastMessageAt),
+    timestamp(bot.lastActiveAt || bot.activitySummary?.lastActiveAt),
+    timestamp(bot.heartbeatState?.lastRunAt),
+  ) || (timestamp(bot.createdAt) ? 0 : timestamp(bot.updatedAt))
+}
+
 export function sortPinnedBots(bots: TaskBot[], optimistic: ReadonlyMap<string, BotPin>) {
-  return bots.map(bot => optimistic.has(bot.id) ? { ...bot, ...optimistic.get(bot.id) } : bot)
-    .sort((a, b) => {
-      const left = isBotPinned(a)
-      if (left !== isBotPinned(b)) return left ? -1 : 1
-      if (left) {
-        const diff = (Date.parse(b.pinnedAt ?? "") || 0) - (Date.parse(a.pinnedAt ?? "") || 0)
-        if (diff) return diff
-      }
-      return timestamp(b.lastMessageAt) - timestamp(a.lastMessageAt) || timestamp(b.createdAt) - timestamp(a.createdAt)
-    })
+  // 预先解析时间，避免在比较器内反复解析 ISO 日期。
+  return bots.map(original => {
+    const bot = optimistic.has(original.id) ? { ...original, ...optimistic.get(original.id) } : original
+    return {
+      bot, pinned: Number(isBotPinned(bot)), activity: taskBotActivityMs(bot),
+      pinTime: timestamp(bot.pinnedAt), created: timestamp(bot.createdAt),
+    }
+  }).sort((a, b) =>
+    b.pinned - a.pinned || b.activity - a.activity || b.pinTime - a.pinTime || b.created - a.created
+  ).map(entry => entry.bot)
 }
 
 // 在排序和筛选之后拆分，平铺与分组共用同一置顶区。

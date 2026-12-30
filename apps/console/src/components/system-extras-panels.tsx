@@ -116,7 +116,7 @@ export function SystemBoardsPanel({ refreshSignal = 0 }: { refreshSignal?: numbe
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-xs font-medium">
                   <span>{dev.name || dev.boardId}</span>
-                  <Badge variant="outline" className="font-mono text-[10px]">
+                  <Badge variant="default" className="font-mono text-[10px]">
                     {dev.boardId}
                   </Badge>
                 </div>

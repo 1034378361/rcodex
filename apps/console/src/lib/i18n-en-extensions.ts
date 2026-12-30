@@ -1,0 +1,52 @@
+// Console V2 英文扩展词典（Wave 2 + Wave 3 全量域模块聚合入口）。
+// 仅在英文模式下由 i18n-en.ts 通过动态 import() 按需加载，避免拖重中文默认首屏包体。
+import {
+  WAVE2_MEMORY_EXACT_MESSAGES,
+  WAVE2_MEMORY_PATTERN_RULES,
+} from "./i18n-en-wave2-memory.ts"
+import {
+  WAVE2_OTHER_EXACT_MESSAGES,
+  WAVE2_OTHER_PATTERN_RULES,
+} from "./i18n-en-wave2-other.ts"
+import {
+  WAVE2_PLUGINS_EXACT_MESSAGES,
+  WAVE2_PLUGINS_PATTERN_RULES,
+} from "./i18n-en-wave2-plugins.ts"
+import {
+  WAVE2_SETTINGS_EXACT_MESSAGES,
+  WAVE2_SETTINGS_PATTERN_RULES,
+} from "./i18n-en-wave2-settings.ts"
+import { WAVE3_MERGED_PATTERN_RULES } from "./i18n-en-wave3-merged.ts"
+import {
+  WAVE3_OFFICE_A_EXACT_MESSAGES,
+  WAVE3_OFFICE_A_PATTERN_RULES,
+} from "./i18n-en-wave3-office-a.ts"
+import {
+  WAVE3_OFFICE_B_EXACT_MESSAGES,
+  WAVE3_OFFICE_B_PATTERN_RULES,
+} from "./i18n-en-wave3-office-b.ts"
+import {
+  WAVE3_OFFICE_PROMPTS_EXACT_MESSAGES,
+  WAVE3_OFFICE_PROMPTS_PATTERN_RULES,
+} from "./i18n-en-wave3-office-prompts.ts"
+
+export const ENGLISH_EXTENSION_EXACT_MESSAGES: Record<string, string> = {
+  ...WAVE3_OFFICE_PROMPTS_EXACT_MESSAGES,
+  ...WAVE3_OFFICE_B_EXACT_MESSAGES,
+  ...WAVE3_OFFICE_A_EXACT_MESSAGES,
+  ...WAVE2_OTHER_EXACT_MESSAGES,
+  ...WAVE2_PLUGINS_EXACT_MESSAGES,
+  ...WAVE2_MEMORY_EXACT_MESSAGES,
+  ...WAVE2_SETTINGS_EXACT_MESSAGES,
+}
+
+export const ENGLISH_EXTENSION_PATTERN_RULES: Array<[RegExp, (...args: string[]) => string]> = [
+  ...WAVE2_SETTINGS_PATTERN_RULES,
+  ...WAVE2_MEMORY_PATTERN_RULES,
+  ...WAVE2_PLUGINS_PATTERN_RULES,
+  ...WAVE2_OTHER_PATTERN_RULES,
+  ...WAVE3_OFFICE_A_PATTERN_RULES,
+  ...WAVE3_OFFICE_B_PATTERN_RULES,
+  ...WAVE3_OFFICE_PROMPTS_PATTERN_RULES,
+  ...WAVE3_MERGED_PATTERN_RULES,
+]

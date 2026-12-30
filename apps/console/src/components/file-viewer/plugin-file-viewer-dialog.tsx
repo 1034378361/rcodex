@@ -53,7 +53,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { toast } from "@/components/ui/toast"
 import { useRequestEpoch } from "@/hooks/use-request-epoch"
@@ -258,7 +258,7 @@ export function PluginFileViewerDialog({
               <span className="truncate text-xs font-semibold text-foreground sm:text-[13px]">
                 {source.fileName}
               </span>
-              {readonly && <Badge variant="secondary" className="shrink-0">群外只读</Badge>}
+              {readonly && <Badge variant="default" className="shrink-0">群外只读</Badge>}
               {canEditWriteback && isDirty && (
                 <span
                   title="内容尚未保存"
@@ -281,7 +281,7 @@ export function PluginFileViewerDialog({
                       <Button
                         type="button"
                         size="xs"
-                        variant="outline"
+                        variant="secondary"
                         className="h-6 gap-1 px-2 text-[11px]"
                       />
                     }
@@ -331,7 +331,7 @@ export function PluginFileViewerDialog({
                   <TooltipTrigger
                     render={
                       <Badge
-                        variant="secondary"
+                        variant="default"
                         className={cn(
                           "hidden shrink-0 cursor-help gap-1 px-1.5 py-0 text-[10px] font-medium lg:inline-flex",
                           trust.className
@@ -349,38 +349,29 @@ export function PluginFileViewerDialog({
 
             <div className="flex shrink-0 items-center gap-1.5">
               {readonly && source.archiveToDeliverables && (
-                <Button type="button" size="xs" variant="outline" disabled={archiving} onClick={() => void handleArchive()}>
+                <Button type="button" size="xs" variant="secondary" disabled={archiving} onClick={() => void handleArchive()}>
                   {archiving ? <Spinner className="size-3.5" /> : <CopyIcon className="size-3.5" />}
                   复制到本群交付目录
                 </Button>
               )}
               {source.onLocateInSheet && archive?.copy === source && (
-                <Button type="button" size="xs" variant="outline" onClick={source.onLocateInSheet}>
+                <Button type="button" size="xs" variant="secondary" onClick={source.onLocateInSheet}>
                   <FolderSearchIcon className="size-3.5" />
                   在文件抽屉中定位
                 </Button>
               )}
               {activeViewer && (
-                <ToggleGroup
-                  value={[effectiveViewMode]}
-                  onValueChange={(vals) => {
-                    const next = vals[vals.length - 1]
-                    if (next === "canvas" || next === "source") {
-                      setViewMode(next)
-                    }
-                  }}
-                  variant="outline"
-                  size="sm"
-                >
-                  <ToggleGroupItem value="canvas" className="h-7 gap-1 px-2 text-xs">
-                    <EyeIcon className="size-3.5" />
-                    <span className="hidden sm:inline">画布</span>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="source" className="h-7 gap-1 px-2 text-xs">
-                    <Code2Icon className="size-3.5" />
-                    <span className="hidden sm:inline">源码</span>
-                  </ToggleGroupItem>
-                </ToggleGroup>
+                <TrailSegmented<"canvas" | "source">
+                  aria-label="视图模式"
+                  layoutId="plugin-file-viewer-mode"
+                  size="xs"
+                  value={effectiveViewMode}
+                  onValueChange={setViewMode}
+                  options={[
+                    { value: "canvas", label: <span className="hidden sm:inline">画布</span>, icon: <EyeIcon className="size-3.5" />, ariaLabel: "画布" },
+                    { value: "source", label: <span className="hidden sm:inline">源码</span>, icon: <Code2Icon className="size-3.5" />, ariaLabel: "源码" },
+                  ]}
+                />
               )}
 
               {effectiveViewMode === "source" && (
@@ -468,7 +459,7 @@ export function PluginFileViewerDialog({
                       <Button
                         type="button"
                         size="xs"
-                        variant="outline"
+                        variant="secondary"
                         disabled={exporting}
                         className="h-7 gap-1 px-2 text-xs"
                       />
@@ -510,7 +501,7 @@ export function PluginFileViewerDialog({
                 <Button
                   type="button"
                   size="xs"
-                  variant="outline"
+                  variant="secondary"
                   disabled={downloading}
                   onClick={() => void handleDownloadOriginal()}
                   className="h-7 gap-1 px-2 text-xs"

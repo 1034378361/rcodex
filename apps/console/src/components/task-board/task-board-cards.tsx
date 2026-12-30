@@ -1,12 +1,20 @@
+import * as React from "react"
 import { CallbackActions } from "@/components/botgroup-callback-dialog"
-import { ArchiveXIcon, ArrowUpRightIcon, CheckIcon, GitMergeIcon } from "lucide-react"
+import {
+  ArchiveXIcon,
+  ArrowUpRightIcon,
+  CheckIcon,
+  GitMergeIcon,
+} from "lucide-react"
 
 import { BotAvatar } from "@/components/bot-avatar"
-import { Badge } from "@/components/ui/badge"
+import { useI18n } from "@/lib/i18n"
+import "./task-board.css"
 import { Spinner } from "@/components/ui/spinner"
 import { type BotGroupBoardTask } from "@/lib/gateway-api"
 import {
-  formatShortBotLabel,
+  boardProgress,
+  formatTaskBoardStepDuration,
   formatTaskBoardRelativeTime,
   getAttentionReasonLabel,
   getTaskLastExecutedAt,
@@ -17,6 +25,7 @@ import { cn } from "@/lib/utils"
 export function TaskBoardMiniCard({
   task,
   hideGroupBadge = false,
+  lowPowerFlow = false,
   selected = false,
   busy = false,
   canManualSettle = false,
@@ -27,6 +36,7 @@ export function TaskBoardMiniCard({
 }: {
   task: BotGroupBoardTask
   hideGroupBadge?: boolean
+  lowPowerFlow?: boolean
   selected?: boolean
   busy?: boolean
   canManualSettle?: boolean
@@ -37,155 +47,223 @@ export function TaskBoardMiniCard({
 }) {
   const isAttention = task.effectiveStatus === "attention"
   const isRunning = task.effectiveStatus === "running"
-  const isDone = task.effectiveStatus === "done"
+
   const isErr = task.attentionReason === "error_interrupted"
   const relTime = formatTaskBoardRelativeTime(getTaskLastExecutedAt(task))
 
-  const ownerDotClass = isRunning
-    ? "bg-info animate-pulse motion-reduce:animate-none"
-    : isAttention
+  const { t } = useI18n()
+  const { done, total, duration, running, percent } = boardProgress(task)
+  const owner = running || task.owner
+  const track = isRunning
+    ? "running"
+    : isAttention && task.attentionReason !== "unclaimed"
       ? isErr
-        ? "bg-destructive"
-        : "bg-warning"
-      : "bg-success"
-
+        ? "error"
+        : "waiting"
+      : undefined
+  const detail = running?.summary || task.summary
+  const fill = React.useRef<HTMLSpanElement>(null)
+  React.useEffect(() => {
+    const el = fill.current
+    if (!el || !isRunning || lowPowerFlow || typeof el.animate !== "function")
+      return
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)")
+    let motion: Animation | undefined
+    function sync() {
+      motion?.cancel()
+      if (!media.matches)
+        motion = el?.animate(
+          percent === undefined
+            ? { transform: ["translateX(0)", "translateX(194%)"] }
+            : { opacity: [0.58, 1] },
+          {
+            duration: 1200,
+            iterations: Infinity,
+            direction: "alternate",
+            easing: "ease-in-out",
+          }
+        )
+    }
+    sync()
+    media.addEventListener("change", sync)
+    return () => {
+      motion?.cancel()
+      media.removeEventListener("change", sync)
+    }
+  }, [isRunning, lowPowerFlow, percent])
   return (
     <div
       className={cn(
-        "group/card relative flex min-h-[76px] w-full min-w-0 flex-col justify-between gap-2 rounded-lg border border-border/75 bg-card px-3 py-2.5 shadow-2xs transition-all duration-150 hover:border-border",
-        selected && "border-foreground/45 ring-1 ring-foreground/20",
+        "tb-card group/card relative",
+        selected && "ring-[1.5px] ring-foreground/22 shadow-sm dark:ring-foreground/28",
         busy && "pointer-events-none opacity-65"
       )}
     >
       <button
         type="button"
+        disabled={busy}
         onClick={(e) => onSelect(e.currentTarget, task)}
-        className="flex w-full min-w-0 flex-col gap-2 text-left focus-visible:outline-none"
+        className="flex w-full min-w-0 flex-col gap-2 text-left"
       >
-        <div className="line-clamp-2 text-[13px] font-medium leading-snug text-foreground">
+        <span className="flex min-h-6 w-full min-w-0 items-center gap-1.5">
+          <span className="shrink-0 font-mono text-[11px] font-medium text-muted-foreground/85 tabular-nums">
+            #{task.rootSeq}
+          </span>
+          {owner && (
+            <span className="inline-flex min-w-0 flex-1 items-center gap-1.5">
+              <BotAvatar
+                title={owner.name}
+                avatar={
+                  owner.avatar ??
+                  (owner.botId && owner.botId === task.owner?.botId
+                    ? task.owner.avatar
+                    : undefined)
+                }
+                seed={owner.botId || owner.name}
+                size="sm"
+                preferStatic
+                className="shrink-0 rounded-[6px]"
+              />
+              <span
+                data-i18n-ignore="true"
+                title={owner.name}
+                className="truncate font-sans text-[12px] font-medium text-foreground/85"
+              >
+                {owner.name}
+              </span>
+            </span>
+          )}
+          <span className="ml-auto inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-muted-foreground tabular-nums">
+            {task.mergeGroupId && (
+              <GitMergeIcon
+                aria-label={t("已合并")}
+                className="size-3 shrink-0"
+              />
+            )}
+            {formatTaskBoardStepDuration(duration) || relTime}
+          </span>
+        </span>
+        <strong
+          data-i18n-ignore="true"
+          className="line-clamp-2 text-[13px] leading-snug font-semibold"
+        >
           {task.title}
-        </div>
-
-        {(!hideGroupBadge || isAttention || task.mergeGroupId) && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {!hideGroupBadge && (
-              <Badge variant="secondary" className="h-5 max-w-[140px] truncate px-1.5 text-[11px] font-normal">
-                <span data-i18n-ignore="true" className="truncate">
-                  {task.groupName}
-                </span>
-              </Badge>
-            )}
-            {isAttention && (
-              <Badge
-                variant="outline"
-                className={cn(
-                  "h-5 gap-1.5 px-1.5 text-[11px] font-medium",
-                  isErr
-                    ? "border-destructive-border/70 bg-destructive-soft/35 text-destructive-foreground"
-                    : "border-warning-border/80 bg-warning-soft/45 text-warning-foreground"
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    isErr ? "bg-destructive" : "bg-warning"
-                  )}
-                />
-                <span>{getAttentionReasonLabel(task.attentionReason)}</span>
-              </Badge>
-            )}
-            {!isAttention && task.mergeGroupId && (
-              <Badge variant="outline" className="h-5 gap-1 px-1.5 text-[11px] text-muted-foreground">
-                <GitMergeIcon className="size-3" />
-                <span>已合并</span>
-              </Badge>
-            )}
-          </div>
+        </strong>
+        {(detail ||
+          (isAttention && task.attentionReason !== "unclaimed") ||
+          isRunning) && (
+          <span className="w-full truncate" data-tone={track}>
+            {isAttention && task.attentionReason !== "unclaimed"
+              ? t(getAttentionReasonLabel(task.attentionReason))
+              : detail || t("进行中")}
+          </span>
         )}
-
-        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <div className="flex min-w-0 items-center gap-1.5">
-            {task.owner ? (
-              <>
-                <BotAvatar
-                  avatar={task.owner.avatar}
-                  seed={task.owner.botId || task.owner.name}
-                  size="xs"
-                  preferStatic
-                  className="size-4"
-                />
-                <span
-                  data-i18n-ignore="true"
-                  title={task.owner.name}
-                  className="truncate"
-                >
-                  {formatShortBotLabel(task.owner.name)}
-                </span>
-              </>
-            ) : (
-              <>
-                <span className={cn("size-1.5 shrink-0 rounded-full", ownerDotClass)} />
-                <span>{isAttention ? "待认领" : "处理中"}</span>
-              </>
-            )}
-          </div>
-          <span className="shrink-0 tabular-nums">{relTime}</span>
-        </div>
+        {track && (
+          <span className="tb-track" data-tone={track}>
+            <span
+              ref={fill}
+              style={{
+                width: isRunning
+                  ? percent === undefined
+                    ? "34%"
+                    : percent + "%"
+                  : "100%",
+              }}
+              data-indefinite={percent === undefined && isRunning}
+            />
+          </span>
+        )}
+        <span className="flex w-full items-center gap-1.5">
+          {total > 0 && (
+            <span className="shrink-0 font-mono">
+              {done}/{total} {t("步")}
+            </span>
+          )}
+          {!hideGroupBadge && (
+            <span data-i18n-ignore="true" className="tb-group truncate">
+              {task.groupName}
+            </span>
+          )}
+        </span>
       </button>
+      {task.dispatchedFrom && (
+        <div className="pr-14">
+          <CallbackActions task={task} />
+        </div>
+      )}
+      <BoardActions
+        {...{
+          task,
+          busy,
+          canManualSettle,
+          onQuickMarkDone,
+          onQuickSettle,
+          onJumpToMessage,
+        }}
+      />
+    </div>
+  )
+}
 
-      {task.dispatchedFrom && <div className="pr-14"><CallbackActions task={task} /></div>}
-      {/* 悬停淡入轻量 1 键微操作（平时隐藏保洁净） */}
-      <div className="absolute right-2 bottom-2 flex items-center gap-1 rounded-md bg-card/95 pl-1 opacity-0 transition-opacity duration-150 group-hover/card:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
-        {busy ? (
-          <Spinner className="size-3.5 text-muted-foreground" />
-        ) : (
-          <>
-            {canManualSettle && onQuickSettle && (
-              <button
-                type="button"
-                aria-label="清理此中断任务"
-                title="清理此中断任务"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onQuickSettle(task)
-                }}
-                className="inline-flex size-7 items-center justify-center rounded-lg bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <ArchiveXIcon className="size-3.5" />
-              </button>
-            )}
-            {!isDone && !canManualSettle && onQuickMarkDone && (
-              <button
-                type="button"
-                aria-label="标为完成"
-                title="标为完成"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onQuickMarkDone(task)
-                }}
-                className="inline-flex size-6 items-center justify-center rounded-md border border-border/70 bg-background text-muted-foreground transition-colors hover:border-success-border hover:bg-success-soft hover:text-success-foreground"
-              >
-                <CheckIcon className="size-3.5" />
-              </button>
-            )}
-            {onJumpToMessage && (
-              <button
-                type="button"
-                aria-label="跳至原消息"
-                title="跳至原消息"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onJumpToMessage(task.groupId, task.rootSeq)
-                }}
-                className="inline-flex size-6 items-center justify-center rounded-md border border-border/70 bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <ArrowUpRightIcon className="size-3.5" />
-              </button>
-            )}
-          </>
-        )}
-      </div>
+export function BoardActions({
+  task,
+  busy,
+  canManualSettle,
+  onQuickMarkDone,
+  onQuickSettle,
+  onJumpToMessage,
+}: Omit<React.ComponentProps<typeof TaskBoardMiniCard>, "onSelect">) {
+  const isDone = task.effectiveStatus === "done"
+  return (
+    <div className="tb-actions flex items-center gap-1 rounded-md pl-1 opacity-0 transition-opacity duration-150 group-hover/card:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+      {busy ? (
+        <Spinner className="size-3.5 text-muted-foreground" />
+      ) : (
+        <>
+          {canManualSettle && onQuickSettle && (
+            <button
+              type="button"
+              aria-label="核对并结案"
+              title="核对并结案（同步台账）"
+              onClick={(e) => {
+                e.stopPropagation()
+                onQuickSettle(task)
+              }}
+              className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <ArchiveXIcon className="size-3.5" />
+            </button>
+          )}
+          {!isDone && !canManualSettle && onQuickMarkDone && (
+            <button
+              type="button"
+              aria-label="仅标记看板完成"
+              title="仅标记看板完成（不影响后台台账与未决审批）"
+              onClick={(e) => {
+                e.stopPropagation()
+                onQuickMarkDone(task)
+              }}
+              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-success-soft hover:text-success-foreground"
+            >
+              <CheckIcon className="size-3.5" />
+            </button>
+          )}
+          {onJumpToMessage && (
+            <button
+              type="button"
+              aria-label="跳至原消息"
+              title="跳至原消息"
+              onClick={(e) => {
+                e.stopPropagation()
+                onJumpToMessage(task.groupId, task.rootSeq)
+              }}
+              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <ArrowUpRightIcon className="size-3.5" />
+            </button>
+          )}
+        </>
+      )}
     </div>
   )
 }

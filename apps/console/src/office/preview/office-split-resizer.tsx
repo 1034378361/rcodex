@@ -189,7 +189,7 @@ export function OfficeSplitResizer({
       <span
         aria-hidden="true"
         className={cn(
-          "pointer-events-none relative w-[3px] rounded-full transition-all duration-150",
+          "pointer-events-none relative w-[3px] rounded-full transition-[height,background-color,box-shadow] duration-150 motion-reduce:transition-none",
           dragging
             ? "h-12 bg-[var(--office-vermilion)]"
             : "h-8 bg-transparent group-hover/resizer:bg-[var(--office-hairline-strong)] group-focus-visible/resizer:bg-[var(--office-hairline-strong)] group-focus-visible/resizer:ring-2 group-focus-visible/resizer:ring-[var(--office-vermilion)]/40"

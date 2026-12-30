@@ -31,10 +31,11 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { DynamicHeightBox } from "@/components/ui/motion/dynamic-height-box"
 import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { toast } from "@/components/ui/toast"
 import {
   platformApi,
@@ -164,7 +165,7 @@ function AgentOptionCard({
         "disabled:pointer-events-none disabled:opacity-60"
       )}
     >
-      <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/45">
+      <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/85 bg-muted/45">
         {loading ? (
           <Spinner />
         ) : option.type === "codex-import" ? (
@@ -179,7 +180,7 @@ function AgentOptionCard({
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex items-center gap-1.5">
           <span className="truncate text-xs font-semibold text-foreground">{option.title}</span>
-          <Badge variant={configured ? "default" : "secondary"} className="h-4 px-1.5 text-[10px]">
+          <Badge variant={configured ? "default" : "default"} className="h-4 px-1.5 text-[10px]">
             {configured ? "已添加" : option.badge}
           </Badge>
         </div>
@@ -189,7 +190,7 @@ function AgentOptionCard({
       </div>
 
       {!singletonLocked && (
-        <ChevronRightIcon className="mt-1 size-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+        <ChevronRightIcon className="mt-1 size-4 shrink-0 text-muted-meta transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
       )}
     </button>
   )
@@ -310,7 +311,7 @@ export function AddProviderDialog({
         <DialogFooter>
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             disabled={Boolean(busyType)}
             onClick={() => onOpenChange(false)}
           >
@@ -400,36 +401,30 @@ export function CodexImportDialog({
           <DialogDescription>读取主机 Codex 配置或粘贴 TOML 片段，预览后一键导入。</DialogDescription>
         </DialogHeader>
 
+        <DynamicHeightBox>
         <FieldGroup className="gap-4 py-1">
           <Field>
             <FieldLabel>配置来源</FieldLabel>
-            <ToggleGroup
-              variant="outline"
-              size="sm"
-              spacing={0}
-              value={[source]}
-              onValueChange={(nextValues) => {
-                const next = nextValues[0]
+            <TrailSegmented<"host" | "paste">
+              aria-label="配置来源"
+              layoutId="provider-import-source"
+              value={source}
+              onValueChange={(next) => {
                 if (next === "host") {
                   setSource("host")
                   void runPreview("host", "")
-                } else if (next === "paste") {
+                } else {
                   setSource("paste")
                   setCandidates([])
                   setSelectedKey("")
                   setMessage("")
                 }
               }}
-            >
-              <ToggleGroupItem value="host">
-                <HardDriveIcon data-icon="inline-start" />
-                Gateway 主机
-              </ToggleGroupItem>
-              <ToggleGroupItem value="paste">
-                <FileCode2Icon data-icon="inline-start" />
-                粘贴 TOML 片段
-              </ToggleGroupItem>
-            </ToggleGroup>
+              options={[
+                { value: "host", label: "Gateway 主机", icon: <HardDriveIcon className="size-3.5" /> },
+                { value: "paste", label: "粘贴 TOML 片段", icon: <FileCode2Icon className="size-3.5" /> },
+              ]}
+            />
           </Field>
 
           {source === "paste" && (
@@ -451,7 +446,7 @@ export function CodexImportDialog({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="secondary"
               disabled={loading || saving || (source === "paste" && !toml.trim())}
               onClick={() => void runPreview(source, toml)}
             >
@@ -477,25 +472,25 @@ export function CodexImportDialog({
                           "focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
                           active
                             ? "border-border bg-accent text-accent-foreground"
-                            : "border-border/60 bg-card hover:bg-accent/55"
+                            : "border-border/85 bg-card hover:bg-accent/55"
                         )}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex min-w-0 items-center gap-1.5 font-medium">
                             <span className="truncate">{row.displayName}</span>
                             {row.active && (
-                              <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                              <Badge variant="default" className="h-4 px-1.5 text-[10px]">
                                 当前
                               </Badge>
                             )}
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">
                             {row.reason ? (
-                              <Badge variant="destructive" className="h-4 px-1.5 text-[10px]">
+                              <Badge variant="danger" className="h-4 px-1.5 text-[10px]">
                                 {row.reason}
                               </Badge>
                             ) : (
-                              <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+                              <Badge variant="default" className="h-4 px-1.5 text-[10px]">
                                 {row.hasKey ? "含密钥" : "待填密钥"}
                               </Badge>
                             )}
@@ -525,11 +520,12 @@ export function CodexImportDialog({
             </Alert>
           )}
         </FieldGroup>
+        </DynamicHeightBox>
 
         <DialogFooter>
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             disabled={saving}
             onClick={() => onOpenChange(false)}
           >

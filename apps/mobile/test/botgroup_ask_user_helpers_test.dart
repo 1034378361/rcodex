@@ -69,10 +69,28 @@ void main() {
         );
         expect(surface.isDark, dark);
         expect(surface.hasWallpaper, wallpaper);
+        final expectedTokens = dark
+            ? AppThemeTokens.developerDark
+            : AppThemeTokens.professionalLight;
+        expect(surface.recommendFg, expectedTokens.warningText);
         expect(
           surface.pendingBg.a,
           closeTo(
-            dark ? (wallpaper ? 0.40 : 0.62) : (wallpaper ? 0.68 : 0.94),
+            dark ? (wallpaper ? 0.86 : 0.62) : (wallpaper ? 0.92 : 0.94),
+            0.001,
+          ),
+        );
+        expect(
+          surface.resolvedExpandedBg.a,
+          closeTo(
+            dark ? (wallpaper ? 0.82 : 0.048) : (wallpaper ? 0.88 : 0.036),
+            0.001,
+          ),
+        );
+        expect(
+          surface.optionBg.a,
+          closeTo(
+            dark ? (wallpaper ? 0.075 : 0.042) : (wallpaper ? 0.82 : 0.032),
             0.001,
           ),
         );

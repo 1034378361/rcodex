@@ -101,6 +101,7 @@ export interface SessionTimelineRowProps {
   onQuoteMessage?: (quote: MessageQuoteRef) => void
   onJumpToQuote?: (quote: MessageQuoteRef) => void
   isQuoteHighlighted?: boolean
+  animateArrive?: boolean
 }
 
 /**
@@ -132,6 +133,7 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
   onQuoteMessage,
   onJumpToQuote,
   isQuoteHighlighted = false,
+  animateArrive = false,
 }: SessionTimelineRowProps) {
   const handleTurnOpenFile = React.useCallback(
     (file: { path: string }) => {
@@ -257,7 +259,7 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
                   ) : ps.status === "in_progress" || ps.status === "inProgress" ? (
                     <CircleIcon className="size-3.5 shrink-0 text-primary" />
                   ) : (
-                    <CircleIcon className="size-3.5 shrink-0 text-muted-foreground/50" />
+                    <CircleIcon className="size-3.5 shrink-0 text-muted-meta" />
                   )}
                   <span
                     className={cn(
@@ -332,6 +334,7 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
       scrollAnchor={isUser}
       className={cn(
         "rounded-xl transition-colors duration-500",
+        !isUser && (item.streaming || animateArrive) && "rc-stream-arrive",
         isQuoteHighlighted && "bg-primary/10 ring-1 ring-primary/35"
       )}
     >
@@ -341,12 +344,12 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
             <span>{isUser ? "我" : assistantLabel}</span>
             {item.streaming && <Spinner className="size-3" />}
             {!isUser && item.turnSpeedTps && !item.streaming && (
-              <span className="font-mono text-[11px] text-muted-foreground/75 tabular-nums">
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                 {item.turnSpeedTps.toFixed(1)} tok/s
               </span>
             )}
             {item.timestamp && (
-              <span className="text-muted-foreground/70 tabular-nums">
+              <span className="text-muted-meta tabular-nums">
                 {formatShortTime(item.timestamp)}
               </span>
             )}
@@ -377,7 +380,7 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
                 {item.quote && (
                   <MessageQuoteBubbleBlock
                     quote={item.quote}
-                    onPrimaryBubble={isUser}
+                    variant={isUser ? "user-bubble" : "surface"}
                     onClick={onJumpToQuote}
                   />
                 )}
@@ -430,11 +433,10 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
                   type="button"
                   size="xs"
                   variant="ghost"
-                  className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                  title="引用" aria-label="引用"
                   onClick={handleQuoteClick}
                 >
                   <QuoteIcon className="size-3" />
-                  引用
                 </Button>
               )}
               {item.content.trim().length > 0 && <CopyMessageAction text={item.content} />}
@@ -444,11 +446,10 @@ export const SessionTimelineRow = React.memo(function SessionTimelineRow({
                   type="button"
                   size="xs"
                   variant="ghost"
-                  className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                  title="记住此结论" aria-label="记住此结论"
                   onClick={() => onRememberConclusion(item.content, item.id)}
                 >
                   <BookmarkPlusIcon className="size-3" />
-                  记住此结论
                 </Button>
               )}
               <MessagePluginActions

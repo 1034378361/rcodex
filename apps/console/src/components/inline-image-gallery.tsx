@@ -82,7 +82,7 @@ function Gallery(props: Props) {
         >
           <DialogContent
             staticPresentation
-            className="gap-0 overflow-hidden border-0 bg-[#0d0e11] p-0 text-white sm:max-w-5xl"
+            className="gap-0 overflow-hidden border-0 bg-black/95 p-0 text-white sm:max-w-5xl"
             onKeyDown={(e) => {
               if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
                 e.preventDefault()

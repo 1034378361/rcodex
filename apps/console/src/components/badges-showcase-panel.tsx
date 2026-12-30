@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { PinIcon } from "lucide-react"
 
 import {
@@ -8,9 +8,10 @@ import {
   DialogHeader,
   DialogDescription,
 } from "@/components/ui/dialog"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { Switch } from "@/components/ui/switch"
-import { toast } from "@/components/ui/toast"
+import { useI18n } from "@/lib/i18n"
+import { InspectionStage } from "./badges/v3/inspection-stage"
 import { MasteryBadgeIcon } from "./badges/v3/mastery-badge-icon"
 import { ChallengeBadgeIcon } from "./badges/v3/challenge-badge-icon"
 import { numeral } from "@/lib/leaderboard"
@@ -21,35 +22,44 @@ import { cn } from "@/lib/utils"
 function earned(m: Medal) {
   return "stages" in m ? m.stage > 0 : m.unlocked
 }
-function art(m: Medal, size: number) {
+function art(m: Medal, size: number, preview?: number) {
   return "stages" in m ? (
-    <MasteryBadgeIcon id={m.id} name={m.name} stage={m.stage} size={size} />
+    <MasteryBadgeIcon
+      id={m.id}
+      name={m.name}
+      stage={preview ?? m.stage}
+      size={size}
+    />
   ) : (
     <ChallengeBadgeIcon
       id={m.id}
       name={m.name}
-      locked={!m.unlocked}
+      locked={!m.unlocked && !preview}
       size={size}
     />
   )
 }
-function progress(m: Medal) {
-  const ratio = "stages" in m ? m.progressRatio : m.progress.ratio
+function ratioOf(m: Medal) {
+  return Math.max(
+    0,
+    Math.min(1, "stages" in m ? m.progressRatio : m.progress.ratio)
+  )
+}
+function progress(m: Medal, t: (source: string) => string) {
+  const ratio = ratioOf(m)
   return (
     <div className="grid w-full gap-2 text-center text-xs text-muted-foreground tabular-nums">
       <span>
-        {"stages" in m ? (
-          m.progressLabel
-        ) : m.unlocked ? (
-          <>{m.unlockRate}% 达成</>
-        ) : (
-          m.progress.label
-        )}
+        {"stages" in m
+          ? m.progressLabel
+          : m.unlocked
+            ? t(`${m.unlockRate}% 达成`)
+            : m.progress.label}
       </span>
       <div className="h-0.5 bg-muted">
         <div
           className="h-full bg-primary"
-          style={{ width: 100 * Math.max(0, Math.min(1, ratio)) + "%" }}
+          style={{ width: 100 * ratio + "%" }}
         />
       </div>
     </div>
@@ -70,18 +80,85 @@ export function BadgesShowcasePanel({
   select: (id: string | null) => void
 }) {
   const [filter, setFilter] = useState("all")
+  const { t } = useI18n()
+  const gallery = useRef<HTMLDivElement>(null)
+  const [preview, setPreview] = useState<number>()
+  const [replacement, setReplacement] = useState<{
+    medal: Medal
+    data: Showcase
+  }>()
   const ids = data.equippedIds
-  const detail = [...data.masteryBadges, ...data.challengeBadges].find(
-    (m) => m.id === selected
-  )
+  const medals = [...data.masteryBadges, ...data.challengeBadges]
+  const detail = medals.find((m) => m.id === selected)
+  const currentStage =
+    detail && "stages" in detail
+      ? detail.stages.find((s) => s.stage === (preview ?? (detail.stage || 1)))
+      : undefined
+  const next = medals.reduce<Medal | undefined>((best, m) => {
+    const pending = "stages" in m ? m.stage < 5 : !m.unlocked
+    return pending && ratioOf(m) >= 0.7 && (!best || ratioOf(m) > ratioOf(best))
+      ? m
+      : best
+  }, undefined)
+  function open(id: string | null) {
+    setPreview(undefined)
+    select(id)
+  }
   function pin(m: Medal) {
     if (readOnly || !earned(m)) return
-    const next = togglePin(ids, m.id)
-    if (!next) {
-      toast.add({ type: "warning", title: "最多展示 3 枚，请先取消一枚" })
-      return
-    }
-    update(next)
+    const nextIds = togglePin(ids, m.id)
+    if (nextIds) update(nextIds)
+    else if (ids.length === 3) setReplacement({ medal: m, data })
+  }
+
+  // 首个佩戴 ID 是中间主槽，替换时仅改选中的位置。
+  function slots(incoming?: Medal) {
+    return (
+      <div className="mx-auto grid w-full max-w-2xl grid-cols-3 items-end gap-1 sm:gap-4">
+        {[1, 0, 2].map((i) => {
+          const m = medals.find((item) => item.id === ids[i])
+          const size = incoming ? 56 : i === 0 ? 92 : 70
+          return (
+            <button
+              type="button"
+              key={i}
+              disabled={!!incoming && readOnly}
+              className="flex min-w-0 flex-col items-center gap-2 rounded-xl px-1 py-3 hover:bg-accent/60"
+              onClick={() => {
+                if (incoming) {
+                  if (readOnly || ids.includes(incoming.id)) return
+                  setReplacement(undefined)
+                  update(
+                    ids.map((id, index) => (index === i ? incoming.id : id))
+                  )
+                } else if (m) open(m.id)
+                else {
+                  setFilter("earned")
+                  gallery.current?.focus()
+                  gallery.current?.scrollIntoView({ block: "start" })
+                }
+              }}
+            >
+              {m ? (
+                art(m, size)
+              ) : (
+                <span
+                  aria-hidden
+                  className="grid aspect-square max-w-full place-items-center rounded-full border border-dashed border-muted-foreground/50 text-lg text-muted-foreground"
+                  style={{ width: size }}
+                >
+                  +
+                </span>
+              )}
+              <span className="line-clamp-2 max-w-full text-xs font-medium text-balance wrap-anywhere">
+                {m ? t(m.name) : t("待陈列")}{" "}
+                {m && "stages" in m && numeral[m.stage]}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+    )
   }
   function grid(items: Medal[], mastery: boolean) {
     const visible = items.filter(
@@ -91,46 +168,41 @@ export function BadgesShowcasePanel({
     return (
       <section>
         <h2 className="mb-2 px-1 text-xs text-muted-foreground">
-          {mastery ? "进化主章" : "复合挑战"}
+          {t(mastery ? "进化主章" : "复合挑战")}
         </h2>
-        <div
-          className={cn(
-            "grid grid-cols-2 gap-3 sm:grid-cols-3",
-            mastery ? "lg:grid-cols-5" : "lg:grid-cols-6"
-          )}
-        >
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4">
           {visible.map((m) => {
             const pinned = ids.includes(m.id)
             return (
               <div
                 key={m.id}
-                className="group relative flex min-w-0 rounded-xl bg-card"
+                className="group relative flex min-w-0 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]"
               >
                 <button
-                  className="flex w-full flex-col items-center gap-2 rounded-xl p-4 hover:bg-muted/30"
-                  onClick={() => select(m.id)}
+                  className="flex w-full flex-col items-center gap-2 rounded-2xl px-2 pt-7 pb-4 hover:bg-muted/30"
+                  onClick={() => open(m.id)}
                 >
-                  {art(m, 72)}
+                  {art(m, 96)}
                   <strong className="mb-auto text-sm">
-                    {m.name}{" "}
+                    {t(m.name)}{" "}
                     {"stages" in m && (
                       <span className="font-serif">{numeral[m.stage]}</span>
                     )}
                   </strong>
-                  {progress(m)}
+                  {progress(m, t)}
                 </button>
                 {earned(m) && (
                   <button
                     type="button"
-                    aria-label={pinned ? "取消展示" : "在榜单展示"}
+                    aria-label={
+                      t(pinned ? "取消展示" : "在榜单展示") + " · " + t(m.name)
+                    }
                     aria-pressed={pinned}
                     disabled={readOnly}
                     onClick={() => pin(m)}
                     className={cn(
-                      "absolute top-1 right-1 rounded-lg p-2 hover:bg-muted",
-                      pinned
-                        ? "text-primary"
-                        : "text-muted-foreground group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0"
+                      "absolute top-0 right-0 grid size-11 place-items-center rounded-lg hover:bg-muted",
+                      pinned ? "text-primary" : "text-muted-foreground"
                     )}
                   >
                     <PinIcon
@@ -149,94 +221,141 @@ export function BadgesShowcasePanel({
   const challenges = grid(data.challengeBadges, false)
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm tabular-nums">
+      <section
+        aria-label={t("荣誉展台")}
+        className="rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-2 shadow-[var(--rc-elev-l2)] sm:p-4"
+      >
+        {slots()}
+      </section>
+      {next && (
+        <button
+          type="button"
+          onClick={() => open(next.id)}
+          className="flex items-center gap-3 rounded-2xl bg-muted px-4 py-3 text-left hover:bg-accent"
+        >
+          {art(next, 60, "stages" in next ? next.stage + 1 : 1)}
+          <span className="grid min-w-0 flex-1 gap-1">
+            <span className="text-xs text-muted-foreground">
+              {t("即将解锁")}
+            </span>
+            <strong className="text-sm">
+              {t(next.name)} {"stages" in next && numeral[next.stage + 1]}
+            </strong>
+            <span className="h-1 overflow-hidden rounded-full bg-background">
+              <span
+                className="block h-full rounded-full bg-primary"
+                style={{ width: ratioOf(next) * 100 + "%" }}
+              />
+            </span>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {"stages" in next ? next.progressLabel : next.progress.label}
+            </span>
+          </span>
+          <strong className="text-sm tabular-nums">
+            {Math.floor(ratioOf(next) * 100)}%
+          </strong>
+        </button>
+      )}
+      <div
+        ref={gallery}
+        tabIndex={-1}
+        className="flex scroll-mt-4 flex-wrap items-center justify-between gap-2 text-sm tabular-nums"
+      >
         <div>
-          进化主章 {data.masteryUnlockedStages} / {data.masteryTotalStages} 阶 ·
-          复合挑战 {data.challengeUnlocked} / {data.challengeTotal} · 榜单展示{" "}
+          {t("进化主章")} {data.masteryUnlockedStages} /{" "}
+          {data.masteryTotalStages} {t("阶 · 复合挑战")}{" "}
+          {data.challengeUnlocked} / {data.challengeTotal} {t("· 榜单展示")}{" "}
           {ids.length} / 3
         </div>
-        <ToggleGroup
-          className="rounded-lg bg-muted p-1"
-          value={[filter]}
-          onValueChange={(v) => {
-            if (v[0]) setFilter(v[0])
-          }}
-        >
-          {Object.entries(filters).map(([key, label]) => (
-            <ToggleGroupItem
-              className="text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
-              key={key}
-              value={key}
-            >
-              {label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+        <TrailSegmented<string>
+          aria-label={t("徽章筛选")}
+          layoutId="badges-showcase-filter"
+          value={filter}
+          onValueChange={setFilter}
+          options={Object.entries(filters).map(([key, label]) => ({
+            value: key,
+            label: t(label),
+          }))}
+        />
       </div>
       {masters}
       {challenges}
       {!masters && !challenges && (
         <p className="p-8 text-center text-muted-foreground">
-          暂无符合条件的徽章
+          {t("暂无符合条件的徽章")}
         </p>
       )}
       {detail && (
         <Dialog
           open
           onOpenChange={(v) => {
-            if (!v) select(null)
+            if (!v) open(null)
           }}
         >
           <DialogContent className="max-h-[90dvh] overflow-auto border-0 bg-card ring-0 sm:max-w-md">
             <DialogHeader className="items-center">
-              {art(detail, 108)}
+              <InspectionStage>{art(detail, 124, preview)}</InspectionStage>
               <DialogTitle>
-                {detail.name} {"stages" in detail && numeral[detail.stage]}
+                {t(detail.name)} {currentStage?.numeral}
               </DialogTitle>
-              <DialogDescription>{detail.description}</DialogDescription>
+              <DialogDescription>{t(detail.description)}</DialogDescription>
             </DialogHeader>
-            {progress(detail)}
+            {progress(detail, t)}
             {"stages" in detail && (
-              <ol className="grid gap-1 rounded-xl bg-muted p-3">
-                {detail.stages.map((s) => (
-                  <li
-                    key={s.stage}
-                    className={cn(
-                      "flex items-center gap-2 rounded-lg px-2 py-1 text-xs",
-                      s.stage === detail.stage
-                        ? "bg-card"
-                        : !s.reached && "text-muted-foreground"
-                    )}
+              <div className="grid gap-2">
+                <div className="grid grid-cols-5 gap-1 rounded-xl bg-muted p-1">
+                  {detail.stages.map((s) => (
+                    <button
+                      key={s.stage}
+                      type="button"
+                      aria-pressed={
+                        s.stage === preview ||
+                        (preview === undefined && s.stage === detail.stage)
+                      }
+                      aria-label={
+                        s.numeral +
+                        " · " +
+                        t(s.reached ? "已解锁" : "未解锁") +
+                        " · " +
+                        s.targetLabel
+                      }
+                      onClick={() => setPreview(s.stage)}
+                      className="flex min-h-11 items-center justify-center gap-1 rounded-lg font-serif text-sm text-muted-foreground hover:bg-accent aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
+                    >
+                      {s.reached && (
+                        <span className="size-1.5 rounded-full bg-primary" />
+                      )}
+                      {s.numeral}
+                    </button>
+                  ))}
+                </div>
+                {currentStage && (
+                  <p
+                    aria-live="polite"
+                    className="text-center text-sm tabular-nums"
                   >
-                    <MasteryBadgeIcon
-                      id={detail.id}
-                      stage={s.stage}
-                      size={32}
-                    />
-                    <b className="w-5 font-serif">{s.numeral}</b>
-                    {s.materialName}
-                    <span className="ml-auto text-right tabular-nums">
-                      {s.targetLabel}
-                      {s.reached && " ✓"}
-                    </span>
-                  </li>
-                ))}
-              </ol>
+                    {t(currentStage.materialName)} · {currentStage.targetLabel}{" "}
+                    · {t(currentStage.reached ? "已解锁" : "未解锁")}
+                  </p>
+                )}
+              </div>
             )}
             {detail.ruleHint !== detail.description && (
-              <p className="text-sm">{detail.ruleHint}</p>
+              <p className="text-sm">{t(detail.ruleHint)}</p>
             )}
             <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
-              <span>{detail.unlockRate}% 达成</span>
+              <span>{t(`${detail.unlockRate}% 达成`)}</span>
               {detail.unlockedAt && (
                 <span>
-                  解锁于 {new Date(detail.unlockedAt).toLocaleDateString()}
+                  {t(
+                    `解锁于 ${new Date(detail.unlockedAt).toLocaleDateString()}`
+                  )}
                 </span>
               )}
             </div>
             {earned(detail) && (
               <label className="flex items-center justify-between gap-2 text-sm">
-                在榜单展示
+                {t("在榜单展示")}
                 <Switch
                   disabled={readOnly}
                   checked={ids.includes(detail.id)}
@@ -244,6 +363,25 @@ export function BadgesShowcasePanel({
                 />
               </label>
             )}
+          </DialogContent>
+        </Dialog>
+      )}
+      {replacement?.data === data && (
+        <Dialog
+          open
+          onOpenChange={(v) => {
+            if (!v) setReplacement(undefined)
+          }}
+        >
+          <DialogContent className="max-h-[90dvh] overflow-auto rounded-2xl border-0 bg-card ring-0 sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>{t("选择要替换的徽章")}</DialogTitle>
+              <DialogDescription className="flex items-center justify-center gap-2">
+                {art(replacement.medal, 36)}
+                {t(replacement.medal.name)}
+              </DialogDescription>
+            </DialogHeader>
+            {slots(replacement.medal)}
           </DialogContent>
         </Dialog>
       )}

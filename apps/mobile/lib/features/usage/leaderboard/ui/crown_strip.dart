@@ -8,7 +8,7 @@ import '../../../../l10n/domains/leaderboard_translations.dart';
 import '../../../../theme/app_theme_tokens.dart';
 import 'badge_sculpture.dart';
 
-/// 全服流动王冠带（全出血横向滚动，单卡 144dp × ≥110dp，无框浮面）。
+/// 全服流动王冠带（全出血横向滚动，单卡 134dp，无框浮面）。
 class LeaderboardCrownStrip extends StatelessWidget {
   const LeaderboardCrownStrip({
     super.key,
@@ -28,16 +28,13 @@ class LeaderboardCrownStrip extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final brandDot = isDark ? const Color(0xFFF06440) : const Color(0xFFD94E2A);
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    final stripHeight = math.max(118.0, 74.0 + 38.0 * textScale);
+    final stripHeight = math.max(156.0, 108.0 + 52.0 * textScale);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsetsDirectional.only(
-            top: 4,
-            bottom: 8,
-          ),
+          padding: const EdgeInsetsDirectional.only(top: 4, bottom: 8),
           child: Text(
             context.tr('全服流动王冠'),
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
@@ -62,8 +59,9 @@ class LeaderboardCrownStrip extends StatelessWidget {
                   break;
                 }
               }
-              topHolder ??=
-                  crown.holders.isNotEmpty ? crown.holders.first : null;
+              topHolder ??= crown.holders.isNotEmpty
+                  ? crown.holders.first
+                  : null;
               final holding = crown.myHistory?.holding == true;
               final title = LeaderboardText.crownName(
                 crown.id,
@@ -72,52 +70,27 @@ class LeaderboardCrownStrip extends StatelessWidget {
               return RepaintBoundary(
                 child: Material(
                   color: tokens.surface,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(16),
                   child: InkWell(
                     key: ValueKey('leaderboard-crown-${crown.id}'),
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(16),
                     onTap: () => onTapCrown(crown),
                     child: SizedBox(
-                      width: 144,
+                      width: 134,
                       child: Padding(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(8),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                LeaderboardBadgeSculpture(
+                            SizedBox(
+                              height: 76,
+                              child: Center(
+                                child: LeaderboardBadgeSculpture(
                                   id: crown.id,
                                   name: title,
-                                  size: 36,
+                                  size: 68,
                                   catalog: catalog,
                                 ),
-                                const Spacer(),
-                                if (holding)
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      Container(
-                                        width: 6,
-                                        height: 6,
-                                        decoration: BoxDecoration(
-                                          color: brandDot,
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        context.tr('持有中'),
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: brandDot,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                              ],
+                              ),
                             ),
                             const Spacer(),
                             Text(
@@ -140,6 +113,20 @@ class LeaderboardCrownStrip extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 11.5,
                                 color: tokens.textSecondary,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              holding
+                                  ? context.tr('持有中')
+                                  : crown.myHistory?.gapToSeatLabel ?? '--',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: holding ? brandDot : tokens.textMuted,
                                 fontFeatures: const [
                                   FontFeature.tabularFigures(),
                                 ],

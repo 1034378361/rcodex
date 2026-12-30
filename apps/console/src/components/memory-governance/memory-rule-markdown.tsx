@@ -35,7 +35,7 @@ export function RuleImport({ onDraft }: { onDraft: (draft: RuleDraft) => void })
           if (file) void read(file)
         }}
       />
-      <Button size="sm" variant="outline" disabled={reading} onClick={() => input.current?.click()}>
+      <Button size="sm" variant="secondary" disabled={reading} onClick={() => input.current?.click()}>
         导入 Markdown
       </Button>
     </>

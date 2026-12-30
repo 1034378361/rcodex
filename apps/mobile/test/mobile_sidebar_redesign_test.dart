@@ -589,7 +589,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('sortTaskBotsLikeConsole 已停用智能体沉底且 formatBotGroupListClock 完整格式化', () {
+  test('sortTaskBotsLikeConsole 启停不改变最新动作顺序且 formatBotGroupListClock 完整格式化', () {
     final bots = [
       _makeBot('disabled-new', enabled: false, lastMessageAt: '2026-12-09T20:00:00Z'),
       _makeBot('enabled-old', enabled: true, lastMessageAt: '2026-12-09T09:00:00Z'),
@@ -597,9 +597,9 @@ void main() {
     ];
     final sorted = sortTaskBotsLikeConsole(bots);
     expect(sorted.map((b) => b.id).toList(), [
+      'disabled-new',
       'enabled-new',
       'enabled-old',
-      'disabled-new',
     ]);
 
     final ref = DateTime(2026, 12, 9, 20, 30);

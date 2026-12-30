@@ -6,11 +6,13 @@ import {
   CheckCircle2Icon,
   ChevronDownIcon,
   ChevronUpIcon,
+  CircleStopIcon,
   GitBranchIcon,
   ListChecksIcon,
   PaperclipIcon,
   RefreshCwIcon,
   ShieldAlertIcon,
+  SquareIcon,
   UsersIcon,
   XIcon,
 } from "lucide-react"
@@ -174,7 +176,8 @@ export function BotGroupUserMessageContent({
     return nodes
   }, [content, members, matcher])
 
-  return <div className="whitespace-pre-wrap break-words text-sm leading-relaxed">{parts}</div>
+  // 正文继承群聊气泡的字号和行高，发送中与回显使用同一排版。
+  return <div className="whitespace-pre-wrap break-words">{parts}</div>
 }
 
 /**
@@ -515,7 +518,7 @@ export function BotGroupClaimMessages({
                       )
                     })()}
                     {timeLabel && (
-                      <span className="text-muted-foreground/70 tabular-nums">{timeLabel}</span>
+                      <span className="text-muted-meta tabular-nums">{timeLabel}</span>
                     )}
                     {status === "running" && (
                       <span className="inline-flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
@@ -548,7 +551,7 @@ export function BotGroupClaimMessages({
                       <span className="text-xs font-normal text-destructive/80">回复失败</span>
                     )}
                     {status === "interrupted" && (
-                      <span className="text-xs font-normal text-muted-foreground/75">已中断</span>
+                      <span className="text-xs font-normal text-muted-foreground">已中断</span>
                     )}
                   </MessageHeader>
 
@@ -899,8 +902,8 @@ export function BotGroupDelegationCards({
         className={cn(
           "group/relay flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs transition-colors",
           isExpanded
-            ? "border-border/50 bg-muted/20 hover:bg-muted/35"
-            : "border-border/60 bg-muted/25 hover:border-border/85 hover:bg-muted/40"
+            ? "border-border/85 bg-muted/20 hover:bg-muted/35"
+            : "border-border/85 bg-muted/25 hover:border-border/85 hover:bg-muted/40"
         )}
       >
         <button
@@ -914,7 +917,7 @@ export function BotGroupDelegationCards({
           <span
             aria-hidden="true"
             data-running={hasRunning && !hasWaitingApproval ? "true" : "false"}
-            className="rc-bg-relay-arrow inline-flex shrink-0 items-center text-muted-foreground/70"
+            className="rc-bg-relay-arrow inline-flex shrink-0 items-center text-muted-meta"
           >
             <ArrowRightIcon className="size-3.5" />
           </span>
@@ -1144,7 +1147,7 @@ export function BotGroupDelegationCards({
                           )
                           if (!branchModel && !item.member?.provider) return null
                           return (
-                            <span className="hidden min-w-0 items-center gap-1 truncate text-[11px] text-muted-foreground/75 sm:inline-flex">
+                            <span className="hidden min-w-0 items-center gap-1 truncate text-[11px] text-muted-foreground sm:inline-flex">
                               <ModelBrandIcon
                                 provider={item.member?.provider}
                                 modelId={branchModel}
@@ -1313,6 +1316,7 @@ function LiveSteps({ activity }: { activity: BotGroupLiveActivity }) {
 export function BotGroupLiveWorkCards({
   activities,
   members,
+  streamingTurnIds,
   expandedBotId,
   defaultExpanded = false,
   onSelectBot,
@@ -1323,6 +1327,8 @@ export function BotGroupLiveWorkCards({
 }: {
   activities: BotGroupLiveActivity[]
   members: BotGroupMember[]
+  /** 已在主消息流内联吐字的 turnId 集合；命中时底部胶囊退居轻量「正在回复…」态，消除双刷。 */
+  streamingTurnIds?: ReadonlySet<string>
   nowMs?: number
   expandedBotId: string | null
   defaultExpanded?: boolean
@@ -1336,6 +1342,7 @@ export function BotGroupLiveWorkCards({
   const [selectedBotId, setSelectedBotId] = React.useState<string | null>(null)
   const [confirmInterrupt, setConfirmInterrupt] = React.useState(false)
   const [confirmInterruptBotId, setConfirmInterruptBotId] = React.useState<string | null>(null)
+  const toggleBtnRef = React.useRef<HTMLButtonElement | null>(null)
 
   React.useEffect(() => {
     if (activities.length === 0) {
@@ -1374,6 +1381,24 @@ export function BotGroupLiveWorkCards({
     onExpandedChange?.(isPanelExpanded)
   }, [isPanelExpanded, onExpandedChange])
 
+  React.useEffect(() => {
+    if (!isPanelExpanded) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        document.querySelector('[data-slot="dialog-content"],[data-slot="popover-content"],[role="dialog"]')
+      ) {
+        return
+      }
+      setManualExpanded(false)
+      setConfirmInterrupt(false)
+      onClearExpanded?.()
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [isPanelExpanded, onClearExpanded])
+
   if (activities.length === 0) return null
 
   const memberById = new Map(members.map((m) => [m.botId, m]))
@@ -1396,10 +1421,20 @@ export function BotGroupLiveWorkCards({
         ) ?? waitingActivities[0]
       : activities.find((a) => a.botId === selectedBotId)) ?? activities[0]!
 
-  const leadStep =
-    findLatestStepTitle(focusActivity.steps) ||
-    focusActivity.label ||
-    "正在协作处理…"
+  const focusIsWaiting =
+    focusActivity.status === "waiting_approval" ||
+    focusActivity.status === "waiting_input" ||
+    focusActivity.pendingInput?.status === "pending"
+  const focusIsStreamingInFeed = Boolean(
+    !focusIsWaiting &&
+      focusActivity.turnId &&
+      streamingTurnIds?.has(focusActivity.turnId)
+  )
+  const leadStep = focusIsStreamingInFeed
+    ? "正在回复…"
+    : findLatestStepTitle(focusActivity.steps) ||
+      focusActivity.label ||
+      "正在协作处理…"
   const leadStepCount = focusActivity.steps?.length ?? 0
 
   const namesSummary =
@@ -1438,24 +1473,37 @@ export function BotGroupLiveWorkCards({
   }
 
   const focusMember = memberById.get(focusActivity.botId)
-  const focusIsWaiting =
-    focusActivity.status === "waiting_approval" ||
-    focusActivity.status === "waiting_input" ||
-    focusActivity.pendingInput?.status === "pending"
   const focusPending = focusActivity.pendingApproval
   const focusActivityTimestamp = focusActivity.updatedAt || focusActivity.startedAt
 
   return (
-    <div className="mx-auto w-full max-w-4xl shrink-0 px-5 pb-2">
+    <div className="relative z-20 mx-auto h-11 w-[calc(100%-40px)] max-w-[720px] shrink-0">
       <div
+        data-testid="botgroup-live-floating-capsule"
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && isPanelExpanded) {
+            e.preventDefault()
+            e.stopPropagation()
+            setManualExpanded(false)
+            setConfirmInterrupt(false)
+            onClearExpanded?.()
+            toggleBtnRef.current?.focus({ preventScroll: true })
+          }
+        }}
         className={cn(
-          "overflow-hidden rounded-2xl transition-colors duration-200",
-          waitingCount > 0 ? "bg-warning-soft" : "bg-muted/60"
+          "rc-motion-capsule-panel absolute inset-x-0 bottom-2 z-30 flex flex-col-reverse overflow-hidden shadow-[var(--shadow-floating)] transition-[max-width,background-color,box-shadow] duration-[var(--rc-motion-standard)] ease-[var(--rc-ease-standard)] motion-reduce:transition-none",
+          waitingCount > 0 ? "bg-warning-soft" : "bg-popover",
+          isPanelExpanded
+            ? "w-full rounded-[var(--radius-2xl)]"
+            : waitingCount > 0
+              ? "w-full rounded-[var(--radius-xl)]"
+              : "w-fit max-w-full rounded-[var(--radius-xl)]"
         )}
       >
-        {/* 顶层单行灵动协作胶囊 */}
-        <div className="flex items-center justify-between gap-2.5 px-3.5 py-2">
+        {/* 顶层单行灵动协作胶囊（在 flex-col-reverse 中锚定底边，展开时零垂直位移） */}
+        <div className="flex h-9 shrink-0 items-center justify-between gap-2.5 px-3.5">
           <button
+            ref={toggleBtnRef}
             type="button"
             onClick={handleToggleCapsule}
             aria-expanded={isPanelExpanded}
@@ -1500,10 +1548,14 @@ export function BotGroupLiveWorkCards({
             ) : (
               <div className="flex min-w-0 flex-1 items-center gap-2 text-xs">
                 <span className="max-w-[55%] truncate font-medium text-foreground">{namesSummary}</span>
-                <span aria-hidden="true" className="shrink-0 text-muted-foreground/50">
+                <span aria-hidden="true" className="shrink-0 text-muted-meta">
                   ·
                 </span>
-                {!focusIsWaiting && focusActivityTimestamp ? (
+                {focusIsStreamingInFeed ? (
+                  <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground">
+                    正在回复…
+                  </span>
+                ) : !focusIsWaiting && focusActivityTimestamp ? (
                   <LiveElapsedText
                     startedAt={focusActivityTimestamp}
                     running
@@ -1536,26 +1588,35 @@ export function BotGroupLiveWorkCards({
             {isPanelExpanded && (
               <Button
                 type="button"
-                size="xs"
+                size="icon-xs"
+                data-testid="botgroup-interrupt-all-button"
+                data-confirming={confirmInterrupt || undefined}
                 variant={confirmInterrupt ? "destructive" : "ghost"}
                 onClick={handleInterruptClick}
+                aria-label={
+                  confirmInterrupt
+                    ? "再次点击确认终止全部进行中协作"
+                    : activities.length > 1
+                      ? "全部打断"
+                      : "打断"
+                }
                 title={
                   confirmInterrupt
                     ? "再次点击确认终止全部进行中协作"
                     : activities.length > 1
-                      ? "强制终止全部进行中成员"
-                      : "强制终止当前成员"
+                      ? "强制终止全部进行中成员（再次点击确认）"
+                      : "强制终止当前成员（再次点击确认）"
                 }
                 className={cn(
-                  "h-6 px-2 text-[11px]",
+                  "size-6 shrink-0",
                   !confirmInterrupt && "text-muted-foreground hover:text-destructive"
                 )}
               >
-                {confirmInterrupt
-                  ? "确认打断？"
-                  : activities.length > 1
-                    ? "全部打断"
-                    : "打断"}
+                {activities.length > 1 ? (
+                  <CircleStopIcon className={cn("size-3.5", confirmInterrupt && "animate-pulse motion-reduce:animate-none")} />
+                ) : (
+                  <SquareIcon className={cn("size-3", confirmInterrupt && "fill-current animate-pulse motion-reduce:animate-none")} />
+                )}
               </Button>
             )}
 
@@ -1566,24 +1627,37 @@ export function BotGroupLiveWorkCards({
             >
               <span>{isPanelExpanded ? "收起" : "详情"}</span>
               {isPanelExpanded ? (
-                <ChevronUpIcon className="size-3" />
-              ) : (
                 <ChevronDownIcon className="size-3" />
+              ) : (
+                <ChevronUpIcon className="size-3" />
               )}
             </button>
           </div>
         </div>
 
-        {/* 展开态：多成员 Tab 单卡切换 + 无跳动手风琴 */}
+        {/* 展开态：悬浮向上平滑展开 + 42dvh 封顶内滚，不推挤对话流 */}
         <div className="rc-bg-collapse" data-open={isPanelExpanded ? "true" : "false"}>
           <div className="rc-bg-collapse-inner" inert={!isPanelExpanded}>
-            <div className="mx-1 mb-1 flex min-w-0 flex-col gap-2 rounded-xl bg-card px-3 pt-2.5 pb-3">
+            <div
+              className={cn(
+                "mx-1 mt-1 flex max-h-[42dvh] min-w-0 flex-col overflow-hidden rounded-[var(--radius-xl)] bg-card transition-[opacity,transform] motion-reduce:transition-none",
+                isPanelExpanded
+                  ? "translate-y-0 opacity-100 duration-[var(--rc-motion-standard)] ease-[var(--rc-ease-out)]"
+                  : "translate-y-1.5 opacity-0 duration-[var(--rc-motion-fast)] ease-[var(--rc-ease-exit)]"
+              )}
+            >
               {activities.length > 1 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <div
+                  data-testid="botgroup-live-agent-tabs"
+                  className="flex max-h-[96px] shrink-0 flex-wrap items-center gap-1.5 overflow-y-auto border-b border-border/50 px-3 py-2"
+                >
                   {activities.map((act) => {
                     const m = memberById.get(act.botId)
                     const isActiveTab = act.botId === focusActivity.botId
-                    const isWait = act.status === "waiting_approval"
+                    const isWait =
+                      act.status === "waiting_approval" ||
+                      act.status === "waiting_input" ||
+                      act.pendingInput?.status === "pending"
                     return (
                       <button
                         key={`${act.botId}-${act.sessionId || ""}`}
@@ -1623,11 +1697,11 @@ export function BotGroupLiveWorkCards({
                 </div>
               )}
 
-              {/* 单卡焦点详情（扁平融入外层胶囊，去掉冗余内层边框卡片） */}
+              {/* 单卡焦点详情（独立内滚区，绝不挤压或滚走顶部多智能体切换条） */}
               <div
                 className={cn(
-                  "flex min-w-0 flex-col gap-2",
-                  focusIsWaiting && "rounded-lg bg-warning-soft/45 px-2.5 py-2"
+                  "flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-3 pt-2.5 pb-3",
+                  focusIsWaiting && "mx-2 my-2 rounded-lg bg-warning-soft/45 px-2.5 py-2"
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -1672,23 +1746,36 @@ export function BotGroupLiveWorkCards({
                     {onInterruptBot && activities.length > 1 && (
                       <Button
                         type="button"
-                        size="xs"
+                        size="icon-xs"
+                        data-testid="botgroup-interrupt-member-button"
+                        data-confirming={confirmInterruptBotId === focusActivity.botId || undefined}
                         variant={
                           confirmInterruptBotId === focusActivity.botId ? "destructive" : "ghost"
                         }
                         onClick={() => handleInterruptSingleBotClick(focusActivity.botId)}
+                        aria-label={
+                          confirmInterruptBotId === focusActivity.botId
+                            ? `再次点击确认打断 ${focusActivity.botName}`
+                            : `打断 ${focusActivity.botName}`
+                        }
                         title={
                           confirmInterruptBotId === focusActivity.botId
                             ? `再次点击确认打断 ${focusActivity.botName}`
                             : `仅打断 ${focusActivity.botName}（不影响其他进行中的成员）`
                         }
                         className={cn(
-                          "h-5 px-1.5 text-[11px]",
+                          "size-6 shrink-0",
                           confirmInterruptBotId !== focusActivity.botId &&
                             "text-muted-foreground hover:text-destructive"
                         )}
                       >
-                        {confirmInterruptBotId === focusActivity.botId ? "确认打断？" : "打断此成员"}
+                        <SquareIcon
+                          className={cn(
+                            "size-3",
+                            confirmInterruptBotId === focusActivity.botId &&
+                              "fill-current animate-pulse motion-reduce:animate-none"
+                          )}
+                        />
                       </Button>
                     )}
                   </div>
@@ -1753,7 +1840,7 @@ export function BotGroupLiveWorkCards({
                             activity={focusActivity}
                           />
                         )}
-                        {focusActivity.reasoning && (
+                        {!focusIsStreamingInFeed && focusActivity.reasoning && (
                           <p className="max-h-[12dvh] overflow-y-auto pt-1.5 whitespace-pre-wrap [overflow-wrap:anywhere] text-muted-foreground">
                             {focusActivity.reasoning}
                           </p>
@@ -1789,14 +1876,14 @@ export function BotGroupDispatchStatusCapsule({
   return (
     <div
       data-testid="botgroup-dispatch-capsule"
-      className="mx-auto w-full max-w-4xl shrink-0 px-5 pb-2"
+      className="mx-auto w-[calc(100%-40px)] max-w-[720px] shrink-0 pb-2"
     >
       <div
         className={cn(
           "flex items-center justify-between gap-2.5 rounded-2xl border px-3.5 py-2 transition-colors duration-200",
           timedOut
             ? "border-warning-border bg-warning-soft"
-            : "border-border/65 bg-card/96 shadow-xs dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]"
+            : "border-border/85 bg-card/96 shadow-xs dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]"
         )}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2 text-xs">

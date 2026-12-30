@@ -1,3 +1,4 @@
+import { checkFileCache } from "./file-cache-test-helper.js";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import http from "node:http";
@@ -212,6 +213,7 @@ test("无代码仓咨询型 BOT 群无需任何会话即可浏览、解析中文
   );
   assert.equal(textResp.status, 200);
   assert.match(await textResp.text(), /优先推进 T1/);
+  await checkFileCache(`${baseUrl}/botgroups/consulting-group/files`, "summary.md", path.join(wsDir, "summary.md"), auth);
 
   const binaryTextResp = await fetch(
     `${baseUrl}/botgroups/consulting-group/files/content?scope=workspace&path=${encodeURIComponent(pptxName)}`,

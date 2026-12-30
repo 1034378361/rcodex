@@ -419,7 +419,7 @@ export function SandboxBrowserSettingsCard({
   const fgPrimary = isOffice ? "text-[var(--office-fg)]" : "text-foreground"
   const fgSecondary = isOffice ? "text-[var(--office-fg-secondary)]" : "text-foreground/80"
   const fgMuted = isOffice ? "text-[var(--office-fg-muted)]" : "text-muted-foreground"
-  const hairlineBorder = isOffice ? "border-[var(--office-hairline)]" : "border-border/60"
+  const hairlineBorder = isOffice ? "border-[var(--office-hairline)]" : "border-border/85"
   const mutedSurface = isOffice ? "bg-[var(--office-muted)]" : "bg-muted/60"
   const primaryBtn = isOffice
     ? "bg-[var(--office-primary)] text-[var(--office-primary-fg)]"

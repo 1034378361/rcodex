@@ -107,7 +107,7 @@ function ImagePreview({ groupId, sessionId, source, alt }: Props) {
           <Button
             type="button"
             size="xs"
-            variant="outline"
+            variant="secondary"
             onClick={() => {
               setFailed(false)
               setUrl("")

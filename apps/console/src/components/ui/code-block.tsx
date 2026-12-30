@@ -3,8 +3,8 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 import { Button } from "@/components/ui/button"
+import { CopyMorphButton } from "@/components/ui/motion/morph-button"
 import { copyTextToClipboard } from "@/lib/clipboard-files"
-import { CheckIcon, CopyIcon } from "lucide-react"
 
 const codeBlockVariants = cva(
   "group/code-block relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg text-sm has-[>[data-slot=code-block-content]:focus-visible]:ring-3 has-[>[data-slot=code-block-content]:focus-visible]:ring-ring/50 data-[size=sm]:text-xs",
@@ -104,29 +104,23 @@ function CodeBlockCopyButton({
 
   return (
     <>
-      <Button
+      <CopyMorphButton
+        {...props}
         data-slot="code-block-copy-button"
         data-copied={copied || undefined}
+        copied={copied}
+        copyLabel="Copy"
+        copiedLabel="Copied"
         variant={variant}
         size={size}
-        aria-label={copied ? "Copied" : "Copy"}
         className={cn(className)}
-        onClick={(event) => {
-          onClick?.(event)
+        onClick={onClick}
+        onCopy={() => {
           copyTextToClipboard(value)
             .then(() => setCopied(true))
             .catch(() => {})
         }}
-        {...props}
-      >
-        {copied ? (
-          <CheckIcon
-          />
-        ) : (
-          <CopyIcon
-          />
-        )}
-      </Button>
+      />
       <span aria-live="polite" className="sr-only">
         {copied ? "Copied" : ""}
       </span>
@@ -156,7 +150,7 @@ function CodeBlockContent({
       tabIndex={0}
       style={{ counterReset: `line ${startLine - 1}`, ...style }}
       className={cn(
-        "min-h-0 min-w-0 scroll-fade-x scrollbar-thin overflow-auto px-3 py-3 text-start font-mono leading-relaxed outline-none group-has-data-[slot=code-block-footer]/code-block:pb-2 group-has-data-[slot=code-block-header]/code-block:pt-2 group-data-[size=sm]/code-block:px-2.5 group-data-[size=sm]/code-block:py-2.5 group-data-[size=sm]/code-block:group-has-data-[slot=code-block-header]/code-block:pt-1.5 data-wrap:scroll-fade-y data-wrap:wrap-break-word data-wrap:whitespace-pre-wrap",
+        "min-h-0 min-w-0 scrollbar-thin overflow-auto px-3 py-3 text-start font-mono leading-relaxed outline-none group-has-data-[slot=code-block-footer]/code-block:pb-2 group-has-data-[slot=code-block-header]/code-block:pt-2 group-data-[size=sm]/code-block:px-2.5 group-data-[size=sm]/code-block:py-2.5 group-data-[size=sm]/code-block:group-has-data-[slot=code-block-header]/code-block:pt-1.5 data-wrap:scroll-fade-y data-wrap:wrap-break-word data-wrap:whitespace-pre-wrap",
         className
       )}
       {...props}

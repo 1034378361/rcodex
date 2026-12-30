@@ -8,11 +8,18 @@ import { handleBotGroupRoute } from "./botgroup/botgroup-route.js";
 import { BotGroupService } from "./botgroup/botgroup-service.js";
 import { BotGroupStore } from "./botgroup/botgroup-store.js";
 import {
+  BOARD_LEDGER_STALE_RUNNING_MS,
+  buildLedgerSnapshotsSignature,
   cleanBoardTaskTitle,
+  extractLedgerTaskBoardSnapshots,
   formatBoardFailureSummary,
   overlayTaskBoardRuntimeState,
   projectGroupTaskBoardIncremental,
+  reconcileBoardTaskWithLedger,
+  resolveTaskLedgerSnapshot,
+  type LedgerTaskBoardSnapshot,
 } from "./botgroup/botgroup-task-board-projector.js";
+import { BotGroupTaskLedger, type BotGroupTaskLedgerFile } from "./botgroup/botgroup-task-ledger.js";
 import { BotGroupTaskBoardStore } from "./botgroup/botgroup-task-board-store.js";
 import type { BoardMemberProfile } from "./botgroup/botgroup-task-board-types.js";
 import type {
@@ -1354,4 +1361,520 @@ test("看板错误节点摘要保留可读中文原因与下划线错误码，�
   assert.equal(step.state, "error");
   assert.match(step.summary, /^汇总中断：任务台账容量已满/);
   assert.equal(step.summary.includes("synthesisfailed"), false);
+});
+
+test("台账联动状态机：交棒空窗与并行待汇总稳留 running，终结/异常/部分取消/僵尸超时/manualOverride/零读盘全覆盖", async () => {
+  const baseMs = Date.parse("2026-12-30T08:00:00.000Z");
+  const iso = (sec: number) => new Date(baseMs + sec * 1000).toISOString();
+  const memberMap = new Map<string, BoardMemberProfile>([
+    ["bot-a", { botId: "bot-a", name: "成员A", role: "dev", handle: "a" }],
+    ["bot-b", { botId: "bot-b", name: "成员B", role: "reviewer", handle: "b" }],
+  ]);
+
+  const baseMessages: BotGroupMessage[] = [
+    makeMsg({ seq: 1, content: "@a 请处理并交棒 b 复审", mentions: ["a"], createdAt: iso(0) }),
+    makeMsg({
+      seq: 2,
+      senderType: "bot",
+      senderBotId: "bot-a",
+      senderName: "成员A",
+      senderRole: "dev",
+      content: "已完成开发，交棒成员B",
+      meta: { sourceMessageSeqs: [1] },
+      createdAt: iso(10),
+    }),
+  ];
+
+  const makeLedgerFile = (
+    tasks: BotGroupTaskLedgerFile["tasks"],
+    updatedAt = iso(12),
+  ): BotGroupTaskLedgerFile => ({
+    schemaVersion: 1,
+    groupId: "g-dev",
+    updatedAt,
+    revision: 1,
+    tasks,
+    deliveredCallbacks: [],
+  });
+
+  const makeBaseTaskRecord = (overrides: Partial<BotGroupTaskLedgerFile["tasks"][string]> = {}) => ({
+    identity: { taskId: "g-dev:1" as const, groupId: "g-dev", rootSeq: 1, origin: "human" as const },
+    revision: 1,
+    nextWaveOrdinal: 2,
+    mode: "enforced" as const,
+    status: "running" as const,
+    resultMessageSeqs: [2],
+    pendingAskSeqs: [],
+    waves: {},
+    intents: [
+      {
+        intentId: "i-1",
+        waveKey: "w1",
+        sourceTurnId: "t1",
+        targetBotId: "bot-a",
+        hop: 0,
+        delivery: "initial" as const,
+        status: "completed" as const,
+        createdAt: iso(0),
+        updatedAt: iso(10),
+      },
+      {
+        intentId: "i-2",
+        waveKey: "w2",
+        sourceTurnId: "t2",
+        targetBotId: "bot-b",
+        hop: 1,
+        delivery: "queue" as const,
+        status: "dispatched" as const,
+        createdAt: iso(11),
+        updatedAt: iso(12),
+      },
+    ],
+    createdAt: iso(0),
+    updatedAt: iso(12),
+    ...overrides,
+  });
+
+  // 1) 交棒空窗（liveActivities 为空，成员B intent=dispatched / prepared / receipt=accepted）：稳留 running，无 completedAt 与 terminal 边
+  for (const variant of ["dispatched", "prepared", "accepted_receipt"] as const) {
+    const projected = projectGroupTaskBoardIncremental({
+      group: { id: "g-dev", name: "研发群" },
+      messages: baseMessages,
+      memberByBotId: memberMap,
+    });
+    assert.equal(projected.tasks[0]?.autoStatus, "done");
+    assert.equal(projected.tasks[0]?.edges.some((e) => e.to === "terminal"), true);
+
+    const record = makeBaseTaskRecord(
+      variant === "prepared"
+        ? {
+            intents: [
+              { ...makeBaseTaskRecord().intents[0]! },
+              { ...makeBaseTaskRecord().intents[1]!, status: "prepared" },
+            ],
+          }
+        : variant === "accepted_receipt"
+          ? {
+              intents: [{ ...makeBaseTaskRecord().intents[0]! }],
+              handoffReceipts: [
+                {
+                  id: "rcp-1",
+                  sourceIntent: "i-1",
+                  turnId: "t1",
+                  targets: ["bot-b"],
+                  acceptedAt: iso(11),
+                  state: "accepted",
+                },
+              ],
+            }
+          : {},
+    );
+    const snapshots = extractLedgerTaskBoardSnapshots(makeLedgerFile({ "g-dev:1": record }));
+    const overlaid = overlayTaskBoardRuntimeState({
+      group: { id: "g-dev", name: "研发群" },
+      tasks: projected.tasks,
+      liveActivities: [],
+      memberByBotId: memberMap,
+      nowMs: baseMs + 20_000,
+      ledgerSnapshots: snapshots,
+    });
+    assert.equal(overlaid[0]?.autoStatus, "running", variant);
+    assert.equal(overlaid[0]?.effectiveStatus, "running", variant);
+    assert.equal(overlaid[0]?.completedAt, undefined, variant);
+    assert.equal(overlaid[0]?.attentionReason, undefined, variant);
+    assert.equal(overlaid[0]?.edges.some((e) => e.to === "terminal"), false, variant);
+  }
+
+  // 2) 并行待汇总（2 分支均已完成，但 synthesisState=waiting）：稳留 running
+  {
+    const projected = projectGroupTaskBoardIncremental({
+      group: { id: "g-dev", name: "研发群" },
+      messages: baseMessages,
+      memberByBotId: memberMap,
+    });
+    const record = makeBaseTaskRecord({
+      intents: [
+        { ...makeBaseTaskRecord().intents[0]! },
+        { ...makeBaseTaskRecord().intents[1]!, status: "completed" },
+      ],
+      waves: {
+        w1: {
+          waveKey: "w1",
+          participantBotIds: ["bot-a", "bot-b"],
+          branchResults: {},
+          revision: 1,
+          synthesisState: "waiting",
+          dispatchedTargets: ["bot-a", "bot-b"],
+          deferredAskUserBotIds: [],
+          suggestions: [],
+        },
+      },
+    });
+    const snapshots = extractLedgerTaskBoardSnapshots(makeLedgerFile({ "g-dev:1": record }));
+    const overlaid = overlayTaskBoardRuntimeState({
+      group: { id: "g-dev", name: "研发群" },
+      tasks: projected.tasks,
+      liveActivities: [],
+      memberByBotId: memberMap,
+      nowMs: baseMs + 20_000,
+      ledgerSnapshots: snapshots,
+    });
+    assert.equal(overlaid[0]?.autoStatus, "running");
+    assert.equal(overlaid[0]?.completedAt, undefined);
+    assert.equal(overlaid[0]?.edges.some((e) => e.to === "terminal"), false);
+  }
+
+  // 3) 正常全链路终结：status=completed、无在途/待汇总 → done + completedAt = max(task.updatedAt, snapshot.updatedAt)
+  {
+    const projected = projectGroupTaskBoardIncremental({
+      group: { id: "g-dev", name: "研发群" },
+      messages: baseMessages,
+      memberByBotId: memberMap,
+    });
+    const task = { ...projected.tasks[0]!, autoStatus: "running" as const, completedAt: undefined, edges: projected.tasks[0]!.edges.filter((e) => e.to !== "terminal") };
+    const record = makeBaseTaskRecord({
+      status: "completed",
+      intents: [
+        { ...makeBaseTaskRecord().intents[0]! },
+        { ...makeBaseTaskRecord().intents[1]!, status: "passed" },
+      ],
+      waves: {
+        w1: {
+          waveKey: "w1",
+          participantBotIds: ["bot-a", "bot-b"],
+          branchResults: {},
+          revision: 2,
+          synthesisState: "settled",
+          dispatchedTargets: ["bot-a", "bot-b"],
+          deferredAskUserBotIds: [],
+          suggestions: [],
+        },
+      },
+      updatedAt: iso(45),
+    });
+    const snapshots = extractLedgerTaskBoardSnapshots(makeLedgerFile({ "g-dev:1": record }, iso(45)));
+    const changed = reconcileBoardTaskWithLedger(task, resolveTaskLedgerSnapshot(task, snapshots), {
+      hasLiveActivity: false,
+      nowMs: baseMs + 60_000,
+    });
+    assert.equal(changed, true);
+    assert.equal(task.autoStatus, "done");
+    assert.equal(task.completedAt, iso(45));
+    assert.equal(task.edges.some((e) => e.to === "terminal" && e.tone === "done"), true);
+  }
+
+  // 4) failed / interrupted_by_restart / 未豁免 cancelled(B04-A) / 僵死 running 超时 → attention
+  for (const caseItem of [
+    { name: "failed", status: "failed" as const, expectedReason: "error_interrupted", ageMs: 20_000 },
+    { name: "interrupted_by_restart", status: "interrupted_by_restart" as const, expectedReason: "error_interrupted", ageMs: 20_000 },
+    { name: "stale_zombie_running", status: "running" as const, expectedReason: "error_interrupted", ageMs: BOARD_LEDGER_STALE_RUNNING_MS + 1_000 },
+  ]) {
+    const projected = projectGroupTaskBoardIncremental({
+      group: { id: "g-dev", name: "研发群" },
+      messages: baseMessages,
+      memberByBotId: memberMap,
+    });
+    const record = makeBaseTaskRecord({ status: caseItem.status });
+    const snapshots = extractLedgerTaskBoardSnapshots(makeLedgerFile({ "g-dev:1": record }));
+    const overlaid = overlayTaskBoardRuntimeState({
+      group: { id: "g-dev", name: "研发群" },
+      tasks: projected.tasks,
+      liveActivities: [],
+      memberByBotId: memberMap,
+      nowMs: baseMs + 12_000 + caseItem.ageMs,
+      ledgerSnapshots: snapshots,
+    });
+    assert.equal(overlaid[0]?.autoStatus, "attention", caseItem.name);
+    assert.equal(overlaid[0]?.attentionReason, caseItem.expectedReason, caseItem.name);
+    assert.equal(overlaid[0]?.completedAt, undefined, caseItem.name);
+  }
+
+  // B04-A 未豁免 cancelled 分支
+  {
+    const projected = projectGroupTaskBoardIncremental({
+      group: { id: "g-dev", name: "研发群" },
+      messages: baseMessages,
+      memberByBotId: memberMap,
+    });
+    const record = makeBaseTaskRecord({
+      status: "completed",
+      intents: [
+        { ...makeBaseTaskRecord().intents[0]! },
+        { ...makeBaseTaskRecord().intents[1]!, status: "cancelled" },
+      ],
+    });
+    const snapshots = extractLedgerTaskBoardSnapshots(makeLedgerFile({ "g-dev:1": record }));
+    const overlaid = overlayTaskBoardRuntimeState({
+      group: { id: "g-dev", name: "研发群" },
+      tasks: projected.tasks,
+      liveActivities: [],
+      memberByBotId: memberMap,
+      nowMs: baseMs + 20_000,
+      ledgerSnapshots: snapshots,
+    });
+    assert.equal(overlaid[0]?.autoStatus, "attention");
+    assert.equal(overlaid[0]?.attentionReason, "partial_cancelled");
+    assert.equal(overlaid[0]?.completedAt, undefined);
+  }
+
+  // 4b) 回归（P1）：1 步 done + 整单取消（cancelled）不得误投为 done 或补画 terminal 边，且尊重 manualOverride
+  {
+    const projected = projectGroupTaskBoardIncremental({
+      group: { id: "g-dev", name: "研发群" },
+      messages: baseMessages,
+      memberByBotId: memberMap,
+    });
+    assert.equal(projected.tasks[0]?.autoStatus, "done");
+    const cancelledRecord = makeBaseTaskRecord({
+      status: "cancelled",
+      intents: [
+        { ...makeBaseTaskRecord().intents[0]!, status: "completed" },
+        { ...makeBaseTaskRecord().intents[1]!, status: "cancelled" },
+      ],
+    });
+    const snapshots = extractLedgerTaskBoardSnapshots(makeLedgerFile({ "g-dev:1": cancelledRecord }));
+    const overlaid = overlayTaskBoardRuntimeState({
+      group: { id: "g-dev", name: "研发群" },
+      tasks: projected.tasks,
+      liveActivities: [],
+      memberByBotId: memberMap,
+      nowMs: baseMs + 20_000,
+      ledgerSnapshots: snapshots,
+    });
+    assert.notEqual(overlaid[0]?.autoStatus, "done");
+    assert.equal(overlaid[0]?.autoStatus, "attention");
+    assert.equal(overlaid[0]?.attentionReason, "error_interrupted");
+    assert.equal(overlaid[0]?.effectiveStatus, "attention");
+    assert.equal(overlaid[0]?.completedAt, undefined);
+    assert.equal(overlaid[0]?.edges.some((e) => e.to === "terminal"), false);
+
+    // 若用户手动 mark_done，manualOverride 依然优先
+    const overridden = overlayTaskBoardRuntimeState({
+      group: { id: "g-dev", name: "研发群" },
+      tasks: [{ ...projected.tasks[0]!, manualOverride: { status: "done" as const, at: iso(15) }, effectiveStatus: "done" as const }],
+      liveActivities: [],
+      memberByBotId: memberMap,
+      nowMs: baseMs + 20_000,
+      ledgerSnapshots: snapshots,
+    });
+    assert.equal(overridden[0]?.autoStatus, "attention");
+    assert.equal(overridden[0]?.effectiveStatus, "done");
+  }
+
+  // 4c) 回归（P1 + P2）：running 短暂空窗（无在途意图/回执/待汇总）含旧 done 步不误跳 done；时间戳非法或超期降级 attention
+  {
+    const projected = projectGroupTaskBoardIncremental({
+      group: { id: "g-dev", name: "研发群" },
+      messages: baseMessages,
+      memberByBotId: memberMap,
+    });
+    const gapRecord = makeBaseTaskRecord({
+      status: "running",
+      intents: [{ ...makeBaseTaskRecord().intents[0]!, status: "completed" }],
+      waves: {},
+      handoffReceipts: [],
+      updatedAt: iso(12),
+    });
+    const freshSnapshots = extractLedgerTaskBoardSnapshots(makeLedgerFile({ "g-dev:1": gapRecord }));
+    const freshOverlaid = overlayTaskBoardRuntimeState({
+      group: { id: "g-dev", name: "研发群" },
+      tasks: projected.tasks,
+      liveActivities: [],
+      memberByBotId: memberMap,
+      nowMs: baseMs + 20_000,
+      ledgerSnapshots: freshSnapshots,
+    });
+    assert.equal(freshOverlaid[0]?.autoStatus, "running");
+    assert.equal(freshOverlaid[0]?.completedAt, undefined);
+    assert.equal(freshOverlaid[0]?.edges.some((e) => e.to === "terminal"), false);
+
+    // 空窗超时 → attention / error_interrupted，防止永久卡死
+    const staleOverlaid = overlayTaskBoardRuntimeState({
+      group: { id: "g-dev", name: "研发群" },
+      tasks: projected.tasks,
+      liveActivities: [],
+      memberByBotId: memberMap,
+      nowMs: baseMs + 12_000 + BOARD_LEDGER_STALE_RUNNING_MS + 1_000,
+      ledgerSnapshots: freshSnapshots,
+    });
+    assert.equal(staleOverlaid[0]?.autoStatus, "attention");
+    assert.equal(staleOverlaid[0]?.attentionReason, "error_interrupted");
+    assert.equal(staleOverlaid[0]?.completedAt, undefined);
+
+    // 非法/空 updatedAt（P2 兜底）→ attention / error_interrupted，不永久卡死
+    const badTsSnapshots = extractLedgerTaskBoardSnapshots(
+      makeLedgerFile({ "g-dev:1": makeBaseTaskRecord({ status: "running", updatedAt: "" }) }),
+    );
+    const badTsOverlaid = overlayTaskBoardRuntimeState({
+      group: { id: "g-dev", name: "研发群" },
+      tasks: projected.tasks,
+      liveActivities: [],
+      memberByBotId: memberMap,
+      nowMs: baseMs + 20_000,
+      ledgerSnapshots: badTsSnapshots,
+    });
+    assert.equal(badTsOverlaid[0]?.autoStatus, "attention");
+    assert.equal(badTsOverlaid[0]?.attentionReason, "error_interrupted");
+    assert.equal(badTsOverlaid[0]?.completedAt, undefined);
+  }
+
+  // 5) mergedMessageSeqs 关联在途追问子任务优先于主根旧终态 + manualOverride 绝对优先
+  {
+    const projected = projectGroupTaskBoardIncremental({
+      group: { id: "g-dev", name: "研发群" },
+      messages: baseMessages,
+      memberByBotId: memberMap,
+    });
+    const mergedTask = { ...projected.tasks[0]!, mergedMessageSeqs: [5] };
+    const snapshots = extractLedgerTaskBoardSnapshots(
+      makeLedgerFile({
+        "g-dev:1": makeBaseTaskRecord({ status: "completed", intents: [{ ...makeBaseTaskRecord().intents[0]! }] }),
+        "g-dev:5": makeBaseTaskRecord({
+          identity: { taskId: "g-dev:5" as const, groupId: "g-dev", rootSeq: 5, origin: "human" as const },
+          status: "running",
+        }),
+      }),
+    );
+    const picked = resolveTaskLedgerSnapshot(mergedTask, snapshots);
+    assert.equal(picked?.rootSeq, 5);
+
+    const overriddenTask = {
+      ...mergedTask,
+      manualOverride: { status: "done" as const, at: iso(15) },
+      effectiveStatus: "done" as const,
+    };
+    const overlaid = overlayTaskBoardRuntimeState({
+      group: { id: "g-dev", name: "研发群" },
+      tasks: [overriddenTask],
+      liveActivities: [],
+      memberByBotId: memberMap,
+      nowMs: baseMs + 20_000,
+      ledgerSnapshots: snapshots,
+    });
+    assert.equal(overlaid[0]?.autoStatus, "running");
+    assert.equal(overlaid[0]?.effectiveStatus, "done");
+  }
+
+  // 6) Store 级联验证：交棒空窗持久化/getBadge/getTaskBoard 全稳留 running，热路径命中内存缓存零读盘，onCommitted 仅在跃迁时触发同步
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-board-ledger-"));
+  let currentNowMs = baseMs + 30_000;
+  const taskBotStore = new TaskBotStore(root, () => new Date(currentNowMs));
+  const groupStore = new BotGroupStore(root);
+  const service = new BotGroupService({
+    taskBotStore,
+    store: groupStore,
+    sessions: new MinimalSessionManager(),
+    now: () => new Date(currentNowMs),
+  });
+  try {
+    await taskBotStore.createBot({ id: "bot-a", name: "成员A" });
+    await taskBotStore.createBot({ id: "bot-b", name: "成员B" });
+    await groupStore.createGroup({
+      id: "ledger-grp",
+      name: "台账群",
+      members: [
+        { botId: "bot-a", role: "lead", handle: "a" },
+        { botId: "bot-b", role: "reviewer", handle: "b" },
+      ],
+    });
+    const u1 = await groupStore.appendMessage(
+      "ledger-grp",
+      { senderType: "user", senderName: "管理员", kind: "chat", content: "处理并交棒" },
+      iso(0),
+    );
+    await groupStore.appendMessage(
+      "ledger-grp",
+      {
+        senderType: "bot",
+        senderBotId: "bot-a",
+        senderName: "成员A",
+        senderRole: "lead",
+        kind: "chat",
+        content: "已完成开发，交棒成员B",
+        meta: { sourceMessageSeqs: [u1.seq] },
+      },
+      iso(10),
+    );
+
+    const ledger = service.ledger("ledger-grp");
+    await ledger.write(() => undefined, true);
+    await ledger.createTask(
+      { taskId: `ledger-grp:${u1.seq}`, groupId: "ledger-grp", rootSeq: u1.seq, origin: "human" },
+      ["bot-a", "bot-b"],
+      "message",
+    );
+    const sig1 = buildLedgerSnapshotsSignature(extractLedgerTaskBoardSnapshots(await ledger.read()));
+    assert.ok(sig1.includes(":running::1:"));
+
+    // 等待防抖同步落地后，验证持久化 / getBadge / getTaskBoard 均稳留 running
+    await new Promise((r) => setTimeout(r, 250));
+    const badge1 = await service.getTaskBoardBadge();
+    assert.equal(badge1.byGroup["ledger-grp"]?.runningCount, 1);
+    const board1 = await service.getTaskBoard({ groupId: "ledger-grp", range: "7d" });
+    assert.equal(board1.tasks[0]?.autoStatus, "running");
+    assert.equal(board1.tasks[0]?.completedAt, undefined);
+    assert.equal(board1.tasks[0]?.edges.some((e) => e.to === "terminal"), false);
+
+    // 验证热路径 getBadge 与 getTaskBoard 命中内存快照时零 task-ledger.json 磁盘读取
+    let ledgerReadCount = 0;
+    const origReadFile = fs.readFile;
+    (fs as { readFile: typeof fs.readFile }).readFile = (async (...args: Parameters<typeof fs.readFile>) => {
+      if (String(args[0]).includes("task-ledger.json")) ledgerReadCount += 1;
+      return origReadFile.apply(fs, args);
+    }) as typeof fs.readFile;
+    try {
+      await service.getTaskBoardBadge();
+      await service.getTaskBoard({ groupId: "ledger-grp", range: "7d" });
+      assert.equal(ledgerReadCount, 0, "命中内存摘要缓存时热路径不得读取 task-ledger.json");
+    } finally {
+      (fs as { readFile: typeof fs.readFile }).readFile = origReadFile;
+    }
+
+    // 所有 intent 完结并标 completed，等待 onCommitted 触发增量同步后转 done
+    const beforeComplete = await ledger.read();
+    const rec = beforeComplete.tasks[`ledger-grp:${u1.seq}`]!;
+    await ledger.update(`ledger-grp:${u1.seq}`, rec.revision, (t) => {
+      for (const intent of t.intents) intent.status = "completed";
+      t.status = "completed";
+    });
+    const afterComplete = await ledger.read();
+    const expectedCompletedAt = afterComplete.tasks[`ledger-grp:${u1.seq}`]!.updatedAt;
+    await new Promise((r) => setTimeout(r, 250));
+    const badge2 = await service.getTaskBoardBadge();
+    assert.equal(badge2.byGroup["ledger-grp"]?.runningCount, 0);
+    const board2 = await service.getTaskBoard({ groupId: "ledger-grp", range: "7d" });
+    assert.equal(board2.tasks[0]?.autoStatus, "done");
+    assert.equal(board2.tasks[0]?.completedAt, expectedCompletedAt);
+
+    // 单独验证独立 BotGroupTaskBoardStore 懒加载读盘（未注入 getLedgerTaskSnapshots）同样支持僵死超时降级
+    const sLedger = new BotGroupTaskLedger(groupStore.groupDir("ledger-grp"), "ledger-grp");
+    const sFile = await sLedger.read();
+    await sLedger.update(`ledger-grp:${u1.seq}`, sFile.tasks[`ledger-grp:${u1.seq}`]!.revision, (t) => {
+      t.status = "running";
+      t.intents[0]!.status = "dispatched";
+    });
+    const sUpdatedAt = (await sLedger.read()).tasks[`ledger-grp:${u1.seq}`]!.updatedAt;
+    const standalone = new BotGroupTaskBoardStore({
+      groupStore,
+      taskBotStore,
+      getLiveActivities: () => [],
+      staleRunningMs: 1_000,
+      now: () => new Date(Date.parse(sUpdatedAt) + 5_000),
+    });
+    try {
+      const sBoard = await standalone.syncGroupNow("ledger-grp", false);
+      assert.equal(sBoard?.tasks[0]?.autoStatus, "attention");
+      assert.equal(sBoard?.tasks[0]?.attentionReason, "error_interrupted");
+    } finally {
+      standalone.dispose();
+    }
+
+    // 删群后应无泄漏并正常返回
+    assert.equal(await service.deleteGroup("ledger-grp"), true);
+    const snapTypeCheck: LedgerTaskBoardSnapshot | undefined = undefined;
+    assert.equal(snapTypeCheck, undefined);
+  } finally {
+    service.dispose();
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });

@@ -562,7 +562,7 @@ export function VoiceProviderConfigModal({
   )
 
   const footerActions = (
-    <div className="flex items-center justify-end gap-2 border-t border-border/50 pt-3">
+    <div className="flex items-center justify-end gap-2 pt-3">
       <button
         type="button"
         disabled={busy}
@@ -598,7 +598,7 @@ export function VoiceProviderConfigModal({
             side="right"
             className="flex w-full flex-col gap-4 overflow-y-auto bg-background p-5 sm:max-w-[720px]"
           >
-            <SheetHeader className="gap-2 border-b border-border/50 pb-3">
+            <SheetHeader className="gap-2 px-5 py-3 pr-14">
               <div className="flex items-center justify-between gap-2 pr-8">
                 <SheetTitle className="text-base font-semibold">
                   {existingProvider?.displayName || effectivePreset.title}
@@ -692,7 +692,7 @@ export function VoiceProviderConfigModal({
         >
           <DialogContent
             disableBlur
-            className="w-[min(480px,calc(100vw-2rem))] rounded-2xl border-0 bg-card p-5 text-foreground shadow-xl ring-1 ring-border/70"
+            className="w-[min(480px,calc(100vw-2rem))] rounded-[var(--radius-2xl)] border-0 p-5 text-foreground"
           >
             <DialogHeader className="gap-1">
               <div className="flex items-center justify-between gap-2 pr-6">
@@ -726,7 +726,7 @@ export function VoiceProviderConfigModal({
         <DialogContent
           disableBlur
           showCloseButton={false}
-          className="w-[min(380px,calc(100vw-2rem))] rounded-2xl border-0 bg-card p-5 text-foreground shadow-xl ring-1 ring-border/70"
+          className="w-[min(380px,calc(100vw-2rem))] rounded-[var(--radius-2xl)] border-0 p-5 text-foreground"
         >
           <DialogHeader className="gap-0">
             <DialogTitle className="text-[15px] font-semibold">放弃未保存的配置？</DialogTitle>

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_text.dart';
 import '../../theme/app_motion.dart';
+import '../../theme/app_theme_tokens.dart';
 
 class OlderEventsLoadHeader extends StatelessWidget {
   const OlderEventsLoadHeader({
@@ -164,7 +165,7 @@ class OlderEventsLoadingIndicator extends StatelessWidget {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerHighest.withValues(
+              color: context.appThemeTokens.surfaceSoft.withValues(
                 alpha: 0.94,
               ),
               shape: BoxShape.circle,

@@ -48,7 +48,7 @@ export function BotGroupMemberMentionPill({
           className="size-3.5 rounded-[3px]"
         />
       )}
-      <span>@{label}</span>
+      <span data-i18n-ignore="true">@{label}</span>
     </span>
   )
 }

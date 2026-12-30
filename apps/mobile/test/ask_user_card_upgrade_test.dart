@@ -110,9 +110,9 @@ void main() {
       expect(
         cardBox.color,
         Color.alphaBlend(
-          darkTokens.warning.withValues(alpha: 0.05),
-          darkTokens.pageBackground,
-        ).withValues(alpha: 0.40),
+          darkTokens.warning.withValues(alpha: 0.06),
+          darkTokens.surface,
+        ).withValues(alpha: 0.86),
       );
 
       // 2) 暗色 × 纯色
@@ -142,7 +142,7 @@ void main() {
       cardBox = tester
           .widget<Container>(find.byKey(const ValueKey('botgroup-ask-user-card')))
           .decoration! as BoxDecoration;
-      expect(cardBox.color, Colors.white.withValues(alpha: 0.68));
+      expect(cardBox.color, lightTokens.surface.withValues(alpha: 0.92));
 
       // 4) 亮色 × 纯色
       ServiceRegistry.chatBackgroundSettings.resetForTesting();

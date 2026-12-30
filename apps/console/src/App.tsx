@@ -1,4 +1,5 @@
 import * as React from "react"
+import { LazyMotion, MotionConfig } from "motion/react"
 import { ConsoleViewBoundary } from "@/components/console-error-boundary"
 import { LoginScreen } from "@/components/login-screen"
 import { Spinner } from "@/components/ui/spinner"
@@ -289,19 +290,26 @@ function DualShellRoot() {
   )
 }
 
+const loadMotionFeatures = () =>
+  import("@/lib/motion-features").then((mod) => mod.default)
+
 export function App() {
   React.useEffect(markConsoleReady, [])
   return (
-    <I18nProvider>
-      <ThemeProvider>
-        <TooltipProvider>
-          <Toaster>
-            <DualShellRoot />
-            <UiStylePackTrialBar />
-          </Toaster>
-        </TooltipProvider>
-      </ThemeProvider>
-    </I18nProvider>
+    <MotionConfig reducedMotion="user">
+      <LazyMotion features={loadMotionFeatures}>
+        <I18nProvider>
+          <ThemeProvider>
+            <TooltipProvider>
+              <Toaster>
+                <DualShellRoot />
+                <UiStylePackTrialBar />
+              </Toaster>
+            </TooltipProvider>
+          </ThemeProvider>
+        </I18nProvider>
+      </LazyMotion>
+    </MotionConfig>
   )
 }
 

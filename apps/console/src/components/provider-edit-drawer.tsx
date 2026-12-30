@@ -502,7 +502,7 @@ export function ProviderEditSheet({
               </div>
             </header>
 
-            <div className="overflow-x-auto border-b border-border/70 px-5 no-scrollbar">
+            <div className="overflow-x-auto px-5 no-scrollbar">
               <Tabs
                 value={activeTab}
                 onValueChange={(v) => setDetailTab(v as ProviderDetailTab)}
@@ -994,11 +994,11 @@ export function ProviderEditSheet({
                       </div>
                     ) : filteredExtItems.length === 0 ? (
                       <div className="flex flex-col items-center justify-center gap-2 rounded-xl tonal-surface py-10 text-center">
-                        <BlocksIcon className="size-6 text-muted-foreground/60" />
+                        <BlocksIcon className="size-6 text-muted-meta" />
                         <p className="text-xs text-muted-foreground">暂无扩展条目</p>
                       </div>
                     ) : (
-                      <div className="divide-y divide-border/60 overflow-hidden rounded-xl tonal-surface">
+                      <div className="flex flex-col gap-1.5 overflow-hidden rounded-[14px] bg-[var(--trail-drawer-surface)] p-2">
                         {filteredExtItems.map((item) => (
                           <div
                             key={item.id || item.name}
@@ -1010,12 +1010,12 @@ export function ProviderEditSheet({
                                   {item.name || item.id}
                                 </span>
                                 {item.version && (
-                                  <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+                                  <Badge variant="default" className="h-4 px-1.5 text-[10px]">
                                     {item.version}
                                   </Badge>
                                 )}
                                 {item.scope && (
-                                  <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                                  <Badge variant="default" className="h-4 px-1.5 text-[10px]">
                                     {item.scope}
                                   </Badge>
                                 )}
@@ -1027,7 +1027,7 @@ export function ProviderEditSheet({
                               )}
                             </div>
                             {item.status && (
-                              <Badge variant="outline" className="shrink-0 text-[10px]">
+                              <Badge variant="default" className="shrink-0 text-[10px]">
                                 {item.status}
                               </Badge>
                             )}

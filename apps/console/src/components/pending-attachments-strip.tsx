@@ -1,4 +1,5 @@
 import * as React from "react"
+import { AnimatePresence, m, useReducedMotion } from "motion/react"
 import { FileIcon, ImageOffIcon, XIcon, ZoomInIcon } from "lucide-react"
 import {
   extractClipboardFiles,
@@ -6,6 +7,7 @@ import {
   shouldPreventDefaultOnFilePaste,
 } from "@/lib/clipboard-files"
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n"
 
 export { extractClipboardFiles, isPendingImageFile, shouldPreventDefaultOnFilePaste }
 
@@ -32,6 +34,7 @@ function PendingAttachmentItem({
   onRemove: () => void
   onPreviewImage?: (payload: PendingImagePreviewPayload) => void
 }) {
+  const { isEnglish } = useI18n()
   const isImage = isPendingImageFile(file)
   const [previewUrl, setPreviewUrl] = React.useState("")
   const [decodeFailed, setDecodeFailed] = React.useState(false)
@@ -51,24 +54,38 @@ function PendingAttachmentItem({
 
   if (isImage && previewUrl && !decodeFailed) {
     return (
-      <div className="group relative size-14 shrink-0 overflow-hidden rounded-xl border border-border/75 bg-muted/40 shadow-2xs">
+      <div className="rc-attachment-chip-pop group relative size-14 shrink-0 overflow-hidden rounded-xl border border-border/75 bg-muted/40 shadow-2xs">
         <button
           type="button"
           onClick={() =>
             onPreviewImage?.({
               url: previewUrl,
-              name: file.name || "图片预览",
+              name: file.name || (isEnglish ? "Image preview" : "图片预览"),
               size: file.size,
               file,
             })
           }
           className="block size-full cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          title={file.name ? `点击预览：${file.name}` : "点击预览图片"}
-          aria-label={`预览图片 ${file.name || "附件"}`}
+          data-i18n-ignore="true"
+          title={
+            file.name
+              ? isEnglish
+                ? `Click to preview: ${file.name}`
+                : `点击预览：${file.name}`
+              : isEnglish
+                ? "Click to preview image"
+                : "点击预览图片"
+          }
+          aria-label={
+            isEnglish
+              ? `Preview image ${file.name || "attachment"}`
+              : `预览图片 ${file.name || "附件"}`
+          }
         >
           <img
             src={previewUrl}
-            alt={file.name || "待发送图片"}
+            data-i18n-ignore="true"
+            alt={file.name || (isEnglish ? "Pending image" : "待发送图片")}
             onError={() => setDecodeFailed(true)}
             className="size-full object-cover transition-transform duration-150 group-hover:scale-105"
           />
@@ -86,7 +103,8 @@ function PendingAttachmentItem({
             onRemove()
           }}
           className="absolute top-1 right-1 z-10 flex size-4.5 items-center justify-center rounded-full bg-background/90 text-foreground shadow-xs ring-1 ring-border/70 transition-colors hover:bg-[var(--destructive-soft)] hover:text-destructive"
-          aria-label={`移除附件 ${file.name}`}
+          data-i18n-ignore="true"
+          aria-label={isEnglish ? `Remove attachment ${file.name}` : `移除附件 ${file.name}`}
         >
           <XIcon className="size-2.5" />
         </button>
@@ -95,14 +113,16 @@ function PendingAttachmentItem({
   }
 
   return (
-    <div className="flex max-w-56 items-center gap-2 rounded-xl border border-border/70 bg-muted/45 py-1.5 pr-1.5 pl-2.5 text-xs">
+    <div className="rc-attachment-chip-pop flex max-w-56 items-center gap-2 rounded-xl border border-border/70 bg-muted/45 py-1.5 pr-1.5 pl-2.5 text-xs">
       {isImage && decodeFailed ? (
         <ImageOffIcon className="size-4 shrink-0 text-muted-foreground" />
       ) : (
         <FileIcon className="size-3.5 shrink-0 text-muted-foreground" />
       )}
       <div className="min-w-0 flex-1">
-        <div className="truncate font-medium text-foreground">{file.name}</div>
+        <div data-i18n-ignore="true" className="truncate font-medium text-foreground">
+          {file.name}
+        </div>
         {file.size > 0 && (
           <div className="text-[10px] text-muted-foreground tabular-nums">
             {formatPendingFileSize(file.size)}
@@ -113,7 +133,8 @@ function PendingAttachmentItem({
         type="button"
         onClick={onRemove}
         className="shrink-0 rounded-md p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        aria-label={`移除附件 ${file.name}`}
+        data-i18n-ignore="true"
+        aria-label={isEnglish ? `Remove attachment ${file.name}` : `移除附件 ${file.name}`}
       >
         <XIcon className="size-3.5" />
       </button>
@@ -137,18 +158,52 @@ export function PendingAttachmentsStrip({
   onPreviewImage?: (payload: PendingImagePreviewPayload) => void
   className?: string
 }) {
-  if (files.length === 0) return null
+  const shouldReduceMotion = useReducedMotion()
 
   return (
-    <div className={cn("mb-2 flex flex-wrap items-center gap-2", className)}>
-      {files.map((file, idx) => (
-        <PendingAttachmentItem
-          key={`${file.name}-${file.size}-${file.lastModified}-${idx}`}
-          file={file}
-          onRemove={() => onRemove(idx, file)}
-          onPreviewImage={onPreviewImage}
-        />
-      ))}
-    </div>
+    <AnimatePresence initial={false}>
+      {files.length > 0 && (
+        <m.div
+          key="pending-attachments-strip"
+          initial={shouldReduceMotion ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: { duration: shouldReduceMotion ? 0 : 0.12 } }}
+          transition={
+            shouldReduceMotion
+              ? { duration: 0 }
+              : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }
+          }
+          className={cn("mb-2 flex flex-wrap items-center gap-2", className)}
+        >
+          <AnimatePresence initial={false} mode="popLayout">
+            {files.map((file, idx) => (
+              <m.div
+                key={`${file.name}-${file.size}-${file.lastModified}-${idx}`}
+                layout={shouldReduceMotion ? false : "position"}
+                initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.92 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={
+                  shouldReduceMotion
+                    ? { opacity: 0, transition: { duration: 0 } }
+                    : { opacity: 0, scale: 0.92, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] } }
+                }
+                transition={
+                  shouldReduceMotion
+                    ? { duration: 0 }
+                    : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }
+                }
+                className="shrink-0"
+              >
+                <PendingAttachmentItem
+                  file={file}
+                  onRemove={() => onRemove(idx, file)}
+                  onPreviewImage={onPreviewImage}
+                />
+              </m.div>
+            ))}
+          </AnimatePresence>
+        </m.div>
+      )}
+    </AnimatePresence>
   )
 }

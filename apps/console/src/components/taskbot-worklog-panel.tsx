@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { useRequestEpoch } from "@/hooks/use-request-epoch"
 import {
   gatewayApi,
@@ -168,19 +168,19 @@ export function getActivitySourceMeta(source: TaskBotActivitySource): {
 
 function getWorklogStatusMeta(status: TaskBotWorklogStatus): {
   label: string
-  variant: "success" | "destructive" | "warning" | "secondary" | "outline"
+  variant: "success" | "danger" | "warning" | "default"
 } {
   switch (status) {
     case "completed":
       return { label: "已完成", variant: "success" }
     case "failed":
-      return { label: "异常失败", variant: "destructive" }
+      return { label: "异常失败", variant: "danger" }
     case "cancelled":
-      return { label: "已取消", variant: "secondary" }
+      return { label: "已取消", variant: "default" }
     case "alerted":
       return { label: "已汇报提醒", variant: "warning" }
     case "ok_silent":
-      return { label: "正常静默", variant: "outline" }
+      return { label: "正常静默", variant: "default" }
   }
 }
 
@@ -336,7 +336,7 @@ export function TaskBotWorklogPanel({
             <Button
               type="button"
               size="icon-sm"
-              variant="outline"
+              variant="secondary"
               aria-label="前一天"
               onClick={() => setSelectedDate((prev) => shiftDateYmd(prev, -1))}
             >
@@ -358,7 +358,7 @@ export function TaskBotWorklogPanel({
             <Button
               type="button"
               size="icon-sm"
-              variant="outline"
+              variant="secondary"
               aria-label="后一天"
               disabled={isToday}
               onClick={() => {
@@ -393,29 +393,22 @@ export function TaskBotWorklogPanel({
             </Button>
           </div>
 
-          <ToggleGroup
-            variant="outline"
-            size="sm"
-            spacing={0}
+          <TrailSegmented<WorklogSourceFilter>
             aria-label="来源筛选"
-            className="max-w-full flex-wrap"
-            value={[sourceFilter]}
-            onValueChange={(nextValues) => {
-              const next = nextValues[0] as WorklogSourceFilter | undefined
-              if (next) setSourceFilter(next)
-            }}
-          >
-            {filterOptions.map((opt) => (
-              <ToggleGroupItem
-                key={opt.value}
-                value={opt.value}
-                className="gap-1 whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground"
-              >
-                <span>{opt.label}</span>
-                <span className="text-[11px] opacity-75 tabular-nums">{opt.count}</span>
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+            layoutId="taskbot-worklog-source-filter"
+            size="xs"
+            value={sourceFilter}
+            onValueChange={setSourceFilter}
+            options={filterOptions.map((opt) => ({
+              value: opt.value,
+              label: (
+                <span className="inline-flex items-center gap-1">
+                  <span>{opt.label}</span>
+                  <span className="text-[11px] opacity-75 tabular-nums">{opt.count}</span>
+                </span>
+              ),
+            }))}
+          />
         </div>
 
         {/* 当日负荷概览卡：桌面 4 列 / 窄屏 2×2 */}
@@ -488,7 +481,7 @@ export function TaskBotWorklogPanel({
                         key={src}
                         style={{ width: `${pct}%` }}
                         title={`${meta.label} ${count} 次 (${Math.round(pct)}%)`}
-                        className={cn("h-full transition-all", meta.barClass)}
+                        className={cn("h-full transition-[width,background-color] duration-[var(--rc-motion-fast)] motion-reduce:transition-none", meta.barClass)}
                       />
                     )
                   })
@@ -571,7 +564,7 @@ export function TaskBotWorklogPanel({
                 return (
                   <div
                     key={entry.id}
-                    className="flex flex-col gap-1.5 rounded-xl border border-border/60 bg-card px-3.5 py-2.5 transition-colors hover:border-border"
+                    className="flex flex-col gap-1.5 rounded-xl border border-border/85 bg-card px-3.5 py-2.5 transition-colors hover:border-border"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">

@@ -194,7 +194,7 @@ class LoginFormSections {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: dark ? t.surfaceRaised.withValues(alpha: .5) : t.surfaceRaised,
+        color: t.surfaceWell,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Stack(

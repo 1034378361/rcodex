@@ -215,7 +215,7 @@ export function DreamTrendChart({ data }: { data: DreamDailyTrendItem[] }) {
 
           {hovered && hoveredItem && (
             <div
-              className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-2.5 whitespace-nowrap rounded-lg bg-popover px-2.5 py-2 text-xs shadow-lg"
+              className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-2.5 whitespace-nowrap rounded-[var(--radius-lg)] bg-[var(--surface-l4)] px-2.5 py-2 text-xs shadow-[var(--rc-elev-l4)]"
               style={{ left: hovered.left, top: hovered.top }}
             >
               <strong className="mb-1 block text-popover-foreground">
@@ -472,7 +472,7 @@ export function DreamSimilarityChart({
 
           {hovered && hoveredBin && (
             <div
-              className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-2.5 whitespace-nowrap rounded-lg bg-popover px-2.5 py-2 text-xs shadow-lg"
+              className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-2.5 whitespace-nowrap rounded-[var(--radius-lg)] bg-[var(--surface-l4)] px-2.5 py-2 text-xs shadow-[var(--rc-elev-l4)]"
               style={{ left: hovered.left, top: hovered.top }}
             >
               <strong className="mb-1 block text-popover-foreground tabular-nums">

@@ -8,12 +8,12 @@ import {
   ExternalLinkIcon,
   MoreHorizontalIcon,
   PlusIcon,
-  RefreshCwIcon,
-  Trash2Icon,
 } from "lucide-react"
+import { AnimatedRefreshIcon, AnimatedTrashIcon } from "@/components/ui/motion/animated-icons"
 import { ClaudeAuthLabel } from "@/components/claude-auth-label"
 import { ModelBrandIcon } from "@/components/model-brand-icon"
 import { Button } from "@/components/ui/button"
+import { MorphButton } from "@/components/ui/motion"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -110,10 +110,10 @@ export const ProviderCard = React.memo(function ProviderCard({
     <article
       ref={cardRef}
       className={cn(
-        "group relative flex flex-col justify-between rounded-xl p-3 transition-[background-color,border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none",
+        "group relative flex flex-col justify-between rounded-xl p-3 transition-[box-shadow,background-color,transform] duration-[160ms] ease-[var(--rc-ease-out)] motion-reduce:transition-none",
         provider.enabled
-          ? "tonal-surface hover:bg-accent/60"
-          : "bg-card hover:bg-accent/60",
+          ? "tonal-surface hover:bg-accent/60 hover:shadow-[var(--rc-elev-l2-hover)]"
+          : "bg-card hover:bg-accent/60 hover:shadow-[var(--rc-elev-l2-hover)]",
         toggleFeedback && !highlighted && "ring-2 ring-primary/35",
         highlighted && "ring-2 ring-primary/65 shadow-sm"
       )}
@@ -143,7 +143,7 @@ export const ProviderCard = React.memo(function ProviderCard({
             >
               {provider.displayName}
             </h3>
-            <p className="mt-0.5 truncate text-[11px] leading-tight text-muted-foreground tabular-nums">
+            <p className="mt-0.5 truncate text-xs leading-tight text-muted-foreground tabular-nums">
               {!supportsModels ? (
                 <span data-i18n-ignore={isEnglish ? "true" : undefined}>{runtimeTitle}</span>
               ) : isEnglish ? (
@@ -221,8 +221,9 @@ export const ProviderCard = React.memo(function ProviderCard({
         </div>
 
         <div className="relative z-10 flex shrink-0 items-center gap-0.5">
-          <Button
+          <MorphButton
             type="button"
+            stateKey={testing ? "testing" : testFeedback?.ok ? "ok" : "idle"}
             variant="ghost"
             size="xs"
             disabled={testing}
@@ -241,7 +242,7 @@ export const ProviderCard = React.memo(function ProviderCard({
               <CheckIcon className="size-3" />
             ) : null}
             <span>{testing ? "测试中" : "测试"}</span>
-          </Button>
+          </MorphButton>
 
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -265,7 +266,7 @@ export const ProviderCard = React.memo(function ProviderCard({
               </DropdownMenuItem>
               {supportsModels && (
                 <DropdownMenuItem onClick={onRefreshModels}>
-                  <RefreshCwIcon className="size-3.5" />
+                  <AnimatedRefreshIcon className="size-3.5" />
                   <span>刷新模型列表</span>
                 </DropdownMenuItem>
               )}
@@ -280,7 +281,7 @@ export const ProviderCard = React.memo(function ProviderCard({
                 variant="destructive"
                 onClick={onDelete}
               >
-                <Trash2Icon className="size-3.5" />
+                <AnimatedTrashIcon className="size-3.5" />
                 <span>删除模型源</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -347,7 +348,7 @@ export const PresetProviderCard = React.memo(function PresetProviderCard({
             </div>
             <p
               title={preset.domain}
-              className="mt-0.5 truncate text-[11px] leading-tight text-muted-foreground"
+              className="mt-0.5 truncate text-xs leading-tight text-muted-foreground"
             >
               {preset.desc}
             </p>
@@ -355,7 +356,7 @@ export const PresetProviderCard = React.memo(function PresetProviderCard({
         </div>
 
         {isConnected && (
-          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-success-foreground">
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-success-foreground">
             <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
             <span>已接入</span>
           </span>

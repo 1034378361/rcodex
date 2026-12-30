@@ -24,13 +24,25 @@ const MANAGED_STYLE_VARS = [
   "--muted-foreground",
   "--primary",
   "--primary-foreground",
+  "--ring",
+  "--brand-dot",
   "--border",
   "--sidebar",
   "--sidebar-foreground",
   "--sidebar-primary",
   "--sidebar-primary-foreground",
+  "--sidebar-ring",
   "--radius",
   "--font-sans",
+  "--surface-l0",
+  "--surface-l1",
+  "--surface-l1-rail",
+  "--surface-l2",
+  "--surface-l3",
+  "--surface-l3-bg",
+  "--surface-l4",
+  "--surface-well",
+  "--input-bg",
   "--office-bg",
   "--office-bg-radial",
   "--office-stage-well",
@@ -157,8 +169,11 @@ export function resolveActiveStylePack(
 const PRESERVED_CUSTOM_ACCENT_VARS = new Set<string>([
   "--primary",
   "--primary-foreground",
+  "--ring",
+  "--brand-dot",
   "--sidebar-primary",
   "--sidebar-primary-foreground",
+  "--sidebar-ring",
 ])
 
 /** 通过白名单 style.setProperty 同步注入标准 Token 与 --office-* 别名（零 <style> 注入、零毛玻璃）。 */
@@ -189,22 +204,52 @@ export function applyUiStylePackToDom(
   root.style.setProperty("--popover", p.surface)
   root.style.setProperty("--muted", p.surfaceMuted)
   root.style.setProperty("--secondary", p.surfaceMuted)
+  const isDark = resolvedTheme === "dark"
+  root.style.setProperty("--surface-l0", p.background)
+  root.style.setProperty(
+    "--surface-l1",
+    `color-mix(in srgb, ${p.background} 60%, ${p.surface} 40%)`
+  )
+  root.style.setProperty(
+    "--surface-l1-rail",
+    `color-mix(in srgb, ${p.background} 45%, ${p.surface} 55%)`
+  )
+  root.style.setProperty("--surface-l2", p.surface)
+  root.style.setProperty(
+    "--surface-l3",
+    isDark ? `color-mix(in srgb, ${p.surface} 88%, #ffffff 12%)` : p.surface
+  )
+  root.style.setProperty("--surface-l3-bg", "none")
+  root.style.setProperty(
+    "--surface-l4",
+    isDark ? `color-mix(in srgb, ${p.surface} 82%, #ffffff 18%)` : p.surface
+  )
+  root.style.setProperty(
+    "--surface-well",
+    isDark ? `color-mix(in srgb, ${p.background} 82%, #000000 18%)` : p.surfaceMuted
+  )
+  root.style.setProperty(
+    "--input-bg",
+    resolvedTheme === "dark" ? p.background : p.surface
+  )
   root.style.setProperty("--foreground", p.foreground)
   root.style.setProperty("--card-foreground", p.foreground)
   root.style.setProperty("--popover-foreground", p.foreground)
   root.style.setProperty("--muted-foreground", p.foregroundMuted)
   root.style.setProperty("--primary", p.primary)
   root.style.setProperty("--primary-foreground", p.primaryForeground)
+  root.style.setProperty("--ring", p.primary)
+  root.style.setProperty("--brand-dot", p.primary)
   root.style.setProperty("--border", p.border)
   root.style.setProperty("--sidebar", p.surface)
   root.style.setProperty("--sidebar-foreground", p.foreground)
   root.style.setProperty("--sidebar-primary", p.primary)
   root.style.setProperty("--sidebar-primary-foreground", p.primaryForeground)
+  root.style.setProperty("--sidebar-ring", p.primary)
   root.style.setProperty("--radius", RADIUS_VAR_MAP[pack.radius])
   root.style.setProperty("--font-sans", FONT_STACK_MAP[pack.fontPreset])
 
   // 同步桥接 --office-* 别名：保持左栏与激活卡片表面分层，并联动风格主色与阴影（零暖纸残留）
-  const isDark = resolvedTheme === "dark"
   root.style.setProperty("--office-bg", p.background)
   root.style.setProperty(
     "--office-bg-radial",

@@ -1,5 +1,6 @@
 import * as React from "react"
 import { ArrowUpRightIcon, SearchIcon, XIcon } from "lucide-react"
+import { Keycap } from "@/components/ui/motion/keycap"
 import { cn } from "@/lib/utils"
 import {
   SETTINGS_SEARCH_SUGGESTIONS,
@@ -103,16 +104,17 @@ export function SettingsShellSearchBox({
           </button>
         ) : (
           !mobile && (
-            <kbd
+            <Keycap
+              listenKey="/"
               className={cn(
-                "shrink-0 rounded px-1.5 py-0.5 font-mono text-[10.5px]",
+                "size-5 text-[10.5px]",
                 isOffice
                   ? "bg-[var(--office-card)] text-[var(--office-fg-muted)]"
-                  : "bg-card text-muted-foreground"
+                  : "text-muted-foreground"
               )}
             >
               /
-            </kbd>
+            </Keycap>
           )
         )}
       </div>
@@ -122,10 +124,10 @@ export function SettingsShellSearchBox({
           role="listbox"
           aria-label="设置搜索结果"
           className={cn(
-            "absolute top-full right-0 left-0 z-40 mt-1.5 max-h-[360px] overflow-y-auto rounded-xl p-1.5 shadow-xl ring-1",
+            "absolute top-full right-0 left-0 z-40 mt-1.5 max-h-[360px] overflow-y-auto rounded-[var(--radius-xl)] bg-[var(--surface-l4)] p-1.5 shadow-[var(--rc-elev-l4)]",
             isOffice
-              ? "bg-[var(--office-card)] text-[var(--office-fg)] ring-[var(--office-hairline-strong)]"
-              : "bg-card text-foreground ring-border/70"
+              ? "text-[var(--office-fg)]"
+              : "text-foreground"
           )}
         >
           {searchResults.length === 0 ? (

@@ -379,6 +379,11 @@ void main() {
       }
       if (path.endsWith('/console-api/leaderboard/profile')) {
         patchCount += 1;
+        if (patchCount == 2) {
+          final body = jsonDecode(req.body) as Map<String,dynamic>;
+          expect(body['equippedBadgeIds'], ['m1','c1','m3']);
+          return _jsonRes({'ok':true,'profile':{'equippedBadgeIds':['m1','c1','m3']}});
+        }
         return _jsonRes(<String, dynamic>{'error': 'profile_busy'}, 429);
       }
       if (path.endsWith('/console-api/leaderboard/sync')) {
@@ -435,6 +440,11 @@ void main() {
     expect(failRes.ok, isFalse);
     expect(patchCount, 1);
     expect(badgesCtrl.showcase?.equippedIds, <String>['m1', 'm2', 'm3']);
+
+    final replaced = await badgesCtrl.togglePin('c1', replaceId:'m2');
+    expect(replaced.ok, isTrue);
+    expect(patchCount,2);
+    expect(badgesCtrl.showcase?.equippedIds, ['m1','c1','m3']);
 
     // 429 冷却按假时钟推进后恢复 + lostCrowns 去重仅回调一次
     final receivedLost = <LeaderboardLostCrownEventModel>[];

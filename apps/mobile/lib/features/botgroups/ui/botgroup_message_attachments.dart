@@ -57,23 +57,59 @@ class _BotGroupMessageAttachments extends StatelessWidget {
               tokens: tokens,
               onTap: config == null || groupId.trim().isEmpty
                   ? null
-                  : () => downloadAndSaveBotGroupBinary(
-                      context,
-                      fileName: file.originalName,
-                      cacheKey: AttachmentFileCacheKey.forMessage(
-                        config: config,
-                        scope: AttachmentCacheScope.botgroup,
-                        targetId: groupId,
+                  : () {
+                      Future<void> save(BuildContext ctx) =>
+                          downloadAndSaveBotGroupBinary(
+                            ctx,
+                            fileName: file.originalName,
+                            cacheKey: AttachmentFileCacheKey.forMessage(
+                              config: config,
+                              scope: AttachmentCacheScope.botgroup,
+                              targetId: groupId,
+                              namespaceId: namespaceId,
+                              attachment: file,
+                            ),
+                            download: attachmentDownload(
+                              gatewayApi,
+                              config,
+                              groupId,
+                              file,
+                            ),
+                          );
+                      final name = file.originalName;
+                      final budget = previewBudget(
+                        resolveTextFilePreviewKind(name),
+                      );
+                      if (file.size > budget ||
+                          !RegExp(
+                            r'\.(txt|log|md|markdown|mdown|html?|json|xml|csv|yaml|yml|css|js|ts|py|dart|sql)$',
+                            caseSensitive: false,
+                          ).hasMatch(name)) {
+                        save(context);
+                        return;
+                      }
+                      openRemoteTextDocumentPreview(
+                        context,
+                        fileName: name,
+                        filePath: name,
+                        gatewayConfig: config,
+                        botGroupId: groupId,
                         namespaceId: namespaceId,
-                        attachment: file,
-                      ),
-                      download: attachmentDownload(
-                        gatewayApi,
-                        config,
-                        groupId,
-                        file,
-                      ),
-                    ),
+                        gatewayApi: gatewayApi,
+                        fetchDocument: () =>
+                            gatewayApi.fetchTaskBotAttachmentText(
+                              config,
+                              group: true,
+                              botId: groupId,
+                              namespaceId: namespaceId,
+                              attachmentId: file.id,
+                              fileName: name,
+                              maxBytes: budget,
+                            ),
+                        onFallbackDownload: () => save(context),
+                        onDownload: save,
+                      );
+                    },
             ),
         ],
       ),
@@ -146,25 +182,33 @@ class _MentionAvatar extends StatefulWidget {
 class _MentionAvatarState extends State<_MentionAvatar> {
   bool pressed = false;
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onLongPress: () {
-      widget.onMention();
-      if (AppMotion.isReduced(context)) return;
-      setState(() => pressed = true);
-    },
-    child: SizedBox.square(
-      dimension: 44,
-      child: Center(
-        child: AnimatedScale(
-          scale: pressed ? 0.92 : 1,
-          duration: const Duration(milliseconds: 120),
-          onEnd: () {
-            if (pressed) setState(() => pressed = false);
-          },
-          child: widget.child,
+  Widget build(BuildContext context) => Stack(
+    alignment: Alignment.center,
+    clipBehavior: Clip.none,
+    children: [
+      AnimatedScale(
+        scale: pressed ? 0.92 : 1,
+        duration: const Duration(milliseconds: 120),
+        onEnd: () {
+          if (pressed) setState(() => pressed = false);
+        },
+        child: widget.child,
+      ),
+      Positioned(
+        width: 44,
+        height: 44,
+        child: MessageHitTarget(
+          visible: const Rect.fromLTWH(2.75, 2.75, 38.5, 38.5),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPress: () {
+              widget.onMention();
+              if (AppMotion.isReduced(context)) return;
+              setState(() => pressed = true);
+            },
+          ),
         ),
       ),
-    ),
+    ],
   );
 }

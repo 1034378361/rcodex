@@ -70,7 +70,13 @@ export function StorageHealthRow({ active, diskPercent, onManage }: { active: bo
 }
 
 /** 左侧栏合并入口：收纳系统健康状态（CPU/内存/磁盘）与模型额度，异常时亮起警告提示点。 */
-export function HealthQuotaPopover({ gatewayVersion }: { gatewayVersion?: string }) {
+export function HealthQuotaPopover({
+  gatewayVersion,
+  compact = false,
+}: {
+  gatewayVersion?: string
+  compact?: boolean
+}) {
   const [open, setOpen] = React.useState(false)
   const [tab, setTab] = React.useState<"status" | "quota">("status")
 
@@ -114,30 +120,45 @@ export function HealthQuotaPopover({ gatewayVersion }: { gatewayVersion?: string
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <SidebarMenuButton
-            tooltip={label}
-            aria-label={label}
-            isActive={open}
-            className="relative"
-          >
-            <ActivityIcon />
-            <span className="mr-auto truncate group-data-[collapsible=icon]:hidden">状态与额度</span>
-            {reminder && (
-              <span aria-hidden="true" className="shrink-0 text-primary group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:top-0 group-data-[collapsible=icon]:right-0 group-data-[collapsible=icon]:rounded-full group-data-[collapsible=icon]:bg-sidebar">
-                <CircleArrowUpIcon className="size-3.5!" />
-              </span>
-            )}
-            {hasRisk && (
+          compact ? (
+            <button
+              type="button"
+              title={label}
+              aria-label={label}
+              className={`relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-lg)] text-sidebar-foreground/75 outline-hidden transition-[color,background-color,box-shadow] duration-[var(--rc-motion-micro)] hover:bg-foreground/[0.05] hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring motion-reduce:transition-none ${open ? "bg-[var(--surface-l2)] text-foreground shadow-[var(--rc-elev-l2)]" : ""}`}
+            >
+              <ActivityIcon className="size-4" />
               <span
                 aria-hidden="true"
-                className="pointer-events-none size-2 shrink-0 rounded-full bg-warning group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:right-1 group-data-[collapsible=icon]:bottom-1"
+                className={`pointer-events-none absolute top-1.5 right-1.5 size-1.5 rounded-full ${hasRisk ? "bg-warning" : reminder ? "bg-primary" : "bg-success"}`}
               />
-            )}
-          </SidebarMenuButton>
+            </button>
+          ) : (
+            <SidebarMenuButton
+              tooltip={label}
+              aria-label={label}
+              isActive={open}
+              className="relative"
+            >
+              <ActivityIcon />
+              <span className="mr-auto truncate group-data-[collapsible=icon]:hidden">状态与额度</span>
+              {reminder && (
+                <span aria-hidden="true" className="shrink-0 text-primary group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:top-0 group-data-[collapsible=icon]:right-0 group-data-[collapsible=icon]:rounded-full group-data-[collapsible=icon]:bg-sidebar">
+                  <CircleArrowUpIcon className="size-3.5!" />
+                </span>
+              )}
+              {hasRisk && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none size-2 shrink-0 rounded-full bg-warning group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:right-1 group-data-[collapsible=icon]:bottom-1"
+                />
+              )}
+            </SidebarMenuButton>
+          )
         }
       />
       <PopoverContent side="right" align="end" sideOffset={10} className={`${quotaPopoverClass} max-h-[min(85dvh,var(--available-height))] overflow-y-auto`}>
-        <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
+        <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
           <Tabs
             value={tab}
             onValueChange={(next) => {
@@ -159,7 +180,7 @@ export function HealthQuotaPopover({ gatewayVersion }: { gatewayVersion?: string
           </Tabs>
           <div className="flex items-center gap-1.5">
             {gatewayVersion && (
-              <Badge variant="secondary" className="h-4 px-1.5 text-[10px] tabular-nums">
+              <Badge variant="default" className="h-4 px-1.5 text-[10px] tabular-nums">
                 v{gatewayVersion}
               </Badge>
             )}

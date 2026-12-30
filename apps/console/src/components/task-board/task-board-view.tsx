@@ -1,23 +1,28 @@
+import { CompactFilter } from "@/components/ui/compact-filter"
+import { useI18n } from "@/lib/i18n"
 import * as React from "react"
-import {
-  ChevronDownIcon,
-  KanbanIcon,
-  WorkflowIcon,
-} from "lucide-react"
+import { KanbanIcon, WorkflowIcon } from "lucide-react"
 
-import { Badge } from "@/components/ui/badge"
+import { useBoardTools } from "./task-board-agents"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { ScrollArea } from "@/components/ui/scroll-area"
+import {
+  Empty,
+  EmptyContent,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
+
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   InitialLoadErrorCard,
   StaleCacheBanner,
 } from "@/components/ui/stale-cache-banner"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { type TaskBoardRange } from "@/lib/gateway-api"
 import {
+  matchesBoardTask,
+  TASK_BOARD_FLOW_GPU_LOAD_SHEDDING_THRESHOLD,
   readTaskBoardRange,
   readTaskBoardViewMode,
   splitBoardColumns,
@@ -30,7 +35,7 @@ import {
   SettleInterruptedBanner,
   SettleInterruptedDialog,
 } from "./settle-interrupted-dialog"
-import { TaskBoardMiniCard } from "./task-board-cards"
+import { BoardActions, TaskBoardMiniCard } from "./task-board-cards"
 import { TaskBoardFlowView } from "./task-board-flow"
 import {
   IgnoredTasksPopover,
@@ -40,11 +45,11 @@ import {
 import { useSettleInterrupted } from "./use-settle-interrupted"
 import { useTaskBoardData } from "./use-task-board-data"
 
-type MobileColKey = "attention" | "running" | "done"
+type MobileColKey = "unclaimed" | "attention" | "running" | "done"
 
-const MAX_INLINE_GROUPS = 3
+const MAX_INLINE_GROUPS = 4
 
-/** 工作区主入口：shadcn base-nova 三列任务看板 + 需求维度横向流向图。 */
+/** 工作区主入口：shadcn base-nova 四列任务看板 + 需求维度横向流向图。 */
 export function TaskBoardView({
   active = true,
   initialGroupId,
@@ -58,15 +63,20 @@ export function TaskBoardView({
   onJumpToGroupMessage: (groupId: string, seq: number) => void
   onBadgeSync?: () => void
 }) {
-  const [selectedGroupId, setSelectedGroupId] = React.useState<string>(initialGroupId ?? "")
-  const [range, setRange] = React.useState<TaskBoardRange>(() => initialGroupId === "" ? "open" : readTaskBoardRange())
+  const [selectedGroupId, setSelectedGroupId] = React.useState<string>(
+    initialGroupId ?? ""
+  )
+  const [range, setRange] = React.useState<TaskBoardRange>(() =>
+    initialGroupId === "" ? "open" : readTaskBoardRange()
+  )
   const [viewMode, setViewMode] = React.useState<TaskBoardViewMode>(() =>
     readTaskBoardViewMode()
   )
   const [limitPerColumn, setLimitPerColumn] = React.useState(20)
   const [selectedCol, setMobileCol] = React.useState<MobileColKey | null>(null)
-  const [moreGroupsOpen, setMoreGroupsOpen] = React.useState(false)
-  const [drillTarget, setDrillTarget] = React.useState<TaskBoardPopoverTarget | null>(null)
+  const { t } = useI18n()
+  const [drillTarget, setDrillTarget] =
+    React.useState<TaskBoardPopoverTarget | null>(null)
   const [settleDialogOpen, setSettleDialogOpen] = React.useState(false)
 
   React.useEffect(() => {
@@ -76,7 +86,6 @@ export function TaskBoardView({
       setRange("open")
       setLimitPerColumn(20)
       setDrillTarget(null)
-      setMoreGroupsOpen(false)
       setMobileCol(null)
     }
     onConsumeInitialGroupId?.()
@@ -101,8 +110,41 @@ export function TaskBoardView({
   })
 
   const tasks = React.useMemo(() => data?.tasks ?? [], [data?.tasks])
-  const columns = React.useMemo(() => splitBoardColumns(tasks), [tasks])
-  const mobileCol = selectedCol ?? (columns.attention.length === 0 && columns.running.length > 0 ? "running" : "attention")
+  const root = React.useRef<HTMLDivElement>(null)
+  const tools = useBoardTools(
+    root,
+    active,
+    data?.activeMembers ?? [],
+    tasks,
+    Boolean(data?.hasMoreByColumn?.running)
+  )
+  const { query, focus } = tools
+  const filtering = Boolean(query.trim() || focus)
+  const visible = React.useMemo(
+    () =>
+      filtering
+        ? tasks.filter((task) => matchesBoardTask(task, query, focus))
+        : tasks,
+    [filtering, tasks, query, focus]
+  )
+  const columns = React.useMemo(() => splitBoardColumns(visible), [visible])
+  const ignored = React.useMemo(
+    () => tasks.filter((task) => task.effectiveStatus === "ignored"),
+    [tasks]
+  )
+  const mobileCol =
+    selectedCol ??
+    (["attention", "running", "unclaimed", "done"] as const).find(
+      (k) => columns[k].length
+    ) ??
+    "attention"
+  React.useEffect(
+    () => setMobileCol(null),
+    [query, focus, range, selectedGroupId]
+  )
+  const more =
+    limitPerColumn < 100 &&
+    Object.values(data?.hasMoreByColumn ?? {}).some(Boolean)
   const groups = React.useMemo(() => data?.groups ?? [], [data?.groups])
   const settleGroupIds = React.useMemo(
     () => (selectedGroupId ? [selectedGroupId] : groups.map((g) => g.groupId)),
@@ -122,10 +164,6 @@ export function TaskBoardView({
       onBadgeSync?.()
     },
   })
-  const inlineGroups = groups.slice(0, MAX_INLINE_GROUPS)
-  const overflowGroups = groups.slice(MAX_INLINE_GROUPS)
-  const activeOverflowGroup = overflowGroups.find((g) => g.groupId === selectedGroupId)
-
   const summary = data?.summary ?? {
     todayTotal: 0,
     todayDone: 0,
@@ -136,7 +174,10 @@ export function TaskBoardView({
   }
   const progressRatio =
     summary.todayTotal > 0
-      ? Math.min(100, Math.round((summary.todayDone / summary.todayTotal) * 100))
+      ? Math.min(
+          100,
+          Math.round((summary.todayDone / summary.todayTotal) * 100)
+        )
       : 0
 
   const handleRangeChange = (next: TaskBoardRange) => {
@@ -158,35 +199,14 @@ export function TaskBoardView({
     key: MobileColKey,
     title: string,
     dotClass: string,
-    items: typeof columns.attention,
-    highlightCount: boolean,
-    hasMore: boolean
+    items: typeof columns.attention
   ) => (
-    <section
-      key={key}
-      className={cn(
-        "flex min-h-[320px] min-w-0 flex-col gap-2.5 rounded-xl border border-border/60 bg-muted/30 p-3",
-        mobileCol !== key && "hidden md:flex"
-      )}
-    >
-      <div className="flex items-center justify-between gap-2 px-0.5">
-        <div className="flex items-center gap-2">
-          <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} />
-          <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-        </div>
-        <Badge
-          variant={highlightCount && items.length > 0 ? "outline" : "secondary"}
-          className={cn(
-            "h-5 min-w-5 justify-center px-1.5 text-[11px] font-semibold tabular-nums",
-            highlightCount &&
-              items.length > 0 &&
-              "border-warning-border/80 bg-warning-soft/50 text-warning-foreground"
-          )}
-        >
-          {items.length}
-        </Badge>
-      </div>
-
+    <section key={key} className="tb-well" data-current={mobileCol === key}>
+      <h2 className="flex items-center gap-2 px-1 py-1 text-[13px] font-semibold">
+        <span className={cn("size-2 rounded-full", dotClass)} />
+        {t(title)}
+        <span className="ml-auto font-mono text-xs">{items.length}</span>
+      </h2>
       {key === "attention" && (
         <SettleInterruptedBanner
           count={settle.eligibleEntries.length}
@@ -196,7 +216,7 @@ export function TaskBoardView({
 
       {items.length === 0 ? (
         <div className="flex flex-1 items-center justify-center py-10 text-xs text-muted-foreground">
-          {key === "attention" ? "暂无待关注任务" : "暂无记录"}
+          {t("暂无记录")}
         </div>
       ) : (
         <div className="flex flex-col gap-2">
@@ -209,6 +229,11 @@ export function TaskBoardView({
               <TaskBoardMiniCard
                 key={task.id}
                 task={task}
+                hideGroupBadge={Boolean(selectedGroupId)}
+                lowPowerFlow={
+                  columns.running.length >=
+                  TASK_BOARD_FLOW_GPU_LOAD_SHEDDING_THRESHOLD
+                }
                 selected={selectedTaskId === task.id}
                 busy={busyTaskId === task.id || isSettling}
                 canManualSettle={Boolean(candidate)}
@@ -221,339 +246,374 @@ export function TaskBoardView({
               />
             )
           })}
-          {hasMore && (
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              onClick={() => setLimitPerColumn((prev) => prev + 20)}
-              className="mt-1 w-full text-xs text-muted-foreground"
-            >
-              加载更多
-            </Button>
-          )}
         </div>
       )}
     </section>
   )
 
   const hasNonIgnoredTasks =
+    columns.unclaimed.length > 0 ||
     columns.attention.length > 0 ||
     columns.running.length > 0 ||
     columns.done.length > 0
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background">
-      {/* 顶部单行收口栏（无副标题、零噪音） */}
-      <header className="flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-2 md:px-6">
-        <div className="flex min-w-0 items-center gap-3">
-          <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">
-            任务看板
-          </h1>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
-            {summary.todayTotal > 0 ? (
-              <>
-                <span>
-                  今日 {summary.todayDone}/{summary.todayTotal} 完成
-                </span>
-                <span className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-muted sm:inline-block">
-                  <span
-                    className="block h-full rounded-full bg-success transition-all duration-200"
-                    style={{ width: `${progressRatio}%` }}
-                  />
-                </span>
-              </>
-            ) : (
-              <span>今日暂无任务</span>
-            )}
+    <div ref={root} className="tb-root flex h-full min-h-0 min-w-0 flex-1">
+      {loading && !data && tools.expanded ? (
+        <Skeleton className="w-[220px] shrink-0" />
+      ) : (
+        tools.rail
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <h1 className="text-base leading-[1.35] font-semibold tracking-[-0.01em] text-foreground">
+              任务看板
+            </h1>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+              {summary.todayTotal > 0 ? (
+                <>
+                  <span>
+                    今日 {summary.todayDone}/{summary.todayTotal} 完成
+                  </span>
+                  <span className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-muted sm:inline-block">
+                    <span
+                      className="block h-full rounded-full bg-success"
+                      style={{ width: `${progressRatio}%` }}
+                    />
+                  </span>
+                </>
+              ) : (
+                <span>今日暂无任务</span>
+              )}
+            </div>
+            {tools.controls}
           </div>
-        </div>
 
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
-          {/* 协作群轻量快筛 Tab（超过 3 个自动折进更多群浮窗） */}
-          {(groups.length > 0 || selectedGroupId) && (
-            <div role="group" aria-label="协作群" className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto rounded-lg bg-muted/50 p-1">
-              <span className="shrink-0 px-1 text-xs text-muted-foreground">协作群</span>
-              <button
-                type="button"
-                aria-pressed={!selectedGroupId}
-                onClick={() => setSelectedGroupId("")}
-                className={cn(
-                  "h-7 shrink-0 rounded-md px-2 text-xs transition-colors",
-                  !selectedGroupId
-                    ? "bg-secondary font-medium text-foreground"
-                    : "bg-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-                )}
-              >
-                全部群
-              </button>
-              {inlineGroups.map((g) => {
-                const selected = selectedGroupId === g.groupId
-                return (
+          <div className="flex max-w-full min-w-0 flex-wrap items-center gap-3">
+            {/* 四个群以内直接选择，更多群共用一个下拉入口 */}
+            {groups.length > MAX_INLINE_GROUPS ? (
+              <CompactFilter
+                label={t("协作群")}
+                className="w-52"
+                value={selectedGroupId}
+                options={[
+                  { value: "", label: t("全部群") },
+                  ...groups.map((g) => ({
+                    value: g.groupId,
+                    label:
+                      g.name +
+                      (g.attentionCount ? " (" + g.attentionCount + ")" : ""),
+                  })),
+                ]}
+                onChange={setSelectedGroupId}
+              />
+            ) : (
+              (groups.length > 0 || selectedGroupId) && (
+                <div
+                  role="group"
+                  aria-label="协作群"
+                  className="flex max-w-full min-w-0 flex-wrap items-center gap-1"
+                >
+                  <span className="shrink-0 px-1 text-xs text-muted-foreground">
+                    协作群
+                  </span>
                   <button
-                    key={g.groupId}
-                    aria-pressed={selected}
                     type="button"
-                    onClick={() =>
-                      setSelectedGroupId((prev) => (prev === g.groupId ? "" : g.groupId))
-                    }
+                    aria-pressed={!selectedGroupId}
+                    onClick={() => setSelectedGroupId("")}
                     className={cn(
-                      "inline-flex h-7 max-w-[136px] shrink-0 items-center gap-1.5 rounded-md px-2 text-xs transition-colors",
-                      selected
+                      "h-7 shrink-0 rounded-md px-2 text-xs transition-colors",
+                      !selectedGroupId
                         ? "bg-secondary font-medium text-foreground"
                         : "bg-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                     )}
                   >
-                    <span data-i18n-ignore="true" className="truncate">
-                      {g.name}
-                    </span>
-                    {g.attentionCount > 0 && !selected && (
-                      <span className="size-1.5 shrink-0 rounded-full bg-warning" />
-                    )}
+                    全部群
                   </button>
-                )
-              })}
-              {overflowGroups.length > 0 && (
-                <Popover open={moreGroupsOpen} modal={false} onOpenChange={setMoreGroupsOpen}>
-                  <PopoverTrigger
-                    render={
-                      <button
-                        type="button"
-                        className={cn(
-                          "inline-flex h-7 max-w-36 shrink-0 items-center gap-1 rounded-md px-2 text-xs transition-colors",
-                          activeOverflowGroup
-                            ? "bg-secondary font-medium text-foreground"
-                            : "bg-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-                        )}
-                      />
-                    }
-                  >
-                    <span className="truncate" data-i18n-ignore={activeOverflowGroup ? "true" : undefined}>
-                      {activeOverflowGroup ? activeOverflowGroup.name : "更多群"}
-                    </span>
-                    <ChevronDownIcon className="size-3.5" />
-                  </PopoverTrigger>
-                  <PopoverContent
-                    align="end"
-                    sideOffset={6}
-                    showBackdrop={false}
-                    className="w-56 gap-1 rounded-xl p-1.5 shadow-md"
-                  >
-                    {overflowGroups.map((g) => (
+                  {groups.map((g) => {
+                    const selected = selectedGroupId === g.groupId
+                    return (
                       <button
                         key={g.groupId}
+                        aria-pressed={selected}
                         type="button"
-                        onClick={() => {
-                          setSelectedGroupId(g.groupId)
-                          setMoreGroupsOpen(false)
-                        }}
+                        onClick={() =>
+                          setSelectedGroupId((prev) =>
+                            prev === g.groupId ? "" : g.groupId
+                          )
+                        }
                         className={cn(
-                          "flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted",
-                          selectedGroupId === g.groupId && "bg-secondary font-medium"
+                          "inline-flex h-7 max-w-[136px] shrink-0 items-center gap-1.5 rounded-md px-2 text-xs transition-colors",
+                          selected
+                            ? "bg-secondary font-medium text-foreground"
+                            : "bg-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                         )}
                       >
                         <span data-i18n-ignore="true" className="truncate">
                           {g.name}
                         </span>
-                        {g.attentionCount > 0 && (
-                          <Badge
-                            variant="outline"
-                            className="h-4 border-warning-border/80 bg-warning-soft/50 px-1.5 text-[10px] text-warning-foreground tabular-nums"
-                          >
-                            {g.attentionCount}
-                          </Badge>
+                        {g.attentionCount > 0 && !selected && (
+                          <span className="size-1.5 shrink-0 rounded-full bg-warning" />
                         )}
                       </button>
-                    ))}
-                  </PopoverContent>
-                </Popover>
-              )}
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-muted/50 p-1">
-            <span className="px-1 text-xs text-muted-foreground">状态与时间</span>
-            <ToggleGroup
-              variant="outline"
-              size="sm"
-              spacing={0}
-              aria-label="状态与时间"
-              value={[range]}
-              onValueChange={(vals) => {
-                const next = vals[0] as TaskBoardRange | undefined
-                if (next === "today" || next === "7d" || next === "open") {
-                  handleRangeChange(next)
-                }
-              }}
-            >
-              <ToggleGroupItem value="today" className="h-7 px-2 text-xs">
-                今日
-              </ToggleGroupItem>
-              <ToggleGroupItem value="7d" className="h-7 px-2 text-xs">
-                近 7 天
-              </ToggleGroupItem>
-              <ToggleGroupItem value="open" className="h-7 px-2 text-xs">
-                未闭环
-              </ToggleGroupItem>
-            </ToggleGroup>
-
-          </div>
-
-          {/* 看板 / 流向双视图切换 */}
-          <ToggleGroup
-            variant="outline"
-            size="sm"
-            spacing={0}
-            aria-label="视图切换"
-            value={[viewMode]}
-            onValueChange={(vals) => {
-              const next = vals[0] as TaskBoardViewMode | undefined
-              if (next === "board" || next === "flow") {
-                handleViewModeChange(next)
-              }
-            }}
-          >
-            <ToggleGroupItem value="board" className="h-7 gap-1 px-2 text-xs">
-              <KanbanIcon className="size-3.5" />
-              <span>看板</span>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="flow" className="h-7 gap-1 px-2 text-xs">
-              <WorkflowIcon className="size-3.5" />
-              <span>流向</span>
-            </ToggleGroupItem>
-          </ToggleGroup>
-
-          <IgnoredTasksPopover
-            tasks={columns.ignored}
-            onRestore={(task) => mutateTask(task, "restore")}
-            onJumpToMessage={onJumpToGroupMessage}
-          />
-        </div>
-      </header>
-
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-3 p-4 md:p-6">
-          {errorText && data && (
-            <StaleCacheBanner
-              error={errorText}
-              retrying={loading}
-              onRetry={() => void refresh(false)}
-            />
-          )}
-
-          {loading && !data ? (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              {[0, 1, 2].map((colIdx) => (
-                <div
-                  key={colIdx}
-                  className="flex flex-col gap-2.5 rounded-xl border border-border/60 bg-muted/30 p-3"
-                >
-                  <Skeleton className="h-5 w-24" />
-                  <Skeleton className="h-20 w-full rounded-xl" />
-                  <Skeleton className="h-20 w-full rounded-xl" />
+                    )
+                  })}
                 </div>
-              ))}
+              )
+            )}
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="px-1 text-xs text-muted-foreground">
+                状态与时间
+              </span>
+              <SegmentedControl
+                aria-label="状态与时间"
+                value={range}
+                onValueChange={handleRangeChange}
+                options={[
+                  { value: "today", label: "今日" },
+                  { value: "7d", label: "近 7 天" },
+                  { value: "open", label: "未闭环" },
+                ]}
+              />
             </div>
-          ) : errorText && !data ? (
-            <InitialLoadErrorCard
-              error={errorText}
-              retrying={loading}
-              onRetry={() => void refresh(false)}
+
+            {/* 看板 / 流向双视图切换 */}
+            <SegmentedControl
+              aria-label="视图切换"
+              value={viewMode}
+              onValueChange={handleViewModeChange}
+              options={[
+                {
+                  value: "board",
+                  label: "看板",
+                  icon: <KanbanIcon className="size-3.5 shrink-0" />,
+                },
+                {
+                  value: "flow",
+                  label: "流向",
+                  icon: <WorkflowIcon className="size-3.5 shrink-0" />,
+                },
+              ]}
             />
-          ) : !hasNonIgnoredTasks ? (
-            <Empty className="my-10 border-0">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <KanbanIcon />
-                </EmptyMedia>
-                <EmptyTitle>今日暂无协作任务</EmptyTitle>
-              </EmptyHeader>
-              {range === "today" && (
-                <EmptyContent>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleRangeChange("7d")}
-                  >
-                    查看近 7 天
-                  </Button>
-                </EmptyContent>
-              )}
-            </Empty>
-          ) : viewMode === "flow" ? (
-            <TaskBoardFlowView
-              tasks={tasks}
-              mergeGroups={data?.mergeGroups ?? []}
-              activeMembers={data?.activeMembers ?? []}
-              hideGroupBadge={Boolean(selectedGroupId)}
-              onSelectTarget={(nextTarget) => setDrillTarget(nextTarget)}
+
+            <IgnoredTasksPopover
+              tasks={ignored}
+              onRestore={(task) => mutateTask(task, "restore")}
+              onJumpToMessage={onJumpToGroupMessage}
             />
-          ) : (
-            <>
-              {/* 375px 窄屏列切签 */}
-              <div className="flex items-center gap-1.5 md:hidden">
-                {(
-                  [
-                    { key: "attention", label: "待关注", count: columns.attention.length },
-                    { key: "running", label: "进行中", count: columns.running.length },
-                    { key: "done", label: "已完成", count: columns.done.length },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setMobileCol(tab.key)}
-                    className={cn(
-                      "inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border py-1.5 text-xs font-medium transition-colors",
-                      mobileCol === tab.key
-                        ? "border-border bg-secondary text-foreground"
-                        : "border-border/70 bg-transparent text-muted-foreground hover:bg-muted/60"
-                    )}
+          </div>
+        </header>
+
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="flex flex-col gap-3 p-2">
+            {errorText && data && (
+              <StaleCacheBanner
+                error={errorText}
+                retrying={loading}
+                onRetry={() => void refresh(false)}
+              />
+            )}
+
+            {loading && !data ? (
+              <div className={viewMode === "board" ? "tb-grid" : "tb-loading"}>
+                {[0, 1, 2, 3].map((i) => (
+                  <div
+                    key={i}
+                    className={viewMode === "board" ? "tb-well" : "tb-lane"}
+                    data-current={i === 0}
                   >
-                    <span>{tab.label}</span>
-                    <span className="tabular-nums opacity-85">{tab.count}</span>
-                  </button>
+                    <Skeleton className="h-6 w-1/3" />
+                    <Skeleton className="h-16 w-full" />
+                    <Skeleton className="h-12 w-full" />
+                  </div>
                 ))}
               </div>
+            ) : errorText && !data ? (
+              <InitialLoadErrorCard
+                error={errorText}
+                retrying={loading}
+                onRetry={() => void refresh(false)}
+              />
+            ) : !hasNonIgnoredTasks ? (
+              <Empty className="my-10 border-0">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <KanbanIcon />
+                  </EmptyMedia>
+                  <EmptyTitle>
+                    {t(
+                      filtering
+                        ? "未找到匹配筛选条件的任务"
+                        : selectedGroupId
+                          ? "当前群暂无协作任务"
+                          : range === "open"
+                            ? "所有协作任务均已闭环"
+                            : range === "today"
+                              ? "今日暂无协作任务"
+                              : "近 7 天暂无协作任务"
+                    )}
+                  </EmptyTitle>
+                </EmptyHeader>
+                {(filtering || selectedGroupId || range !== "7d") && (
+                  <EmptyContent>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        filtering
+                          ? tools.clear()
+                          : selectedGroupId
+                            ? setSelectedGroupId("")
+                            : handleRangeChange("7d")
+                      }
+                    >
+                      {t(
+                        filtering
+                          ? "清除搜索与聚焦"
+                          : selectedGroupId
+                            ? "查看全部群"
+                            : "查看近 7 天"
+                      )}
+                    </Button>
+                  </EmptyContent>
+                )}
+              </Empty>
+            ) : viewMode === "flow" ? (
+              <>
+                <SettleInterruptedBanner
+                  count={settle.eligibleEntries.length}
+                  onOpen={() => setSettleDialogOpen(true)}
+                />
+                <TaskBoardFlowView
+                  renderActions={(task) => {
+                    const candidate = settle.getCandidateForTask(task)
+                    return (
+                      <BoardActions
+                        task={task}
+                        busy={
+                          busyTaskId === task.id ||
+                          Boolean(
+                            candidate &&
+                            settle.settlingTaskIds.has(candidate.taskId)
+                          )
+                        }
+                        canManualSettle={Boolean(candidate)}
+                        onQuickMarkDone={(item) =>
+                          void mutateTask(item, "mark_done")
+                        }
+                        onQuickSettle={(item) => void settle.settleSingle(item)}
+                        onJumpToMessage={onJumpToGroupMessage}
+                      />
+                    )
+                  }}
+                  tasks={visible}
+                  mergeGroups={data?.mergeGroups ?? []}
+                  focusedBotId={focus}
+                  hideGroupBadge={Boolean(selectedGroupId)}
+                  onSelectTarget={(nextTarget) => setDrillTarget(nextTarget)}
+                />
+              </>
+            ) : (
+              <>
+                {/* 375px 窄屏列切签 */}
+                <div className="tb-tabs">
+                  {(
+                    [
+                      {
+                        key: "attention",
+                        label: "待处理",
+                        count: columns.attention.length,
+                      },
+                      {
+                        key: "running",
+                        label: "进行中",
+                        count: columns.running.length,
+                      },
+                      {
+                        key: "unclaimed",
+                        label: "待认领",
+                        count: columns.unclaimed.length,
+                      },
+                      {
+                        key: "done",
+                        label: "已完成",
+                        count: columns.done.length,
+                      },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      aria-pressed={mobileCol === tab.key}
+                      onClick={() => setMobileCol(tab.key)}
+                      className={cn(
+                        "inline-flex flex-1 items-center justify-center gap-1 rounded-md py-2 text-xs font-medium transition-colors",
+                        mobileCol === tab.key
+                          ? "border-border bg-secondary text-foreground"
+                          : "border-border/70 bg-transparent text-muted-foreground hover:bg-muted/60"
+                      )}
+                    >
+                      <span>{t(tab.label)}</span>
+                      <span className="tabular-nums opacity-85">
+                        {tab.count}
+                      </span>
+                    </button>
+                  ))}
+                </div>
 
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                {renderColumn(
-                  "attention",
-                  "待关注",
-                  "bg-warning-foreground",
-                  columns.attention,
-                  true,
-                  Boolean(data?.hasMoreByColumn?.attention)
-                )}
-                {renderColumn(
-                  "running",
-                  "进行中",
-                  "bg-info",
-                  columns.running,
-                  false,
-                  Boolean(data?.hasMoreByColumn?.running)
-                )}
-                {renderColumn(
-                  "done",
-                  "已完成",
-                  "bg-success",
-                  columns.done,
-                  false,
-                  Boolean(data?.hasMoreByColumn?.done)
-                )}
-              </div>
-            </>
-          )}
+                <div className="tb-grid">
+                  {renderColumn(
+                    "unclaimed",
+                    "待认领",
+                    "bg-muted-foreground",
+                    columns.unclaimed
+                  )}
+                  {renderColumn(
+                    "running",
+                    "进行中",
+                    "bg-info",
+                    columns.running
+                  )}
+                  {renderColumn(
+                    "attention",
+                    "待拍板与异常",
+                    "bg-warning-foreground",
+                    columns.attention
+                  )}
+                  {renderColumn(
+                    "done",
+                    "已完成",
+                    "bg-success",
+                    columns.done
+                  )}
+                </div>
+              </>
+            )}
+            {more && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={loading}
+                onClick={() => setLimitPerColumn((n) => Math.min(100, n + 20))}
+              >
+                {filtering && t("仅检索当前已加载任务") + " · "}
+                {t("加载更多")}
+              </Button>
+            )}
+          </div>
         </div>
-      </ScrollArea>
+      </div>
 
       <TaskBoardDetailPopover
         target={drillTarget}
         allTasks={tasks}
         hideGroupBadge={Boolean(selectedGroupId)}
         busyTaskId={busyTaskId}
-        canManualSettleTask={(task) => Boolean(settle.getCandidateForTask(task))}
+        canManualSettleTask={(task) =>
+          Boolean(settle.getCandidateForTask(task))
+        }
         onOpenChange={(open) => {
           if (!open) setDrillTarget(null)
         }}

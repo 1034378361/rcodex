@@ -33,7 +33,13 @@ import {
   resolveAdaptivePollIntervalMs,
 } from "../src/lib/polling-policy.ts"
 import {
+  WINDOW_IDLE_TIMEOUT_MS,
+  getWindowActiveSnapshot,
+  getWindowIdleSnapshot,
+  installWindowActivityTracker,
   isWindowActivityPaused,
+  isWindowIdleDecorationPaused,
+  syncWindowIdleAttribute,
   syncWindowInactiveAttribute,
 } from "../src/lib/window-activity.ts"
 import {
@@ -236,10 +242,26 @@ test("OPT-06: 插件抽屉 iframe 最多保活 3 个，轮询随 WS 与页面可
   assert.match(botGroupsSrc, /rtMsg\.type !== "botgroup-update"/)
 })
 
-test("OPT-05: 窗口失焦暂停装饰动画、.rc-effort-fill 采用 transform 合成动画并收敛 backdrop-blur", () => {
+test("OPT-05: 后台/低功耗全停（data-window-inactive），前台闲置 5min 仅停纯待机装饰（data-window-idle）", () => {
+  assert.equal(WINDOW_IDLE_TIMEOUT_MS, 5 * 60 * 1000)
+  // data-window-inactive 仅由 hidden / lowPowerMode 触发，前台 idle 不再冻结活跃态
   assert.equal(isWindowActivityPaused({ hidden: false, focused: true }), false)
   assert.equal(isWindowActivityPaused({ hidden: true, focused: true }), true)
-  assert.equal(isWindowActivityPaused({ hidden: false, focused: false }), true)
+  assert.equal(isWindowActivityPaused({ hidden: false, focused: false }), false)
+  assert.equal(isWindowActivityPaused({ hidden: true, focused: false }), true)
+  assert.equal(isWindowActivityPaused({ hidden: false, focused: true, lowPowerMode: true }), true)
+  assert.equal(isWindowActivityPaused({ hidden: false, focused: false, lowPowerMode: true }), true)
+  assert.equal(isWindowActivityPaused({ hidden: false, focused: true, idle: true }), false)
+  assert.equal(
+    isWindowActivityPaused({ hidden: false, focused: false, lowPowerMode: false, idle: false }),
+    false
+  )
+
+  // data-window-idle 仅在前台可见、非低功耗且闲置超 5min 时触发
+  assert.equal(isWindowIdleDecorationPaused({ hidden: false, lowPowerMode: false, idle: true }), true)
+  assert.equal(isWindowIdleDecorationPaused({ hidden: true, lowPowerMode: false, idle: true }), false)
+  assert.equal(isWindowIdleDecorationPaused({ hidden: false, lowPowerMode: true, idle: true }), false)
+  assert.equal(isWindowIdleDecorationPaused({ hidden: false, lowPowerMode: false, idle: false }), false)
 
   const fakeRoot = { dataset: {} as DOMStringMap } as unknown as HTMLElement
   syncWindowInactiveAttribute(fakeRoot, true)
@@ -247,13 +269,76 @@ test("OPT-05: 窗口失焦暂停装饰动画、.rc-effort-fill 采用 transform 
   syncWindowInactiveAttribute(fakeRoot, false)
   assert.equal(fakeRoot.dataset.windowInactive, undefined)
 
+  syncWindowIdleAttribute(fakeRoot, true)
+  assert.equal(fakeRoot.dataset.windowIdle, "1")
+  syncWindowIdleAttribute(fakeRoot, false)
+  assert.equal(fakeRoot.dataset.windowIdle, undefined)
+
   const cssSrc = readSrc("index.css")
+  const tierCssSrc = readSrc("components/account-tier-badge.css")
   assert.match(cssSrc, /@keyframes rc-effort-star-flow[\s\S]*transform:\s*translate3d\(/)
   assert.match(cssSrc, /:root\[data-window-inactive="1"\] \.rc-bot-motion-idle/)
   assert.match(cssSrc, /:root\[data-window-inactive="1"\] \.rc-bg-avatar-ring/)
   assert.match(cssSrc, /:root\[data-window-inactive="1"\] \.rc-bg-shimmer/)
   assert.match(cssSrc, /:root\[data-window-inactive="1"\] \.rc-login-orbit-spin-cw/)
   assert.match(cssSrc, /:root\[data-window-inactive="1"\] \.rc-login-radar-ring-pulse/)
+  assert.match(cssSrc, /:root\[data-window-inactive="1"\] \.animate-pulse/)
+  assert.match(cssSrc, /:root\[data-window-inactive="1"\] \.animate-ping/)
+  assert.match(cssSrc, /:root\[data-window-inactive="1"\] \.animate-bounce/)
+  assert.match(tierCssSrc, /:root\[data-window-inactive="1"\] \.account-tier\[data-tier=ultra\]/)
+  assert.match(
+    tierCssSrc,
+    /:root\[data-window-inactive="1"\] \.account-tier:is\(\[data-tier=team\],\[data-tier=pro\],\[data-tier=ultra\]\)::after/
+  )
+  assert.match(tierCssSrc, /:root\[data-window-idle="1"\] \.account-tier\[data-tier=ultra\]/)
+  assert.match(
+    tierCssSrc,
+    /:root\[data-window-idle="1"\] \.account-tier:is\(\[data-tier=team\],\[data-tier=pro\],\[data-tier=ultra\]\)::after/
+  )
+
+  // 提取 :root[data-window-idle="1"] 规则块，确保仅暂停纯待机装饰，绝不误杀运行中/流式/状态指示动效
+  const idleRuleMatch = cssSrc.match(
+    /(:root\[data-window-idle="1"\][^{]+)\{[^}]*animation-play-state:\s*paused\s*!important;/
+  )
+  assert.ok(idleRuleMatch, "index.css 必须声明 :root[data-window-idle=\"1\"] 纯待机装饰暂停规则")
+  const idleSelectors = idleRuleMatch[1]
+  for (const expected of [
+    ".rc-bot-motion-idle",
+    ".rc-bot-motion-resting",
+    ".rc-login-orbit-spin-cw",
+    ".rc-login-radar-ring-pulse",
+    ".rc-effort-fill::after",
+    ".rc-office-skel",
+  ]) {
+    assert.ok(idleSelectors.includes(expected), `data-window-idle 应暂停待机装饰 ${expected}`)
+  }
+  for (const forbidden of [
+    ".rc-ai-shimmer-text",
+    ".rc-stream-cursor",
+    ".rc-stream-dot-pulse",
+    ".rc-bg-shimmer",
+    ".rc-bg-relay-arrow",
+    ".rc-bg-branch-beam",
+    ".rc-flow-edge-beam",
+    ".rc-bg-avatar-ring",
+    ".rc-bot-motion-warming",
+    ".rc-bot-motion-thinking",
+    ".rc-bot-motion-working",
+    ".rc-bot-motion-patrolling",
+    ".rc-bot-motion-celebrating",
+    ".rc-dream-hero",
+    ".rc-office-pulse",
+    ".rc-composer-",
+    ".animate-pulse",
+    ".animate-ping",
+    ".animate-bounce",
+    ".animate-spin",
+  ]) {
+    assert.ok(
+      !idleSelectors.includes(forbidden),
+      `data-window-idle 严禁暂停业务/流式/状态指示动效 ${forbidden}`
+    )
+  }
 
   const collectBackdropFiles = (dir: string): string[] => {
     const out: string[] = []
@@ -272,6 +357,167 @@ test("OPT-05: 窗口失焦暂停装饰动画、.rc-effort-fill 采用 transform 
   }
   const blurFiles = collectBackdropFiles(SRC_ROOT)
   assert.ok(blurFiles.length <= 6, `backdrop-blur 应严格收敛至模态遮罩层，实际剩余: ${blurFiles.join(", ")}`)
+})
+
+test("OPT-05: installWindowActivityTracker 接通 Desktop lowPowerMode、hidden 与 5min 闲置暂停并在失焦可见时保持运行", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_700_000_000_000 })
+
+  const createEmitter = () => {
+    const map = new Map<string, Set<EventListener>>()
+    return {
+      addEventListener(type: string, listener: EventListener) {
+        let set = map.get(type)
+        if (!set) {
+          set = new Set()
+          map.set(type, set)
+        }
+        set.add(listener)
+      },
+      removeEventListener(type: string, listener: EventListener) {
+        map.get(type)?.delete(listener)
+      },
+      emit(type: string) {
+        for (const fn of map.get(type) ?? []) {
+          fn(new Event(type))
+        }
+      },
+      listenerCount(type: string) {
+        return map.get(type)?.size ?? 0
+      },
+    }
+  }
+
+  const prevWindow = Object.getOwnPropertyDescriptor(globalThis, "window")
+  const prevDocument = Object.getOwnPropertyDescriptor(globalThis, "document")
+
+  const winEmitter = createEmitter()
+  const docEmitter = createEmitter()
+  const fakeRoot = { dataset: {} as DOMStringMap } as unknown as HTMLElement
+  let visibilityState: DocumentVisibilityState = "visible"
+  let lowPowerListener: ((payload: { active: boolean; reason?: string }) => void) | null = null
+  let ipcSubscribeCount = 0
+  let ipcUnsubscribeCount = 0
+
+  const fakeWindow = {
+    addEventListener: winEmitter.addEventListener.bind(winEmitter),
+    removeEventListener: winEmitter.removeEventListener.bind(winEmitter),
+    rcodexDesktopShell: {
+      onLowPowerMode(listener: (payload: { active: boolean; reason?: string }) => void) {
+        ipcSubscribeCount += 1
+        lowPowerListener = listener
+        return () => {
+          ipcUnsubscribeCount += 1
+          if (lowPowerListener === listener) lowPowerListener = null
+        }
+      },
+    },
+  }
+  const fakeDocument = {
+    get visibilityState() {
+      return visibilityState
+    },
+    documentElement: fakeRoot,
+    addEventListener: docEmitter.addEventListener.bind(docEmitter),
+    removeEventListener: docEmitter.removeEventListener.bind(docEmitter),
+  }
+
+  Object.defineProperty(globalThis, "window", { value: fakeWindow, configurable: true, writable: true })
+  Object.defineProperty(globalThis, "document", { value: fakeDocument, configurable: true, writable: true })
+
+  const stopTracker = installWindowActivityTracker()
+  const stopBridge = installDesktopPowerBridge()
+  try {
+    // 初始活跃可见且与 installDesktopPowerBridge 共享单例 IPC 订阅（零重复绑定）
+    assert.equal(ipcSubscribeCount, 1)
+    assert.equal(fakeRoot.dataset.windowInactive, undefined)
+    assert.equal(getWindowActiveSnapshot(), true)
+
+    // 窗口失焦但仍可见、未闲置、非低功耗 → 保持运行
+    winEmitter.emit("blur")
+    assert.equal(fakeRoot.dataset.windowInactive, undefined)
+    assert.equal(getWindowActiveSnapshot(), true)
+
+    // 1. 页面不可见（hidden）立即暂停，切回 visible 立即恢复
+    visibilityState = "hidden"
+    docEmitter.emit("visibilitychange")
+    assert.equal(fakeRoot.dataset.windowInactive, "1")
+    assert.equal(getWindowActiveSnapshot(), false)
+
+    visibilityState = "visible"
+    docEmitter.emit("visibilitychange")
+    assert.equal(fakeRoot.dataset.windowInactive, undefined)
+    assert.equal(getWindowActiveSnapshot(), true)
+
+    // 2. Desktop lowPowerMode active=true 立即暂停；页面仍 hidden 时收到 false 保持暂停
+    assert.ok(lowPowerListener)
+    lowPowerListener({ active: true, reason: "background_idle" })
+    assert.equal(fakeRoot.dataset.windowInactive, "1")
+    assert.equal(getWindowActiveSnapshot(), false)
+
+    visibilityState = "hidden"
+    docEmitter.emit("visibilitychange")
+    lowPowerListener({ active: false, reason: "window_resumed" })
+    assert.equal(fakeRoot.dataset.windowInactive, "1")
+    assert.equal(getWindowActiveSnapshot(), false)
+
+    visibilityState = "visible"
+    docEmitter.emit("visibilitychange")
+    assert.equal(fakeRoot.dataset.windowInactive, undefined)
+    assert.equal(getWindowActiveSnapshot(), true)
+
+    // 3. 交互延期 + 连续无交互超过 5 分钟仅置 data-window-idle="1"（保持 windowActive=true 与运行态动效）
+    t.mock.timers.tick(WINDOW_IDLE_TIMEOUT_MS - 30_000)
+    assert.equal(fakeRoot.dataset.windowInactive, undefined)
+    assert.equal(fakeRoot.dataset.windowIdle, undefined)
+    winEmitter.emit("pointerdown")
+
+    t.mock.timers.tick(60_000)
+    assert.equal(fakeRoot.dataset.windowInactive, undefined)
+    assert.equal(fakeRoot.dataset.windowIdle, undefined)
+
+    t.mock.timers.tick(WINDOW_IDLE_TIMEOUT_MS - 60_000)
+    assert.equal(fakeRoot.dataset.windowInactive, undefined)
+    assert.equal(fakeRoot.dataset.windowIdle, "1")
+    assert.equal(getWindowActiveSnapshot(), true)
+    assert.equal(getWindowIdleSnapshot(), true)
+
+    winEmitter.emit("keydown")
+    assert.equal(fakeRoot.dataset.windowInactive, undefined)
+    assert.equal(fakeRoot.dataset.windowIdle, undefined)
+    assert.equal(getWindowActiveSnapshot(), true)
+    assert.equal(getWindowIdleSnapshot(), false)
+
+    // wheel 同样可重置闲置计时
+    t.mock.timers.tick(WINDOW_IDLE_TIMEOUT_MS - 10_000)
+    winEmitter.emit("wheel")
+    t.mock.timers.tick(20_000)
+    assert.equal(fakeRoot.dataset.windowInactive, undefined)
+    assert.equal(fakeRoot.dataset.windowIdle, undefined)
+  } finally {
+    stopBridge()
+    stopTracker()
+    assert.equal(ipcUnsubscribeCount, 1)
+    assert.equal(docEmitter.listenerCount("visibilitychange"), 0)
+    assert.equal(winEmitter.listenerCount("pointerdown"), 0)
+    assert.equal(winEmitter.listenerCount("keydown"), 0)
+    assert.equal(winEmitter.listenerCount("wheel"), 0)
+
+    // 纯浏览器无 rcodexDesktopShell 环境安全降级不报错
+    delete (fakeWindow as { rcodexDesktopShell?: unknown }).rcodexDesktopShell
+    const stopBrowserOnly = installWindowActivityTracker()
+    stopBrowserOnly()
+
+    if (prevWindow) {
+      Object.defineProperty(globalThis, "window", prevWindow)
+    } else {
+      delete (globalThis as { window?: unknown }).window
+    }
+    if (prevDocument) {
+      Object.defineProperty(globalThis, "document", prevDocument)
+    } else {
+      delete (globalThis as { document?: unknown }).document
+    }
+  }
 })
 
 test("OPT-05: 桌宠在失焦、sleep 或 idle 超过 60s 后冻结静帧，活跃瞬态正常播放", () => {

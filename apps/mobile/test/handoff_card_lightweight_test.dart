@@ -144,7 +144,7 @@ void main() {
     final lightTokens =
         AppThemeFactory.warmPaper().extension<AppThemeTokens>()!;
 
-    // 1) 暗色 × 有壁纸：pageBackground @ 0.34，展开态隐藏顶部冗余「进行中」
+    // 1) 暗色 × 有壁纸：surface @ 0.82，展开态隐藏顶部冗余「进行中」
     ServiceRegistry.chatBackgroundSettings.resetForTesting(
       dark: const ChatBackgroundConfig(
         kind: ChatBackgroundKind.dynamicGlow,
@@ -159,7 +159,7 @@ void main() {
     final surfaceFinder = find.byKey(const ValueKey('botgroup-delegation-surface-10'));
     var dec =
         tester.widget<DecoratedBox>(surfaceFinder).decoration as BoxDecoration;
-    expect(dec.color, darkTokens.pageBackground.withValues(alpha: 0.34));
+    expect(dec.color, darkTokens.surface.withValues(alpha: 0.82));
     expect(dec.borderRadius, BorderRadius.circular(14));
     expect(find.text('进行中'), findsNothing);
     expect(find.text('工作中'), findsOneWidget);
@@ -182,7 +182,7 @@ void main() {
     dec = tester.widget<DecoratedBox>(surfaceFinder).decoration as BoxDecoration;
     expect(dec.color, Colors.white.withValues(alpha: 0.048));
 
-    // 3) 浅色 × 有壁纸：white @ 0.56
+    // 3) 浅色 × 有壁纸：surface @ 0.88
     ServiceRegistry.chatBackgroundSettings.resetForTesting(
       light: const ChatBackgroundConfig(
         kind: ChatBackgroundKind.dynamicGlow,
@@ -194,7 +194,7 @@ void main() {
     );
     await tester.pump();
     dec = tester.widget<DecoratedBox>(surfaceFinder).decoration as BoxDecoration;
-    expect(dec.color, Colors.white.withValues(alpha: 0.56));
+    expect(dec.color, lightTokens.surface.withValues(alpha: 0.88));
 
     // 4) 浅色 × 纯色画布：textPrimary @ 0.036
     ServiceRegistry.chatBackgroundSettings.resetForTesting();
@@ -235,7 +235,7 @@ void main() {
       Color.alphaBlend(
         darkTokens.warning.withValues(alpha: 0.16),
         darkTokens.surface,
-      ).withValues(alpha: 0.76),
+      ).withValues(alpha: 0.86),
     );
     expect(find.text('待审批'), findsNWidgets(2));
     expect(find.byIcon(Icons.expand_less_rounded), findsNothing);

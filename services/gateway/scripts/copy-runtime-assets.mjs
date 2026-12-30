@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
-import { copyFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileModelReasoningPolicy, MAX_MODEL_REASONING_POLICY_BYTES } from "../dist/model-reasoning-policy-schema.js";
@@ -168,17 +168,39 @@ try {
 }
 
 const gatewayPkg = JSON.parse(await readFile(path.join(gatewayDirectory, "package.json"), "utf8"));
+const distRoot = path.join(gatewayDirectory, "dist");
+const keyRelativePaths = [
+  "index.js",
+  "deploy-handoff.js",
+  "botgroup/botgroup-service.js",
+  "botgroup/botgroup-quality-check.js",
+  "botgroup/botgroup-live-stream.js",
+  "acp/acp-session-lifecycle.js",
+];
+const keyFiles = {};
+for (const rel of keyRelativePaths) {
+  try {
+    const buf = await readFile(path.join(distRoot, rel));
+    keyFiles[rel] = createHash("sha256").update(buf).digest("hex");
+  } catch {
+    // 若个别可选模块未在裁剪构建中出现，则不伪造摘要
+  }
+}
+const entrySha256 = keyFiles["index.js"];
 const buildStamp = {
+  schemaVersion: 2,
   ...(gitCommit ? { gitCommit, shortCommit: gitCommit.slice(0, 8) } : {}),
   ...(consoleV2Hash ? { consoleV2Hash } : {}),
+  ...(entrySha256 ? { entrySha256 } : {}),
+  keyFiles,
   builtAt: new Date().toISOString(),
   gatewayVersion: String(gatewayPkg.version ?? ""),
 };
-await writeFile(
-  path.join(gatewayDirectory, "dist", ".build-stamp.json"),
-  `${JSON.stringify(buildStamp, null, 2)}\n`,
-  "utf8",
-);
+// 原子写入清单：先写临时文件再 rename，杜绝半截印章或旧印章残留。
+const stampPath = path.join(distRoot, ".build-stamp.json");
+const stampTmpPath = `${stampPath}.${process.pid}.tmp`;
+await writeFile(stampTmpPath, `${JSON.stringify(buildStamp, null, 2)}\n`, "utf8");
+await rename(stampTmpPath, stampPath);
 
 // 来宾单文件运行产物由 build-guest-agent.mjs 生成至 dist/vm-agent-runtime/rcodex-guest.cjs；此处仅清理旧版冗余文件确保不携带 VM 磁盘或过时入口。
 const vmAgentRuntimeDir = path.join(gatewayDirectory, "dist", "vm-agent-runtime");

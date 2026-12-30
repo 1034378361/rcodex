@@ -60,7 +60,7 @@ class SessionReasoningEffortIcon extends StatelessWidget {
     final resolvedInactive =
         inactiveColor ?? tokens.textMuted.withValues(alpha: 0.28);
     final iconColor = level == 0
-        ? tokens.textMuted.withValues(alpha: 0.72)
+        ? tokens.textMuted
         : level == 1
         ? resolvedActive.withValues(alpha: 0.84)
         : resolvedActive;

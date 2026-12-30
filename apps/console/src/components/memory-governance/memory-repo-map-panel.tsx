@@ -156,7 +156,7 @@ export function MemoryRepoMapPanel({
             <div className="flex items-center gap-2">
               <Button
                 size="sm"
-                variant="outline"
+                variant="secondary"
                 disabled={syncing || overview.syncInProgress || cooldownSec > 0}
                 onClick={() => void handleSync()}
               >
@@ -180,7 +180,7 @@ export function MemoryRepoMapPanel({
         </CardHeader>
 
         <CollapsibleContent>
-          <CardContent className="pt-0 pb-4 px-4 space-y-3 border-t border-border/60">
+          <CardContent className="pt-0 pb-4 px-4 space-y-3 border-t border-border/70">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-3">
               {overview.modules.map((mod) => (
                 <button
@@ -191,7 +191,7 @@ export function MemoryRepoMapPanel({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-foreground truncate">{mod.moduleKey}</span>
-                    <Badge variant="secondary" className="text-[11px] shrink-0">
+                    <Badge variant="default" className="text-[11px] shrink-0">
                       {mod.fileCount} 文件
                     </Badge>
                   </div>

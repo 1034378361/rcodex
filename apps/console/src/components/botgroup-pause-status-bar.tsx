@@ -246,7 +246,7 @@ export function BotGroupPauseStatusBar({
           data-testid="botgroup-pause-error"
           className={cn(
             "mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs",
-            isWarning ? "border-[var(--warning-foreground)]/15" : "border-border/60"
+            isWarning ? "border-[var(--warning-foreground)]/15" : "border-border/85"
           )}
         >
           <span className="inline-flex min-w-0 items-center gap-1.5 text-[var(--destructive-foreground)]">

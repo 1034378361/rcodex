@@ -55,7 +55,7 @@ export function AssetImageCard({
   return (
     <div
       className={cn(
-        "office-card-surface group relative flex flex-col overflow-hidden rounded-2xl text-left transition-transform hover:-translate-y-0.5",
+        "office-card-surface group relative flex flex-col overflow-hidden rounded-2xl text-left transition-[box-shadow,background-color,transform] duration-[160ms] ease-[var(--rc-ease-out)] hover:-translate-y-0.5 hover:shadow-[var(--rc-elev-l2-hover)] motion-reduce:transition-none",
         selected && "ring-2 ring-[var(--office-primary)]"
       )}
     >

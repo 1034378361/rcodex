@@ -17,7 +17,16 @@ export class BotGroupActionToolRouteService {
       return {statusCode:200,body:{ok:true,status:"accepted",committed:false,receiptId,resolved:value.resolved}};
     } catch (error) {
       if(error instanceof BotGroupValidationError && error.statusCode<500){
-        return {statusCode:error.statusCode,body:{ok:false,error:error.code,...error.details}};
+        const reason = typeof error.details?.reason === "string" ? error.details.reason : undefined;
+        const retryable = error.statusCode === 400
+          || error.statusCode === 403
+          || reason === "quality_check_stale_version"
+          || reason === "quality_check_escalate_requires_decision"
+          || reason === "quality_check_verdict_required";
+        return {
+          statusCode:error.statusCode,
+          body:{ok:false,error:error.code,...error.details,retryable,message:error.message},
+        };
       }
       return {statusCode:503,body:{ok:false,error:"botgroup_receipt_unavailable"}};
     }
@@ -47,7 +56,11 @@ export class BotGroupActionToolRouteService {
       args as Record<string, unknown>,
     );
     if (result.error === "invalid_scope") return { statusCode: 400, body: result };
+    if (result.error === "quality_check_review_conflict" || result.error === "invalid_quality_check" || result.error === "quality_check_disabled") {
+      return { statusCode: 400, body: result };
+    }
     if (result.error === "capability_denied") return { statusCode: 403, body: result };
+    if (result.error === "review_target_is_author") return { statusCode: 409, body: result };
     return { statusCode: result.error === "unauthorized" ? 401 : 200, body: result };
   }
 }

@@ -201,12 +201,12 @@ export function PluginCard({
             )
           )}
           {hasManifestError && (
-            <Badge variant="destructive" className="h-5 px-1.5 text-[11px]">
+            <Badge variant="danger" className="h-5 px-1.5 text-[11px]">
               清单异常
             </Badge>
           )}
           {!hasManifestError && plugin.circuitOpen && (
-            <Badge variant="destructive" className="h-5 px-1.5 text-[11px]">
+            <Badge variant="danger" className="h-5 px-1.5 text-[11px]">
               运行已暂停
             </Badge>
           )}
@@ -241,26 +241,6 @@ export function PluginCard({
             </Button>
           )}
 
-          {(hasSchema || hasUiEntries) && !hasManifestError && (
-            <Button
-              type="button"
-              size="xs"
-              variant="secondary"
-              disabled={pending}
-              onClick={() => onOpenSettings(plugin, needsSetup)}
-              className="relative"
-            >
-              <Settings2Icon data-icon="inline-start" />
-              设置
-              {missingCount > 0 && (
-                <span
-                  aria-hidden="true"
-                  className="ml-0.5 size-1.5 rounded-full bg-warning"
-                />
-              )}
-            </Button>
-          )}
-
           {pending && <Spinner className="size-3.5 text-muted-foreground" />}
 
           <Switch
@@ -280,13 +260,32 @@ export function PluginCard({
                   variant="ghost"
                   disabled={pending}
                   aria-label="更多操作"
+                  className="relative"
                 />
               }
             >
               <MoreHorizontalIcon className="size-4" />
+              {missingCount > 0 && !hasManifestError && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-warning"
+                />
+              )}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-40">
               <DropdownMenuGroup>
+                {(hasSchema || hasUiEntries) && !hasManifestError && (
+                  <DropdownMenuItem onClick={() => onOpenSettings(plugin, needsSetup)}>
+                    <Settings2Icon />
+                    <span>设置</span>
+                    {missingCount > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="ml-auto size-1.5 rounded-full bg-warning"
+                      />
+                    )}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onClick={() => onOpenAudit(plugin)}>
                   <ShieldCheckIcon />
                   权限与审计

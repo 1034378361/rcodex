@@ -121,14 +121,11 @@ extension _SessionBars on _SessionDetailScaffoldState {
       elevation: 0,
       scrolledUnderElevation: 0,
       systemOverlayStyle: statusBarStyle,
-      flexibleSpace: SizedBox.expand(
+      flexibleSpace: const SizedBox.expand(
         // AppBar 会给 flexibleSpace 松散的高度约束，必须显式铺满，
         // 否则无子节点的 DecoratedBox 会收缩成 0 高度而完全不绘制。
-        child: DecoratedBox(
-          key: const ValueKey('session-app-bar-fade'),
-          decoration: BoxDecoration(
-            gradient: AppFloatingStyle.edgeFade(tokens).gradient,
-          ),
+        child: AppFloatingEdgeFade(
+          decorationKey: ValueKey('session-app-bar-fade'),
         ),
       ),
       leadingWidth: 68,

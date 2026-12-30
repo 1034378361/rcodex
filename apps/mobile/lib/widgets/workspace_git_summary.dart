@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../l10n/app_text.dart';
+import '../theme/app_theme_tokens.dart';
 import '../models/workspace_git_status.dart';
 import 'workspace_git_rows.dart';
 
@@ -131,7 +132,7 @@ class WorkspaceGitViewSwitch extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(18, 2, 18, 10),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: colors.surfaceContainerHighest.withValues(alpha: .5),
+          color: context.appThemeTokens.surfaceSoft.withValues(alpha: .72),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Padding(

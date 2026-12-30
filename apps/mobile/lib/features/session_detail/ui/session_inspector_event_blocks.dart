@@ -265,7 +265,7 @@ class _DiagnosticsSummaryBar extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.14),
+        color: context.appThemeTokens.surfaceSoft.withValues(alpha: 0.55),
         borderRadius: AppSettingsStyle.controlRadius,
       ),
       child: Row(

@@ -193,7 +193,7 @@ export function PrecisionCompareView({
       return (
         <div
           className={cn(
-            "flex w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--office-hairline-strong)] bg-[var(--office-card)] text-xs text-[var(--office-fg-muted)]",
+            "flex w-full flex-col items-center justify-center gap-2 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] text-xs text-[var(--office-fg-muted)] shadow-[var(--rc-elev-l2)]",
             inCurtain ? "h-full" : isPpt ? "aspect-[16/9]" : "min-h-[320px]"
           )}
         >
@@ -360,6 +360,7 @@ export function PrecisionCompareView({
               {renderMediaFrame(leftMedia, leftVer, true)}
             </div>
 
+            {/* 白名单：媒体对比画面角标与抓柄，使用高对比深浅固定色确保任意画稿底色下清晰可读 */}
             <span className="pointer-events-none absolute top-3 left-3 rounded-full bg-[#181715]/80 px-2.5 py-0.5 text-[11px] font-semibold text-white">
               v{leftVer?.versionNum ?? 1} 旧版
             </span>

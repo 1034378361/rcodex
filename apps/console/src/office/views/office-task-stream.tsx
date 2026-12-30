@@ -1,4 +1,6 @@
+import * as React from "react"
 import { AlertTriangleIcon } from "lucide-react"
+import { AiShimmerStatus } from "@/components/ui/motion/ai-shimmer-status"
 import { Spinner } from "@/components/ui/spinner"
 import type {
   TaskBot,
@@ -61,6 +63,21 @@ export interface OfficeTaskStreamProps {
  */
 export function OfficeTaskStream(props: OfficeTaskStreamProps) {
   const { activeBot, messages, thread, liveProcess, running } = props
+  const initialMsgIdsRef = React.useRef<{ threadId?: string; ids: Set<string>; seeded: boolean }>({
+    threadId: undefined,
+    ids: new Set(),
+    seeded: false,
+  })
+  if (initialMsgIdsRef.current.threadId !== thread?.id) {
+    initialMsgIdsRef.current = {
+      threadId: thread?.id,
+      ids: new Set(messages.map((m) => m.id)),
+      seeded: !props.chatLoading && messages.length > 0,
+    }
+  } else if (!initialMsgIdsRef.current.seeded && !props.chatLoading && messages.length > 0) {
+    initialMsgIdsRef.current.ids = new Set(messages.map((m) => m.id))
+    initialMsgIdsRef.current.seeded = true
+  }
 
   return (
     <>
@@ -96,7 +113,7 @@ export function OfficeTaskStream(props: OfficeTaskStreamProps) {
       {props.chatLoading ? (
         <div className="flex items-center justify-center gap-2 py-16 text-xs text-[var(--office-fg-muted)]">
           <Spinner className="size-4" />
-          <span>正在加载对话…</span>
+          <AiShimmerStatus running stageKey="loading" label="正在加载对话…" />
         </div>
       ) : messages.length === 0 && !running ? (
         <div className="flex flex-col items-center justify-center py-14">
@@ -109,41 +126,54 @@ export function OfficeTaskStream(props: OfficeTaskStreamProps) {
           />
         </div>
       ) : (
-        messages.map((msg) => (
-          <OfficeEmployeeChatBubble
-            key={msg.id}
-            bot={activeBot!}
-            message={msg}
-            isLatestTurn={msg.id === props.lastAssistantId && !props.lastUserAfterAssistant}
-            isRunning={running}
-            saved={props.savedMsgIds.has(msg.id)}
-            planConfirmed={props.confirmedPlanIds.has(msg.id)}
-            confirmingPlan={props.confirmingPlanId === msg.id}
-            threadId={props.thread?.id}
-            onOpenFileLink={props.onOpenFileLink}
-            onOpenAttachment={props.onOpenAttachment}
-            onPlayBriefing={
-              props.onPlayBriefing
-                ? (content) =>
-                    props.onPlayBriefing?.({
-                      title: activeBot?.name || "对话回复",
-                      points: splitCleanSpeechPoints(content),
-                      sourceText: content,
-                    })
-                : undefined
-            }
-            onSaveDeliverable={props.onSaveDeliverable}
-            onConfirmPlan={props.onConfirmPlan}
-            onRevisePlan={props.onRevisePlan}
-            activeArtifactId={props.activeArtifactId}
-            unreadArtifactIds={props.unreadArtifactIds}
-            previewEnabled={props.previewEnabled}
-            onPreviewArtifact={props.onPreviewArtifact}
-            onDownloadArtifact={props.onDownloadArtifact}
-            canSaveArtifactToFolder={props.canSaveToFolder}
-            onSaveArtifactToFolder={props.onSaveArtifactToFolder}
-          />
-        ))
+        messages.map((msg) => {
+          const isFreshAi =
+            initialMsgIdsRef.current.seeded &&
+            msg.role !== "user" &&
+            !initialMsgIdsRef.current.ids.has(msg.id)
+          const bubble = (
+            <OfficeEmployeeChatBubble
+              key={msg.id}
+              bot={activeBot!}
+              message={msg}
+              isLatestTurn={msg.id === props.lastAssistantId && !props.lastUserAfterAssistant}
+              isRunning={running}
+              saved={props.savedMsgIds.has(msg.id)}
+              planConfirmed={props.confirmedPlanIds.has(msg.id)}
+              confirmingPlan={props.confirmingPlanId === msg.id}
+              threadId={props.thread?.id}
+              onOpenFileLink={props.onOpenFileLink}
+              onOpenAttachment={props.onOpenAttachment}
+              onPlayBriefing={
+                props.onPlayBriefing
+                  ? (content) =>
+                      props.onPlayBriefing?.({
+                        title: activeBot?.name || "对话回复",
+                        points: splitCleanSpeechPoints(content),
+                        sourceText: content,
+                      })
+                  : undefined
+              }
+              onSaveDeliverable={props.onSaveDeliverable}
+              onConfirmPlan={props.onConfirmPlan}
+              onRevisePlan={props.onRevisePlan}
+              activeArtifactId={props.activeArtifactId}
+              unreadArtifactIds={props.unreadArtifactIds}
+              previewEnabled={props.previewEnabled}
+              onPreviewArtifact={props.onPreviewArtifact}
+              onDownloadArtifact={props.onDownloadArtifact}
+              canSaveArtifactToFolder={props.canSaveToFolder}
+              onSaveArtifactToFolder={props.onSaveArtifactToFolder}
+            />
+          )
+          return isFreshAi ? (
+            <div key={msg.id} className="rc-stream-arrive">
+              {bubble}
+            </div>
+          ) : (
+            bubble
+          )
+        })
       )}
 
       {running && (

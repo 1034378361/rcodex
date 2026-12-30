@@ -2,14 +2,9 @@ import { LeaderboardOptInBanner } from "@/components/leaderboard-opt-in-banner"
 import { readUsageTab, type UsageTab } from "@/lib/leaderboard"
 import * as React from "react"
 import {
-  ActivityIcon,
   AlertCircleIcon,
-  BarChart3Icon,
-  ClockIcon,
   CoinsIcon,
-  DatabaseIcon,
-  LayersIcon,
-  RefreshCwIcon,
+  InfoIcon,
 } from "lucide-react"
 import {
   UsageActivityHeatmap,
@@ -30,10 +25,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { AnimatedRefreshIcon, NumberFlowMetric } from "@/components/ui/motion"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Progress } from "@/components/ui/progress"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
@@ -46,10 +42,10 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { useRequestEpoch } from "@/hooks/use-request-epoch"
 import { isAbortError } from "@/lib/gateway-api"
-import { getConsoleDateLocale, useI18n } from "@/lib/i18n"
+import { useI18n } from "@/lib/i18n"
 import {
   platformApi,
   type UsageAnalytics,
@@ -70,17 +66,6 @@ import {
 const MAX_PROVIDER_ROWS = 12
 const MAX_RANKING_ROWS = 15
 const MAX_PRESSURE_ROWS = 20
-
-function formatTimestamp(iso?: string): string {
-  if (!iso) return ""
-  const ms = Date.parse(iso)
-  if (!Number.isFinite(ms)) return ""
-  return new Date(ms).toLocaleTimeString(getConsoleDateLocale(), {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  })
-}
 
 function formatUsd(amount?: number): string {
   if (typeof amount !== "number" || !Number.isFinite(amount)) return "$0.00"
@@ -387,50 +372,37 @@ export function UsageView() {
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background">
-      {/* 顶栏 */}
-      <header className="flex min-h-[52px] shrink-0 flex-wrap items-center gap-2 border-b border-border/60 px-4 py-2 md:px-6">
+      {/* 顶栏（与下方 max-w-6xl 卡片网格左右轴线对齐） */}
+      <header className="shrink-0 px-6 py-2 md:px-8">
+        <div className="mx-auto flex min-h-[36px] w-full max-w-6xl flex-wrap items-center gap-3">
         <div className="flex min-w-0 items-center gap-2">
-          <SidebarTrigger className="md:hidden" />
-          <BarChart3Icon className="size-4 shrink-0 text-muted-foreground" />
           <h1 className="truncate text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">用量看板</h1>
         </div>
 
-        <ToggleGroup
-          size="sm"
-          spacing={0.5}
+        <SegmentedControl<UsageTab>
           aria-label={t("用量看板")}
-          className="bg-muted p-0.5 [&>button]:h-9 [&>button]:rounded-md [&>button]:text-muted-foreground sm:[&>button]:h-[26px] [&>button[aria-pressed=true]]:bg-card [&>button[aria-pressed=true]]:font-semibold [&>button[aria-pressed=true]]:text-foreground [&>button[aria-pressed=true]]:shadow-xs"
-          value={[tab]} onValueChange={(v) => {
-          if (v[0]) changeTab(v[0] as UsageTab)
-        }}>
-          <ToggleGroupItem value="personal">个人统计</ToggleGroupItem>
-          <ToggleGroupItem value="leaderboard">排行榜</ToggleGroupItem>
-          <ToggleGroupItem value="badges">成就</ToggleGroupItem>
-        </ToggleGroup>
-        {personal && analytics?.generatedAt && (
-          <span className="hidden items-center gap-1 text-xs text-muted-foreground sm:inline-flex">
-            <ClockIcon className="size-3" />
-            <span data-i18n-ignore="true">{formatTimestamp(analytics.generatedAt)}</span>
-          </span>
-        )}
+          value={tab as UsageTab}
+          onValueChange={(next) => changeTab(next)}
+          className="max-sm:h-auto"
+          itemClassName="max-sm:h-9"
+          options={[
+            { value: "personal", label: "个人统计" },
+            { value: "leaderboard", label: "排行榜" },
+            { value: "badges", label: "成就" },
+          ]}
+        />
         {personal && <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">
-          <div className="max-w-full overflow-x-auto">
-            <ToggleGroup
-              size="sm"
-              spacing={0}
-              value={[period]}
-              onValueChange={(next) => {
-                const first = next[0] as UsagePeriod | undefined
-                if (first) setPeriod(first)
-              }}
-            >
-              {PERIOD_OPTIONS.map((opt) => (
-                <ToggleGroupItem className="whitespace-nowrap tabular-nums" key={opt.value} value={opt.value}>
-                  {t(opt.label)}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </div>
+          <SegmentedControl
+            aria-label={t("时间范围")}
+            value={period}
+            onValueChange={setPeriod}
+            className="max-sm:h-auto max-sm:flex-wrap"
+            itemClassName="tabular-nums max-sm:h-9"
+            options={PERIOD_OPTIONS.map((opt) => ({
+              value: opt.value,
+              label: t(opt.label),
+            }))}
+          />
           <Button
             size="sm"
             variant="ghost"
@@ -451,10 +423,11 @@ export function UsageView() {
             disabled={loading}
             onClick={() => void loadAnalytics(period, true)}
           >
-            {loading ? <Spinner data-icon="inline-start" /> : <RefreshCwIcon data-icon="inline-start" />}
+            {loading ? <Spinner data-icon="inline-start" /> : <AnimatedRefreshIcon data-icon="inline-start" />}
             刷新
           </Button>
         </div>}
+        </div>
       </header>
 
       {!personal ? (
@@ -464,7 +437,7 @@ export function UsageView() {
           </React.Suspense>
         </div>
       ) : <ScrollArea className="min-h-0 flex-1">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 py-7 md:px-8">
           {error && (
             <Alert variant="destructive">
               <AlertCircleIcon />
@@ -473,180 +446,242 @@ export function UsageView() {
             </Alert>
           )}
 
-          {/* 第 1 层：4 张核心 KPI 指标卡 */}
+          {/* 第 1 层：4 张等高无框大数字 KPI 指标卡 */}
           {initialSkeleton ? (
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-4 md:gap-5 lg:grid-cols-4">
               {Array.from({ length: 4 }).map((_, i) => (
-                <Card key={i} size="sm">
-                  <CardHeader>
-                    <Skeleton className="h-4 w-20" />
-                  </CardHeader>
-                  <CardContent className="flex flex-col gap-2">
-                    <Skeleton className="h-7 w-28" />
+                <Card
+                  key={i}
+                  size="sm"
+                  className="h-full min-h-[132px] justify-between rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-5 shadow-[var(--rc-elev-l2)] [--card-spacing:0px]"
+                >
+                  <Skeleton className="h-4 w-20" />
+                  <div className="flex flex-col gap-2">
+                    <Skeleton className="h-9 w-28" />
                     <Skeleton className="h-3.5 w-24" />
-                  </CardContent>
+                  </div>
                 </Card>
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Card size="sm">
-                <CardHeader>
-                  <CardTitle className="text-sm">当前周期用量</CardTitle>
-                  <CardAction>
-                    <ActivityIcon className="size-4 text-muted-foreground" />
-                  </CardAction>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-1">
+            <div className="grid grid-cols-2 gap-4 md:gap-5 lg:grid-cols-4">
+              <Card
+                size="sm"
+                className="h-full min-h-[132px] justify-between gap-3 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-5 shadow-[var(--rc-elev-l2)] [--card-spacing:0px]"
+              >
+                <div className="text-xs font-medium text-muted-foreground">当前周期用量</div>
+                <div className="flex flex-col gap-1.5">
                   <div
                     data-i18n-ignore="true"
-                    className="font-sans text-2xl font-semibold tracking-[-0.02em] tabular-nums"
+                    className="font-sans text-[34px] leading-[1.1] font-semibold tracking-[-0.035em] text-foreground tabular-nums"
                   >
-                    {formatCompactTokens(periodRawTokens)}
+                    <NumberFlowMetric value={formatCompactTokens(periodRawTokens)} />
                   </div>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="truncate text-xs text-muted-foreground">
                     {isEnglish ? "Effective" : "有效"}{" "}
                     <span data-i18n-ignore="true" className="font-mono tabular-nums">
                       {formatCompactTokens(periodEffectiveTokens)}
                     </span>
                   </p>
-                </CardContent>
+                </div>
               </Card>
 
-              <Card size="sm">
-                <CardHeader>
-                  <CardTitle className="text-sm">历史累计用量</CardTitle>
-                  <CardAction>
-                    <DatabaseIcon className="size-4 text-muted-foreground" />
-                  </CardAction>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-1">
+              <Card
+                size="sm"
+                className="h-full min-h-[132px] justify-between gap-3 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-5 shadow-[var(--rc-elev-l2)] [--card-spacing:0px]"
+              >
+                <div className="text-xs font-medium text-muted-foreground">历史累计用量</div>
+                <div className="flex flex-col gap-1.5">
                   <div
                     data-i18n-ignore="true"
-                    className="font-sans text-2xl font-semibold tracking-[-0.02em] tabular-nums"
+                    className="font-sans text-[34px] leading-[1.1] font-semibold tracking-[-0.035em] text-foreground tabular-nums"
                   >
-                    {formatCompactTokens(analytics?.lifetimeRawTotalTokens ?? analytics?.tokenBreakdown?.rawTotalTokens)}
+                    <NumberFlowMetric value={formatCompactTokens(analytics?.lifetimeRawTotalTokens ?? analytics?.tokenBreakdown?.rawTotalTokens)} />
                   </div>
                   <p className="truncate text-xs text-muted-foreground">
                     跨所有历史会话累计
                   </p>
-                </CardContent>
+                </div>
               </Card>
 
-              <Card size="sm">
-                <CardHeader>
-                  <CardTitle className="text-sm">缓存命中率</CardTitle>
-                  <CardAction>
-                    <LayersIcon className="size-4 text-muted-foreground" />
-                  </CardAction>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-1">
-                  {(() => {
-                    const tb = analytics?.tokenBreakdown
-                    const hasPrimary =
-                      typeof tb?.primaryCacheHitRate === "number" &&
-                      Number.isFinite(tb.primaryCacheHitRate)
-                    const headlineRate = hasPrimary ? tb.primaryCacheHitRate! : (tb?.cacheHitRate ?? 0)
-                    const displayCached =
-                      hasPrimary && typeof tb?.primaryCachedInputTokens === "number"
-                        ? tb.primaryCachedInputTokens
-                        : tb?.cachedInputTokens
-                    const showSystemSummary =
-                      typeof tb?.systemInputTokens === "number" &&
-                      tb.systemInputTokens > 0 &&
-                      typeof tb?.cacheHitRate === "number" &&
-                      Number.isFinite(tb.cacheHitRate)
-                    return (
-                      <>
+              <Card
+                size="sm"
+                className="h-full min-h-[132px] justify-between gap-3 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-5 shadow-[var(--rc-elev-l2)] [--card-spacing:0px]"
+              >
+                {(() => {
+                  const tb = analytics?.tokenBreakdown
+                  const hasPrimary =
+                    typeof tb?.primaryCacheHitRate === "number" &&
+                    Number.isFinite(tb.primaryCacheHitRate)
+                  const headlineRate = hasPrimary ? tb.primaryCacheHitRate! : (tb?.cacheHitRate ?? 0)
+                  const displayCached =
+                    hasPrimary && typeof tb?.primaryCachedInputTokens === "number"
+                      ? tb.primaryCachedInputTokens
+                      : tb?.cachedInputTokens
+                  const showSystemSummary =
+                    typeof tb?.systemInputTokens === "number" &&
+                    tb.systemInputTokens > 0 &&
+                    typeof tb?.cacheHitRate === "number" &&
+                    Number.isFinite(tb.cacheHitRate)
+                  const hasRecent24h =
+                    typeof tb?.recent24hCacheHitRate === "number" &&
+                    Number.isFinite(tb.recent24hCacheHitRate)
+                  const hasDetail = showSystemSummary || hasRecent24h
+                  return (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-medium text-muted-foreground">缓存命中率</span>
+                        {hasDetail && (
+                          <Popover>
+                            <PopoverTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  aria-label="查看缓存命中明细"
+                                  className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-meta outline-hidden transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <InfoIcon className="size-3.5" />
+                                </button>
+                              }
+                            />
+                            <PopoverContent side="top" align="end" className="w-60 p-3 text-xs">
+                              <div className="flex flex-col gap-1.5 tabular-nums">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-muted-foreground">命中 Token</span>
+                                  <span data-i18n-ignore="true" className="font-mono font-medium">
+                                    {formatCompactTokens(displayCached)}
+                                  </span>
+                                </div>
+                                {showSystemSummary && (
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-muted-foreground">含系统调度</span>
+                                    <span data-i18n-ignore="true" className="font-mono font-medium">
+                                      {tb.cacheHitRate!.toFixed(1)}%
+                                    </span>
+                                  </div>
+                                )}
+                                {hasRecent24h && (
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-muted-foreground">近 24h</span>
+                                    <span data-i18n-ignore="true" className="font-mono font-medium">
+                                      {tb.recent24hCacheHitRate!.toFixed(1)}%
+                                      {typeof tb.recent24hInputTokens === "number" &&
+                                        tb.recent24hInputTokens > 0 &&
+                                        typeof tb.recent24hCachedInputTokens === "number"
+                                        ? ` (${formatCompactTokens(tb.recent24hCachedInputTokens)}/${formatCompactTokens(tb.recent24hInputTokens)})`
+                                        : ""}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </PopoverContent>
+                          </Popover>
+                        )}
+                      </div>
+                      <div className="flex flex-col gap-1.5">
                         <div
                           data-i18n-ignore="true"
-                          className="font-sans text-2xl font-semibold tracking-[-0.02em] tabular-nums"
+                          className="font-sans text-[34px] leading-[1.1] font-semibold tracking-[-0.035em] text-foreground tabular-nums"
                         >
                           {headlineRate.toFixed(1)}%
                         </div>
-                        <p className="text-xs text-muted-foreground">
+                        <p className="truncate text-xs text-muted-foreground">
                           {isEnglish ? "Cache hits" : "命中"}{" "}
                           <span data-i18n-ignore="true" className="font-mono tabular-nums">
                             {formatCompactTokens(displayCached)}
                           </span>
                         </p>
-                        {showSystemSummary && (
-                          <p className="text-[11px] text-muted-foreground tabular-nums">
-                            {t(`含系统调度 ${tb.cacheHitRate!.toFixed(1)}%`)}
-                          </p>
-                        )}
-                      </>
-                    )
-                  })()}
-                  {typeof analytics?.tokenBreakdown?.recent24hCacheHitRate === "number" &&
-                    Number.isFinite(analytics.tokenBreakdown.recent24hCacheHitRate) && (
-                      <p className="text-[11px] text-muted-foreground tabular-nums">
-                        {typeof analytics.tokenBreakdown.recent24hInputTokens === "number" &&
-                        analytics.tokenBreakdown.recent24hInputTokens > 0 &&
-                        typeof analytics.tokenBreakdown.recent24hCachedInputTokens === "number"
-                          ? t(
-                              `近 24h ${analytics.tokenBreakdown.recent24hCacheHitRate.toFixed(1)}% (${formatCompactTokens(analytics.tokenBreakdown.recent24hCachedInputTokens)}/${formatCompactTokens(analytics.tokenBreakdown.recent24hInputTokens)})`
-                            )
-                          : t(`近 24h ${analytics.tokenBreakdown.recent24hCacheHitRate.toFixed(1)}%`)}
-                      </p>
-                    )}
-                </CardContent>
+                      </div>
+                    </>
+                  )
+                })()}
               </Card>
 
-              <Card size="sm">
-                <CardHeader>
-                  <CardTitle className="text-sm">估算费用与会话</CardTitle>
-                  <CardAction>
-                    <CoinsIcon className="size-4 text-muted-foreground" />
-                  </CardAction>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-1">
-                  <div
-                    data-i18n-ignore="true"
-                    className="font-sans text-2xl font-semibold tracking-[-0.02em] tabular-nums"
-                  >
-                    {formatUsd(analytics?.estimatedCost?.amount)}
-                  </div>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {analytics?.estimatedCost?.tokenBasis === "tiered_model" ? (
-                      <>
-                        {typeof analytics.estimatedCost.cacheSavedAmount === "number" &&
-                        analytics.estimatedCost.cacheSavedAmount > 0 ? (
-                          <>
-                            {isEnglish ? "Saved" : "缓存省"}{" "}
-                            <span data-i18n-ignore="true" className="font-mono tabular-nums">
-                              {formatUsd(analytics.estimatedCost.cacheSavedAmount)}
-                            </span>
-                            {" · "}
-                          </>
-                        ) : null}
-                        <span data-i18n-ignore="true">
-                          {analytics.estimatedCost.pricingSource === "models.dev"
-                            ? "models.dev"
-                            : t("内置单价")}
-                        </span>
-                        {typeof analytics.estimatedCost.matchedTokenPercent === "number" && (
-                          <span data-i18n-ignore="true" className="font-mono tabular-nums">
-                            {" "}
-                            ({analytics.estimatedCost.matchedTokenPercent.toFixed(0)}%)
-                          </span>
+              <Card
+                size="sm"
+                className="h-full min-h-[132px] justify-between gap-3 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-5 shadow-[var(--rc-elev-l2)] [--card-spacing:0px]"
+              >
+                {(() => {
+                  const est = analytics?.estimatedCost
+                  const isTiered = est?.tokenBasis === "tiered_model"
+                  const saved = typeof est?.cacheSavedAmount === "number" && est.cacheSavedAmount > 0 ? est.cacheSavedAmount : 0
+                  return (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-medium text-muted-foreground">估算费用</span>
+                        {isTiered && (
+                          <Popover>
+                            <PopoverTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  aria-label="查看费用估算明细"
+                                  className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-meta outline-hidden transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <InfoIcon className="size-3.5" />
+                                </button>
+                              }
+                            />
+                            <PopoverContent side="top" align="end" className="w-60 p-3 text-xs">
+                              <div className="flex flex-col gap-1.5 tabular-nums">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-muted-foreground">单价来源</span>
+                                  <span data-i18n-ignore="true" className="font-medium">
+                                    {est.pricingSource === "models.dev" ? "models.dev" : t("内置单价")}
+                                  </span>
+                                </div>
+                                {typeof est.matchedTokenPercent === "number" && (
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-muted-foreground">匹配覆盖</span>
+                                    <span data-i18n-ignore="true" className="font-mono font-medium">
+                                      {est.matchedTokenPercent.toFixed(0)}%
+                                    </span>
+                                  </div>
+                                )}
+                                <div className="flex items-center justify-between">
+                                  <span className="text-muted-foreground">会话数</span>
+                                  <span data-i18n-ignore="true" className="font-mono font-medium">
+                                    {periodSessions}
+                                  </span>
+                                </div>
+                              </div>
+                            </PopoverContent>
+                          </Popover>
                         )}
-                      </>
-                    ) : isEnglish ? (
-                      <span data-i18n-ignore="true">
-                        <span className="font-mono tabular-nums">{periodSessions}</span>{" "}
-                        {periodSessions === 1 ? "session" : "sessions"} · est. by effective tokens
-                      </span>
-                    ) : (
-                      <>
-                        <span data-i18n-ignore="true" className="font-mono tabular-nums">
-                          {periodSessions}
-                        </span>{" "}
-                        个会话 · 按有效 Token 估算
-                      </>
-                    )}
-                  </p>
-                </CardContent>
+                      </div>
+                      <div className="flex flex-col gap-1.5">
+                        <div
+                          data-i18n-ignore="true"
+                          className="font-sans text-[34px] leading-[1.1] font-semibold tracking-[-0.035em] text-foreground tabular-nums"
+                        >
+                          {formatUsd(est?.amount)}
+                        </div>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {isTiered && saved > 0 ? (
+                            <>
+                              {isEnglish ? "Cache saved" : "缓存省"}{" "}
+                              <span data-i18n-ignore="true" className="font-mono tabular-nums">
+                                {formatUsd(saved)}
+                              </span>
+                            </>
+                          ) : isEnglish ? (
+                            <span data-i18n-ignore="true">
+                              <span className="font-mono tabular-nums">{periodSessions}</span>{" "}
+                              {periodSessions === 1 ? "session" : "sessions"}
+                            </span>
+                          ) : (
+                            <>
+                              <span data-i18n-ignore="true" className="font-mono tabular-nums">
+                                {periodSessions}
+                              </span>{" "}
+                              个会话
+                            </>
+                          )}
+                        </p>
+                      </div>
+                    </>
+                  )
+                })()}
               </Card>
             </div>
           )}
@@ -654,9 +689,9 @@ export function UsageView() {
           <LeaderboardOptInBanner viewBoard={() => changeTab("leaderboard")} />
 
           {/* 第 2 层：左侧（双层合并趋势图 + 模型环图/周内节奏）2/3 + 右侧构成与分布 1/3 */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
-              <Card>
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+            <div className="flex min-w-0 flex-col gap-5 lg:col-span-2">
+              <Card className="gap-4 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-6 shadow-[var(--rc-elev-l2)] [--card-spacing:0px]">
                 <CardHeader>
                   <CardTitle>用量趋势</CardTitle>
                   <CardDescription>
@@ -672,7 +707,7 @@ export function UsageView() {
                       <span data-i18n-ignore="true">
                         Period raw{" "}
                         <span className="font-mono tabular-nums">
-                          {formatCompactTokens(periodRawTokens)}
+                          <NumberFlowMetric value={formatCompactTokens(periodRawTokens)} />
                         </span>{" "}
                         · effective{" "}
                         <span className="font-mono tabular-nums">
@@ -684,7 +719,7 @@ export function UsageView() {
                       <span>
                         本周期原始{" "}
                         <span data-i18n-ignore="true" className="font-mono tabular-nums">
-                          {formatCompactTokens(periodRawTokens)}
+                          <NumberFlowMetric value={formatCompactTokens(periodRawTokens)} />
                         </span>{" "}
                         · 有效{" "}
                         <span data-i18n-ignore="true" className="font-mono tabular-nums">
@@ -758,9 +793,9 @@ export function UsageView() {
               </Card>
 
               {/* 左侧下半排：模型消耗环形图 + 周内活跃节奏 */}
-              <div className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-2">
-                <Card className="flex flex-col">
-                  <CardHeader className="pb-2">
+              <div className="grid flex-1 grid-cols-1 gap-5 sm:grid-cols-2">
+                <Card className="flex flex-col gap-4 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-6 shadow-[var(--rc-elev-l2)] [--card-spacing:0px]">
+                  <CardHeader>
                     <CardTitle className="text-sm">模型消耗占比</CardTitle>
                     <CardDescription className="text-xs">按本周期原始 Token 占比</CardDescription>
                   </CardHeader>
@@ -775,8 +810,8 @@ export function UsageView() {
                   </CardContent>
                 </Card>
 
-                <Card className="flex flex-col">
-                  <CardHeader className="pb-2">
+                <Card className="flex flex-col gap-4 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-6 shadow-[var(--rc-elev-l2)] [--card-spacing:0px]">
+                  <CardHeader>
                     <CardTitle className="text-sm">周内活跃节奏</CardTitle>
                     <CardDescription className="text-xs">近一年周一至周日累计分布</CardDescription>
                   </CardHeader>
@@ -791,7 +826,7 @@ export function UsageView() {
               </div>
             </div>
 
-            <Card className="flex flex-col">
+            <Card className="flex h-full flex-col gap-5 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-6 shadow-[var(--rc-elev-l2)] [--card-spacing:0px]">
               <CardHeader>
                 <CardTitle>构成与分布</CardTitle>
               </CardHeader>
@@ -911,7 +946,7 @@ export function UsageView() {
           </div>
 
           {/* 第 3 层：年度活跃热力图 */}
-          <Card>
+          <Card className="gap-4 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-6 shadow-[var(--rc-elev-l2)] [--card-spacing:0px]">
             <CardHeader>
               <CardTitle>年度活跃分布</CardTitle>
               <CardDescription>
@@ -948,8 +983,8 @@ export function UsageView() {
           </Card>
 
           {/* 第 4 层：多维排行榜与上下文压力 */}
-          <Card>
-            <Tabs defaultValue="models">
+          <Card className="rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-6 shadow-[var(--rc-elev-l2)] [--card-spacing:0px]">
+            <Tabs defaultValue="models" className="gap-4">
               <CardHeader className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle>消耗排行与上下文压力</CardTitle>
                 <CardAction className="min-w-0 max-w-full overflow-x-auto">
@@ -1047,19 +1082,22 @@ export function UsageView() {
                                   {formatCompactTokens(row.modelContextWindow)}
                                 </TableCell>
                                 <TableCell className="text-right">
-                                  <Badge
-                                    variant={
-                                      row.tone === "risk"
-                                        ? "destructive"
-                                        : row.tone === "attention"
-                                          ? "warning"
-                                          : "secondary"
-                                    }
-                                    data-i18n-ignore="true"
-                                    className="font-mono tabular-nums"
-                                  >
-                                    {row.usedPercent.toFixed(0)}%
-                                  </Badge>
+                                  {row.tone === "risk" || row.tone === "attention" ? (
+                                    <Badge
+                                      variant={row.tone === "risk" ? "danger" : "warning"}
+                                      data-i18n-ignore="true"
+                                      className="font-mono tabular-nums"
+                                    >
+                                      {row.usedPercent.toFixed(0)}%
+                                    </Badge>
+                                  ) : (
+                                    <span
+                                      data-i18n-ignore="true"
+                                      className="font-mono text-xs text-muted-foreground tabular-nums"
+                                    >
+                                      {row.usedPercent.toFixed(0)}%
+                                    </span>
+                                  )}
                                 </TableCell>
                                 <TableCell className="hidden md:table-cell">
                                   <Progress value={Math.min(100, Math.max(0, row.usedPercent))} />

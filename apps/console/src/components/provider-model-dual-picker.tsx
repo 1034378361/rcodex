@@ -286,12 +286,15 @@ export function ProviderModelDualPicker({
         sideOffset={6}
         showBackdrop={!nested}
         onClick={(e) => e.stopPropagation()}
-        className="w-[min(436px,calc(100vw-1.5rem))] gap-0 overflow-hidden rounded-2xl bg-popover p-0 shadow-lg"
+        className="w-[min(436px,calc(100vw-1.5rem))] gap-0 overflow-hidden rounded-[var(--radius-2xl)] p-0"
       >
         <PopoverClose className="sr-only">{t("关闭模型选择器")}</PopoverClose>
-        <div className="grid min-h-[280px] max-h-[min(390px,70dvh)] grid-cols-[124px_minmax(0,1fr)] sm:grid-cols-[168px_minmax(0,1fr)]">
+        <div className="grid h-[min(390px,70dvh)] min-h-[280px] min-w-0 grid-cols-[124px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden sm:grid-cols-[168px_minmax(0,1fr)]">
           {/* 左栏：Provider 列表（含精确匹配额度条与悬停同模型直切） */}
-          <ScrollArea className="h-full border-r border-border/50 bg-muted/35 p-1.5">
+          <ScrollArea
+            className="h-full min-h-0 border-r border-border/85 bg-muted/35"
+            viewportClassName="p-1.5"
+          >
             <div className="flex flex-col gap-0.5">
               {enabledProviders.length === 0 ? (
                 <p className="px-2 py-4 text-center text-xs text-muted-foreground">
@@ -393,9 +396,9 @@ export function ProviderModelDualPicker({
           </ScrollArea>
 
           {/* 右栏：模型搜索与选择 */}
-          <div className="flex min-w-0 flex-col">
-            <div className="border-b border-border/50 p-2">
-              <InputGroup className="h-8 border-0 bg-muted/65 focus-within:bg-card">
+          <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+            <div className="shrink-0 border-b border-border/70 p-2">
+              <InputGroup className="h-8">
                 <InputGroupAddon align="inline-start">
                   <SearchIcon className="size-3.5" />
                 </InputGroupAddon>
@@ -408,7 +411,7 @@ export function ProviderModelDualPicker({
                 />
               </InputGroup>
             </div>
-            <ScrollArea className="min-h-0 flex-1 p-1.5">
+            <ScrollArea className="min-h-0 flex-1" viewportClassName="p-1.5">
               {!focusedProvider ? (
                 <p className="px-3 py-6 text-center text-xs text-muted-foreground">
                   {t("无匹配模型")}
@@ -479,7 +482,7 @@ export function ProviderModelDualPicker({
         </div>
 
         {/* 底部静默影响预览 */}
-        <div className="flex items-center justify-between gap-2 border-t border-border/50 bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground tabular-nums">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-foreground/[0.06] bg-[var(--surface-l4)] px-3 py-2 text-[11px] text-muted-foreground tabular-nums dark:border-white/[0.06]">
           <span>
             {footerHint
               ? footerHint

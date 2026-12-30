@@ -146,6 +146,7 @@ export async function handlePublicAndAuthRoutes(
       gatewayVersion: config.gatewayVersion,
       ...(deps.gatewayInstanceId ? { gatewayInstanceId: deps.gatewayInstanceId } : {}),
       ...(deps.runtimeBuildCommit ? { runningCommit: deps.runtimeBuildCommit } : {}),
+      ...(deps.buildVerification ? { buildVerification: deps.buildVerification } : {}),
       ...(deps.processStartedAt ? { startedAt: deps.processStartedAt } : {}),
       relayE2ee: deps.relayController.getE2eePublicInfo(),
     }));

@@ -299,7 +299,7 @@ export function SettingsShellLayout({
         aria-current={active ? "page" : undefined}
         onClick={() => handleNavClick(id)}
         className={cn(
-          "flex h-9 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "flex h-9 w-full items-center gap-2.5 rounded-[var(--rc-radius-shell-item)] px-2.5 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           active
             ? isOffice
               ? "bg-[var(--office-card)] font-semibold text-[var(--office-fg)] shadow-2xs"
@@ -372,7 +372,7 @@ export function SettingsShellLayout({
           "hidden h-full w-[232px] shrink-0 flex-col border-r md:flex",
           isOffice
             ? "border-[var(--office-hairline)] bg-[var(--office-sidebar)]"
-            : "border-border/50 bg-sidebar"
+            : "border-border/85 bg-sidebar"
         )}
       >
         <div className="shrink-0 p-3">
@@ -407,7 +407,7 @@ export function SettingsShellLayout({
           />
         </div>
 
-        <nav className="office-thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-2.5 py-1">
+        <nav className="office-thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-1.5 pb-3">
           <div
             className={cn(
               "px-2.5 pt-1 pb-1.5 text-[11px] font-medium tracking-wide",
@@ -462,47 +462,38 @@ export function SettingsShellLayout({
 
         <div
           className={cn(
-            "flex shrink-0 flex-col gap-1 border-t p-2.5",
-            isOffice ? "border-[var(--office-hairline)]" : "border-border/50"
+            "flex shrink-0 flex-col gap-1 border-t px-3 py-2.5",
+            isOffice ? "border-[var(--office-hairline)]" : "border-border/85"
           )}
         >
           {renderDesktopNavButton("about", "关于")}
-          <button
-            type="button"
-            aria-current={activeSection === "account" ? "page" : undefined}
-            onClick={() => handleNavClick("account")}
-            className={cn(
-              "flex min-h-[52px] w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              activeSection === "account"
-                ? isOffice
+          {/* 研发桌面端外层 AppShell 左侧主栏底部已常驻完整名片，避免二级栏重复呈现。 */}
+          {isOffice && (
+            <button
+              type="button"
+              aria-current={activeSection === "account" ? "page" : undefined}
+              onClick={() => handleNavClick("account")}
+              className={cn(
+                "flex min-h-[52px] w-full items-center gap-2.5 rounded-[var(--rc-radius-shell-item)] px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                activeSection === "account"
                   ? "bg-[var(--office-card)] shadow-2xs"
-                  : "bg-card shadow-2xs dark:bg-secondary"
-                : isOffice
-                  ? "hover:bg-[var(--office-hover)]/65"
-                  : "hover:bg-accent/70"
-            )}
-          >
-            <AccountUserAvatar size="sm" />
-            <span className="flex min-w-0 flex-1 flex-col leading-tight">
-              <span
-                className={cn(
-                  "truncate text-[13px] font-semibold",
-                  isOffice ? "text-[var(--office-fg)]" : "text-foreground"
-                )}
-              >
-                {displayName}
+                  : "hover:bg-[var(--office-hover)]/65"
+              )}
+            >
+              <AccountUserAvatar size="sm" />
+              <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                <span className="truncate text-[13px] font-semibold text-[var(--office-fg)]">
+                  {displayName}
+                </span>
+                <span
+                  data-i18n-ignore="true"
+                  className="truncate text-[11.5px] text-[var(--office-fg-muted)]"
+                >
+                  {accountSubtitle}
+                </span>
               </span>
-              <span
-                data-i18n-ignore="true"
-                className={cn(
-                  "truncate text-[11.5px]",
-                  isOffice ? "text-[var(--office-fg-muted)]" : "text-muted-foreground"
-                )}
-              >
-                {accountSubtitle}
-              </span>
-            </span>
-          </button>
+            </button>
+          )}
         </div>
       </aside>
 
@@ -570,7 +561,7 @@ export function SettingsShellLayout({
             "sticky top-0 z-20 flex h-12 shrink-0 items-center justify-between gap-2 border-b px-2 md:hidden",
             isOffice
               ? "border-[var(--office-hairline)] bg-[var(--office-bg)]"
-              : "border-border/50 bg-background"
+              : "border-border/85 bg-background"
           )}
         >
           <button
@@ -598,7 +589,7 @@ export function SettingsShellLayout({
           ref={contentScrollRef}
           className="office-thin-scroll min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-8 md:py-8"
         >
-          <div className="mx-auto flex w-full max-w-[780px] flex-col gap-6 pb-8 [&_.tonal-surface]:shadow-none [&_.office-card-surface]:border-0 [&_.office-card-surface]:shadow-none">
+          <div className="mx-auto flex w-full max-w-[780px] flex-col gap-6 pb-8">
             <div className="hidden min-h-[44px] items-center justify-between gap-3 md:flex">
               <h2 className="text-[18px] font-semibold tracking-[-0.02em]">
                 {activeNavMeta?.label || "设置"}

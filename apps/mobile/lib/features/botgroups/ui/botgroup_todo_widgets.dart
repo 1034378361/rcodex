@@ -539,7 +539,10 @@ extension _TodoSheetSections on _TodoSheetState {
                     decoration: InputDecoration(
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
+                      filled: false,
+                      fillColor: Colors.transparent,
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(vertical: 6),
                       hintText: t('记录灵感或 Bug…'),
@@ -748,7 +751,10 @@ extension _TodoSheetSections on _TodoSheetState {
                 decoration: InputDecoration(
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
+                  filled: false,
+                  fillColor: Colors.transparent,
                   isDense: true,
                   contentPadding: const EdgeInsets.only(top: 8, bottom: 4),
                   hintText: t('补充说明（选填）'),

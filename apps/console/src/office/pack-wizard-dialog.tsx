@@ -117,7 +117,7 @@ export function PackWizardDialog({ open, onOpenChange, onImported }: PackWizardD
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="overflow-hidden rounded-[20px] border-[var(--office-hairline)] bg-[var(--office-card)] p-0 text-[var(--office-fg)] sm:max-w-[520px]">
+      <DialogContent className="overflow-hidden rounded-[var(--radius-2xl)] border-[var(--office-hairline)] bg-[var(--office-card)] p-0 text-[var(--office-fg)] sm:max-w-[520px]">
         <DialogHeader className="px-5 pt-5 pb-3 text-left">
           <DialogTitle className="flex items-center gap-2 text-base font-semibold">
             <PackageIcon className="size-4 text-[var(--office-vermilion)]" />
@@ -298,7 +298,7 @@ export function PackWizardDialog({ open, onOpenChange, onImported }: PackWizardD
           )}
         </div>
 
-        <DialogFooter className="mx-0 mb-0 flex-row justify-end gap-2 rounded-b-[20px] border-t border-[var(--office-hairline)] px-5 py-3.5">
+        <DialogFooter className="mx-0 mb-0 flex-row justify-end gap-2 px-5 py-3.5">
           {step === 1 && (
             <>
               <button

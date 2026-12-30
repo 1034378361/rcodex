@@ -9,22 +9,23 @@ import 'app_theme_tokens.dart';
 /// 暖纸浅色：用温暖中性色建立层次，彩色仅承担语义状态。
 abstract final class WarmPaperTheme {
   static final tokens = AppThemeTokens.professionalLight.copyWith(
-    pageBackground: const Color(0xFFF7F7F5),
-    pageBackgroundAlt: const Color(0xFFF0F0EC),
+    pageBackground: const Color(0xFFF4F3EE),
+    pageBackgroundAlt: const Color(0xFFECEAE3),
     surface: const Color(0xFFFFFFFF),
-    surfaceSoft: const Color(0xFFF5F4F1),
-    surfaceRaised: const Color(0xFFECEBE6),
+    surfaceSoft: const Color(0xFFF5F4F0),
+    surfaceWell: const Color(0xFFEBE9E2),
+    surfaceRaised: const Color(0xFFFFFFFF),
     primary: const Color(0xFF20201E),
     primarySoft: const Color(0xFFEEEDE8),
     accent: const Color(0xFF57554F),
     accentSoft: const Color(0xFFF2F0EB),
     textPrimary: const Color(0xFF20201E),
     textSecondary: const Color(0xFF5B5954),
-    // 辅助文字保持 4.5:1 对比度，避免暖灰层级影响小字号可读性。
-    textMuted: const Color(0xFF6F6C66),
+    // 辅助文字在 surfaceWell (#EBE9E2) / pageBackground / surface 上均保持 >= 4.5:1 对比度。
+    textMuted: const Color(0xFF6B6862),
     border: const Color(0xFFE3E1DC),
     shadow: const Color(0xFF20201E),
-    neutral: const Color(0xFF6F6C66),
+    neutral: const Color(0xFF6B6862),
     neutralSoft: const Color(0xFFF0EFEB),
     info: const Color(0xFF1D4ED8),
     infoSoft: const Color(0xFFEFF6FF),
@@ -74,10 +75,10 @@ abstract final class WarmPaperTheme {
       surfaceDim: const Color(0xFFE5E3DE),
       surfaceBright: Colors.white,
       surfaceContainerLowest: Colors.white,
-      surfaceContainerLow: const Color(0xFFFAF9F7),
+      surfaceContainerLow: const Color(0xFFFAF9F6),
       surfaceContainer: tokens.surfaceSoft,
-      surfaceContainerHigh: const Color(0xFFEFEEE9),
-      surfaceContainerHighest: const Color(0xFFE7E5E0),
+      surfaceContainerHigh: tokens.surfaceWell,
+      surfaceContainerHighest: const Color(0xFFE4E2DA),
       surfaceTint: Colors.transparent,
       inverseSurface: tokens.primary,
       onInverseSurface: const Color(0xFFF9F8F5),
@@ -143,11 +144,33 @@ abstract final class WarmPaperTheme {
         ),
       ),
       inputDecorationTheme: base.inputDecorationTheme.copyWith(
-        fillColor: tokens.surfaceSoft,
+        // 明暗不对称输入底：浅色清亮白底 + 0.5dp 轻微边，消除灰闷感。
+        fillColor: tokens.surface,
         hintStyle: TextStyle(color: tokens.textMuted),
+        border: OutlineInputBorder(
+          borderRadius: AppLayoutTokens.controlRadius,
+          borderSide: BorderSide(
+            color: tokens.border.withValues(alpha: 0.78),
+            width: 0.5,
+          ),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: AppLayoutTokens.controlRadius,
+          borderSide: BorderSide(
+            color: tokens.border.withValues(alpha: 0.78),
+            width: 0.5,
+          ),
+        ),
+        disabledBorder: OutlineInputBorder(
+          borderRadius: AppLayoutTokens.controlRadius,
+          borderSide: BorderSide(
+            color: tokens.border.withValues(alpha: 0.78),
+            width: 0.5,
+          ),
+        ),
         focusedBorder: OutlineInputBorder(
           borderRadius: AppLayoutTokens.controlRadius,
-          borderSide: BorderSide(color: tokens.primary.withValues(alpha: 0.38)),
+          borderSide: BorderSide(color: tokens.primary.withValues(alpha: 0.42)),
         ),
       ),
       textSelectionTheme: TextSelectionThemeData(

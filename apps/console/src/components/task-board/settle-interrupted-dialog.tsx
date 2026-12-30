@@ -20,6 +20,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Spinner } from "@/components/ui/spinner"
 import { MetaText } from "@/components/ui/tag-meta"
 import { toast } from "@/components/ui/toast"
+import { useI18n } from "@/lib/i18n"
 import {
   formatShortInterruptTime,
   MAX_SETTLE_INTERRUPTED_BATCH,
@@ -41,6 +42,7 @@ export function SettleInterruptedBanner({
   onOpen: () => void
   className?: string
 }) {
+  const { t } = useI18n()
   if (count <= 0) return null
   return (
     <div
@@ -51,8 +53,8 @@ export function SettleInterruptedBanner({
     >
       <div className="flex min-w-0 items-center gap-2">
         <HistoryIcon className="size-3.5 shrink-0" />
-        <span className="text-xs leading-snug font-medium">
-          <span className="tabular-nums">{count}</span> 条历史重启中断任务可清理
+        <span className="text-xs leading-snug font-medium tabular-nums">
+          {t(`${count} 条历史重启中断任务可清理`)}
         </span>
       </div>
       <Button
@@ -60,7 +62,7 @@ export function SettleInterruptedBanner({
         size="xs"
         variant="secondary"
         onClick={onOpen}
-        className="shrink-0 border-0 bg-card/85 text-foreground shadow-none hover:bg-card"
+        className="shrink-0"
       >
         一键清理
       </Button>
@@ -196,7 +198,7 @@ export function SettleInterruptedDialog({
     >
       <DialogContent
         showCloseButton={false}
-        className="flex max-h-[82vh] w-[min(520px,92vw)] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border-0 bg-popover p-0 shadow-xl ring-1 ring-border/60"
+        className="flex max-h-[82vh] w-[min(520px,92vw)] max-w-none flex-col gap-0 overflow-hidden rounded-[var(--radius-2xl)] border-0 p-0"
       >
         <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-3">
           <DialogTitle className="text-[15px] font-semibold text-foreground">

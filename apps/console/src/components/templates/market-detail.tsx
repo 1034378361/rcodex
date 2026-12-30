@@ -209,7 +209,7 @@ export function MarketDetail({
           !error && a.schemaVersion === 1 && <Skeleton className="h-40" />
         )}
       </div>
-      <div className="flex flex-wrap justify-between gap-2 border-t border-border/60 bg-card p-3">
+      <div className="flex flex-wrap justify-between gap-2 border-t border-border/70 bg-card p-3">
         {p.own ? (
           <>
             {a.reviewStatus !== "unlisted" && (

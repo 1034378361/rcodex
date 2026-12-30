@@ -7,6 +7,7 @@ import '../features/session_detail/state/preview_access.dart';
 import '../l10n/app_text.dart';
 import '../theme/app_motion.dart';
 import '../models/chat_image.dart';
+import 'pinch_image_view.dart';
 
 /// 只保存图片引用，创建可见页时才解析和加载，不提前解码整个会话。
 class ChatImageViewerItem {
@@ -87,7 +88,6 @@ class _ChatImageViewerPageState extends State<ChatImageViewerPage>
           );
         });
 
-    _transform.addListener(_onTransform);
     _provider = widget.initialProvider;
     _saveSource = widget.initialSaveSource;
     _loading = _provider == null;
@@ -112,8 +112,7 @@ class _ChatImageViewerPageState extends State<ChatImageViewerPage>
     if (mounted && widget.active) widget.onChanged(_saveSource, _zoomed);
   });
 
-  void _onTransform() {
-    final zoomed = _transform.value.getMaxScaleOnAxis() > 1.01;
+  void _onTransform(bool zoomed) {
     if (zoomed == _zoomed) return;
     setState(() => _zoomed = zoomed);
     _notify();
@@ -220,12 +219,12 @@ class _ChatImageViewerPageState extends State<ChatImageViewerPage>
       onTap: widget.onToggle,
       onDoubleTapDown: (d) => anchor = d.localPosition,
       onDoubleTap: toggleZoom,
-      child: InteractiveViewer(
-        onInteractionStart: (_) => zoom.stop(),
-        transformationController: _transform,
-        minScale: 1,
+      child: PinchImageView(
+        onStart: zoom.stop,
+        controller: _transform,
+        onLock: _onTransform,
         maxScale: 4,
-        panEnabled: _zoomed,
+
         child: SizedBox.expand(
           child: widget.heroTag == null
               ? image

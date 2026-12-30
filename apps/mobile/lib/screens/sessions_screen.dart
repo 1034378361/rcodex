@@ -29,6 +29,7 @@ import '../models/workspace_session_group.dart';
 import '../routing/app_router.dart';
 import '../theme/app_floating_style.dart';
 import '../theme/app_motion.dart';
+import '../features/sessions/ui/needs_button.dart';
 import '../features/sessions/ui/needs_sheet.dart';
 import '../features/sessions/state/needs_input.dart';
 import '../widgets/needs_badge.dart';

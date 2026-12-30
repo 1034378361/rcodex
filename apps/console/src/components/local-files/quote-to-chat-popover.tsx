@@ -336,7 +336,7 @@ function QuotePickerBody({
       </div>
 
       {/* 3. 吸底新建会话兜底 */}
-      <div className="border-t border-border/55 p-1.5">
+      <div className="border-t border-border/70 p-1.5">
         <button
           type="button"
           onClick={() => {
@@ -416,7 +416,7 @@ export function QuoteToChatPopover({
         {triggerContent}
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogContent className="max-w-[min(360px,calc(100vw-24px))] gap-0 overflow-hidden p-0">
-            <DialogHeader className="border-b border-border/55 px-4 py-3 pr-10">
+            <DialogHeader className="px-4 py-3 pr-10">
               <DialogTitle className="text-sm">{t("引用到对话")}</DialogTitle>
             </DialogHeader>
             <QuotePickerBody
@@ -438,7 +438,7 @@ export function QuoteToChatPopover({
       <PopoverContent
         align="end"
         sideOffset={8}
-        className="w-[320px] rounded-xl border border-border/70 bg-popover p-0 shadow-lg"
+        className="w-[320px] rounded-[var(--radius-xl)] p-0"
       >
         <QuotePickerBody
           open={open}

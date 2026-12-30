@@ -61,7 +61,7 @@ class PluginSandboxErrorBoundary extends React.Component<
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="secondary"
             onClick={() => {
               this.setState({ hasError: false, message: "" })
               this.props.onReset()
@@ -436,7 +436,7 @@ export function PluginPanelSandbox(props: PluginPanelSandboxProps) {
               <p className="max-w-sm text-xs text-muted-foreground">{errorMessage}</p>
             )}
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              <Button type="button" size="sm" variant="outline" onClick={triggerReload}>
+              <Button type="button" size="sm" variant="secondary" onClick={triggerReload}>
                 <RefreshCwIcon data-icon="inline-start" />
                 重新加载
               </Button>
@@ -454,7 +454,7 @@ export function PluginPanelSandbox(props: PluginPanelSandboxProps) {
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
+                  variant="secondary"
                   onClick={() => onRequestRollback(plugin)}
                 >
                   <RotateCcwIcon data-icon="inline-start" />

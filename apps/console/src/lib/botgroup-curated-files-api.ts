@@ -44,10 +44,14 @@ export interface CuratedGroupFileCounts {
   other: number
 }
 
+export type CuratedGroupFileSourceFilter = "all" | "deliverables" | "attachments"
+export type BotGroupCuratedFileSourceCounts = Record<CuratedGroupFileSourceFilter, number>
+
 export interface CuratedGroupFilesResponse {
   ok: boolean
   groupId: string
   items: CuratedGroupFileItem[]
+  sourceCounts?: BotGroupCuratedFileSourceCounts
   counts: CuratedGroupFileCounts
   total: number
   nextCursor?: string | null
@@ -67,6 +71,7 @@ export interface EnsureBotGroupDeliverableResponse {
 export async function listBotGroupCuratedFiles(
   groupId: string,
   options?: {
+    source?: CuratedGroupFileSourceFilter
     category?: CuratedGroupFileCategory
     q?: string
     limit?: number
@@ -75,6 +80,7 @@ export async function listBotGroupCuratedFiles(
   }
 ): Promise<CuratedGroupFilesResponse> {
   const qs = new URLSearchParams()
+  if (options?.source && options.source !== "all") qs.set("source", options.source)
   if (options?.category && options.category !== "all") {
     qs.set("category", options.category)
   }

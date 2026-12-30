@@ -14,13 +14,13 @@ import {
 
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { HoldConfirmButton } from "@/components/ui/motion/hold-confirm-button"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Empty } from "@/components/ui/empty"
@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/stale-cache-banner"
 import { MetaText, StatusDot } from "@/components/ui/tag-meta"
 import { toast } from "@/components/ui/toast"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useI18n } from "@/lib/i18n"
 import { partitionPinnedActionResponse } from "@/lib/memory-hygiene-batch"
@@ -661,7 +661,7 @@ function MemoryHygienePanelInner({
       )}
 
       {/* L1 无框体检概览条 */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-card px-4 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] px-4 py-3.5 shadow-[var(--rc-elev-l2)]">
         <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {totalCount > 0 ? (
@@ -746,37 +746,41 @@ function MemoryHygienePanelInner({
         <div className={cn("space-y-3 transition-opacity", loading && "pointer-events-none opacity-55")}>
           {/* L2 三类分段筛选 */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <ToggleGroup
-              value={[category]}
-              onValueChange={(values) => {
-                const next = values[0] as HygieneCategory | undefined
-                if (next) handleCategoryChange(next)
-              }}
-              spacing={1}
-              className="inline-flex flex-wrap rounded-xl border-0 bg-muted/70 p-1"
-            >
-              <ToggleGroupItem
-                value="stale"
-                className="rounded-lg border-0 px-3 text-xs data-[pressed]:bg-card data-[pressed]:text-foreground data-[pressed]:shadow-xs"
-              >
-                {isEnglish ? "Outdated" : "过时记忆"}
-                <span className="ml-1 text-[11.5px] opacity-75 tabular-nums">{staleCount}</span>
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="conflicts"
-                className="rounded-lg border-0 px-3 text-xs data-[pressed]:bg-card data-[pressed]:text-foreground data-[pressed]:shadow-xs"
-              >
-                {isEnglish ? "Conflicts" : "冲突与重复"}
-                <span className="ml-1 text-[11.5px] opacity-75 tabular-nums">{conflictCount}</span>
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="pinned"
-                className="rounded-lg border-0 px-3 text-xs data-[pressed]:bg-card data-[pressed]:text-foreground data-[pressed]:shadow-xs"
-              >
-                {isEnglish ? "Pinned Limits" : "置顶超限"}
-                <span className="ml-1 text-[11.5px] opacity-75 tabular-nums">{pinnedCount}</span>
-              </ToggleGroupItem>
-            </ToggleGroup>
+            <TrailSegmented<HygieneCategory>
+              aria-label={isEnglish ? "Memory health category" : "记忆体检分类"}
+              layoutId="memory-hygiene-category"
+              value={category}
+              onValueChange={handleCategoryChange}
+              options={[
+                {
+                  value: "stale",
+                  label: (
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <span>{isEnglish ? "Outdated" : "过时记忆"}</span>
+                      <span className="text-[11.5px] opacity-75">{staleCount}</span>
+                    </span>
+                  ),
+                },
+                {
+                  value: "conflicts",
+                  label: (
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <span>{isEnglish ? "Conflicts" : "冲突与重复"}</span>
+                      <span className="text-[11.5px] opacity-75">{conflictCount}</span>
+                    </span>
+                  ),
+                },
+                {
+                  value: "pinned",
+                  label: (
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <span>{isEnglish ? "Pinned Limits" : "置顶超限"}</span>
+                      <span className="text-[11.5px] opacity-75">{pinnedCount}</span>
+                    </span>
+                  ),
+                },
+              ]}
+            />
 
             {category === "conflicts" && conflictCount > 0 && (
               <Button
@@ -807,7 +811,7 @@ function MemoryHygienePanelInner({
               }}
             />
           ) : (
-            <div className="rounded-2xl bg-card px-2 py-1.5">
+            <div className="rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] px-2 py-1.5 shadow-[var(--rc-elev-l2)]">
               {activeListIds.length === 0 ? (
                 <Empty className="border-0 py-10">
                   <div className="flex size-10 items-center justify-center rounded-full bg-success-soft text-success-foreground">
@@ -973,7 +977,7 @@ function MemoryHygienePanelInner({
 
       {/* 吸底批量操作栏（最多 3 个动作：1 主 + 2 次） */}
       {selectedIds.length > 0 && !showDetailedConflicts && (
-        <div className="sticky bottom-4 z-20 mx-auto mt-3 flex max-w-full flex-wrap items-center justify-between gap-2.5 rounded-2xl bg-popover/96 px-4 py-2.5 shadow-lg ring-1 ring-border/70 backdrop-blur-sm">
+        <div className="sticky bottom-4 z-20 mx-auto mt-3 flex max-w-full flex-wrap items-center justify-between gap-2.5 rounded-[var(--radius-2xl)] bg-[var(--surface-l4)] px-4 py-2.5 shadow-[var(--rc-elev-l4)]">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="font-medium text-foreground tabular-nums">
               {isEnglish
@@ -1135,19 +1139,15 @@ function MemoryHygienePanelInner({
             <AlertDialogCancel disabled={Boolean(busyAction)} variant="ghost">
               {isEnglish ? "Cancel" : "取消"}
             </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={Boolean(busyAction)}
-              className="border-0 bg-[var(--danger-solid)] text-[var(--danger-solid-fg)] hover:opacity-90"
-              onClick={(e) => {
-                e.preventDefault()
-                void executeBatchForget(selectedIds, true)
-              }}
+            <HoldConfirmButton
+              size="md"
+              pending={busyAction === "forget"}
+              disabled={Boolean(busyAction) && busyAction !== "forget"}
+              holdLabel={isEnglish ? "Keep holding…" : "继续长按…"}
+              onConfirm={() => void executeBatchForget(selectedIds, true)}
             >
-              {busyAction === "forget" && (
-                <Spinner data-icon="inline-start" className="size-3.5" />
-              )}
               {isEnglish ? "Move to Trash" : "确认移入回收站"}
-            </AlertDialogAction>
+            </HoldConfirmButton>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

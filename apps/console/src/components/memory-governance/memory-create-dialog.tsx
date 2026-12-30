@@ -194,7 +194,7 @@ export function MemoryCreateDialog({
           showCloseButton={!submitting}
           className="flex max-h-[88vh] flex-col gap-0 p-0 sm:max-w-lg"
         >
-          <DialogHeader className="shrink-0 border-b border-border/70 px-5 pt-5 pb-3.5 pr-12">
+          <DialogHeader className="shrink-0 px-5 pt-5 pb-3.5 pr-12">
             <DialogTitle>新建记忆</DialogTitle>
             <DialogDescription>
               将明确的团队约定、工程经验或个人偏好沉淀到指定作用域（系统会自动过滤密钥与令牌）。
@@ -382,8 +382,8 @@ export function MemoryCreateDialog({
               </FieldGroup>
             </div>
 
-            <DialogFooter className="shrink-0 border-t border-border/70 bg-background/95 px-5 py-3">
-              <Button type="button" variant="outline" disabled={submitting} onClick={requestClose}>
+            <DialogFooter className="shrink-0 bg-[var(--surface-l4)] px-5 py-3">
+              <Button type="button" variant="secondary" disabled={submitting} onClick={requestClose}>
                 取消
               </Button>
               <Button

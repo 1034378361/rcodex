@@ -3,6 +3,8 @@ part of '../../../screens/botgroup_detail_screen.dart';
 extension _BotGroupDetailScaffoldView on _BotGroupDetailPresentation {
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
+    final filesTarget = detailChat.group.id;
+    final filesConfig = widget.config;
     // 悬浮顶栏启用 extendBodyBehindAppBar 后，首屏顶部/空态需避让状态栏与胶囊工具栏高度。
     final topBarInset =
         MediaQuery.paddingOf(context).top + AppFloatingStyle.toolbarHeight + 8;
@@ -42,6 +44,19 @@ extension _BotGroupDetailScaffoldView on _BotGroupDetailPresentation {
                 AppRouter.openBotGroupFiles(
                   context,
                   (_) => BotGroupFilesScreen(
+                    onQuote: (reference) {
+                      if (!context.mounted ||
+                          filesTarget != detailChat.group.id ||
+                          filesConfig != widget.config) {
+                        return;
+                      }
+                      final draft = _composerController.text;
+                      _composerController.restore(
+                        '${draft.isEmpty ? "" : "$draft\n"}$reference ',
+                      );
+                      _composerFocusNode.requestFocus();
+                      AppToast.show(context, context.tr('已引用到群聊'));
+                    },
                     config: widget.config,
                     group: detailChat.group,
                     namespaceId: widget.namespaceId,
@@ -99,11 +114,6 @@ extension _BotGroupDetailScaffoldView on _BotGroupDetailPresentation {
                             final chat = detailChat;
                             final ask = detailAsk;
                             final lastUserSeq = detailChat.lastUserMessageSeq();
-                            final pendingAsks = detailChat.resolvePendingAsks();
-                            final pendingAskSet = {
-                              for (final item in pendingAsks) item.seq,
-                            };
-
                             return buildBotGroupFeed(
                               context,
                               chat: chat,
@@ -127,11 +137,10 @@ extension _BotGroupDetailScaffoldView on _BotGroupDetailPresentation {
                               loadOlder: () => unawaited(loadOlder()),
                               openLive: (id) =>
                                   unawaited(_openLiveSheet(initialBotId: id)),
-                              buildMessage: (msg) {
-                                final isPendingAsk = pendingAskSet.contains(
-                                  msg.seq,
-                                );
+                              buildMessage: (msg, continuation) {
+                                final task = detailTrace.callbacks[msg.seq];
                                 final card = BotGroupMessageCard(
+                                  continuation: continuation,
                                   key: ValueKey('botgroup-msg-${msg.seq}'),
                                   message: msg,
                                   groupId: detailChat.group.id,
@@ -192,12 +201,15 @@ extension _BotGroupDetailScaffoldView on _BotGroupDetailPresentation {
                                     AppHaptics.tick();
                                     _appendMentionFromMessage(msg);
                                   },
-                                  onLongPressMessage: () => unawaited(
-                                    _showMessageLongPressMenu(
-                                      msg,
-                                      isPendingAsk: isPendingAsk,
-                                    ),
-                                  ),
+                                  onQuote: (quote) {
+                                    if (!chat.isCurrent()) return;
+                                    detailOutbound.setActiveQuote(quote);
+                                    _composerFocusNode.requestFocus();
+                                  },
+                                  onLongPressMessage:
+                                      hasMessageMenu(msg, task, canTransfer: true)
+                                      ? () => unawaited(_showMessageLongPressMenu(msg))
+                                      : null,
                                 );
                                 if (msg.seq <= 0) return card;
                                 return KeyedSubtree(
@@ -206,7 +218,7 @@ extension _BotGroupDetailScaffoldView on _BotGroupDetailPresentation {
                                     context,
                                     msg,
                                     card,
-                                    task: detailTrace.callbacks[msg.seq],
+                                    task: task,
                                     receipts: detailTrace.receipts,
                                     messages: () => chat.messages,
                                     current: chat.isCurrent,

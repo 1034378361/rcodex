@@ -63,13 +63,18 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { toast } from "@/components/ui/toast"
 import { useLazyFileTree } from "@/hooks/use-lazy-file-tree"
 import { useRequestEpoch } from "@/hooks/use-request-epoch"
 import { createEntityFileSource } from "@/lib/file-content-source"
 import type { DesktopFileTarget } from "@/lib/desktop-file-actions"
+import { loadBotGroupHtmlPreviewBundle } from "@/lib/botgroup-html-preview-client"
+import {
+  isAllowedHtmlPreviewScope,
+  type HtmlPreviewLoadedAsset,
+} from "@/lib/html-preview-protocol"
 import {
   matchFileViewers,
   resolvePreferredViewer,
@@ -235,6 +240,7 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
  * - 文本/代码阅读（Markdown 渲染/源码切换、换行、复制）+ 图片内联预览 + 二进制交付物下载
  */
 export function EntityFilesSheet<TScope extends string>({
+  embeddedCloseGuard,
   open,
   onOpenChange,
   entityKey,
@@ -246,6 +252,7 @@ export function EntityFilesSheet<TScope extends string>({
   initialFile,
   onOpenFileLink,
 }: {
+  embeddedCloseGuard?: React.Ref<() => boolean>
   open: boolean
   onOpenChange: (open: boolean) => void
   entityKey: string
@@ -268,6 +275,8 @@ export function EntityFilesSheet<TScope extends string>({
   const [pluginViewerMode, setPluginViewerMode] = React.useState<ViewerSurfaceMode>("canvas")
   const [pluginFullscreenOpen, setPluginFullscreenOpen] = React.useState(false)
   const [textContent, setTextContent] = React.useState<string | null>(null)
+  const [htmlAssets, setHtmlAssets] = React.useState<HtmlPreviewLoadedAsset[] | null>(null)
+  const [htmlPartial, setHtmlPartial] = React.useState(false)
   const [imageUrl, setImageUrl] = React.useState("")
   const [previewMode, setPreviewMode] = React.useState<"text" | "image" | "binary" | null>(null)
   const [loadingFile, setLoadingFile] = React.useState(false)
@@ -351,6 +360,8 @@ export function EntityFilesSheet<TScope extends string>({
       setSelectedFile(target)
       if (window.matchMedia("(max-width: 639px)").matches) setTreeCollapsed(true)
       setTextContent(null)
+      setHtmlAssets(null)
+      setHtmlPartial(false)
       setFileError("")
       setCopied(false)
 
@@ -412,6 +423,28 @@ export function EntityFilesSheet<TScope extends string>({
       setPreviewMode("text")
       setLoadingFile(true)
       try {
+        // 仅群内自有 workspace / deliverables HTML 走多文件增强预览，失败/旧网关/超限回退单文件。
+        if (
+          isHtmlTarget &&
+          adapterRef.current.groupId &&
+          isAllowedHtmlPreviewScope(target.scope)
+        ) {
+          const enhanced = await loadBotGroupHtmlPreviewBundle(
+            {
+              groupId: adapterRef.current.groupId,
+              scope: target.scope,
+              path: target.path,
+            },
+            req.signal
+          )
+          if (!req.isCurrent()) return
+          if (enhanced.kind === "enhanced") {
+            setTextContent(enhanced.bundle.html)
+            setHtmlAssets(enhanced.bundle.assets)
+            setHtmlPartial(enhanced.bundle.partial)
+            return
+          }
+        }
         const text = await adapterRef.current.readText(target.scope, target.path, req.signal)
         if (!req.isCurrent()) return
         setTextContent(text)
@@ -565,32 +598,28 @@ export function EntityFilesSheet<TScope extends string>({
     ? { kind: "viewerSource" as const, source: selectedEntitySource } : null, [open, isHtml, selectedEntitySource])
   const browser = useHtmlBrowserAction(browserSource)
 
-  return (
-    <Sheet open={open} onOpenChange={next => { if (next || upload.canClose()) onOpenChange(next) }}>
-      <SheetContent {...upload.dropProps}
-        side="right"
-        showCloseButton
-        className="flex w-full flex-col gap-0 p-0 data-[side=right]:w-full sm:max-w-[min(92vw,72rem)]"
-      >
-        <SheetHeader className="shrink-0 gap-2 border-b border-border/60 px-4 py-3 pr-12">
+  // 群文件工作台提供外层 Sheet，关闭时仍须遵守目录上传保护。
+  React.useImperativeHandle(embeddedCloseGuard, () => upload.canClose, [upload.canClose])
+  const body = (
+      <>
+        <SheetHeader className="shrink-0 gap-2 px-5 py-3 pr-14">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              <SheetTitle className="truncate text-sm">{title}</SheetTitle>
-              <Badge variant="secondary" className="max-w-44 truncate">
+              {!embeddedCloseGuard && <SheetTitle className="truncate text-sm">{title}</SheetTitle>}
+              <Badge variant="default" className="max-w-44 truncate">
                 {entityName}
               </Badge>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
               {scopes.length > 1 && (
-                <ToggleGroup
-                  variant="outline"
-                  size="sm"
-                  spacing={0}
-                  value={[scope]}
-                  onValueChange={(values) => {
-                    const next = values[0] as TScope | undefined
-                    if (next && scopes.some((s) => s.value === next)) {
+                <TrailSegmented<TScope>
+                  aria-label="文件范围"
+                  layoutId="entity-files-scope"
+                  size="xs"
+                  value={scope}
+                  onValueChange={(next) => {
+                    if (scopes.some((s) => s.value === next)) {
                       pendingInitialFileRef.current = null
                       revokeImageUrl()
                       setSelectedFile(null)
@@ -600,17 +629,15 @@ export function EntityFilesSheet<TScope extends string>({
                       setScope(next)
                     }
                   }}
-                >
-                  {scopes.map((tab) => {
+                  options={scopes.map((tab) => {
                     const TabIcon = tab.icon
-                    return (
-                      <ToggleGroupItem key={tab.value} value={tab.value}>
-                        <TabIcon />
-                        {tab.label}
-                      </ToggleGroupItem>
-                    )
+                    return {
+                      value: tab.value,
+                      label: tab.label,
+                      icon: <TabIcon />,
+                    }
                   })}
-                </ToggleGroup>
+                />
               )}
 
               <Tooltip>
@@ -664,8 +691,8 @@ export function EntityFilesSheet<TScope extends string>({
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {!treeCollapsed && (
-            <aside className="flex w-full shrink-0 flex-col border-r border-border/60 bg-muted/15 sm:w-80">
-              <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border/50 px-2.5">
+            <aside className="flex w-full shrink-0 flex-col bg-[var(--trail-drawer-rail-bg)] sm:w-80">
+              <div className="flex h-9 shrink-0 items-center justify-between gap-2 px-3">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate font-mono text-xs text-muted-foreground">
                     /
@@ -877,7 +904,7 @@ export function EntityFilesSheet<TScope extends string>({
               </Empty>
             ) : (
               <>
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-[var(--trail-drawer-surface)] px-4 py-2.5">
                   <div className="flex min-w-0 items-center gap-2">
                     <FileTypeIcon
                       name={activeDisplayName}
@@ -901,34 +928,24 @@ export function EntityFilesSheet<TScope extends string>({
                   <div className="flex shrink-0 items-center gap-1.5">
                     {activeViewerMatch && selectedEntitySource && !isHtml && (
                       <>
-                        <ToggleGroup
-                          variant="outline"
-                          size="sm"
-                          spacing={0}
-                          value={[pluginViewerMode]}
-                          onValueChange={(values) => {
-                            const next = values[0] as ViewerSurfaceMode | undefined
-                            if (next === "canvas" || next === "source") {
-                              setPluginViewerMode(next)
-                            }
-                          }}
-                        >
-                          <ToggleGroupItem value="canvas">
-                            <EyeIcon className="size-3" />
-                            画布
-                          </ToggleGroupItem>
-                          <ToggleGroupItem value="source">
-                            <Code2Icon className="size-3" />
-                            源码
-                          </ToggleGroupItem>
-                        </ToggleGroup>
+                        <TrailSegmented<ViewerSurfaceMode>
+                          aria-label="插件视图模式"
+                          layoutId="entity-files-plugin-mode"
+                          size="xs"
+                          value={pluginViewerMode}
+                          onValueChange={setPluginViewerMode}
+                          options={[
+                            { value: "canvas", label: "画布", icon: <EyeIcon className="size-3" /> },
+                            { value: "source", label: "源码", icon: <Code2Icon className="size-3" /> },
+                          ]}
+                        />
                         <FileOpenWithDropdown
                           source={selectedEntitySource}
                           onOpen={(req) => {
                             if (selectedFile) void openFile(selectedFile, req)
                           }}
                           trigger={
-                            <Button type="button" size="xs" variant="outline">
+                            <Button type="button" size="xs" variant="secondary">
                               打开方式
                             </Button>
                           }
@@ -973,7 +990,7 @@ export function EntityFilesSheet<TScope extends string>({
                           <TooltipTrigger
                             render={
                               <Badge
-                                variant="secondary"
+                                variant="default"
                                 className="hidden cursor-help gap-1 px-1.5 py-0 text-[10px] font-normal text-muted-foreground lg:inline-flex"
                               />
                             }
@@ -985,47 +1002,31 @@ export function EntityFilesSheet<TScope extends string>({
                             已启用沙箱隔离预览（外链及未内联外部资源受限）
                           </TooltipContent>
                         </Tooltip>
-                        <ToggleGroup
-                          variant="outline"
-                          size="sm"
-                          spacing={0}
-                          value={[htmlMode]}
-                          onValueChange={(values) => {
-                            const next = values[0] as HtmlPreviewMode | undefined
-                            if (next === "preview" || next === "source") setHtmlMode(next)
-                          }}
-                        >
-                          <ToggleGroupItem value="preview">
-                            <EyeIcon className="size-3" />
-                            预览
-                          </ToggleGroupItem>
-                          <ToggleGroupItem value="source">
-                            <Code2Icon className="size-3" />
-                            源码
-                          </ToggleGroupItem>
-                        </ToggleGroup>
+                        <TrailSegmented<HtmlPreviewMode>
+                          aria-label="HTML 视图模式"
+                          layoutId="entity-files-html-mode"
+                          size="xs"
+                          value={htmlMode}
+                          onValueChange={setHtmlMode}
+                          options={[
+                            { value: "preview", label: "预览", icon: <EyeIcon className="size-3" /> },
+                            { value: "source", label: "源码", icon: <Code2Icon className="size-3" /> },
+                          ]}
+                        />
                         {htmlMode === "preview" && (
                           <>
-                            <ToggleGroup
-                              variant="outline"
-                              size="sm"
-                              spacing={0}
+                            <TrailSegmented<HtmlPreviewViewport>
+                              aria-label="预览视口"
+                              layoutId="entity-files-html-viewport"
+                              size="xs"
                               className="hidden sm:inline-flex"
-                              value={[htmlViewport]}
-                              onValueChange={(values) => {
-                                const next = values[0] as HtmlPreviewViewport | undefined
-                                if (next === "desktop" || next === "mobile") setHtmlViewport(next)
-                              }}
-                            >
-                              <ToggleGroupItem value="desktop" title="自适应宽屏">
-                                <MonitorIcon className="size-3" />
-                                <span className="hidden md:inline">自适应</span>
-                              </ToggleGroupItem>
-                              <ToggleGroupItem value="mobile" title="390px 窄屏预览">
-                                <SmartphoneIcon className="size-3" />
-                                <span className="hidden md:inline">390px</span>
-                              </ToggleGroupItem>
-                            </ToggleGroup>
+                              value={htmlViewport}
+                              onValueChange={setHtmlViewport}
+                              options={[
+                                { value: "desktop", label: <span className="hidden md:inline">自适应</span>, icon: <MonitorIcon className="size-3" />, ariaLabel: "自适应宽屏" },
+                                { value: "mobile", label: <span className="hidden md:inline">390px</span>, icon: <SmartphoneIcon className="size-3" />, ariaLabel: "390px 窄屏预览" },
+                              ]}
+                            />
                             {textContent !== null && !loadingFile && !fileError && (
                               <Tooltip>
                                 <TooltipTrigger
@@ -1128,6 +1129,8 @@ export function EntityFilesSheet<TScope extends string>({
                   <HtmlSandboxPreviewBody
                     browser={browser}
                     htmlContent={textContent}
+                    previewAssets={htmlAssets}
+                    previewPartial={htmlPartial}
                     loading={loadingFile}
                     error={fileError}
                     fileName={activeDisplayName}
@@ -1187,7 +1190,7 @@ export function EntityFilesSheet<TScope extends string>({
                       <img
                         src={imageUrl}
                         alt={activeDisplayName}
-                        className="max-h-[72vh] max-w-full rounded-lg border border-border/60 object-contain"
+                        className="max-h-[72vh] max-w-full rounded-lg border border-border/85 object-contain"
                       />
                     </div>
                   ) : previewMode === "binary" ? (
@@ -1249,17 +1252,30 @@ export function EntityFilesSheet<TScope extends string>({
             )}
           </section>
         </div>
+      </>
+  )
+  const viewer = selectedEntitySource && (
+    <PluginFileViewerDialog
+      open={pluginFullscreenOpen}
+      onOpenChange={setPluginFullscreenOpen}
+      source={selectedEntitySource}
+      initialViewerKey={activeViewerMatch?.key}
+      initialMode={pluginViewerMode}
+    />
+  )
+  if (embeddedCloseGuard) {
+    return <div {...upload.dropProps} className="flex min-h-0 flex-1 flex-col">{body}{viewer}</div>
+  }
+  return (
+    <Sheet open={open} onOpenChange={next => { if (next || upload.canClose()) onOpenChange(next) }}>
+      <SheetContent {...upload.dropProps}
+        side="right"
+        showCloseButton
+        className="flex w-full flex-col gap-0 p-0 data-[side=right]:w-full sm:max-w-[min(92vw,72rem)]"
+      >
+        {body}
       </SheetContent>
-
-      {selectedEntitySource && (
-        <PluginFileViewerDialog
-          open={pluginFullscreenOpen}
-          onOpenChange={setPluginFullscreenOpen}
-          source={selectedEntitySource}
-          initialViewerKey={activeViewerMatch?.key}
-          initialMode={pluginViewerMode}
-        />
-      )}
+      {viewer}
     </Sheet>
   )
 }

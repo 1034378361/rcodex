@@ -45,7 +45,7 @@ export function OfficePreviewPager({
         </button>
       </div>
 
-      <div className="office-no-scrollbar office-scroll-fade-x flex gap-1.5 overflow-x-auto px-1 pb-0.5">
+      <div className="office-no-scrollbar flex gap-1.5 overflow-x-auto px-1 pb-0.5">
         {Array.from({ length: totalPages }).map((_, idx) => {
           const no = idx + 1
           const slideTitle = getSlideTitle?.(no)

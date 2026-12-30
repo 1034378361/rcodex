@@ -113,22 +113,31 @@ extension _SessionsDrawerShell on _SessionsScreenState {
                   },
                 ),
               ),
-            if (!widget.config.isDemo) _needsEntry(false),
             Padding(
               padding: compactSidebarMode
                   ? const EdgeInsets.fromLTRB(12, 2, 12, 6)
                   : const EdgeInsets.fromLTRB(14, 2, 14, 10),
-              child: DrawerCategoryTabs(
-                activeTab: _shell.activeDrawerTab,
-                sessionsTone: resolveSessionsTabAlertTone(
-                  _shell.home.sessions,
-                  _shell.prefs.unreadSessionIds,
-                ),
-                taskBotsTone: resolveTaskBotsTabAlertTone(_shell.catalog.bots),
-                botGroupsTone: resolveBotGroupsTabAlertTone(
-                  _shell.catalog.groups,
-                ),
-                onSelectTab: _handleSelectDrawerTab,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: DrawerCategoryTabs(
+                      activeTab: _shell.activeDrawerTab,
+                      sessionsTone: resolveSessionsTabAlertTone(
+                        _shell.home.sessions,
+                        _shell.prefs.unreadSessionIds,
+                      ),
+                      taskBotsTone: resolveTaskBotsTabAlertTone(
+                        _shell.catalog.bots,
+                      ),
+                      botGroupsTone: resolveBotGroupsTabAlertTone(
+                        _shell.catalog.groups,
+                      ),
+                      onSelectTab: _handleSelectDrawerTab,
+                    ),
+                  ),
+                  if (!widget.config.isDemo)
+                    NeedsButton(state: _shell.needs, onOpen: _openNeeds),
+                ],
               ),
             ),
             Expanded(
@@ -219,6 +228,7 @@ extension _SessionsDrawerShell on _SessionsScreenState {
                         decoration: AppFloatingStyle.edgeFade(
                           tokens.copyWith(pageBackground: tokens.drawerEnd),
                           fromBottom: true,
+                          wallpaperActive: false,
                         ),
                       ),
                     ),

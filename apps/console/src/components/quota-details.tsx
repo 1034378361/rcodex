@@ -22,7 +22,7 @@ import {
 import type { useQuotaSummary } from "@/lib/use-quota-summary"
 import { cn } from "@/lib/utils"
 
-export const quotaPopoverClass = "w-88 max-w-[calc(100vw-16px)] rounded-xl border border-border/80 bg-popover p-0 shadow-lg ring-0"
+export const quotaPopoverClass = "w-88 max-w-[calc(100vw-16px)] rounded-[var(--radius-xl)] p-0"
 
 // 非会员计费方式和服务元数据不能触发套餐特效。
 const nonTier = /^(unknown|none|n\/a|unset|api|payg|codex|agy|balance|余额|未就绪|v?\d+\.\d+(?:\.\d+)?(?:[-+].*)?)$/i
@@ -67,7 +67,7 @@ function QuotaReadings({ item }: { item: QuotaSummaryItem }) {
   if (item.kind === "antigravity") {
     const groups = antigravity?.groups || []
     if (groups.length) return groups.map((group, index) => (
-      <div key={index} className={cn("flex flex-col gap-1.5", index > 0 && "border-t border-border/45 pt-2")}>
+      <div key={index} className={cn("flex flex-col gap-1.5", index > 0 && "border-t border-border/70 pt-2")}>
         {groups.length > 1 && group.name && (
           <span className="truncate text-[11px] font-medium text-muted-foreground/90">{group.name}</span>
         )}
@@ -117,7 +117,7 @@ export function QuotaDetails({ quota, selectedProviderId }: {
         ) : !visible.length ? (
           <div className="flex flex-col items-center gap-2 py-8 text-center text-xs text-muted-foreground">
             <CoinsIcon className="size-5" /><span>{error || "当前没有可展示的模型额度"}</span>
-            <Button size="xs" variant="outline" onClick={() => load(true)}>{error ? "重新获取" : "刷新"}</Button>
+            <Button size="xs" variant="secondary" onClick={() => load(true)}>{error ? "重新获取" : "刷新"}</Button>
           </div>
         ) : visible.map(item => {
           const { itemKey, accountLabel, isActive } = resolveQuotaAccountDisplay(item, counts)
@@ -139,7 +139,7 @@ export function QuotaDetails({ quota, selectedProviderId }: {
             <div key={itemKey} ref={target === item ? selected : null} data-quota-provider={item.providerId}
               className={cn("flex min-w-0 scroll-my-2.5 flex-col gap-2 rounded-lg border p-3 transition-colors",
                 isActive && tier?.level === "ultra" && "overflow-hidden account-tier-active",
-                target === item ? "border-primary/40 bg-muted/65 dark:bg-card/85" : "border-border/60 bg-muted/45")}>
+                target === item ? "border-primary/40 bg-muted/65 dark:bg-card/85" : "border-border/85 bg-muted/45")}>
               <div className="flex items-center gap-1.5">
                 <ModelBrandIcon provider={item.providerType || item.kind} providerLabel={item.providerName || item.providerId} size={15} />
                 <span className="min-w-0 flex-1 truncate text-xs font-semibold">{item.providerName || item.providerId}</span>

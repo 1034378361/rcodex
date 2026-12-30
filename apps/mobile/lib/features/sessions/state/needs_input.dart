@@ -14,7 +14,86 @@ const needKinds = {
 const staleNeed = '已在其他设备处理或已失效';
 
 class NeedsInput extends ChangeNotifier {
-  NeedsInput(this.api, this.config, this.isCurrent);
+  NeedsInput(
+    this.api,
+    this.config,
+    this.isCurrent, {
+    this.pollInterval = const Duration(seconds: 35),
+    this.load,
+  });
+  final Duration pollInterval;
+  final Future<Need> Function()? load;
+  Timer? _poll;
+  bool _foreground = true, _resume = false;
+  int _requests = 0;
+  bool get foreground => _foreground;
+
+  // 仅比较当前快照内的跨会话 ID，普通状态变化和同批对账不重启浮囊。
+  Set<String> _external = {};
+  int get externalCount => _external.length;
+  int notice = 0;
+  bool floating = false;
+  List<Need>? _snapshot;
+
+  void _syncNotice({bool reveal = false}) {
+    if (total <= 0) {
+      _external.clear();
+      _snapshot = null;
+      floating = false;
+      return;
+    }
+    if (opened || (!reveal && identical(_snapshot, items))) return;
+    _snapshot = items;
+    final next = items
+        .where((n) => !isCurrent(n))
+        .map((n) => n['id'] as String)
+        .toSet();
+    if (next.isEmpty) {
+      floating = false;
+    } else if (reveal || next.any((id) => !_external.contains(id))) {
+      floating = true;
+      notice++;
+    }
+    _external = next;
+  }
+
+  void pageChanged() {
+    if (closed) return;
+    _syncNotice(reveal: true);
+    emit();
+  }
+
+  void dock() {
+    if (closed || !floating) return;
+    floating = false;
+    emit();
+  }
+
+  void setForeground(bool active) {
+    if (closed || _foreground == active) return;
+    _foreground = active;
+    _resume = active;
+    if (active) unawaited(refresh(silent: true));
+    emit();
+  }
+
+  void _schedulePoll() {
+    if (!_foreground || total <= 0 || config.isDemo) {
+      _poll?.cancel();
+      _poll = null;
+      return;
+    }
+    _poll ??= Timer(pollInterval, () {
+      _poll = null;
+      if (closed) return;
+      if (_requests == 0 && busy.isEmpty && _batch?.isActive != true) {
+        unawaited(refresh(silent: true));
+      } else {
+        _schedulePoll();
+      }
+    });
+  }
+
   final GatewayApi api;
   final AuthConfig config;
   final bool Function(Need) isCurrent;
@@ -31,13 +110,16 @@ class NeedsInput extends ChangeNotifier {
   Timer? _dismiss, _batch;
   final reviews = <String, BotGroupReview>{};
   void emit() {
-    if (!closed) notifyListeners();
+    if (closed) return;
+    _syncNotice();
+    _schedulePoll();
+    notifyListeners();
   }
 
   void connection(bool value) {
     online = value;
     if (value) {
-      unawaited(refresh());
+      unawaited(refresh(silent: true));
     }
     emit();
   }
@@ -48,6 +130,7 @@ class NeedsInput extends ChangeNotifier {
     _revision = revision;
     final before = total;
     _counts(data);
+    if (total == 0) items = [];
     final changed = (data['changedIds'] as List?) ?? [];
     // 只有明细才能判断当前页与跨端撤回，短时间内的多条事件合并为一次核对。
     if (total == 0) alerts.clear();
@@ -71,12 +154,13 @@ class NeedsInput extends ChangeNotifier {
     running = (data['runningSummary'] as Need)['total'] as int;
   }
 
-  Future<void> refresh({bool alert = false}) async {
+  Future<void> refresh({bool alert = false, bool silent = false}) async {
     if (closed || config.isDemo) return;
     _batch?.cancel();
     final serial = ++_serial;
+    _requests++;
     try {
-      final data = await api.fetchNeedsInput(config);
+      final data = await (load?.call() ?? api.fetchNeedsInput(config));
       if (closed || serial != _serial) return;
       final next = (data['items'] as List).cast<Need>().take(100).toList();
       final verified = <String, BotGroupReview>{};
@@ -134,7 +218,13 @@ class NeedsInput extends ChangeNotifier {
       failed = false;
       items = next;
     } catch (_) {
-      if (serial == _serial) failed = true;
+      if (serial == _serial && !silent) failed = true;
+    } finally {
+      _requests--;
+      if (!closed && serial == _serial && _resume) {
+        _resume = false;
+        _syncNotice(reveal: true);
+      }
     }
     emit();
   }
@@ -212,6 +302,7 @@ class NeedsInput extends ChangeNotifier {
   @override
   void dispose() {
     closed = true;
+    _poll?.cancel();
     _batch?.cancel();
     _dismiss?.cancel();
     super.dispose();

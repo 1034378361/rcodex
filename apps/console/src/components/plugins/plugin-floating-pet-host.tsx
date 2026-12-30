@@ -216,7 +216,7 @@ function PetFallbackBadge({ state }: { state: PluginPetState }) {
             ? "bg-info"
             : "bg-muted-foreground"
   return (
-    <div className="relative flex size-11 items-center justify-center rounded-full bg-popover text-popover-foreground shadow-md ring-1 ring-border/80">
+    <div className="relative flex size-11 items-center justify-center rounded-full bg-[var(--surface-l4)] text-popover-foreground shadow-[var(--rc-elev-l4)]">
       <svg viewBox="0 0 44 44" aria-hidden="true" className="size-8">
         <path
           d="M10 15c-4-4-6-8-5-10 4 0 8 2 11 6M34 15c4-4 6-8 5-10-4 0-8 2-11 6"
@@ -865,9 +865,9 @@ function FloatingPetWidget({
             type="button"
             aria-live="polite"
             className={cn(
-              "absolute z-10 max-w-[168px] cursor-pointer truncate rounded-full border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-md animate-in fade-in slide-in-from-bottom-1",
+              "absolute z-10 max-w-[168px] cursor-pointer truncate rounded-full bg-[var(--surface-l4)] px-3 py-1.5 text-xs text-popover-foreground shadow-[var(--rc-elev-l4)] animate-in fade-in slide-in-from-bottom-1",
               bubblePosition,
-              urgentBubble ? "border-warning-border" : "border-border/80"
+              urgentBubble ? "ring-1 ring-[var(--warning-border)]" : "border-0"
             )}
             onClick={() => {
               hideBubble()

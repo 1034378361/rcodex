@@ -20,7 +20,7 @@ export function readAttachmentMultipart(
   directory: string,
 ): Promise<SessionAttachment[]> {
   return new Promise((resolve, reject) => {
-    const attachments: SessionAttachment[] = [];
+    const attachments: Array<SessionAttachment | undefined> = [];
     const createdPaths: string[] = [];
     const writes: Promise<void>[] = [];
     const streams: Array<Readable | Writable> = [];
@@ -81,6 +81,9 @@ export function readAttachmentMultipart(
         const output = createWriteStream(absolutePath, { flags: "wx" });
         createdPaths.push(absolutePath);
         streams.push(file, output);
+        // 同步预留到达下标槽位，确保并发写盘完成顺序乱序时仍保持原始上传顺序且无稀疏数组空洞。
+        const fileIndex = attachments.length;
+        attachments.push(undefined);
         file.on("data", (chunk: Buffer) => {
           size += chunk.length;
           if (headerBytesCollected < 32 && chunk.length > 0) {
@@ -102,8 +105,8 @@ export function readAttachmentMultipart(
             || (kind === "image" && !isInlineImageMimeType(resolvedMimeType))
           )
             ? "file" : kind;
-          attachments.push({ id, originalName: safeName, mimeType: resolvedMimeType, size, kind: storedKind,
-            absolutePath, relativePath: path.posix.join(".rcodex", "attachments", session.id, storedName) });
+          attachments[fileIndex] = { id, originalName: safeName, mimeType: resolvedMimeType, size, kind: storedKind,
+            absolutePath, relativePath: path.posix.join(".rcodex", "attachments", session.id, storedName) };
         }).catch(fail);
         // 创建时即挂错误处理，不能等整个请求 finish 才处理超限/断流异常。
         writes.push(write);
@@ -117,7 +120,16 @@ export function readAttachmentMultipart(
     parser.on("finish", () => {
       void Promise.all(writes).then(async () => {
         if (failed) return;
-        const result = await Promise.all(attachments.map(withExtractedOfficeText));
+        const ordered: SessionAttachment[] = [];
+        for (let i = 0; i < attachments.length; i += 1) {
+          const item = attachments[i];
+          if (!item) {
+            // 显式短路 reject，杜绝稀疏数组或空槽向下游泄漏。
+            throw new Error("attachment_upload_incomplete");
+          }
+          ordered.push(item);
+        }
+        const result = await Promise.all(ordered.map(withExtractedOfficeText));
         detach();
         resolve(result);
       }).catch(fail);

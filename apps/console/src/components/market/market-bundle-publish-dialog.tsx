@@ -10,7 +10,7 @@ import {
 import { Button } from "../ui/button"
 import { Alert, AlertAction } from "../ui/alert"
 import { Skeleton } from "../ui/skeleton"
-import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group"
+import { TrailSegmented } from "../ui/trail-segmented"
 import { Input } from "../ui/input"
 import { Textarea } from "../ui/textarea"
 import { toast } from "../ui/toast"
@@ -139,23 +139,20 @@ export function MarketBundlePublishDialog({
               v{old.version + 1} · {t("保留安装记录")} {old.installCount}
             </span>
           )}
-          <ToggleGroup
+          <TrailSegmented<string>
+            aria-label={t("署名方式")}
+            layoutId="market-bundle-author-mode"
             disabled={busy}
-            value={[mode]}
-            onValueChange={(v) => {
-              if (v[0]) setMode(v[0])
-            }}
-            size="sm"
-            className="flex-wrap rounded-lg bg-muted p-0.5"
-          >
-            {mine?.defaultAuthorPreview && (
-              <ToggleGroupItem value="auto">
-                {t("公开昵称")} · {mine.defaultAuthorPreview}
-              </ToggleGroupItem>
-            )}
-            <ToggleGroupItem value="anonymous">{t("匿名代号")}</ToggleGroupItem>
-            <ToggleGroupItem value="custom">{t("自定义署名")}</ToggleGroupItem>
-          </ToggleGroup>
+            value={mode}
+            onValueChange={setMode}
+            options={[
+              ...(mine?.defaultAuthorPreview
+                ? [{ value: "auto", label: `${t("公开昵称")} · ${mine.defaultAuthorPreview}` }]
+                : []),
+              { value: "anonymous", label: t("匿名代号") },
+              { value: "custom", label: t("自定义署名") },
+            ]}
+          />
           {mode === "custom" && (
             <Input
               disabled={busy}
@@ -182,7 +179,7 @@ export function MarketBundlePublishDialog({
         </div>
         <DialogFooter>
           <Button
-            variant="outline"
+            variant="secondary"
             disabled={busy}
             onClick={() => close(false)}
           >

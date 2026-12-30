@@ -144,7 +144,10 @@ test("输入栏 @ 触发支持字符前与句中光标插入，候选列表支�
   assert.match(botGroupsViewSource, /onWheel=\{\(\) => \{\s*mentionNavByKeyboardRef\.current = false/)
   assert.match(botGroupsViewSource, /w-fit min-w-\[260px\] max-w-\[min\(420px,100%\)\]/)
   assert.doesNotMatch(botGroupsViewSource, /\{item\.focus && \(/)
-  assert.doesNotMatch(botGroupsViewSource, /AtSignIcon/)
+  assert.match(botGroupsViewSource, /AtSignIcon/)
+  assert.match(botGroupsViewSource, /data-testid="botgroup-mention-button"/)
+  assert.match(botGroupsViewSource, /handleMentionButtonClick/)
+  assert.match(botGroupsViewSource, /onMouseDown=\{\(e\) => e\.preventDefault\(\)\}/)
 
   const traceBlockSource = fs.readFileSync(
     path.join(CONSOLE_ROOT, "src/components/session-trace-block.tsx"),

@@ -12,12 +12,153 @@ import {
   type BoardTaskStep,
   type BotGroupBoardTask,
 } from "./botgroup-task-board-types.js";
+import type { BotGroupTaskLedgerFile, PersistedTaskStatus } from "./botgroup-task-ledger.js";
 import {
   isBotGroupProgressMessage,
   type BotGroupConfig,
   type BotGroupLiveMemberActivity,
   type BotGroupMessage,
+  type BotGroupTaskId,
 } from "./botgroup-types.js";
+
+/** 无 live 活动时，台账仍处于 running 的僵死超时降级阈值（10 分钟）。 */
+export const BOARD_LEDGER_STALE_RUNNING_MS = 10 * 60_000;
+
+/**
+ * 轻量台账任务摘要快照（零大对象驻留，供看板持久化收口与零 I/O 运行时叠加共用）。
+ */
+export interface LedgerTaskBoardSnapshot {
+  taskId: BotGroupTaskId;
+  rootSeq: number;
+  status: PersistedTaskStatus;
+  attentionReason?: string;
+  /** intents.some(i => inFlight(i))，即 prepared / dispatched / steered / uncertain */
+  hasInFlightIntent: boolean;
+  /** handoffReceipts?.some(r => r.state === "accepted") */
+  hasPendingReceipt: boolean;
+  /** Object.values(waves).some(w => w.synthesisState === "waiting" || w.synthesisState === "reserved" || w.synthesisState === "running") */
+  hasWaitingSynthesis: boolean;
+  /** pendingAskSeqs.length > 0 */
+  hasPendingAsk: boolean;
+  wholeTaskCancelled: boolean;
+  expectedParticipants: number;
+  unwaivedCancelledCount: number;
+  updatedAt: string;
+}
+
+export interface ReconcileBoardTaskOptions {
+  hasLiveActivity: boolean;
+  hasWaitingLiveActivity?: boolean;
+  hasUnresolvedAskUser?: boolean;
+  nowMs: number;
+  staleRunningMs?: number;
+}
+
+const IN_FLIGHT_INTENT_STATUSES = new Set(["prepared", "dispatched", "steered", "uncertain"]);
+const WAITING_SYNTHESIS_STATES = new Set(["waiting", "reserved", "running"]);
+
+/** 判定台账摘要是否仍存在活跃在途工作（交棒空窗、已受理回执或待汇总波次）。 */
+export function hasActiveLedgerWork(snapshot: LedgerTaskBoardSnapshot): boolean {
+  return (
+    snapshot.status === "running"
+    && (snapshot.hasInFlightIntent || snapshot.hasPendingReceipt || snapshot.hasWaitingSynthesis)
+  );
+}
+
+/** 从完整台账文件中 O(activeTasks) 提取按 rootSeq 索引的轻量摘要快照。 */
+export function extractLedgerTaskBoardSnapshots(
+  file: BotGroupTaskLedgerFile,
+): Map<number, LedgerTaskBoardSnapshot> {
+  const snapshots = new Map<number, LedgerTaskBoardSnapshot>();
+  for (const record of Object.values(file.tasks ?? {})) {
+    const intents = record.intents ?? [];
+    const participants = new Set(intents.map((i) => i.targetBotId));
+    const resolvedBots = new Set(
+      intents
+        .filter((i) => i.status === "completed" || i.status === "passed")
+        .map((i) => i.targetBotId),
+    );
+    const unwaivedCancelledBots = new Set(
+      intents
+        .filter((i) => i.status === "cancelled" && !resolvedBots.has(i.targetBotId))
+        .map((i) => i.targetBotId),
+    );
+    const snapshot: LedgerTaskBoardSnapshot = {
+      taskId: record.identity.taskId,
+      rootSeq: record.identity.rootSeq,
+      status: record.status,
+      ...(record.attentionReason ? { attentionReason: record.attentionReason } : {}),
+      hasInFlightIntent: intents.some((i) => IN_FLIGHT_INTENT_STATUSES.has(i.status)),
+      hasPendingReceipt: Boolean(record.handoffReceipts?.some((r) => r.state === "accepted")),
+      hasWaitingSynthesis: Object.values(record.waves ?? {}).some((w) =>
+        WAITING_SYNTHESIS_STATES.has(w.synthesisState),
+      ),
+      hasPendingAsk: (record.pendingAskSeqs?.length ?? 0) > 0,
+      wholeTaskCancelled: record.status === "cancelled",
+      expectedParticipants: participants.size,
+      unwaivedCancelledCount: unwaivedCancelledBots.size,
+      updatedAt: record.updatedAt,
+    };
+    const existing = snapshots.get(snapshot.rootSeq);
+    if (!existing) {
+      snapshots.set(snapshot.rootSeq, snapshot);
+      continue;
+    }
+    const existingActive = hasActiveLedgerWork(existing);
+    const nextActive = hasActiveLedgerWork(snapshot);
+    if (nextActive && !existingActive) {
+      snapshots.set(snapshot.rootSeq, snapshot);
+    } else if (nextActive === existingActive) {
+      const existingMs = Date.parse(existing.updatedAt);
+      const nextMs = Date.parse(snapshot.updatedAt);
+      if (Number.isFinite(nextMs) && (!Number.isFinite(existingMs) || nextMs >= existingMs)) {
+        snapshots.set(snapshot.rootSeq, snapshot);
+      }
+    }
+  }
+  return snapshots;
+}
+
+/** 计算台账摘要的关键状态签名，仅在状态跃迁时触发看板增量同步。 */
+export function buildLedgerSnapshotsSignature(
+  snapshots: ReadonlyMap<number, LedgerTaskBoardSnapshot>,
+): string {
+  if (snapshots.size === 0) return "";
+  return [...snapshots.values()]
+    .sort((a, b) => a.rootSeq - b.rootSeq)
+    .map((s) =>
+      `${s.taskId}:${s.status}:${s.attentionReason ?? ""}:${s.hasInFlightIntent ? 1 : 0}:${s.hasPendingReceipt ? 1 : 0}:${s.hasWaitingSynthesis ? 1 : 0}:${s.hasPendingAsk ? 1 : 0}:${s.wholeTaskCancelled ? 1 : 0}:${s.expectedParticipants}:${s.unwaivedCancelledCount}`,
+    )
+    .join("|");
+}
+
+/** 匹配看板任务关联的台账快照：覆盖 rootSeq 与 mergedMessageSeqs，优先仍在途或最新 rootSeq。 */
+export function resolveTaskLedgerSnapshot(
+  task: Pick<BotGroupBoardTask, "rootSeq" | "mergedMessageSeqs">,
+  snapshots: ReadonlyMap<number, LedgerTaskBoardSnapshot>,
+): LedgerTaskBoardSnapshot | undefined {
+  let picked: LedgerTaskBoardSnapshot | undefined;
+  const check = (seq: number) => {
+    const candidate = snapshots.get(seq);
+    if (!candidate) return;
+    if (!picked) {
+      picked = candidate;
+      return;
+    }
+    const pickedActive = hasActiveLedgerWork(picked);
+    const candidateActive = hasActiveLedgerWork(candidate);
+    if (candidateActive && !pickedActive) {
+      picked = candidate;
+    } else if (candidateActive === pickedActive && candidate.rootSeq > picked.rootSeq) {
+      picked = candidate;
+    }
+  };
+  check(task.rootSeq);
+  for (const seq of task.mergedMessageSeqs) {
+    check(seq);
+  }
+  return picked;
+}
 
 const ASK_USER_REPLY_RE = /^(?:我?选(?:择)?方案|方案|Option)\s*[A-Za-z0-9一二三四五六_.-]+/i;
 const CONFIRM_TOKEN_RE =
@@ -310,6 +451,207 @@ function normalizeStepColumnsAndEdges(
   }
 
   return { steps: normalizedSteps, edges };
+}
+
+/**
+ * 判定多人协作任务是否存在“部分完成、部分未豁免取消”的待核对态（B04-A）。
+ * 整单取消或已显式豁免单分支时返回 false；不覆盖用户 manualOverride 视图偏好。
+ */
+export function isPartialCancelledTask(input: {
+  wholeTaskCancelled: boolean;
+  expectedParticipants: number;
+  doneCount: number;
+  unwaivedCancelledCount: number;
+}): boolean {
+  return (
+    !input.wholeTaskCancelled
+    && input.expectedParticipants >= 2
+    && input.doneCount >= 1
+    && input.unwaivedCancelledCount >= 1
+  );
+}
+
+/**
+ * 将台账分支取消态投影到任务看板：存在未豁免 cancelled 分支且未整单取消时，
+ * 禁止自动投影为 done，必须标为 attention / partial_cancelled（尊重 manualOverride）。
+ * 已被 {@link reconcileBoardTaskWithLedger} 收编，保留导出以兼容既有调用与单测。
+ */
+export function applyPartialCancelledProjection(
+  task: BotGroupBoardTask,
+  ledgerInfo: {
+    wholeTaskCancelled: boolean;
+    expectedParticipants: number;
+    unwaivedCancelledCount: number;
+  },
+): void {
+  const doneCount = task.steps.filter((s) => s.state === "done").length;
+  if (
+    task.autoStatus === "done"
+    && isPartialCancelledTask({
+      wholeTaskCancelled: ledgerInfo.wholeTaskCancelled,
+      expectedParticipants: ledgerInfo.expectedParticipants,
+      doneCount,
+      unwaivedCancelledCount: ledgerInfo.unwaivedCancelledCount,
+    })
+  ) {
+    task.autoStatus = "attention";
+    task.attentionReason = "partial_cancelled";
+    delete task.completedAt;
+    task.effectiveStatus = task.manualOverride ? task.manualOverride.status : task.autoStatus;
+  }
+}
+
+function stripTerminalEdges(task: BotGroupBoardTask): boolean {
+  const nextEdges = task.edges.filter((e) => e.to !== "terminal");
+  if (nextEdges.length === task.edges.length) return false;
+  task.edges = nextEdges;
+  return true;
+}
+
+function ensureTerminalDoneEdges(task: BotGroupBoardTask): boolean {
+  if (task.steps.length === 0) return false;
+  const hasOutgoing = new Set<string>();
+  const existingTerminal = new Set<string>();
+  for (const edge of task.edges) {
+    if (edge.to === "terminal") {
+      existingTerminal.add(edge.from);
+    } else if (edge.from !== "origin") {
+      hasOutgoing.add(edge.from);
+    }
+  }
+  let added = false;
+  for (const step of task.steps) {
+    if (!hasOutgoing.has(step.id) && step.state === "done" && !existingTerminal.has(step.id)) {
+      task.edges.push({ from: step.id, to: "terminal", tone: "done" });
+      added = true;
+    }
+  }
+  return added;
+}
+
+function pickLaterIso(a?: string, b?: string): string | undefined {
+  const aMs = a ? Date.parse(a) : NaN;
+  const bMs = b ? Date.parse(b) : NaN;
+  if (Number.isFinite(aMs) && Number.isFinite(bMs)) return bMs > aMs ? b : a;
+  if (Number.isFinite(aMs)) return a;
+  if (Number.isFinite(bMs)) return b;
+  return a ?? b;
+}
+
+/**
+ * 统一台账联动状态机（供 `syncGroupNow` 持久化收口与 `overlayTaskBoardRuntimeState` 运行时叠加共用）：
+ * 1. 待人工拍板 / 等待输入（`attention / waiting_user`）
+ * 2. 活跃执行 / 交棒空窗 / 并行待汇总（稳留 `running`，清除 `completedAt` 与 `terminal` 边）
+ * 3. 异常终态 / 僵死超时 / 未豁免部分取消（`attention`）
+ * 4. 合法终结（`done`，同步 `completedAt = max(task.updatedAt, snapshot.updatedAt)`）
+ * 5. `manualOverride` 始终绝对优先。
+ */
+export function reconcileBoardTaskWithLedger(
+  task: BotGroupBoardTask,
+  snapshot: LedgerTaskBoardSnapshot | undefined,
+  options: ReconcileBoardTaskOptions,
+): boolean {
+  const prevAuto = task.autoStatus;
+  const prevReason = task.attentionReason;
+  const prevCompletedAt = task.completedAt;
+  const prevEffective = task.effectiveStatus;
+  let edgeChanged = false;
+
+  if (!snapshot) {
+    task.effectiveStatus = task.manualOverride ? task.manualOverride.status : task.autoStatus;
+    return task.effectiveStatus !== prevEffective;
+  }
+
+  const staleRunningMs = options.staleRunningMs ?? BOARD_LEDGER_STALE_RUNNING_MS;
+  const activeWork = hasActiveLedgerWork(snapshot);
+  const snapshotUpdatedMs = Date.parse(snapshot.updatedAt);
+  const isSnapshotTimestampStale =
+    !Number.isFinite(snapshotUpdatedMs)
+    || options.nowMs - snapshotUpdatedMs >= staleRunningMs;
+  const isStaleRunning =
+    !options.hasLiveActivity
+    && activeWork
+    && isSnapshotTimestampStale;
+
+  const hasWaitingStep = task.steps.some((s) => s.state === "waiting");
+  const hasWaiting =
+    Boolean(options.hasWaitingLiveActivity)
+    || Boolean(options.hasUnresolvedAskUser)
+    || hasWaitingStep
+    || snapshot.hasPendingAsk
+    || snapshot.status === "waiting_user";
+
+  const doneCount = task.steps.filter((s) => s.state === "done").length;
+  const hasDoneStep = doneCount > 0;
+  const hasErrorLeaf = findLeafSteps(task.steps, task.edges).some((s) => s.state === "error");
+  const isWholeTaskCancelled = snapshot.wholeTaskCancelled || snapshot.status === "cancelled";
+  const isExplicitError =
+    snapshot.status === "failed" || snapshot.status === "interrupted_by_restart";
+  const isErrorOrInterrupted = isExplicitError || snapshot.status === "needs_attention";
+  const isPartialCancelled = isPartialCancelledTask({
+    wholeTaskCancelled: isWholeTaskCancelled,
+    expectedParticipants: snapshot.expectedParticipants,
+    doneCount,
+    unwaivedCancelledCount: snapshot.unwaivedCancelledCount,
+  });
+
+  if (hasWaiting) {
+    task.autoStatus = "attention";
+    task.attentionReason = "waiting_user";
+    delete task.completedAt;
+    edgeChanged = stripTerminalEdges(task);
+  } else if ((options.hasLiveActivity && !options.hasWaitingLiveActivity) || (activeWork && !isStaleRunning)) {
+    task.autoStatus = "running";
+    delete task.attentionReason;
+    delete task.completedAt;
+    edgeChanged = stripTerminalEdges(task);
+  } else if (isWholeTaskCancelled) {
+    // 整单取消绝不升级为 done 或滞留 running；保持既有 attention，若原为 done/running 则转 attention/error_interrupted（非 partial_cancelled），剥离 terminal 完成边并尊重 manualOverride。
+    if (task.autoStatus === "done" || task.autoStatus === "running") {
+      task.autoStatus = "attention";
+      task.attentionReason = "error_interrupted";
+    }
+    delete task.completedAt;
+    edgeChanged = stripTerminalEdges(task);
+  } else if (isPartialCancelled && !isExplicitError && !isStaleRunning) {
+    task.autoStatus = "attention";
+    task.attentionReason = "partial_cancelled";
+    delete task.completedAt;
+    edgeChanged = stripTerminalEdges(task);
+  } else if (isErrorOrInterrupted || isStaleRunning || (hasErrorLeaf && snapshot.status !== "completed")) {
+    task.autoStatus = "attention";
+    task.attentionReason = "error_interrupted";
+    delete task.completedAt;
+    edgeChanged = stripTerminalEdges(task);
+  } else if (snapshot.status === "running") {
+    // 暂处无在途意图/回执/待汇总的短暂空窗：未超时前禁止仅凭历史 hasDoneStep 抢先跳 done；超时或时间戳非法降级 attention。
+    if (isSnapshotTimestampStale) {
+      task.autoStatus = "attention";
+      task.attentionReason = "error_interrupted";
+      delete task.completedAt;
+      edgeChanged = stripTerminalEdges(task);
+    } else if (!(task.autoStatus === "attention" && task.attentionReason === "unclaimed" && !hasDoneStep)) {
+      task.autoStatus = "running";
+      delete task.attentionReason;
+      delete task.completedAt;
+      edgeChanged = stripTerminalEdges(task);
+    }
+  } else if (snapshot.status === "completed") {
+    task.autoStatus = "done";
+    delete task.attentionReason;
+    const nextCompletedAt = pickLaterIso(task.updatedAt, snapshot.updatedAt);
+    if (nextCompletedAt) task.completedAt = nextCompletedAt;
+    edgeChanged = ensureTerminalDoneEdges(task);
+  }
+
+  task.effectiveStatus = task.manualOverride ? task.manualOverride.status : task.autoStatus;
+  return (
+    edgeChanged
+    || task.autoStatus !== prevAuto
+    || task.attentionReason !== prevReason
+    || task.completedAt !== prevCompletedAt
+    || task.effectiveStatus !== prevEffective
+  );
 }
 
 function recomputePersistedTaskState(task: BotGroupBoardTask, hasUnresolvedAskUser: boolean): void {
@@ -863,6 +1205,8 @@ export function overlayTaskBoardRuntimeState(input: {
   liveActivities: readonly BotGroupLiveMemberActivity[];
   memberByBotId: ReadonlyMap<string, BoardMemberProfile>;
   nowMs: number;
+  ledgerSnapshots?: ReadonlyMap<number, LedgerTaskBoardSnapshot>;
+  staleRunningMs?: number;
 }): BotGroupBoardTask[] {
   const cloned = input.tasks.map((task) => ({
     ...task,
@@ -1025,6 +1369,22 @@ export function overlayTaskBoardRuntimeState(input: {
       } else {
         task.autoStatus = "running";
         delete task.attentionReason;
+      }
+    }
+
+    // 若已传入台账内存摘要，按统一状态机阻断交棒空窗/待汇总误跳 done，并处理僵死/异常/部分取消防卡死。
+    if (input.ledgerSnapshots && input.ledgerSnapshots.size > 0) {
+      const snapshot = resolveTaskLedgerSnapshot(task, input.ledgerSnapshots);
+      if (snapshot) {
+        const hasWaitingLiveActivity = liveList.some(
+          (l) => l.status === "waiting_approval" || l.status === "waiting_input",
+        );
+        reconcileBoardTaskWithLedger(task, snapshot, {
+          hasLiveActivity: liveList.length > 0,
+          hasWaitingLiveActivity,
+          nowMs: input.nowMs,
+          staleRunningMs: input.staleRunningMs,
+        });
       }
     }
 

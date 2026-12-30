@@ -196,7 +196,7 @@ export function OpenVikingInstallGuideDrawer({
   }
   return (
     <>
-      <Button size="xs" variant="outline" onClick={() => setOpen(true)}>
+      <Button size="xs" variant="secondary" onClick={() => setOpen(true)}>
         安装指引
       </Button>
       <Sheet
@@ -290,11 +290,11 @@ export function OpenVikingInstallGuideDrawer({
                       type={visible ? "text" : "password"}
                       value={key}
                     />
-                    <Button variant="outline" onClick={() => show(!visible)}>
+                    <Button variant="secondary" onClick={() => show(!visible)}>
                       {visible ? "隐藏" : "显示"}
                     </Button>
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       onClick={() => setKey(generateAccessKey())}
                     >
                       重新生成
@@ -317,13 +317,13 @@ export function OpenVikingInstallGuideDrawer({
                     </details>
                     <div className="flex flex-wrap gap-2">
                       <Button
-                        variant="outline"
+                        variant="secondary"
                         onClick={() => copy(guide.config)}
                       >
                         复制配置
                       </Button>
                       <Button
-                        variant="outline"
+                        variant="secondary"
                         onClick={() => download(guide.config)}
                       >
                         下载配置文件
@@ -335,7 +335,7 @@ export function OpenVikingInstallGuideDrawer({
                       {guide.command}
                     </pre>
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       onClick={() => copy(guide.command)}
                     >
                       {method === "compose"
@@ -344,7 +344,7 @@ export function OpenVikingInstallGuideDrawer({
                     </Button>
                     {method === "compose" && (
                       <Button
-                        variant="outline"
+                        variant="secondary"
                         onClick={() => copy("docker compose up -d")}
                       >
                         docker compose up -d · 复制

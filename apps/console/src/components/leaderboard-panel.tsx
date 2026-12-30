@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { toast } from "@/components/ui/toast"
 import {
   leaderboardApi,
@@ -200,6 +200,12 @@ export function LeaderboardPanel({
     setPinning(true)
     try {
       const result = await leaderboardApi.profile({ equippedBadgeIds: ids })
+      if (
+        alive.current &&
+        collection?.equippedIds.length === 3 &&
+        ids.length === 3
+      )
+        toast.add({ type: "success", title: t("已更新榜单展示徽章") })
       setCollection(
         (prev) =>
           prev && { ...prev, equippedIds: result.profile.equippedBadgeIds }
@@ -286,7 +292,7 @@ export function LeaderboardPanel({
       )}
 
       {(state === "locked" || state === "disabled") && (
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-card px-5 py-3.5 text-sm tabular-nums">
+        <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] px-5 py-3.5 text-sm shadow-[var(--rc-elev-l2)] tabular-nums">
           {state === "locked" ? (
             <StatusDot tone="muted">{t("匿名统计已由环境变量关闭")}</StatusDot>
           ) : (
@@ -321,27 +327,19 @@ export function LeaderboardPanel({
           {/* 顶栏控制条：周期切换 + 无框等宽统计 + 操作按钮 */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
-              <ToggleGroup
-                spacing={0}
-                className="rounded-xl bg-muted p-1"
-                value={[period]}
-                onValueChange={(v) => {
-                  if (v[0]) {
-                    setPeriod(v[0] as Period)
-                    go(1)
-                  }
+              <TrailSegmented<Period>
+                aria-label={t("时间周期")}
+                layoutId="leaderboard-period"
+                value={period}
+                onValueChange={(next) => {
+                  setPeriod(next)
+                  go(1)
                 }}
-              >
-                {Object.entries(PERIODS).map(([key, label]) => (
-                  <ToggleGroupItem
-                    className="rounded-lg text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs dark:aria-pressed:bg-accent"
-                    key={key}
-                    value={key}
-                  >
-                    {t(label)}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
+                options={Object.entries(PERIODS).map(([key, label]) => ({
+                  value: key as Period,
+                  label: t(label),
+                }))}
+              />
 
               {current && (
                 <span className="font-mono text-xs text-muted-foreground tabular-nums">
@@ -400,31 +398,28 @@ export function LeaderboardPanel({
             </div>
           </div>
 
-          {/* 区块 1 · 个人荣耀 Hero 卡 */}
-          {(state === "private" || state === "public") && me?.rankStatus && (
-            <RankPanel
-              rank={me.rankStatus}
-              me={me}
-              period={period}
-              received={received}
-              visible={me.publicOptIn}
-              disabled={disabled}
-              refresh={refresh}
-              onJoinPublic={() => setJoining("private")}
-            />
-          )}
-
-          {/* 区块 2 · 全服流动王冠区 */}
-          <Crowns items={current?.crowns ?? []} />
-
-          {/* 区块 3 + 4 · Top 席位焦点区与主榜列表区 */}
           {current && (
             <LeaderboardTable
               board={current}
               go={go}
               locate={locate}
               locateTick={locateTick}
-            />
+            >
+              <Crowns items={current.crowns ?? []} />
+              {(state === "private" || state === "public") &&
+                me?.rankStatus && (
+                  <RankPanel
+                    rank={me.rankStatus}
+                    me={me}
+                    period={period}
+                    received={received}
+                    visible={me.publicOptIn}
+                    disabled={disabled}
+                    refresh={refresh}
+                    onJoinPublic={() => setJoining("private")}
+                  />
+                )}
+            </LeaderboardTable>
           )}
         </>
       )}
@@ -433,7 +428,7 @@ export function LeaderboardPanel({
         <div
           role="status"
           className={
-            gallery ? "grid grid-cols-2 gap-3 sm:grid-cols-3" : "grid gap-3"
+            gallery ? "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4" : "grid gap-3"
           }
         >
           {Array.from({ length: 6 }, (_, i) => (

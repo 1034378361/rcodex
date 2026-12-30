@@ -190,7 +190,7 @@ test("Console taskbots-view 已接入停止按钮、插话/排队回执与队列
   assert.match(viewSrc, /isTaskBotQueueFullError\(err\)/)
   assert.match(viewSrc, /setDraft\(text\)/)
   assert.match(viewSrc, /role="status"/)
-  assert.match(viewSrc, /aria-label=\{t\("停止当前执行"\)\}/)
+  assert.match(viewSrc, /t\("停止当前执行"\)/)
   assert.match(viewSrc, /effectiveModelRef/)
   assert.match(viewSrc, /resolveTaskBotSendRuntime\(syncedSelection,\s*activeBot\)/)
   assert.match(viewSrc, /gatewayApi\.sendTaskBotChat\(\s*activeBot\.id,\s*text,\s*sendRuntime,\s*uploaded,\s*activeQuoteForSend \? \{ quote: activeQuoteForSend \} : undefined\s*\)/)

@@ -19,7 +19,7 @@ import {
   SelectGroup,
   SelectItem,
 } from "@/components/ui/select"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { MetaText, StatusDot } from "@/components/ui/tag-meta"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Spinner } from "@/components/ui/spinner"
@@ -188,7 +188,7 @@ export function ModelGroupMemberPicker({
         )}
         {!reviewing && (
           <>
-            <InputGroup className="h-8 border-0 bg-muted/75 focus-within:bg-card">
+            <InputGroup className="h-8">
               <InputGroupInput
                 autoFocus={mode === "add"}
                 aria-label={t("搜索名称、模型或供应商")}
@@ -214,31 +214,28 @@ export function ModelGroupMemberPicker({
               )}
             </InputGroup>
             <div className="flex flex-wrap items-center gap-1.5">
-              <ToggleGroup
+              <TrailSegmented<string>
                 aria-label={t("成员归属")}
-                size="sm"
-                value={[scope]}
-                onValueChange={(v) => {
-                  if (v[0]) setScope(v[0])
-                }}
-                className="max-w-full flex-wrap rounded-lg bg-muted/75 p-0.5"
-              >
-                {(
+                layoutId="model-group-member-scope"
+                size="xs"
+                value={scope}
+                onValueChange={setScope}
+                options={(
                   [
                     ["free", "未分组"],
                     ["all", "全部"],
                     ["other", "其他分组"],
                   ] as const
-                ).map(([key, title]) => (
-                  <ToggleGroupItem
-                    className="px-1.5 text-xs aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
-                    key={key}
-                    value={key}
-                  >
-                    {t(title)} {counts[key]}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
+                ).map(([key, title]) => ({
+                  value: key,
+                  label: (
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <span>{t(title)}</span>
+                      <span className="opacity-75">{counts[key]}</span>
+                    </span>
+                  ),
+                }))}
+              />
               <Select
                 items={items}
                 value={modelFilter}
@@ -248,7 +245,7 @@ export function ModelGroupMemberPicker({
                   size="sm"
                   aria-label={t("全部模型")}
                   title={items[modelFilter]}
-                  className="max-w-40 border-0 bg-muted/75"
+                  className="max-w-40"
                 >
                   <SelectValue className="min-w-0">
                     <span className="truncate">{items[modelFilter]}</span>
@@ -451,7 +448,7 @@ export function MemberFooter({
         ? "创建并纳管"
         : "创建分组"
   return (
-    <footer className="shrink-0 border-t border-border/60 bg-muted/45">
+    <footer className="shrink-0 border-t border-foreground/[0.06] dark:border-white/[0.06]">
       {k > 0 && (
         <div
           role="status"

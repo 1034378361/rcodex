@@ -297,11 +297,31 @@ class _SessionRuntimeUnifiedPanelState
                   decoration: InputDecoration(
                     hintText: context.tr('搜索模型'),
                     filled: true,
-                    fillColor: tokens.surfaceRaised,
+                    fillColor: isDark ? tokens.surfaceWell : tokens.surfaceSoft,
                     isDense: true,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
+                      borderSide: BorderSide(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : tokens.border.withValues(alpha: 0.72),
+                        width: 0.5,
+                      ),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : tokens.border.withValues(alpha: 0.72),
+                        width: 0.5,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(
+                        color: tokens.primary.withValues(alpha: 0.42),
+                      ),
                     ),
                     prefixIcon: const Icon(Icons.search_rounded, size: 18),
                     suffixIcon: _query.isEmpty

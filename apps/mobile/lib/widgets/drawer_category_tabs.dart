@@ -72,25 +72,9 @@ DrawerTabAlertTone resolveBotGroupsTabAlertTone(List<BotGroupModel> groups) {
   return hasRunning ? DrawerTabAlertTone.running : DrawerTabAlertTone.none;
 }
 
-/// 「智能体」Tab 全量排序：置顶 > 待确认 > 运行中 > Console 最近活跃倒序。
-List<TaskBotModel> sortDrawerTaskBotsForTab(List<TaskBotModel> bots) {
-  final baseSorted = sortTaskBotsLikeConsole(bots);
-  int tier(TaskBotModel bot) {
-    if (bot.isPinned) return 4;
-    if (bot.needsAttention) return 3;
-    if (bot.isRunning) return 2;
-    if (bot.enabled) return 1;
-    return 0;
-  }
-
-  final indexed = baseSorted.asMap().entries.toList(growable: false)
-    ..sort((left, right) {
-      final tierCompare = tier(right.value).compareTo(tier(left.value));
-      if (tierCompare != 0) return tierCompare;
-      return left.key.compareTo(right.key);
-    });
-  return List.unmodifiable(indexed.map((e) => e.value));
-}
+/// 平铺与智能体主页同序，状态优先级只用于标签分组。
+List<TaskBotModel> sortDrawerTaskBotsForTab(List<TaskBotModel> bots) =>
+    sortTaskBotsLikeConsole(bots);
 
 DateTime _botGroupActivityTime(BotGroupModel group) {
   final raw = group.stats.lastMessageAt?.trim().isNotEmpty == true

@@ -84,10 +84,10 @@ export function OrgBlueprintCard({
       onClick={primaryClick}
       onKeyDown={(event) => handleCardKeyDown(event, primaryClick)}
       className={cn(
-        "flex min-h-[178px] cursor-pointer flex-col justify-between gap-3 rounded-xl p-4 text-left transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+        "flex min-h-[178px] cursor-pointer flex-col justify-between gap-3 rounded-xl p-4 text-left transition-[box-shadow,background-color,transform] duration-[160ms] ease-[var(--rc-ease-out)] motion-reduce:transition-none outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
         selected
-          ? "bg-primary/5 ring-1 ring-primary/25"
-          : "hover:bg-accent",
+          ? "bg-card ring-[1.5px] ring-foreground/22 shadow-sm dark:ring-foreground/28"
+          : "hover:bg-accent/60 hover:shadow-[var(--rc-elev-l2-hover)]",
         className
       )}
     >
@@ -145,7 +145,7 @@ export function OrgBlueprintCard({
         </div>
 
         {(onApply || onSelect) && (
-          <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2">
+          <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2">
             <span className="line-clamp-1 text-[11px] text-muted-foreground">
               {previewMembers.map((item) => item.name || item.handle).filter(Boolean).join(" · ")}
             </span>
@@ -192,10 +192,10 @@ export function RoleTemplateCard({
         type="button"
         onClick={onSelect}
         className={cn(
-          "flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+          "flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left transition-[box-shadow,background-color,transform] duration-[160ms] ease-[var(--rc-ease-out)] motion-reduce:transition-none outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
           selected
-            ? "bg-primary/8 ring-1 ring-primary/30"
-            : "bg-muted hover:bg-accent",
+            ? "bg-card ring-[1.5px] ring-foreground/22 shadow-sm dark:ring-foreground/28"
+            : "bg-card hover:bg-accent/60 hover:shadow-[var(--rc-elev-l2-hover)]",
           className
         )}
       >
@@ -235,10 +235,10 @@ export function RoleTemplateCard({
       onClick={onSelect}
       onKeyDown={(event) => handleCardKeyDown(event, onSelect)}
       className={cn(
-        "flex cursor-pointer flex-col justify-between gap-2.5 rounded-xl p-3.5 text-left transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+        "flex cursor-pointer flex-col justify-between gap-2.5 rounded-xl p-3.5 text-left transition-[box-shadow,background-color,transform] duration-[160ms] ease-[var(--rc-ease-out)] motion-reduce:transition-none outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
         selected
-          ? "bg-primary/5 ring-1 ring-primary/25"
-          : "hover:bg-accent",
+          ? "bg-card ring-[1.5px] ring-foreground/22 shadow-sm dark:ring-foreground/28"
+          : "hover:bg-accent/60 hover:shadow-[var(--rc-elev-l2-hover)]",
         className
       )}
     >
@@ -276,7 +276,7 @@ export function RoleTemplateCard({
         {role.description}
       </p>
 
-      <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2">
+      <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1">
           {visibleSkills.map((skill) => (
             <MetaText key={skill} className="font-mono">{skill}</MetaText>

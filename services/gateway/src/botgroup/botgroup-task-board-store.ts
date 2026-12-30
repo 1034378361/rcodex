@@ -7,10 +7,15 @@ import type { TaskBotStore } from "../taskbot-store.js";
 import type { BotGroupStore } from "./botgroup-store.js";
 import {
   closeSettledBoardSteps,
+  extractLedgerTaskBoardSnapshots,
   overlayTaskBoardRuntimeState,
   projectGroupTaskBoardIncremental,
+  reconcileBoardTaskWithLedger,
   resolveTaskLastStepMs,
+  resolveTaskLedgerSnapshot,
+  type LedgerTaskBoardSnapshot,
 } from "./botgroup-task-board-projector.js";
+import { BotGroupTaskLedger } from "./botgroup-task-ledger.js";
 import {
   BOARD_AUTO_MERGE_WINDOW_MS,
   BOARD_DONE_FOLLOWUP_MS,
@@ -89,6 +94,17 @@ export interface BotGroupTaskBoardStoreDeps {
     groupId: string,
     members?: readonly BotGroupMemberPublicView[],
   ) => BotGroupLiveMemberActivity[];
+  /** 可选注入群台账轻量内存摘要缓存（命中后零磁盘 I/O）。 */
+  getLedgerTaskSnapshots?: (
+    groupId: string,
+  ) => ReadonlyMap<number, LedgerTaskBoardSnapshot> | undefined;
+  /** 缓存未命中并懒加载读取一次台账后的回填回调。 */
+  onLedgerSnapshotsLoaded?: (
+    groupId: string,
+    snapshots: Map<number, LedgerTaskBoardSnapshot>,
+  ) => void;
+  /** 僵死 running 台账超时降级阈值（默认 10 分钟，供单测注入覆盖）。 */
+  staleRunningMs?: number;
   onBoardChanged?: (groupId: string) => void;
   now?: () => Date;
 }
@@ -101,6 +117,7 @@ export interface BotGroupTaskBoardStoreDeps {
 export class BotGroupTaskBoardStore {
   private readonly verifiedIndexes = new WeakMap<BotGroupTaskBoardFile, string>();
   private readonly boardsByGroup = new Map<string, BotGroupTaskBoardFile>();
+  private readonly fallbackLedgerSnapshotsByGroup = new Map<string, ReadonlyMap<number, LedgerTaskBoardSnapshot>>();
   private readonly writeQueues = new Map<string, Promise<unknown>>();
   private readonly syncTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly now: () => Date;
@@ -143,6 +160,11 @@ export class BotGroupTaskBoardStore {
       this.syncTimers.delete(id);
     }
     this.boardsByGroup.delete(id);
+    this.fallbackLedgerSnapshotsByGroup.delete(id);
+  }
+
+  private getCachedLedgerSnapshots(groupId: string): ReadonlyMap<number, LedgerTaskBoardSnapshot> | undefined {
+    return this.deps.getLedgerTaskSnapshots?.(groupId) ?? this.fallbackLedgerSnapshotsByGroup.get(groupId);
   }
 
   /** 150ms 防抖触发单群增量投影，合并同一轮密集落盘消息。 */
@@ -530,6 +552,60 @@ export class BotGroupTaskBoardStore {
         }
       }
 
+      // 权威台账联动投影：优先消费内存快照，仅缓存未命中且磁盘存在台账时懒加载读盘一次（含 B04-A 规则与防卡死兜底）。
+      let ledgerSnapshots = this.getCachedLedgerSnapshots(id);
+      if (ledgerSnapshots === undefined) {
+        const ledger = new BotGroupTaskLedger(this.deps.groupStore.groupDir(id), id);
+        if (await ledger.exists()) {
+          const ledgerFile = await ledger.read().catch(() => undefined);
+          if (ledgerFile) {
+            const extracted = extractLedgerTaskBoardSnapshots(ledgerFile);
+            this.fallbackLedgerSnapshotsByGroup.set(id, extracted);
+            this.deps.onLedgerSnapshotsLoaded?.(id, extracted);
+            ledgerSnapshots = extracted;
+          }
+        } else if (this.deps.getLedgerTaskSnapshots) {
+          // 注入了提交驱动缓存时写入空 Map 占位，避免无台账历史群每次 syncGroupNow 重复 stat。
+          const empty = new Map<number, LedgerTaskBoardSnapshot>();
+          this.fallbackLedgerSnapshotsByGroup.set(id, empty);
+          ledgerSnapshots = empty;
+        }
+      }
+      if (ledgerSnapshots && ledgerSnapshots.size > 0) {
+        const liveActivities = this.deps.getLiveActivities(id);
+        let ledgerChanged = false;
+        for (const task of board.tasks) {
+          const snapshot = resolveTaskLedgerSnapshot(task, ledgerSnapshots);
+          if (!snapshot) continue;
+          const matchingLives = liveActivities.filter((live) => {
+            const seqs = live.sourceMessageSeqs ?? [];
+            if (seqs.length === 0) return false;
+            return (
+              seqs.includes(task.rootSeq)
+              || task.mergedMessageSeqs.some((mSeq) => seqs.includes(mSeq))
+              || task.steps.some((s) => s.seq !== undefined && seqs.includes(s.seq))
+            );
+          });
+          const hasWaitingLiveActivity = matchingLives.some(
+            (live) => live.status === "waiting_approval" || live.status === "waiting_input",
+          );
+          if (
+            reconcileBoardTaskWithLedger(task, snapshot, {
+              hasLiveActivity: matchingLives.length > 0,
+              hasWaitingLiveActivity,
+              nowMs,
+              staleRunningMs: this.deps.staleRunningMs,
+            })
+          ) {
+            ledgerChanged = true;
+          }
+        }
+        if (ledgerChanged) {
+          board.updatedAt = nowIso;
+          dirty = true;
+        }
+      }
+
       if (this.trimBoardRetention(board, nowMs)) {
         this.callbackIndexes.delete(board);
         board.updatedAt = nowIso;
@@ -573,6 +649,8 @@ export class BotGroupTaskBoardStore {
       liveActivities,
       memberByBotId,
       nowMs,
+      ledgerSnapshots: this.getCachedLedgerSnapshots(group.id),
+      staleRunningMs: this.deps.staleRunningMs,
     });
   }
 
@@ -597,6 +675,8 @@ export class BotGroupTaskBoardStore {
         liveActivities: this.deps.getLiveActivities(group.id),
         memberByBotId: new Map(),
         nowMs,
+        ledgerSnapshots: this.getCachedLedgerSnapshots(group.id),
+        staleRunningMs: this.deps.staleRunningMs,
       });
 
       let gAttention = 0;

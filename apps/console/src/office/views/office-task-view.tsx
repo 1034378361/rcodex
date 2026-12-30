@@ -772,7 +772,7 @@ export function OfficeTaskView({
       />
 
       <AlertDialog open={newTopicConfirmOpen} onOpenChange={setNewTopicConfirmOpen}>
-        <AlertDialogContent className="rounded-[20px] bg-[var(--office-card)] text-[var(--office-fg)]">
+        <AlertDialogContent className="rounded-[var(--radius-2xl)] bg-[var(--office-card)] text-[var(--office-fg)]">
           <AlertDialogHeader>
             <AlertDialogTitle>开启新话题？</AlertDialogTitle>
             <AlertDialogDescription>

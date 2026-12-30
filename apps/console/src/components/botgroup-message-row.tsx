@@ -15,6 +15,7 @@ import { AccountUserAvatar } from "@/components/account-user-avatar"
 import { BotAvatar } from "@/components/bot-avatar"
 import { BotGroupAskUserCard } from "@/components/botgroup-ask-user-card"
 import { BotGroupGitChangesCapsule } from "@/components/botgroup-git-changes-capsule"
+import { resolveParallelFollowupNotice } from "@/lib/botgroup-parallel-notice"
 import {
   BotGroupDelegationCards,
   BotGroupUserMessageContent,
@@ -183,6 +184,8 @@ export interface BotGroupMessageRowProps {
   accountDisplayName: string
   processExpanded: boolean
   shouldAnimateEnter: boolean
+  /** 若由内联流式气泡同帧原地定格而来，仅让底部操作栏温和显现（禁止二次入场位移）。 */
+  streamSettled?: boolean
   highlighted: boolean
   userPlugins: PluginView[]
   mentionMatcher?: BotGroupMentionMatcher
@@ -234,7 +237,7 @@ function areAskCardStatesEqual(
   return prev.status === next.status && prev.matchedReply === next.matchedReply
 }
 
-function areBotGroupMessageRowPropsEqual(
+export function areBotGroupMessageRowPropsEqual(
   prev: BotGroupMessageRowProps,
   next: BotGroupMessageRowProps
 ): boolean {
@@ -246,6 +249,7 @@ function areBotGroupMessageRowPropsEqual(
     prev.accountDisplayName === next.accountDisplayName &&
     prev.processExpanded === next.processExpanded &&
     prev.shouldAnimateEnter === next.shouldAnimateEnter &&
+    prev.streamSettled === next.streamSettled &&
     prev.highlighted === next.highlighted &&
     prev.userPlugins === next.userPlugins &&
     prev.mentionMatcher === next.mentionMatcher &&
@@ -293,6 +297,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
   accountDisplayName,
   processExpanded,
   shouldAnimateEnter,
+  streamSettled = false,
   highlighted,
   userPlugins,
   mentionMatcher,
@@ -454,12 +459,16 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
     : undefined
   const hasAskUserCard =
     waitingForUser && !isUser && (askUserQuestion.length > 0 || (askUserOptions?.length ?? 0) > 0)
+  // 只去掉与卡片问题完全相同的正文，保留额外说明和引用。
+  const showBody = Boolean(msg.content.trim()) &&
+    !(hasAskUserCard && askCardState && msg.content.trim() === askUserQuestion)
   const askUserPendingFallback = askCardState?.status === "pending"
 
   const resolvedModel = msg.senderModel || senderMember?.model
   const resolvedProvider = senderMember?.provider
   const resolvedEffortLabel = formatReasoningEffortLabel(msg.senderReasoningEffort)
   const msgUsage = readBotGroupMessageUsage(msg.meta)
+  const showActions = !isProgress && Boolean(msg.content.trim() || msg.attachments?.length)
   const compactTok = formatCompactTokenCount(msgUsage?.totalTokens)
   const hasSpeed =
     typeof msgUsage?.tokensPerSecond === "number" &&
@@ -483,8 +492,8 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
         <div
           data-bg-msg-seq={msg.seq}
           className={cn(
-            "rounded-2xl transition-colors duration-300",
-            shouldAnimateEnter && "rc-bg-msg-enter",
+            "rounded-2xl transition-colors duration-[245ms] motion-reduce:transition-none",
+            shouldAnimateEnter && (isUser ? "rc-bg-msg-enter" : "rc-stream-arrive"),
             highlighted && "rc-bg-spotlight"
           )}
         >
@@ -511,13 +520,13 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                   {isUser ? accountDisplayName : msg.senderName}
                 </span>
                 {msg.senderIsLead === true && !isUser && (
-                  <Badge variant="secondary" className="h-4.5 px-1.5 text-[10px] font-medium">
+                  <Badge variant="default" className="h-4.5 px-1.5 text-[10px] font-medium">
                     负责人
                   </Badge>
                 )}
                 {isProgress && (
                   <Badge
-                    variant="outline"
+                    variant="default"
                     className="h-4.5 border-primary/30 bg-primary/8 px-1.5 text-[10px] font-medium text-primary"
                   >
                     过程进展
@@ -544,7 +553,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                       <ArrowUpRightIcon className="size-3 shrink-0" />
                     </button>
                   ) : (
-                    <Badge variant="secondary" className="h-5 gap-1 px-2 text-[11px] font-normal">
+                    <Badge variant="default" className="h-5 gap-1 px-2 text-[11px] font-normal">
                       <span>{t("来自单聊")}</span>
                       <span aria-hidden="true">·</span>
                       <span data-i18n-ignore="true" className="max-w-[140px] truncate">
@@ -557,10 +566,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                 )}
                 {!isUser && (resolvedModel || resolvedProvider) && (
                   <span
-                    className={cn(
-                      "inline-flex items-center gap-1 text-muted-foreground/85 transition-opacity duration-200",
-                      !processExpanded && "opacity-75 group-hover/message:opacity-100"
-                    )}
+                    className="inline-flex items-center gap-1 text-muted-foreground"
                   >
                     <ModelBrandIcon provider={resolvedProvider} modelId={resolvedModel} size={12} />
                     <span data-i18n-ignore="true" className="font-mono text-[11px]">
@@ -571,21 +577,14 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                 )}
                 {!isUser && msgUsage && compactTok && (
                   <span
-                    className={cn(
-                      "inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground/80 transition-opacity duration-200 tabular-nums",
-                      !processExpanded && "opacity-75 group-hover/message:opacity-100"
-                    )}
+                    data-i18n-ignore="true"
+                    className="font-mono text-[11px] text-muted-foreground tabular-nums"
                     title={buildMessageUsageTitle(msgUsage, t)}
                   >
-                    <span>{compactTok} tok</span>
-                    {hasSpeed && (
-                      <span className="text-muted-foreground/70">
-                        · {msgUsage.tokensPerSecond!.toFixed(1)} tok/s
-                      </span>
-                    )}
+                    {compactTok} tok{hasSpeed && ` · ${msgUsage.tokensPerSecond!.toFixed(1)} tok/s`}
                   </span>
                 )}
-                <span className="text-muted-foreground/70 tabular-nums">{displayTime}</span>
+                <span className="text-muted-meta tabular-nums">{displayTime}</span>
                 {progressSessionId && (
                   <button
                     type="button"
@@ -610,7 +609,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                 msg.meta?.plan &&
                 msg.meta.plan.steps.length > 0 && <MessagePlanArchiveBar plan={msg.meta.plan} />}
 
-              {(msg.content.trim().length > 0 || parseMessageQuoteRef(msg.meta?.quote)) && (
+              {(showBody || parseMessageQuoteRef(msg.meta?.quote)) && (
                 <Bubble
                   variant={isUser ? "secondary" : "ghost"}
                   align={isUser ? "end" : "start"}
@@ -618,7 +617,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                     !isUser && "max-w-full",
                     dispatched && "min-w-0 max-w-[min(100%,46rem)] rounded-xl border-l-2 border-primary/40 bg-card px-4 py-3 shadow-[var(--surface-shadow)]",
                     isProgress &&
-                      "rounded-2xl border border-border/55 bg-muted/30 px-3 py-2 text-[13px] text-foreground/90",
+                      "rounded-2xl border border-border/85 bg-muted/30 px-3 py-2 text-[13px] text-foreground/90",
                     askUserPendingFallback &&
                       !isUser &&
                       !hasAskUserCard &&
@@ -632,7 +631,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                       return (
                         <MessageQuoteBubbleBlock
                           quote={parsedQuote}
-                          onPrimaryBubble={isUser && !dispatched}
+                          variant={isUser && !dispatched ? "user-bubble" : "surface"}
                           onClick={(q) => {
                             if (typeof q.seq === "number" && q.seq > 0) {
                               onJumpToMessage(q.seq)
@@ -641,7 +640,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                         />
                       )
                     })()}
-                    {msg.content.trim().length > 0 && (
+                    {showBody && (
                       isUser && !dispatched ? (
                         <BotGroupUserMessageContent content={msg.content} members={members} />
                       ) : (
@@ -759,6 +758,28 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                 />
               )}
 
+              {!isUser && !isProgress && (() => {
+                const parallelNotice = resolveParallelFollowupNotice(msg.meta?.actionArbitration)
+                if (!parallelNotice) return null
+                return (
+                  <div
+                    data-slot="botgroup-parallel-followup-notice"
+                    data-followup-state={parallelNotice.state}
+                    className={cn(
+                      "mt-1.5 inline-flex w-fit max-w-full items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11.5px]",
+                      parallelNotice.tone === "neutral" &&
+                        "bg-muted/60 text-muted-foreground",
+                      parallelNotice.tone === "warning" &&
+                        "bg-warning-soft font-medium text-warning-foreground",
+                      parallelNotice.tone === "danger" &&
+                        "bg-danger-soft font-medium text-danger-foreground"
+                    )}
+                  >
+                    <span>{t(parallelNotice.label)}</span>
+                  </div>
+                )
+              })()}
+
               {!isUser && !isProgress && msg.meta?.gitChanges && (
                 <BotGroupGitChangesCapsule
                   gitChanges={msg.meta.gitChanges}
@@ -773,17 +794,22 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
               {callbackTask && !isProgress && msg.senderType === "bot" && (
                 <CallbackActions task={callbackTask} messageSeq={msg.seq} content={msg.content} />
               )}
-              {!isProgress && (msg.content.trim().length > 0 || (Array.isArray(msg.attachments) && msg.attachments.length > 0)) && (
+              {showActions && (
                 <div
                   data-slot="message-actions"
-                  className="flex items-center gap-1 pt-0.5 opacity-80 transition-opacity focus-within:opacity-100 sm:opacity-50 sm:group-hover/message:opacity-100 sm:hover:opacity-100"
+                  className={cn(
+                    "flex items-center gap-1 pt-0.5",
+                    streamSettled && "rc-stream-actions-reveal"
+                  )}
                 >
+                  <>
                   {onQuoteMessage && (
                     <Button
                       type="button"
                       size="xs"
                       variant="ghost"
-                      className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                      title="引用"
+                      className="text-muted-foreground hover:text-foreground"
                       onClick={() => {
                         const hasImage = Array.isArray(msg.attachments)
                           ? msg.attachments.some((att) => isBotImageAttachment(att))
@@ -803,7 +829,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                       }}
                     >
                       <QuoteIcon className="size-3" />
-                      引用
+                      <span className="sr-only">引用</span>
                     </Button>
                   )}
                   {msg.content.trim().length > 0 && <CopyMessageAction text={msg.content} />}
@@ -813,12 +839,13 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                       type="button"
                       size="xs"
                       variant="ghost"
-                      className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                      title="转交他群"
+                      className="text-muted-foreground hover:text-foreground"
                       aria-label="转交到其他协作群"
                       onClick={() => onTransferMessage(msg)}
                     >
                       <CornerUpRightIcon className="size-3" />
-                      转交他群
+                      <span className="sr-only">转交他群</span>
                     </Button>
                   )}
                   {msg.content.trim().length > 0 && (
@@ -826,11 +853,12 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                       type="button"
                       size="xs"
                       variant="ghost"
-                      className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                      title="记住此结论"
+                      className="text-muted-foreground hover:text-foreground"
                       onClick={() => onRememberConclusion(msg.content, msg.id, msg.senderBotId)}
                     >
                       <BookmarkPlusIcon className="size-3" />
-                      记住此结论
+                      <span className="sr-only">记住此结论</span>
                     </Button>
                   )}
                   <MessagePluginActions
@@ -841,6 +869,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                     text={msg.content}
                     senderName={msg.senderName}
                   />
+                  </>
                 </div>
               )}
             </MessageContent>

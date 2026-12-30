@@ -36,7 +36,7 @@ Future<void> showLeaderboardCrownSheet(
               child: LeaderboardBadgeSculpture(
                 id: crown.id,
                 name: title,
-                size: 64,
+                size: 116,
                 catalog: catalog,
               ),
             ),
@@ -54,9 +54,9 @@ Future<void> showLeaderboardCrownSheet(
               Text(
                 crown.ruleText,
                 textAlign: TextAlign.center,
-                style: Theme.of(sheetCtx).textTheme.bodySmall?.copyWith(
-                  color: tokens.textSecondary,
-                ),
+                style: Theme.of(
+                  sheetCtx,
+                ).textTheme.bodySmall?.copyWith(color: tokens.textSecondary),
               ),
             ],
             const SizedBox(height: 16),
@@ -197,10 +197,13 @@ Future<void> showLeaderboardCrownSheet(
 Future<void> showLeaderboardDeveloperSheet(
   BuildContext context, {
   required LeaderboardRowModel row,
+  required List<LeaderboardCrownItemModel> crowns,
   required AuthConfig config,
   required LeaderboardAvatarService avatarService,
   LeaderboardBadgeCatalog? catalog,
 }) {
+  // 名片只携带王冠 ID，名称与当前榜单的王冠栏保持一致。
+  final crownNames = {for (final crown in crowns) crown.id: crown.name};
   return showAppModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -242,7 +245,7 @@ Future<void> showLeaderboardDeveloperSheet(
                 LeaderboardBadgeSculpture(
                   id: row.rankTierId,
                   name: tierTitle,
-                  size: 22,
+                  size: 28,
                   warning: row.rankWarning,
                   catalog: catalog,
                 ),
@@ -300,27 +303,43 @@ Future<void> showLeaderboardDeveloperSheet(
                 ),
               ),
               const SizedBox(height: 10),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: <Widget>[
-                  for (final crownId in row.heldCrownIds)
-                    _HonorMiniItem(
-                      id: crownId,
-                      label: LeaderboardText.crownName(crownId),
-                      catalog: catalog,
-                    ),
-                  for (final badge in row.equippedBadges)
-                    _HonorMiniItem(
-                      id: badge.id,
-                      label: LeaderboardText.badgeName(
-                        badge.id,
-                        fallback: badge.name,
+              LayoutBuilder(
+                builder: (_, box) {
+                  final items = <Widget>[
+                    for (final crownId in row.heldCrownIds)
+                      _HonorMiniItem(
+                        id: crownId,
+                        label: LeaderboardText.crownName(
+                          crownId,
+                          fallback: crownNames[crownId],
+                        ),
+                        catalog: catalog,
                       ),
-                      stage: badge.stage ?? 1,
-                      catalog: catalog,
-                    ),
-                ],
+                    for (final badge in row.equippedBadges)
+                      _HonorMiniItem(
+                        id: badge.id,
+                        label: LeaderboardText.badgeName(
+                          badge.id,
+                          fallback: badge.name,
+                        ),
+                        stage: badge.stage ?? 1,
+                        catalog: catalog,
+                      ),
+                  ];
+                  final cols = items.length.clamp(1, 3);
+                  return Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 12,
+                    runSpacing: 14,
+                    children: [
+                      for (final item in items)
+                        SizedBox(
+                          width: (box.maxWidth - 12 * (cols - 1)) / cols,
+                          child: item,
+                        ),
+                    ],
+                  );
+                },
               ),
             ],
           ],
@@ -453,7 +472,11 @@ Future<void> showLeaderboardTierSheet(
                 ),
                 child: Column(
                   children: <Widget>[
-                    for (var i = 0; i < rankStatus.seasonHistory.length; i += 1) ...[
+                    for (
+                      var i = 0;
+                      i < rankStatus.seasonHistory.length;
+                      i += 1
+                    ) ...[
                       if (i > 0)
                         Divider(
                           height: 0.5,
@@ -483,7 +506,7 @@ Future<void> showLeaderboardTierSheet(
                                 children: <Widget>[
                                   LeaderboardBadgeSculpture(
                                     id: rankStatus.seasonHistory[i].peakTierId,
-                                    size: 20,
+                                    size: 28,
                                     catalog: catalog,
                                   ),
                                   const SizedBox(width: 6),
@@ -542,6 +565,7 @@ Future<void> showLeaderboardBadgeDetailSheet(
     maxHeightRatio: 0.78,
     showDragHandle: true,
     builder: (sheetCtx) {
+      int? preview;
       var localEquipped = equipped;
       var busy = false;
       return StatefulBuilder(
@@ -557,9 +581,10 @@ Future<void> showLeaderboardBadgeDetailSheet(
                   child: LeaderboardBadgeSculpture(
                     id: id,
                     name: title,
-                    size: 72,
-                    stage: unlocked ? (stage > 0 ? stage : 1) : 0,
-                    locked: !unlocked,
+                    key: const ValueKey('badge-stage-preview'),
+                    size: 120,
+                    stage: preview ?? (stage > 0 ? stage : 1),
+                    locked: preview == null && !unlocked,
                     catalog: catalog,
                   ),
                 ),
@@ -587,9 +612,9 @@ Future<void> showLeaderboardBadgeDetailSheet(
                   Text(
                     ruleHint,
                     textAlign: TextAlign.center,
-                    style: Theme.of(ctx).textTheme.labelSmall?.copyWith(
-                      color: tokens.textMuted,
-                    ),
+                    style: Theme.of(
+                      ctx,
+                    ).textTheme.labelSmall?.copyWith(color: tokens.textMuted),
                   ),
                 ],
                 const SizedBox(height: 14),
@@ -614,74 +639,32 @@ Future<void> showLeaderboardBadgeDetailSheet(
                 ),
                 if (stages.isNotEmpty) ...[
                   const SizedBox(height: 14),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: tokens.surfaceSoft,
-                      borderRadius: BorderRadius.circular(14),
+                  for (final item in stages)
+                    ListTile(
+                      key: ValueKey('preview-stage-${item.stage}'),
+                      selected: (preview ?? stage) == item.stage,
+                      selectedTileColor: tokens.surfaceSoft,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      onTap: () => setModalState(() => preview = item.stage),
+                      leading: LeaderboardBadgeSculpture(
+                        id: id,
+                        stage: item.stage,
+                        size: 38,
+                        locked: !item.reached,
+                        catalog: catalog,
+                      ),
+                      title: Text(
+                        '${item.numeral} · ${LeaderboardText.materialName(item.materialName)}',
+                      ),
+                      subtitle: Text(
+                        item.targetLabel,
+                        style: const TextStyle(
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
                     ),
-                    child: Column(
-                      children: <Widget>[
-                        for (var i = 0; i < stages.length; i += 1) ...[
-                          if (i > 0)
-                            Divider(
-                              height: 0.5,
-                              thickness: 0.5,
-                              color: tokens.border,
-                            ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            child: Row(
-                              children: <Widget>[
-                                LeaderboardBadgeSculpture(
-                                  id: id,
-                                  stage: stages[i].stage,
-                                  size: 24,
-                                  locked: !stages[i].reached,
-                                  catalog: catalog,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    '${stages[i].numeral} · ${LeaderboardText.materialName(stages[i].materialName)}',
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      color: stages[i].reached
-                                          ? tokens.textPrimary
-                                          : tokens.textMuted,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  flex: 0,
-                                  child: Text(
-                                    stages[i].targetLabel,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.end,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: stages[i].reached
-                                          ? tokens.success
-                                          : tokens.textMuted,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
                 ],
                 const SizedBox(height: 16),
                 Container(
@@ -791,37 +774,27 @@ class _HonorMiniItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: tokens.surfaceSoft,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          LeaderboardBadgeSculpture(
-            id: id,
-            name: label,
-            stage: stage,
-            size: 24,
-            catalog: catalog,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        LeaderboardBadgeSculpture(
+          id: id,
+          name: label,
+          stage: stage,
+          size: 56,
+          catalog: catalog,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: tokens.textPrimary,
           ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: tokens.textPrimary,
-              ),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -843,10 +816,7 @@ const List<_TierStandardEntry> _kTierStandards = <_TierStandardEntry>[
 ];
 
 class _TierStandardsTable extends StatelessWidget {
-  const _TierStandardsTable({
-    required this.currentTierId,
-    this.catalog,
-  });
+  const _TierStandardsTable({required this.currentTierId, this.catalog});
 
   final String currentTierId;
   final LeaderboardBadgeCatalog? catalog;
@@ -888,7 +858,7 @@ class _TierStandardsTable extends StatelessWidget {
                         LeaderboardBadgeSculpture(
                           id: item.id,
                           name: name,
-                          size: 24,
+                          size: 44,
                           catalog: catalog,
                         ),
                         const SizedBox(width: 8),
@@ -899,8 +869,9 @@ class _TierStandardsTable extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 13,
-                              fontWeight:
-                                  isCurrent ? FontWeight.w700 : FontWeight.w600,
+                              fontWeight: isCurrent
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
                               color: tokens.textPrimary,
                             ),
                           ),

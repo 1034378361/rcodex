@@ -208,12 +208,8 @@ void main() {
 
     expect(find.text('研发队长'), findsOneWidget);
     expect(find.text('管理员'), findsNothing);
-    // 用户纯文本气泡启用 SelectableText，支持任意局部划词复制；同时头部保留更多操作入口。
-    expect(find.byType(SelectableText), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('botgroup-msg-actions-1')),
-      findsOneWidget,
-    );
+    expect(find.byType(SelectionArea), findsOneWidget);
+    expect(find.byIcon(Icons.more_horiz_rounded), findsOneWidget);
   });
 
   test('AccountProfileStore refreshIfStale 与 forceRefresh 支持同步网关新头像并保留失败兜底', () async {

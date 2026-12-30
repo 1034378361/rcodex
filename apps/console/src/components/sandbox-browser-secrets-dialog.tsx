@@ -81,7 +81,6 @@ export function SandboxBrowserSecretsDialog({
   const fgSecondary = isOffice ? "text-[var(--office-fg-secondary)]" : "text-foreground/80"
   const fgMuted = isOffice ? "text-[var(--office-fg-muted)]" : "text-muted-foreground"
   const mutedSurface = isOffice ? "bg-[var(--office-muted)]/60" : "bg-muted/60"
-  const hairlineBorder = isOffice ? "border-[var(--office-hairline)]" : "border-border/60"
   const divideClass = isOffice ? "divide-[var(--office-hairline)]" : "divide-border/60"
   const primaryBtn = isOffice
     ? "bg-[var(--office-primary)] text-[var(--office-primary-fg)] hover:opacity-90"
@@ -265,12 +264,12 @@ export function SandboxBrowserSecretsDialog({
           showCloseButton={false}
           data-testid="sandbox-secrets-dialog"
           className={cn(
-            "flex max-h-[82vh] w-[min(560px,calc(100vw-24px))] flex-col overflow-hidden rounded-[20px] p-0 shadow-[var(--office-shadow-lift)]",
+            "flex max-h-[82vh] w-[min(560px,calc(100vw-24px))] flex-col overflow-hidden rounded-[var(--radius-2xl)] p-0 shadow-[var(--office-shadow-lift)]",
             dialogSurface
           )}
         >
           {/* 固定顶栏 */}
-          <DialogHeader className={cn("shrink-0 border-b px-5 py-4 text-left", hairlineBorder)}>
+          <DialogHeader className="shrink-0 px-5 py-4 text-left">
             {view === "list" ? (
               <>
                 <div className="flex items-center justify-between gap-2">
@@ -365,7 +364,7 @@ export function SandboxBrowserSecretsDialog({
                     <button
                       type="button"
                       onClick={() => void fetchSecrets()}
-                      className="inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-semibold hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-sm:min-h-[44px]"
+                      className="inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-semibold hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-sm:min-h-[44px] dark:hover:bg-white/[0.08]"
                     >
                       {t("重试")}
                     </button>
@@ -524,7 +523,7 @@ export function SandboxBrowserSecretsDialog({
           showCloseButton={false}
           data-testid="secret-delete-confirm-dialog"
           className={cn(
-            "w-[min(420px,calc(100vw-24px))] rounded-[20px] p-5 shadow-[var(--office-shadow-lift)]",
+            "w-[min(420px,calc(100vw-24px))] rounded-[var(--radius-2xl)] p-5 shadow-[var(--office-shadow-lift)]",
             dialogSurface
           )}
         >
@@ -576,7 +575,7 @@ export function SandboxBrowserSecretsDialog({
           showCloseButton={false}
           data-testid="secret-discard-confirm-dialog"
           className={cn(
-            "w-[min(380px,calc(100vw-24px))] rounded-[20px] p-5 shadow-[var(--office-shadow-lift)]",
+            "w-[min(380px,calc(100vw-24px))] rounded-[var(--radius-2xl)] p-5 shadow-[var(--office-shadow-lift)]",
             dialogSurface
           )}
         >

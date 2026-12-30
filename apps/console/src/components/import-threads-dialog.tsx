@@ -354,10 +354,10 @@ export function ImportThreadsDialog({
       <Dialog open={open} onOpenChange={handleDialogOpenChange}>
         <DialogContent
           showCloseButton={false}
-          className="flex h-[92dvh] w-[calc(100vw-16px)] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border border-border/70 bg-card p-0 shadow-lg sm:h-[min(82dvh,720px)] sm:w-[min(860px,calc(100vw-24px))] sm:max-w-[860px]"
+          className="flex h-[92dvh] w-[calc(100vw-16px)] max-w-none flex-col gap-0 overflow-hidden rounded-[var(--radius-2xl)] border-0 p-0 sm:h-[min(82dvh,720px)] sm:w-[min(860px,calc(100vw-24px))] sm:max-w-[860px]"
         >
           {/* 吸顶区（Sticky Header）：零废话副标题 */}
-          <div className="shrink-0 border-b border-border/60 bg-card">
+          <div className="shrink-0 border-b border-border/70 bg-card">
             <div className="flex h-[52px] items-center justify-between gap-3 px-4">
               <div className="flex min-w-0 items-baseline gap-2.5">
                 <DialogTitle className="truncate text-[15px] font-semibold text-foreground">
@@ -509,7 +509,7 @@ export function ImportThreadsDialog({
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="搜索标题、摘要、目录或 ID…"
                   aria-label="搜索标题、摘要、目录或 ID…"
-                  className="h-[34px] w-full rounded-lg bg-muted pr-8 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="h-8 w-full rounded-[var(--radius-lg)] border-0 bg-[var(--input-bg)] pr-8 pl-8 text-xs text-foreground shadow-[var(--rc-elev-input)] placeholder:text-muted-foreground focus-visible:shadow-[var(--rc-elev-input-focus)] focus-visible:outline-none"
                 />
                 {query && (
                   <button
@@ -654,7 +654,7 @@ export function ImportThreadsDialog({
               </div>
             )}
 
-            <div className="flex flex-col gap-2.5 border-t border-border/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2.5 border-t border-border/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 {selectedItems.length > 0 && (
                   <>

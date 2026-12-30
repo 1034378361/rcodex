@@ -406,7 +406,7 @@ export function LoginQrPanel({
             ? "bg-muted"
             : state === "approved"
               ? "bg-success-soft ring-1 ring-success-border"
-              : "bg-[#FFFFFF] p-3 shadow-xs ring-1 ring-black/[0.06] dark:shadow-[0_10px_28px_-10px_rgba(0,0,0,0.55)] dark:ring-white/12"
+              : "bg-white p-3 shadow-xs ring-1 ring-black/[0.06] dark:shadow-[0_10px_28px_-10px_rgba(0,0,0,0.55)] dark:ring-white/12"
         )}
       >
         {state === "loading" ? (

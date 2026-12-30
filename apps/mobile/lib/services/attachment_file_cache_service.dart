@@ -1,3 +1,5 @@
+import 'package:rcodex_protocol/services/gateway_api.dart'
+    show GatewayFileCache, FileSnapshot;
 import 'dart:convert';
 import 'dart:io';
 
@@ -32,14 +34,18 @@ class AttachmentFileCacheService {
   final Duration maxAge;
   int _generation = 0;
   int get generation => _generation;
-  Future<void> _queue = Future.value();
+  Future<void>? _queue;
   DateTime? _lastPrune;
   int _knownBytes = 0, _knownFiles = 0, _addedBytes = 0, _addedFiles = 0;
 
   // 清理先同步推进代次，再排队删盘。单个失败不能毒化后续队列。
   Future<T> _serialize<T>(Future<T> Function() action) {
-    final next = _queue.then((_) => action());
-    _queue = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    final next = (_queue ?? Future<void>.value()).then((_) => action());
+    final tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    _queue = tail;
+    tail.then((_) {
+      if (identical(_queue, tail)) _queue = null;
+    });
     return next;
   }
 
@@ -112,8 +118,10 @@ class AttachmentFileCacheService {
     AttachmentFileCacheKey key,
     Future<int> Function() length,
     Future<void> Function(File, int) write,
-    int epoch,
-  ) => _serialize(() async {
+    int epoch, [
+    String? etag,
+    String? contentType,
+  ]) => _serialize(() async {
     if (epoch != generation || maxFiles < 1) return null;
     final size = await length();
     if (!_matches(key, size) || epoch != generation) return null;
@@ -125,7 +133,19 @@ class AttachmentFileCacheService {
       if (await tmp.length() != size) return null;
       await tmp.setLastModified(_clock());
       if (epoch != generation) return null;
+      final meta = File('${file.path}.meta.json');
+      // 先撤掉旧校验器，落盘中断时不能拿旧 ETag 复用新正文。
+      if (await meta.exists()) await meta.delete();
       await tmp.rename(file.path);
+      if (etag != null && etag.isNotEmpty) {
+        final json = jsonEncode({'etag': etag, 'contentType': contentType});
+        if (size + utf8.encode(json).length > maxBytes) {
+          await file.delete();
+          return null;
+        }
+        await meta.writeAsString(json);
+        _addedBytes += utf8.encode(json).length;
+      }
       _addedFiles++;
       _addedBytes += size;
       if (_lastPrune == null ||
@@ -149,13 +169,30 @@ class AttachmentFileCacheService {
       if (item is! File) continue;
       final stat = await item.stat();
       if (stat.type != FileSystemEntityType.file) continue;
+      if (item.path.endsWith('.bin.meta.json')) {
+        if (clean &&
+            !await File(
+              item.path.substring(0, item.path.length - '.meta.json'.length),
+            ).exists()) {
+          await item.delete();
+        }
+        continue;
+      }
+      final meta = File('${item.path}.meta.json');
       if (!item.path.endsWith('.bin') ||
           !_valid(stat.size) ||
           _clock().difference(stat.modified) >= maxAge) {
-        if (clean) await item.delete();
+        if (clean) {
+          await item.delete();
+          if (await meta.exists()) await meta.delete();
+        }
         continue;
       }
-      yield (file: item, size: stat.size, modified: stat.modified);
+      yield (
+        file: item,
+        size: stat.size + (await meta.exists() ? await meta.length() : 0),
+        modified: stat.modified,
+      );
     }
   }
 
@@ -168,6 +205,8 @@ class AttachmentFileCacheService {
       if (count <= maxFiles && bytes <= maxBytes) break;
       if (entry.file.path == newest.path) continue;
       await entry.file.delete();
+      final meta = File('${entry.file.path}.meta.json');
+      if (await meta.exists()) await meta.delete();
       bytes -= entry.size;
       count--;
     }
@@ -199,5 +238,73 @@ class AttachmentFileCacheService {
       final dir = await _directory(namespace);
       if (await dir.exists()) await dir.delete(recursive: true);
     });
+  }
+}
+
+class DiskGatewayFile implements GatewayFileCache {
+  DiskGatewayFile(this.cache, this.key) : epoch = cache.generation;
+  final AttachmentFileCacheService cache;
+  final AttachmentFileCacheKey key;
+  final int epoch;
+  @override
+  Future<FileSnapshot?> read() async {
+    try {
+      final file = await cache.find(key);
+      if (file == null) return null;
+      return await cache._serialize<FileSnapshot?>(() async {
+        if (epoch != cache.generation) return null;
+        String etag = '', contentType = '';
+        if (key.scope == AttachmentCacheScope.taskbotFile ||
+            key.scope == AttachmentCacheScope.botgroupFile) {
+          final data =
+              jsonDecode(await File('${file.path}.meta.json').readAsString())
+                  as Map<String, Object?>;
+          etag = data['etag'] as String;
+          contentType = data['contentType'] as String;
+          if (etag.isEmpty) return null;
+        }
+        final bytes = await file.readAsBytes();
+        if (epoch != cache.generation || !cache._matches(key, bytes.length)) {
+          return null;
+        }
+        return (bytes: bytes, etag: etag, contentType: contentType);
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> write(List<int> bytes, String etag, String contentType) async {
+    try {
+      await cache._put(
+        key,
+        () async => bytes.length,
+        (tmp, _) async {
+          await tmp.writeAsBytes(bytes);
+        },
+        epoch,
+        etag,
+        contentType,
+      );
+    } catch (_) {
+      /* 缓存不可用不影响预览 */
+    }
+  }
+
+  @override
+  Future<void> store(File file, String etag, String contentType) async {
+    try {
+      await cache._put(
+        key,
+        file.length,
+        (tmp, size) => file.openRead(0, size).pipe(tmp.openWrite()),
+        epoch,
+        etag,
+        contentType,
+      );
+    } catch (_) {
+      /* 保留下载结果 */
+    }
   }
 }

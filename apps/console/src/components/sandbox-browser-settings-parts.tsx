@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HoldConfirmButton } from "@/components/ui/motion/hold-confirm-button"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { copyTextToClipboard } from "@/lib/clipboard-files"
@@ -42,7 +43,7 @@ export function SandboxCopyableCommandRow({
         "flex items-center gap-2 rounded-[10px] p-1.5 pl-3",
         isOffice
           ? "bg-[var(--office-card)] shadow-[0_0_0_1px_var(--office-hairline)]"
-          : "border border-border/60 bg-background"
+          : "border border-border/85 bg-background"
       )}
     >
       <code
@@ -321,7 +322,7 @@ export function SandboxConfirmDialogs({
     ? "border border-[var(--office-hairline-strong)] bg-[var(--office-card)] text-[var(--office-fg)]"
     : "border border-border bg-card text-foreground"
   const dialogClass = cn(
-    "w-[min(420px,calc(100vw-24px))] rounded-[20px] p-5 shadow-[var(--office-shadow-lift)]",
+    "w-[min(420px,calc(100vw-24px))] rounded-[var(--radius-2xl)] p-5 shadow-[var(--office-shadow-lift)]",
     dialogSurface
   )
   const cancelBtnClass = cn(
@@ -477,14 +478,14 @@ export function SandboxConfirmDialogs({
             >
               取消
             </button>
-            <button
-              type="button"
-              disabled={clearingProfile}
-              onClick={onConfirmClearProfile}
-              className={dangerConfirmClass}
+            <HoldConfirmButton
+              size="md"
+              pending={clearingProfile}
+              holdLabel="继续长按清空…"
+              onConfirm={onConfirmClearProfile}
             >
               {clearingProfile ? "正在清空…" : "确认清空"}
-            </button>
+            </HoldConfirmButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

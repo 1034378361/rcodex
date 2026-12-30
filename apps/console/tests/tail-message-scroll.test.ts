@@ -1,10 +1,14 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {
+  computeAboveViewportDriftCompensation,
+  computeDampedFollowStep,
   isScrollViewportLaidOut,
   isViewportNearBottom,
   resolveActivationScrollAction,
   resolveNearBottomOnScroll,
+  resolveScrollAnchorModeOnScroll,
+  shouldAnchorLongStreamReply,
 } from "../src/lib/tail-message-scroll.ts"
 
 test("display:none 零宽高容器判定为未布局，正常容器按阈值判定贴底", () => {
@@ -169,4 +173,214 @@ test("内容异步撑高（scrollHeight 增长且用户未上翻）时保持贴�
     }),
     false
   )
+})
+
+test("computeDampedFollowStep 支持轻量阻尼、<=2px 吸附、>240px 瞬达与 instant 强制直达", () => {
+  assert.equal(computeDampedFollowStep(0), 0)
+  assert.equal(computeDampedFollowStep(-10), 0)
+  assert.equal(computeDampedFollowStep(2), 2)
+  assert.equal(computeDampedFollowStep(1.5), 1.5)
+  assert.equal(computeDampedFollowStep(100), 28)
+  assert.equal(computeDampedFollowStep(240), 68)
+  assert.equal(computeDampedFollowStep(241), 241)
+  assert.equal(computeDampedFollowStep(100, true), 100)
+})
+
+test("shouldAnchorLongStreamReply 严格遵循 78% 视口高、<=20px 顶距与 dismissedTurnIds 防复锁", () => {
+  const empty = new Set<string>()
+  assert.equal(
+    shouldAnchorLongStreamReply({
+      mode: "FOLLOWING",
+      hasActiveStream: true,
+      primaryTurnId: "t1",
+      dismissedTurnIds: empty,
+      streamTopRelViewport: 18,
+      streamBlockHeight: 780,
+      clientHeight: 1000,
+    }),
+    true
+  )
+  // 未达 78% 视口高 -> 继续追随底部
+  assert.equal(
+    shouldAnchorLongStreamReply({
+      mode: "FOLLOWING",
+      hasActiveStream: true,
+      primaryTurnId: "t1",
+      dismissedTurnIds: empty,
+      streamTopRelViewport: 10,
+      streamBlockHeight: 779,
+      clientHeight: 1000,
+    }),
+    false
+  )
+  // 开头仍在视口中部（>20px）-> 尚未触顶，继续追随
+  assert.equal(
+    shouldAnchorLongStreamReply({
+      mode: "FOLLOWING",
+      hasActiveStream: true,
+      primaryTurnId: "t1",
+      dismissedTurnIds: empty,
+      streamTopRelViewport: 21,
+      streamBlockHeight: 900,
+      clientHeight: 1000,
+    }),
+    false
+  )
+  // 用户已点击回底解除稳锚 -> 同一 turnId 绝不复锁
+  assert.equal(
+    shouldAnchorLongStreamReply({
+      mode: "FOLLOWING",
+      hasActiveStream: true,
+      primaryTurnId: "t1",
+      dismissedTurnIds: new Set(["t1"]),
+      streamTopRelViewport: 8,
+      streamBlockHeight: 950,
+      clientHeight: 1000,
+    }),
+    false
+  )
+  // 边界 [-20px, 20px] 正常触发；顶部大幅滚出视口上方（<-20px）不误判为首屏稳锚
+  assert.equal(
+    shouldAnchorLongStreamReply({
+      mode: "FOLLOWING",
+      hasActiveStream: true,
+      primaryTurnId: "t1",
+      dismissedTurnIds: empty,
+      streamTopRelViewport: -20,
+      streamBlockHeight: 950,
+      clientHeight: 1000,
+    }),
+    true
+  )
+  assert.equal(
+    shouldAnchorLongStreamReply({
+      mode: "FOLLOWING",
+      hasActiveStream: true,
+      primaryTurnId: "t1",
+      dismissedTurnIds: empty,
+      streamTopRelViewport: -21,
+      streamBlockHeight: 950,
+      clientHeight: 1000,
+    }),
+    false
+  )
+  assert.equal(
+    shouldAnchorLongStreamReply({
+      mode: "FOLLOWING",
+      hasActiveStream: true,
+      primaryTurnId: "t1",
+      dismissedTurnIds: empty,
+      streamTopRelViewport: -240,
+      streamBlockHeight: 1200,
+      clientHeight: 1000,
+    }),
+    false
+  )
+})
+
+test("回归 P1：USER_READING 手动滑回底部回到 FOLLOWING 后，即使长回复顶距已为负也不复锁", () => {
+  const modeAfterReturn = resolveScrollAnchorModeOnScroll({
+    previousMode: "USER_READING",
+    previousScrollTop: 120,
+    previousScrollHeight: 1400,
+    current: { scrollTop: 390, scrollHeight: 1400, clientHeight: 1000 },
+  })
+  assert.equal(modeAfterReturn, "FOLLOWING")
+  // 若回到 FOLLOWING 时已写入 dismissedTurnIds，下一帧即便顶距落在 [0, 20] 内也不复锁
+  assert.equal(
+    shouldAnchorLongStreamReply({
+      mode: modeAfterReturn,
+      hasActiveStream: true,
+      primaryTurnId: "t-long",
+      dismissedTurnIds: new Set(["t-long"]),
+      streamTopRelViewport: 12,
+      streamBlockHeight: 1100,
+      clientHeight: 1000,
+    }),
+    false
+  )
+  // 即使极端情况下未记 dismissedTurnIds，大幅负偏移同样不会被误判为首屏稳锚
+  assert.equal(
+    shouldAnchorLongStreamReply({
+      mode: modeAfterReturn,
+      hasActiveStream: true,
+      primaryTurnId: "t-long",
+      dismissedTurnIds: new Set(),
+      streamTopRelViewport: -180,
+      streamBlockHeight: 1100,
+      clientHeight: 1000,
+    }),
+    false
+  )
+})
+
+test("resolveScrollAnchorModeOnScroll 覆盖四态转移与 20px/24px 滞回防抖区间", () => {
+  // 历史分片隔离优先级最高
+  assert.equal(
+    resolveScrollAnchorModeOnScroll({
+      previousMode: "FOLLOWING",
+      detachedHistory: true,
+      previousScrollTop: 500,
+      previousScrollHeight: 1000,
+      current: { scrollTop: 500, scrollHeight: 1000, clientHeight: 500 },
+    }),
+    "DETACHED_HISTORY"
+  )
+  // 距底 22px 处于滞回区间（>20 且 <24）：FOLLOWING 维持 FOLLOWING，USER_READING 维持 USER_READING
+  assert.equal(
+    resolveScrollAnchorModeOnScroll({
+      previousMode: "FOLLOWING",
+      previousScrollTop: 480,
+      previousScrollHeight: 1000,
+      current: { scrollTop: 478, scrollHeight: 1000, clientHeight: 500 },
+    }),
+    "FOLLOWING"
+  )
+  assert.equal(
+    resolveScrollAnchorModeOnScroll({
+      previousMode: "USER_READING",
+      previousScrollTop: 400,
+      previousScrollHeight: 1000,
+      current: { scrollTop: 478, scrollHeight: 1000, clientHeight: 500 },
+    }),
+    "USER_READING"
+  )
+  // 距底 >=24px 脱锁为 USER_READING
+  assert.equal(
+    resolveScrollAnchorModeOnScroll({
+      previousMode: "FOLLOWING",
+      previousScrollTop: 500,
+      previousScrollHeight: 1000,
+      current: { scrollTop: 476, scrollHeight: 1000, clientHeight: 500 },
+    }),
+    "USER_READING"
+  )
+  // 滚回距底 <=20px 重锁为 FOLLOWING
+  assert.equal(
+    resolveScrollAnchorModeOnScroll({
+      previousMode: "ANCHORED_LONG_REPLY",
+      previousScrollTop: 200,
+      previousScrollHeight: 1000,
+      current: { scrollTop: 480, scrollHeight: 1000, clientHeight: 500 },
+    }),
+    "FOLLOWING"
+  )
+  // 稳锚态下用户主动滚动离开锚点 -> 转 USER_READING
+  assert.equal(
+    resolveScrollAnchorModeOnScroll({
+      previousMode: "ANCHORED_LONG_REPLY",
+      previousScrollTop: 300,
+      previousScrollHeight: 1200,
+      current: { scrollTop: 260, scrollHeight: 1200, clientHeight: 500 },
+      userScrollGesture: true,
+    }),
+    "USER_READING"
+  )
+})
+
+test("computeAboveViewportDriftCompensation 忽略 <=0.5px 亚像素抖动并精确补偿漂移", () => {
+  assert.equal(computeAboveViewportDriftCompensation(100, 100.4), 0)
+  assert.equal(computeAboveViewportDriftCompensation(100, 100.5), 0)
+  assert.equal(computeAboveViewportDriftCompensation(100, 132), 32)
+  assert.equal(computeAboveViewportDriftCompensation(100, 84), -16)
 })

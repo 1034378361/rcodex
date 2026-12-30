@@ -118,7 +118,7 @@ export function useDirectoryUpload<T extends LazyTreeEntry>({
   const uploadButton = (path: string) => (
     <Button
       type="button"
-      variant="outline"
+      variant="secondary"
       size="xs"
       disabled={!send || blocked || !tree.directoryReady(path)}
       onClick={() => pick(path)}
@@ -204,7 +204,7 @@ export function useDirectoryUpload<T extends LazyTreeEntry>({
           {tree.directoryFailed(directory) && (
             <Button
               size="xs"
-              variant="outline"
+              variant="secondary"
               onClick={() => tree.retryDir(directory)}
             >
               重新加载
@@ -240,7 +240,7 @@ export function useDirectoryUpload<T extends LazyTreeEntry>({
                 {batch.items.some((i) => i.error) && (
                   <Button
                     size="xs"
-                    variant="outline"
+                    variant="secondary"
                     onClick={() => void run(batch, true)}
                   >
                     重试失败项

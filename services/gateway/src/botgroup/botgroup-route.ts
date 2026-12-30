@@ -1,3 +1,4 @@
+import { readTimelineRoute } from "./botgroup-timeline-route.js";
 import {parseClick} from "./botgroup-review-decision.js";
 import type http from "node:http";
 import { AiDraftGenerationError } from "../ai-draft-generator.js";
@@ -74,7 +75,7 @@ function toErrorResponse(error: unknown): BotGroupRouteResponse {
     };
   }
   if (error instanceof BotGroupValidationError &&
-      (error.code.startsWith("botgroup_todo_") || error.code === "botgroup_busy_confirm_required")) {
+      (error.code.startsWith("botgroup_todo_") || error.code === "botgroup_busy_confirm_required" || error.code === "botgroup_review_conflict")) {
     return { status: error.statusCode, body: { ok: false, error: error.code, message: error.message, ...error.details } };
   }
   if (error instanceof BotGroupValidationError || error instanceof TaskBotValidationError) {
@@ -192,6 +193,11 @@ export async function handleBotGroupStreamRoute(input: {
     } catch {
       // 忽略补发异常，保持流活跃。
     }
+  }
+
+  // 无论是否传 afterSeq，建连/重连均补发当前活跃流式气泡首帧 replace 快照。
+  for (const snapshotEvent of input.service.getLiveStreamSnapshots(groupId)) {
+    writeSse(snapshotEvent.type, snapshotEvent);
   }
 
   const unsubscribe = input.service.subscribe(groupId, (ev) => {
@@ -411,16 +417,9 @@ export async function handleBotGroupRoute(
       }
     }
 
-    const timelineMatch = normalized.match(/^\/botgroups\/([^/]+)\/timeline$/);
-    if (timelineMatch && method === "GET") {
-      const groupId = assertValidGroupId(decodeURIComponent(timelineMatch[1]!));
-      const timeline = await service.getTimeline(groupId, {
-        beforeSeq: parseOptionalInt(searchParams.get("beforeSeq")),
-        afterSeq: parseOptionalInt(searchParams.get("afterSeq")),
-        aroundSeq: parseOptionalInt(searchParams.get("aroundSeq")),
-        limit: parseOptionalInt(searchParams.get("limit")),
-      });
-      return { status: 200, body: { ok: true, ...timeline } };
+    if (method === "GET") {
+      const response = await readTimelineRoute(normalized, searchParams, service);
+      if (response) return response;
     }
 
     const callbackMatch = normalized.match(/^\/botgroups\/([^/]+)\/task-callback$/);
@@ -603,11 +602,34 @@ export async function handleBotGroupRoute(
       } catch {
         // 兼容无请求体的旧客户端 POST /interrupt 调用
       }
-      const interruptedCount = await service.interruptGroup(groupId, {
+      const stats = await service.interruptGroupWithStats(groupId, {
         botId: typeof body.botId === "string" && body.botId.trim() ? body.botId.trim() : undefined,
         resetSession: typeof body.resetSession === "boolean" ? body.resetSession : undefined,
       });
-      return { status: 200, body: { ok: true, interruptedCount } };
+      if (!stats.ok) {
+        return {
+          status: 200,
+          body: {
+            ok: false,
+            partial: true,
+            error: "interrupt_timeout",
+            interrupted: stats.interrupted,
+            interruptedCount: stats.interrupted,
+            timedOutCount: stats.timedOutCount,
+            timedOutBotIds: stats.timedOutBotIds,
+            message: "部分成员会话中断超时，系统已清理状态并继续回收底层进程",
+          },
+        };
+      }
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          interrupted: stats.interrupted,
+          interruptedCount: stats.interrupted,
+          timedOutCount: 0,
+        },
+      };
     }
 
     const resetContextMatch = normalized.match(/^\/botgroups\/([^/]+)\/reset-context$/);

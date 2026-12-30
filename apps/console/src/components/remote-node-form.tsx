@@ -55,7 +55,7 @@ export function RemoteNodeForm({ node, saving, error, onClose, onSave }: {
           </details>
           {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={saving} onClick={onClose}>取消</Button>
+            <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>取消</Button>
             <Button type="submit" disabled={saving}>保存</Button>
           </DialogFooter>
         </form>

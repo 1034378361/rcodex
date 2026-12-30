@@ -239,7 +239,7 @@ function FileAccessDialog({
           >
             {copied ? t("已复制") : t("复制路径")}
           </Button>
-          <Button variant="outline" disabled={busy} onClick={onCancel}>
+          <Button variant="secondary" disabled={busy} onClick={onCancel}>
             取消
           </Button>
           <Button disabled={busy} onClick={authorize}>

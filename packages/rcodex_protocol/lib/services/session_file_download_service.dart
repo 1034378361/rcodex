@@ -30,7 +30,15 @@ class SessionFileDownloadCancellation {
 }
 
 class DownloadedSessionFile {
-  const DownloadedSessionFile(this.file, {this.temporaryDirectory});
+  const DownloadedSessionFile(
+    this.file, {
+    this.temporaryDirectory,
+    this.etag = '',
+    this.contentType = '',
+    this.notModified = false,
+  });
+  final String etag, contentType;
+  final bool notModified;
 
   final File file;
   final Directory? temporaryDirectory;
@@ -95,6 +103,7 @@ class SessionFileDownloadService {
       var offset = 0;
       int? total;
       String? etag;
+      var contentType = '';
       do {
         token._check();
         final request = http.Request('GET', uri);
@@ -103,8 +112,23 @@ class SessionFileDownloadService {
           'Range': 'bytes=$offset-${offset + effectiveChunkBytes - 1}',
           'If-Match': ?etag,
         });
+        if (offset > 0) request.headers.remove('If-None-Match');
         final response = await client.send(request).timeout(idleTimeout);
         token._check();
+        if (offset == 0) {
+          contentType = response.headers['content-type'] ?? '';
+          if (response.statusCode == 304 &&
+              headers.containsKey('If-None-Match')) {
+            await response.stream.listen(null).cancel();
+            succeeded = true;
+            return DownloadedSessionFile(
+              artifact.file,
+              temporaryDirectory: directory,
+              notModified: true,
+              etag: headers['If-None-Match']!,
+            );
+          }
+        }
         if (response.statusCode == 416 &&
             offset == 0 &&
             response.headers['content-range'] == 'bytes */0') {
@@ -159,6 +183,7 @@ class SessionFileDownloadService {
           expectedLength = end - offset + 1;
         } else if (offset == 0) {
           // 旧 Gateway 没有 Range 时直接流式落盘，不恢复内存累积和总大小限制。
+          etag = response.headers['etag'];
           expectedLength = response.contentLength;
         } else {
           throw Exception(ProtocolText.current('文件已变化或下载响应无效，请重新下载。'));
@@ -186,7 +211,12 @@ class SessionFileDownloadService {
       output = null;
       onProgress?.call(offset, total);
       succeeded = true;
-      return artifact;
+      return DownloadedSessionFile(
+        artifact.file,
+        temporaryDirectory: directory,
+        etag: etag ?? '',
+        contentType: contentType,
+      );
     } catch (_) {
       token._check();
       rethrow;

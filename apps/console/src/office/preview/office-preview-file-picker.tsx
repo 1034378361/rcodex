@@ -321,7 +321,7 @@ export function OfficePreviewFilePicker({
       )}
 
       <Sheet open={open && isMobile} onOpenChange={onOpenChange}>
-        <SheetContent side="bottom" className="rounded-t-[20px] bg-[var(--office-card)] px-3 pt-2 pb-6 text-[var(--office-fg)]">
+        <SheetContent side="bottom" className="rounded-t-[var(--radius-2xl)] bg-[var(--office-card)] px-3 pt-2 pb-6 text-[var(--office-fg)]">
           <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--office-hairline-strong)]" />
           <SheetHeader className="sr-only">
             <SheetTitle>切换文件</SheetTitle>

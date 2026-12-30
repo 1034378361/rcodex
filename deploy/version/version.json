@@ -1,24 +1,24 @@
 {
   "channel": "stable",
-  "publishedAt": "2026-12-28T03:58:00Z",
+  "publishedAt": "2026-12-30T08:55:00Z",
   "gateway": {
-    "latestVersion": "2.2.9",
+    "latestVersion": "2.2.10",
     "npmPackage": "@rcodex-lab/gateway",
     "installCommand": "npm install -g @rcodex-lab/gateway",
     "upgradeDocUrl": "https://dl.rcodex.org/rcodex/deploy.html",
     "releaseHighlights": [
-      "新增「待我处理」汇总中心：统一收拢各会话与协作群的审批和拍板事项，手机端及时提醒，电脑端支持 Alt + I 快速呼出",
-      "全端语音输入与朗读升级：支持按住说话与实时转文字，手机上滑可锁手继续说，电脑端补齐本机语音引导、长文朗读不截断与自然中文音色",
-      "局域网扫码登录与办公在线预览：同局域网可用手机 App 扫码登录电脑网页端；办公模式支持 HTML 安全隔离预览与 Markdown 默认渲染及源码切换",
-      "协作群直达、文件统一解析与体验修复：拍板卡片默认零配置直达成员，修复部分文件附件打不开与跨群转发问题，升级排行榜重启同步补偿与头像重裁，优化侧栏分组和前台重连速度"
+      "全新「晨光山径 / 暮色山径」双主题与全端视觉升级：桌面网页端与移动端统一光学海拔层级、单行精简顶栏、任务看板与拍板卡片排版，中英文切换覆盖率达 100%",
+      "统一需求起手台与丝滑流式阅读：网页端新增全局「+」起手台统一选择模型、智能体或协作群；群聊升级高频实时流式输出与稳锚滚动，消除刷屏闪烁与误跳底",
+      "多文件 HTML 设计稿安全预览：支持协作群内 HTML 设计稿隔离预览与受控同目录图片/样式/脚本资源加载，桌面与移动端均完整适配",
+      "任务看板准确性与移动端体验精修：修复任务交棒空窗期误判已完成、输入框双层描边、暗色引用对比度、双指缩放与图库拖动冲突，并优化待办与成就展台交互"
     ],
-    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.9.html"
+    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.10.html"
   },
   "app": {
-    "latestVersion": "2.2.9",
+    "latestVersion": "2.2.10",
     "apkUrl": "https://dl.rcodex.org/rcodex/rCodex-latest.apk",
     "ipaUrl": "https://dl.rcodex.org/rcodex/rCodex-latest.ipa",
-    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.9.html"
+    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.10.html"
   },
   "compatibility": {
     "minAppVersion": "2.0.0",

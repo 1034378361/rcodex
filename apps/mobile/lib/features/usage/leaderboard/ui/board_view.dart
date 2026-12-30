@@ -15,6 +15,7 @@ import 'badge_sculpture.dart';
 import 'crown_strip.dart';
 import 'my_status_card.dart';
 import 'rank_row.dart';
+import 'honor_podium.dart';
 
 /// 排行榜主视图：全状态闭环（加载骨架 / 空态 / 离线过期横幅 / 旧版降级 / 榜单三层行 / 分页）。
 class LeaderboardBoardView extends StatelessWidget {
@@ -77,9 +78,7 @@ class LeaderboardBoardView extends StatelessWidget {
             FilledButton.tonal(
               key: const ValueKey('leaderboard-unsupported-back-btn'),
               onPressed: onBackToPersonal,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(140, 44),
-              ),
+              style: FilledButton.styleFrom(minimumSize: const Size(140, 44)),
               child: Text(context.tr('返回个人统计')),
             ),
           ],
@@ -104,17 +103,15 @@ class LeaderboardBoardView extends StatelessWidget {
             Text(
               controller.errorMessage ?? context.tr('暂时无法连接榜单服务'),
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: tokens.textSecondary,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: tokens.textSecondary),
             ),
             const SizedBox(height: 14),
             FilledButton(
               key: const ValueKey('leaderboard-retry-btn'),
               onPressed: () => controller.load(forceRefresh: true),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(120, 44),
-              ),
+              style: FilledButton.styleFrom(minimumSize: const Size(120, 44)),
               child: Text(context.tr('重试')),
             ),
           ],
@@ -123,6 +120,10 @@ class LeaderboardBoardView extends StatelessWidget {
     }
 
     final data = board!;
+    final leaders = data.items
+        .where((r) => data.page == 1 && r.rank >= 1 && r.rank <= 3)
+        .toList();
+    final rows = data.items.where((r) => !leaders.contains(r)).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -133,33 +134,6 @@ class LeaderboardBoardView extends StatelessWidget {
           ),
           const SizedBox(height: 10),
         ],
-
-        // 1. 我的状态主卡
-        LeaderboardMyStatusCard(
-          board: data,
-          canLocateMe: controller.canLocateMe,
-          locatingMe: controller.locatingMe,
-          freezing: controller.freezing,
-          isDemo: config.isDemo,
-          rankRowAnchorKey: rankRowAnchorKey,
-          onTapTier: onTapTier,
-          onTapFreeze: onTapFreeze,
-          onTapLocateMe: onTapLocateMe,
-          onTapJoin: onTapJoin,
-          catalog: catalog,
-        ),
-
-        // 2. 全服流动王冠带
-        if (data.crowns.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          LeaderboardCrownStrip(
-            crowns: data.crowns,
-            onTapCrown: onTapCrown,
-            catalog: catalog,
-          ),
-        ],
-
-        const SizedBox(height: 14),
 
         // 3. 周期切换与人数
         Column(
@@ -209,9 +183,9 @@ class LeaderboardBoardView extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.end,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: tokens.textMuted,
-                      ),
+                      style: Theme.of(
+                        context,
+                      ).textTheme.labelSmall?.copyWith(color: tokens.textMuted),
                     ),
                   ),
                 ],
@@ -222,42 +196,78 @@ class LeaderboardBoardView extends StatelessWidget {
 
         const SizedBox(height: 8),
 
+        if (leaders.isNotEmpty)
+          HonorPodium(
+            rows: leaders,
+            onTap: onTapDeveloper,
+            meKey: meRowKey,
+            highlighted: highlightedMyRow,
+            catalog: catalog,
+          ),
+        // 2. 全服流动王冠带
+        if (data.crowns.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          LeaderboardCrownStrip(
+            crowns: data.crowns,
+            onTapCrown: onTapCrown,
+            catalog: catalog,
+          ),
+        ],
+
+        const SizedBox(height: 14),
+
+        // 1. 我的状态主卡
+        LeaderboardMyStatusCard(
+          board: data,
+          canLocateMe: controller.canLocateMe,
+          locatingMe: controller.locatingMe,
+          freezing: controller.freezing,
+          isDemo: config.isDemo,
+          rankRowAnchorKey: rankRowAnchorKey,
+          onTapTier: onTapTier,
+          onTapFreeze: onTapFreeze,
+          onTapLocateMe: onTapLocateMe,
+          onTapJoin: onTapJoin,
+          catalog: catalog,
+        ),
+
+        const SizedBox(height: 12),
         // 4. 公开榜单无框大面板
-        data.items.isEmpty
-            ? _buildEmptyBoardCard(context, data)
-            : ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(color: tokens.surface),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      for (var i = 0; i < data.items.length; i += 1) ...[
-                        if (i > 0)
-                          Divider(
-                            height: 0.5,
-                            thickness: 0.5,
-                            indent: 46,
-                            color: tokens.border.withValues(alpha: 0.6),
-                          ),
-                        KeyedSubtree(
-                          key: data.items[i].isMe ? meRowKey : null,
-                          child: LeaderboardRankRow(
-                            row: data.items[i],
-                            maxTokensInBoard: data.maxTokensInBoard,
-                            config: config,
-                            avatarService: avatarService,
-                            highlighted:
-                                data.items[i].isMe && highlightedMyRow,
-                            onTap: () => onTapDeveloper(data.items[i]),
-                            catalog: catalog,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+        if (data.items.isEmpty)
+          _buildEmptyBoardCard(context, data)
+        else if (rows.isNotEmpty)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: tokens.surface),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  for (var i = 0; i < rows.length; i += 1) ...[
+                    if (i > 0)
+                      Divider(
+                        height: 0.5,
+                        thickness: 0.5,
+                        indent: 46,
+                        color: tokens.border.withValues(alpha: 0.6),
+                      ),
+                    KeyedSubtree(
+                      key: rows[i].isMe ? meRowKey : null,
+                      child: LeaderboardRankRow(
+                        row: rows[i],
+                        maxTokensInBoard: data.maxTokensInBoard,
+                        config: config,
+                        avatarService: avatarService,
+                        highlighted: rows[i].isMe && highlightedMyRow,
+                        onTap: () => onTapDeveloper(rows[i]),
+                        catalog: catalog,
+                      ),
+                    ),
+                  ],
+                ],
               ),
+            ),
+          ),
 
         // 5. 底部分页栏
         if (data.totalPages > 1) ...[
@@ -273,9 +283,7 @@ class LeaderboardBoardView extends StatelessWidget {
                 onPressed: controller.page > 1
                     ? () => controller.goToPage(controller.page - 1)
                     : null,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(76, 44),
-                ),
+                style: TextButton.styleFrom(minimumSize: const Size(76, 44)),
                 child: Text(context.tr('上一页')),
               ),
               Padding(
@@ -296,9 +304,7 @@ class LeaderboardBoardView extends StatelessWidget {
                 onPressed: controller.page < data.totalPages
                     ? () => controller.goToPage(controller.page + 1)
                     : null,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(76, 44),
-                ),
+                style: TextButton.styleFrom(minimumSize: const Size(76, 44)),
                 child: Text(context.tr('下一页')),
               ),
             ],
@@ -333,18 +339,16 @@ class LeaderboardBoardView extends StatelessWidget {
             Text(
               context.tr('当前周期暂无数据，可切换其他周期查看'),
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: tokens.textSecondary,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: tokens.textSecondary),
             ),
           ],
           if (canJoin) ...[
             const SizedBox(height: 14),
             FilledButton(
               onPressed: onTapJoin,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(140, 44),
-              ),
+              style: FilledButton.styleFrom(minimumSize: const Size(140, 44)),
               child: Text(context.tr('加入公开榜')),
             ),
           ],

@@ -400,7 +400,7 @@ export function OfficeLocalFolderDialog({
         disableBlur
         showCloseButton={false}
         onKeyDown={handleDialogKeyDown}
-        className="flex w-[calc(100vw-16px)] max-h-[88dvh] flex-col gap-0 overflow-hidden rounded-[20px] bg-[var(--office-card)] p-0 text-[var(--office-fg)] shadow-[var(--office-shadow-lift)] ring-1 ring-[var(--office-hairline)] sm:h-[min(520px,82dvh)] sm:max-w-[680px]"
+        className="flex w-[calc(100vw-16px)] max-h-[88dvh] flex-col gap-0 overflow-hidden rounded-[var(--radius-2xl)] bg-[var(--office-card)] p-0 text-[var(--office-fg)] shadow-[var(--office-shadow-lift)] ring-1 ring-[var(--office-hairline)] sm:h-[min(520px,82dvh)] sm:max-w-[680px]"
       >
         {/* 顶栏（极简标题 + 关闭钮，零废话副标题） */}
         <div className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-[var(--office-hairline)] px-5 pr-3.5">
@@ -469,18 +469,12 @@ export function OfficeLocalFolderDialog({
                       type="button"
                       onClick={() => navigateToPath(sc.path)}
                       className={cn(
-                        "relative flex h-9 w-full items-center gap-2 rounded-[10px] px-2.5 text-left text-[13px] transition-colors",
+                        "relative flex h-9 w-full items-center gap-2 rounded-[var(--radius-lg)] px-2.5 text-left text-[13px] transition-[background-color,box-shadow,color] duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
                         active
-                          ? "bg-[var(--office-seg-active)] font-semibold text-[var(--office-fg)] shadow-2xs"
-                          : "font-medium text-[var(--office-fg-secondary)] hover:bg-[var(--office-muted)] hover:text-[var(--office-fg)]"
+                          ? "bg-[var(--surface-l2)] font-semibold text-foreground shadow-[var(--rc-elev-l2)]"
+                          : "font-medium text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground dark:hover:bg-white/[0.055]"
                       )}
                     >
-                      {active && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute top-[9px] bottom-[9px] left-0 w-[2.5px] rounded-sm bg-[var(--office-vermilion)]"
-                        />
-                      )}
                       {renderShortcutIcon(sc.kind)}
                       <span className="truncate">{sc.label}</span>
                     </button>
@@ -502,18 +496,12 @@ export function OfficeLocalFolderDialog({
                       type="button"
                       onClick={() => navigateToPath(sc.path)}
                       className={cn(
-                        "relative flex h-9 w-full items-center gap-2 rounded-[10px] px-2.5 text-left text-[13px] transition-colors",
+                        "relative flex h-9 w-full items-center gap-2 rounded-[var(--radius-lg)] px-2.5 text-left text-[13px] transition-[background-color,box-shadow,color] duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
                         active
-                          ? "bg-[var(--office-seg-active)] font-semibold text-[var(--office-fg)] shadow-2xs"
-                          : "font-medium text-[var(--office-fg-secondary)] hover:bg-[var(--office-muted)] hover:text-[var(--office-fg)]"
+                          ? "bg-[var(--surface-l2)] font-semibold text-foreground shadow-[var(--rc-elev-l2)]"
+                          : "font-medium text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground dark:hover:bg-white/[0.055]"
                       )}
                     >
-                      {active && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute top-[9px] bottom-[9px] left-0 w-[2.5px] rounded-sm bg-[var(--office-vermilion)]"
-                        />
-                      )}
                       {renderShortcutIcon(sc.kind)}
                       <span className="truncate">{sc.label}</span>
                     </button>

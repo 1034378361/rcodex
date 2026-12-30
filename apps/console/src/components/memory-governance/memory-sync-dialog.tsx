@@ -166,7 +166,7 @@ export function MemorySyncDialog({
           </div>
         )}
         <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={onClose}>
+          <Button variant="secondary" disabled={busy} onClick={onClose}>
             {step === "import" ? "关闭" : "取消"}
           </Button>
           {step !== "import" ? (
@@ -183,7 +183,7 @@ export function MemorySyncDialog({
           ) : (
             <>
               {job && job.failed > 0 && (
-                <Button disabled={busy} variant="outline" onClick={() => void submit("retry")}>
+                <Button disabled={busy} variant="secondary" onClick={() => void submit("retry")}>
                   重试失败项
                 </Button>
               )}

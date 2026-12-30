@@ -101,7 +101,7 @@ function SessionImageThumb({
   if (failed) {
     return (
       <div
-        className="inline-flex max-w-56 items-center gap-1.5 rounded-lg border border-border/60 bg-background/70 px-2.5 py-1.5 text-xs text-muted-foreground"
+        className="inline-flex max-w-56 items-center gap-1.5 rounded-lg border border-border/85 bg-background/70 px-2.5 py-1.5 text-xs text-muted-foreground"
         title={attachment.originalName}
       >
         <ImageIcon className="size-3.5 shrink-0" />
@@ -117,7 +117,7 @@ function SessionImageThumb({
       onClick={() => {
         if (src) onPreview(src, attachment.originalName)
       }}
-      className="group relative flex h-28 min-w-28 max-w-64 items-center justify-center overflow-hidden rounded-lg border border-border/60 bg-background/60 transition-opacity hover:opacity-95 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+      className="group relative flex h-28 min-w-28 max-w-64 items-center justify-center overflow-hidden rounded-lg border border-border/85 bg-background/60 transition-opacity hover:opacity-95 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
       title={`点击放大预览：${attachment.originalName}`}
     >
       {src ? (
@@ -209,7 +209,7 @@ export function SessionMessageAttachments({
                   key={att.id}
                   type="button"
                   onClick={() => onOpenOfficeAttachment(att)}
-                  className="flex max-w-72 items-center gap-2 rounded-xl border border-border/60 bg-muted/40 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/75 max-sm:min-h-[44px]"
+                  className="flex max-w-72 items-center gap-2 rounded-xl border border-border/85 bg-muted/40 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/75 max-sm:min-h-[44px]"
                   title={`预览与标记 ${att.originalName}`}
                 >
                   <FileIcon className="size-3.5 shrink-0 text-muted-foreground" />
@@ -248,13 +248,13 @@ export function SessionMessageAttachments({
             return (
               <div
                 key={att.id}
-                className="inline-flex max-w-60 items-center gap-1.5 rounded-lg border border-border/60 bg-background/70 px-2.5 py-1 text-xs text-muted-foreground"
+                className="inline-flex max-w-60 items-center gap-1.5 rounded-lg border border-border/85 bg-background/70 px-2.5 py-1 text-xs text-muted-foreground"
                 title={att.originalName}
               >
                 <FileIcon className="size-3.5 shrink-0" />
                 <span className="truncate text-foreground/85">{att.originalName}</span>
                 {att.size > 0 && (
-                  <span className="shrink-0 text-[11px] text-muted-foreground/75">
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
                     {formatBytes(att.size)}
                   </span>
                 )}

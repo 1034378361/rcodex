@@ -94,14 +94,14 @@ class AskCardSurfaceTokens {
 
     final pendingBg = switch ((isDark, hasWallpaper)) {
       (true, true) => Color.alphaBlend(
-        tokens.warning.withValues(alpha: 0.05),
-        tokens.pageBackground,
-      ).withValues(alpha: 0.40),
+        tokens.warning.withValues(alpha: 0.06),
+        tokens.surface,
+      ).withValues(alpha: 0.86),
       (true, false) => Color.alphaBlend(
         tokens.warning.withValues(alpha: 0.045),
         tokens.surfaceRaised,
       ).withValues(alpha: 0.62),
-      (false, true) => Colors.white.withValues(alpha: 0.68),
+      (false, true) => tokens.surface.withValues(alpha: 0.92),
       (false, false) => Color.alphaBlend(
         tokens.warning.withValues(alpha: 0.035),
         tokens.surface,
@@ -116,9 +116,9 @@ class AskCardSurfaceTokens {
     };
 
     final optionBg = switch ((isDark, hasWallpaper)) {
-      (true, true) => Colors.white.withValues(alpha: 0.052),
+      (true, true) => Colors.white.withValues(alpha: 0.075),
       (true, false) => Colors.white.withValues(alpha: 0.042),
-      (false, true) => Colors.white.withValues(alpha: 0.50),
+      (false, true) => tokens.surfaceSoft.withValues(alpha: 0.82),
       (false, false) => tokens.textPrimary.withValues(alpha: 0.032),
     };
 
@@ -137,9 +137,9 @@ class AskCardSurfaceTokens {
     };
 
     final resolvedExpandedBg = switch ((isDark, hasWallpaper)) {
-      (true, true) => tokens.pageBackground.withValues(alpha: 0.34),
+      (true, true) => tokens.surface.withValues(alpha: 0.82),
       (true, false) => Colors.white.withValues(alpha: 0.048),
-      (false, true) => Colors.white.withValues(alpha: 0.56),
+      (false, true) => tokens.surface.withValues(alpha: 0.88),
       (false, false) => tokens.textPrimary.withValues(alpha: 0.036),
     };
 
@@ -168,7 +168,7 @@ class AskCardSurfaceTokens {
       recommendBg: isDark
           ? tokens.warning.withValues(alpha: 0.16)
           : tokens.warningSoft,
-      recommendFg: tokens.warning,
+      recommendFg: tokens.warningText,
       resolvedExpandedBg: resolvedExpandedBg,
       resolvedExpandedBorder: resolvedExpandedBorder,
       dividerColor: isDark

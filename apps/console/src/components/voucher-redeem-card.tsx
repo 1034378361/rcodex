@@ -8,7 +8,7 @@ import { useI18n } from "@/lib/i18n"
 import { platformApi, type VoucherStatus } from "@/lib/platform-api"
 import { getVoucherError, getVoucherMode } from "@/lib/voucher-redeem"
 
-const frame = "rounded-xl border border-border bg-card px-4 py-2.5"
+const frame = "rounded-xl tonal-surface px-4 py-2.5"
 
 function VoucherPortalLink() {
   const { t } = useI18n()
@@ -98,7 +98,7 @@ export function VoucherRedeemCard({
         <p role="alert" className="text-sm text-destructive">
           {t("算力状态加载失败")}
         </p>
-        <Button variant="outline" size="sm" onClick={() => void loadStatus()}>
+        <Button variant="secondary" size="sm" onClick={() => void loadStatus()}>
           {t("重试")}
         </Button>
       </section>

@@ -332,27 +332,16 @@ extension _BotGroupDetailInteractions on _BotGroupDetailPresentation {
   }
 
   Future<void> _showMessageLongPressMenu(
-    BotGroupMessageModel msg, {
-    required bool isPendingAsk,
-  }) async {
+    BotGroupMessageModel msg,
+  ) async {
     final chat = detailChat;
     await showMessageLongPressMenu(
       context,
       msg,
-      isPendingAsk: isPendingAsk,
       tick: () => AppHaptics.tick(),
       task: detailTrace.callbacks[msg.seq],
       returnReply: _returnReply,
-      mention: _appendMentionFromMessage,
-      sendAskReply: detailAsk.sendAskReply,
-      dismissAsk: detailAsk.dismissAsk,
-      prefill: _prefillDraftAndFocus,
       current: chat.isCurrent,
-      onQuote: (quote) {
-        if (!chat.isCurrent()) return;
-        detailOutbound.setActiveQuote(quote);
-        _composerFocusNode.requestFocus();
-      },
       onTransfer: () {
         if (!chat.isCurrent()) return;
         unawaited(_openTransferMessageSheet(msg));

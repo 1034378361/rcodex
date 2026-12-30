@@ -1,3 +1,4 @@
+import { matchesGroup, pendingCount } from "../src/lib/group-directory.ts"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -186,20 +187,22 @@ test("BotGroupListSidebar 与 BotGroupAvatarStack 满足窄轨视觉 Token、Too
   const avatarSource = fs.readFileSync(AVATAR_STACK_PATH, "utf8")
   const viewSource = fs.readFileSync(VIEW_PATH, "utf8")
 
-  assert.match(sidebarSource, /railCollapsed \? "md:w-16" : "md:w-64"/)
-  assert.match(
-    sidebarSource,
-    /transition-\[width\] duration-200 ease-\[var\(--handoff-ease-out\)\] motion-reduce:transition-none/
-  )
+  assert.ok(sidebarSource.includes('railCollapsed ? "md:w-16" : "md:w-[288px]"'))
+  assert.match(sidebarSource, /trail-rows flex flex-col gap-1\.5/)
+  assert.match(sidebarSource, /重置筛选/)
   // 展开和折叠态共享亮暗纸面浮卡。
   const styleSource = fs.readFileSync(path.join(CONSOLE_ROOT, "src/lib/sidebar-item-style.ts"), "utf8")
   const sessionsSource = fs.readFileSync(path.join(CONSOLE_ROOT, "src/views/sessions-view.tsx"), "utf8")
   const taskbotsSource = fs.readFileSync(path.join(CONSOLE_ROOT, "src/views/taskbots-view.tsx"), "utf8")
-  assert.match(styleSource, /bg-sidebar\/55 dark:bg-sidebar\/40/)
-  assert.match(styleSource, /rounded-\[10px\]/)
-  assert.match(styleSource, /bg-card text-foreground/)
-  assert.match(styleSource, /dark:bg-secondary\/95/)
-  assert.match(sidebarSource, /const itemSurfaceRing = active \? "ring-card dark:ring-secondary" : "ring-sidebar"/)
+  assert.match(styleSource, /bg-sidebar-rail/)
+  assert.ok(styleSource.includes("rounded-[var(--radius-xl)]"))
+  assert.ok(styleSource.includes('SIDEBAR_LIST_SCROLL_CLASS = "min-h-0 flex-1 px-2.5 pt-2.5 pb-4"'))
+  assert.ok(styleSource.includes('SIDEBAR_LIST_VIEWPORT_CLASS = "px-3 pt-3 pb-5"'))
+  assert.match(sidebarSource, /viewportClassName=\{cn\("\[overflow-anchor:none\]",\s*SIDEBAR_LIST_VIEWPORT_CLASS\)\}/)
+  assert.match(styleSource, /bg-\[var\(--surface-l2\)\] text-foreground/)
+  assert.match(styleSource, /shadow-\[var\(--rc-elev-l2\)\]/)
+  assert.doesNotMatch(styleSource, /dark:shadow-none/)
+  assert.match(sidebarSource, /const itemSurfaceRing = active \? "ring-card" : "ring-sidebar"/)
   assert.match(sidebarSource, /SIDEBAR_ITEM_ACTIVE_CLASS/)
   assert.match(sessionsSource, /SIDEBAR_ITEM_ACTIVE_CLASS/)
   assert.match(taskbotsSource, /SIDEBAR_ITEM_ACTIVE_CLASS/)
@@ -221,18 +224,21 @@ test("BotGroupListSidebar 与 BotGroupAvatarStack 满足窄轨视觉 Token、Too
   assert.doesNotMatch(sidebarSource, /w-\[3px\]/)
   assert.match(sidebarSource, /<BotGroupAvatarStack[\s\S]*?frameless/)
   assert.doesNotMatch(sidebarSource, /border-primary\/45 ring-1 ring-primary\/20/)
-  assert.match(avatarSource, /!frameless && "border border-border\/60 bg-muted\/60"/)
-  assert.match(sidebarSource, /bg-warning px-1 text-\[10px\] leading-none font-bold text-foreground ring-2 tabular-nums dark:text-background/)
+  assert.match(avatarSource, /!frameless && "border border-border\/85 bg-muted\/60"/)
+  assert.match(sidebarSource, /bg-warning px-1 text-\[10px\] leading-none font-bold text-white ring-2 tabular-nums dark:text-background/)
   assert.match(sidebarSource, /TooltipProvider delay=\{150\}/)
   assert.match(sidebarSource, /side="right"\s+sideOffset=\{8\}/)
   assert.match(sidebarSource, /aria-expanded=\{false\}/)
   assert.match(sidebarSource, /aria-expanded=\{true\}/)
   assert.match(sidebarSource, /aria-current=\{active \? "true" : undefined\}/)
 
-  assert.match(sidebarSource, /ChevronsRightIcon/)
-  assert.match(sidebarSource, /ChevronsLeftIcon/)
-  assert.doesNotMatch(sidebarSource, /PanelLeft(?:Open|Close)Icon/)
-  assert.match(sidebarSource, /<SidebarTrigger className="-ml-1 md:hidden" \/>/)
+  assert.match(sidebarSource, /PanelLeftOpenIcon/)
+  assert.match(sidebarSource, /PanelLeftCloseIcon/)
+  assert.doesNotMatch(sidebarSource, /Chevrons(?:Left|Right)Icon/)
+  assert.doesNotMatch(sidebarSource, /<SidebarTrigger/)
+
+  const appShellSource = fs.readFileSync(path.join(CONSOLE_ROOT, "src/components/app-shell.tsx"), "utf8")
+  assert.match(appShellSource, /h-\[52px\][\s\S]*?md:hidden[\s\S]*?<SidebarTrigger[\s\S]*?aria-label="打开导航菜单"/)
 
   for (const rel of [
     "src/views/taskbots-view.tsx",
@@ -241,11 +247,11 @@ test("BotGroupListSidebar 与 BotGroupAvatarStack 满足窄轨视觉 Token、Too
     "src/views/usage-view.tsx",
   ]) {
     const viewText = fs.readFileSync(path.join(CONSOLE_ROOT, rel), "utf8")
-    assert.match(viewText, /<SidebarTrigger[^>]*md:hidden/, `${rel} 应在桌面端隐藏重复 SidebarTrigger`)
+    assert.doesNotMatch(viewText, /<SidebarTrigger/, `${rel} 不得在 <768px 重复渲染 SidebarTrigger`)
   }
 
-  const mobileNav = fs.readFileSync(path.join(CONSOLE_ROOT, "src/components/settings/settings-shell-mobile-nav.tsx"), "utf8")
-  assert.match(mobileNav, /md:hidden[\s\S]*showMobileSidebarTrigger && <SidebarTrigger/)
+  const systemViewText = fs.readFileSync(path.join(CONSOLE_ROOT, "src/views/system-view.tsx"), "utf8")
+  assert.match(systemViewText, /showMobileSidebarTrigger=\{false\}/)
   for (const name of ["automation", "local-files"]) {
     const source = fs.readFileSync(path.join(CONSOLE_ROOT, "src/views", name + "-view.tsx"), "utf8")
     assert.match(source, /SIDEBAR_ITEM_ACTIVE_CLASS : SIDEBAR_ITEM_INACTIVE_CLASS|SIDEBAR_ITEM_ACTIVE_CLASS, "font-medium"\] : SIDEBAR_ITEM_INACTIVE_CLASS/)
@@ -262,7 +268,7 @@ test("群列表展开和窄轨共用状态色，暗色石墨运行用信息色�
   assert.match(sidebarSource, /const isRunning = railBadge\.kind === "running"/)
   assert.match(sidebarSource, /hasAttention\s*\? "font-semibold text-warning-foreground"\s*: isRunning\s*\? "font-medium text-primary dark-graphite:text-info-foreground"/)
   assert.equal(sidebarSource.match(/busy=\{isRunning\}/g)?.length, 2)
-  assert.match(sidebarSource, /: isRunning \? \(\s*<Badge\s+variant="outline"\s+data-testid=\{`sidebar-botgroup-running-\$\{group\.id\}`\}/)
+  assert.match(sidebarSource, /: isRunning \? \(\s*<Badge\s+variant="default"\s+data-testid=\{`sidebar-botgroup-running-\$\{group\.id\}`\}/)
   assert.match(sidebarSource, /liveText \|\| runningLabel\s*:\s*scheduleText/)
   assert.equal(sidebarSource.match(/queued=\{isQueued\}/g)?.length, 2)
   assert.match(avatarSource, /rounded-full bg-muted-foreground ring-2/)
@@ -295,7 +301,8 @@ test("Console 群列表与拍板卡支持待拍板汇总回显、主题主色选
 
   // 拍板卡选项跟随主题 primary 且支持「自定义输入」原地填写发送
   assert.match(askCardSource, /bg-muted\/60 hover:bg-muted/)
-  assert.match(askCardSource, /!resolved && "border-l-\[3px\] border-l-primary"/)
+  assert.match(askCardSource, /resolved \? "trail-settled"/)
+  assert.match(askCardSource, /!resolved \|\| review/)
   assert.match(askCardSource, /ring-inset ring-primary\/60/)
   assert.match(askCardSource, /data-testid="botgroup-ask-custom-option-btn"/)
   assert.match(askCardSource, /data-testid="botgroup-ask-custom-input"/)
@@ -422,7 +429,7 @@ test("只在收到群摘要时计算列表顺序，实时事件仅更新消息�
 test("协作群列表关闭滚动视口的自动锚定", () => {
   const sidebarSource = fs.readFileSync(SIDEBAR_PATH, "utf8")
 
-  assert.ok(/<ScrollArea\b[^>]*viewportClassName="[^"]*\[overflow-anchor:none\]/.test(sidebarSource))
+  assert.ok(/<ScrollArea\b[^>]*viewportClassName=\{[^}]*\[overflow-anchor:none\]/.test(sidebarSource))
 })
 
 test("过程事件只增长序号，最新群摘要包含真实发言时才调整顺序", () => {
@@ -464,4 +471,38 @@ test("群摘要活跃时间相同按群 ID 排序", () => {
     sortBotGroupsByActivity(groups).map(({ id }) => id),
     ["alpha", "bravo", "charlie", ""]
   )
+})
+
+test("目录按本地摘要、群名、成员和实时预览匹配，显式零覆盖旧待拍板", () => {
+  const group = { id: "g", name: "Console", members: [{ name: "小乔", handle: "Qiao", botId: "b" }],
+    stats: { lastMessagePreview: "最新发布", pendingAsk: true } }
+  for (const term of ["console", "小乔", "qiao", "发布", ""]) assert.ok(matchesGroup(group, term))
+  assert.ok(matchesGroup(group, "进度", "部署进度"))
+  assert.equal(matchesGroup(group, "无匹配"), false)
+  assert.equal(pendingCount(group), 1)
+  assert.equal(pendingCount(group, 0), 0)
+  assert.equal(pendingCount(group, 3), 3)
+  assert.equal(pendingCount({ ...group, stats: { pendingAsk: true, pendingAskCount: 0 } }), 0)
+})
+
+test("三栏目录已去除顶部波浪等高线与渐变蒙层且协作群左栏顶部对齐 SSOT", () => {
+  const dirSrc = fs.readFileSync(path.join(CONSOLE_ROOT, "src/components/trail-directory.tsx"), "utf8")
+  const cssSrc = fs.readFileSync(path.join(CONSOLE_ROOT, "src/index.css"), "utf8")
+  const sidebarSrc = fs.readFileSync(SIDEBAR_PATH, "utf8")
+
+  assert.doesNotMatch(dirSrc, /trail-directory-contour|<svg/)
+  assert.doesNotMatch(cssSrc, /trail-directory-contour|\.trail-directory::before|--trail-header-tint/)
+
+  const skyBlock = sidebarSrc.slice(
+    sidebarSrc.indexOf('className="trail-sky flex shrink-0 items-center justify-between px-3"'),
+    sidebarSrc.indexOf("{!railCollapsed && groups.length > 0 &&")
+  )
+  assert.ok(skyBlock.length > 0, "协作群 .trail-sky 必须统一 px-3")
+  assert.ok(skyBlock.indexOf("<StoreIcon") < skyBlock.indexOf("<PanelLeftCloseIcon"))
+  assert.ok(skyBlock.indexOf("<PanelLeftCloseIcon") < skyBlock.indexOf("<PlusIcon"))
+
+  assert.match(sidebarSrc, /<InputGroup[\s\S]*?bg-\[var\(--input-bg\)\][\s\S]*?shadow-\[var\(--rc-elev-input\)\]/)
+  assert.match(sidebarSrc, /has-\[\[data-slot=input-group-control\]:focus-visible\]:shadow-\[var\(--rc-elev-input-focus\)\]/)
+  assert.match(sidebarSrc, /aria-label="清空搜索"/)
+  assert.match(sidebarSrc, /<TrailSegmented<"all" \| "pending">[\s\S]*?fullWidth/)
 })

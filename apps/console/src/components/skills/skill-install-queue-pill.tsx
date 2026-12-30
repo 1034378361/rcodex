@@ -60,8 +60,8 @@ export function SkillInstallQueuePill() {
       className="fixed right-4 bottom-4 z-40 flex w-[calc(100vw-2rem)] max-w-[320px] flex-col items-end gap-2"
     >
       {expanded && (
-        <div className="w-full rounded-xl border border-border bg-popover p-2.5 text-popover-foreground shadow-lg">
-          <div className="mb-2 flex items-center justify-between gap-2 border-b border-border/60 pb-1.5">
+        <div className="w-full rounded-[var(--radius-xl)] border-0 bg-[var(--surface-l4)] p-2.5 text-popover-foreground shadow-[var(--rc-elev-l4)]">
+          <div className="mb-2 flex items-center justify-between gap-2 border-b border-border/70 pb-1.5">
             <span className="text-xs font-semibold tabular-nums">
               技能队列（{doneCount}/{totalCount}）
             </span>
@@ -95,7 +95,7 @@ export function SkillInstallQueuePill() {
             {snapshot.tasks.map((task) => (
               <div
                 key={task.marketId}
-                className="flex flex-col gap-1 rounded-lg border border-border/60 bg-card px-2.5 py-2 text-xs"
+                className="flex flex-col gap-1 rounded-lg border border-border/85 bg-card px-2.5 py-2 text-xs"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">
@@ -132,7 +132,7 @@ export function SkillInstallQueuePill() {
                       <Button
                         type="button"
                         size="xs"
-                        variant="outline"
+                        variant="secondary"
                         className="border-destructive-border bg-destructive-soft text-destructive-foreground"
                         onClick={() => retryFailedSkillInstall(task.marketId)}
                       >
@@ -167,10 +167,10 @@ export function SkillInstallQueuePill() {
 
       <div
         className={cn(
-          "flex h-10 w-full items-center justify-between gap-2 rounded-full border px-3 shadow-md transition-colors motion-reduce:transition-none",
+          "flex h-10 w-full items-center justify-between gap-2 rounded-full border-0 px-3 shadow-[var(--rc-elev-l4)] transition-colors motion-reduce:transition-none",
           hasFailures
-            ? "border-destructive-border bg-destructive-soft text-destructive-foreground"
-            : "border-border bg-popover text-popover-foreground"
+            ? "bg-destructive-soft text-destructive-foreground"
+            : "bg-[var(--surface-l4)] text-popover-foreground"
         )}
       >
         <button

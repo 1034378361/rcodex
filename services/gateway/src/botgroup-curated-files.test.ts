@@ -217,6 +217,14 @@ test("curated-files: 三源聚合、去重、降噪、分类计数、游标分�
   // hero.png(去重合并后1条), chat-shot.webp, pitch.pptx(合并artifact), legacy.ppt,
   // prototype.html, metrics.xlsx(兜底合并artifact), spec.md, bundle.zip, quarterly-report.pdf(纯成果库)
   assert.equal(data.total, 9);
+  assert.deepEqual(data.sourceCounts, { all: 9, deliverables: 8, attachments: 1 });
+  const deliveries = await fetch(`${baseUrl}/api/botgroups/design-group/curated-files?source=deliverables`, {
+    headers: { Authorization: "Bearer ok-token" },
+  });
+  const filtered = await deliveries.json();
+  assert.equal(filtered.total, 8);
+  assert.deepEqual(filtered.sourceCounts, data.sourceCounts);
+  assert.deepEqual(filtered.items, data.items.filter((item: any) => item.source !== "attachments"));
   assert.deepEqual(data.counts, {
     all: 9,
     image: 2,
@@ -315,6 +323,57 @@ test("curated-files: 三源聚合、去重、降噪、分类计数、游标分�
   assert.equal((await badCursorRes.json()).error, "botgroup_invalid_cursor");
 });
 
+test("curated-files: 来源分面、搜索与分类组合、同时间戳按来源翻页", async (t) => {
+  const { baseUrl, store } = await createCuratedHarness(t);
+  const url = `${baseUrl}/botgroups/design-group/curated-files`;
+  const headers = { Authorization: "Bearer ok-token" };
+  const read = async (params: Record<string, string>) => {
+    const res = await fetch(`${url}?${new URLSearchParams(params)}`, { headers });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const stamp = new Date("2026-01-01T00:00:00Z");
+  for (const source of ["deliverables", "attachments"] as const) {
+    const dir = source === "attachments" ? store.attachmentsDir("design-group") : store.workspaceDir("design-group");
+    await fs.mkdir(dir, { recursive: true });
+    for (const name of ["shared.png", "demo.png", "demo.zip", "extra.md"]) {
+      const file = path.join(dir, name === "shared.png" ? name : `${source}-${name}`);
+      await fs.writeFile(file, name);
+      await fs.utimes(file, stamp, stamp);
+    }
+  }
+  const all = await read({});
+  assert.deepEqual(all.sourceCounts, { all: 7, deliverables: 4, attachments: 3 });
+  for (const source of ["", "  ", "all"]) assert.deepEqual(await read({ source }), all);
+
+  for (const source of ["all", "deliverables", "attachments"]) {
+    const expected = all.items.filter((item: any) => source === "all" || item.source === source)
+      .map((item: any) => item.id).sort();
+    let cursor = "";
+    for (const [index, id] of expected.entries()) {
+      const page = await read({ source, limit: "1", cursor });
+      assert.deepEqual(page.sourceCounts, all.sourceCounts);
+      assert.equal(page.total, expected.length);
+      assert.equal(page.counts.all, page.sourceCounts[source]);
+      assert.deepEqual(page.items.map((item: any) => item.id), [id]);
+      cursor = page.nextCursor;
+      assert.equal(Boolean(cursor), index < expected.length - 1);
+    }
+  }
+
+  const combo = await read({ source: " Attachments ", category: "other", q: "demo" });
+  assert.deepEqual(combo.sourceCounts, { all: 4, deliverables: 2, attachments: 2 });
+  assert.deepEqual(combo.counts, { all: 2, image: 1, ppt: 0, doc: 0, sheet: 0, web: 0, other: 1 });
+  assert.equal(combo.total, 1);
+  assert.equal(combo.items[0].fileName, "attachments-demo.zip");
+
+  const bad = await fetch(`${url}?source=office_deliverable`, { headers });
+  assert.equal(bad.status, 400);
+  assert.deepEqual(await bad.json(), {
+    ok: false, error: "botgroup_invalid_source", message: "文件来源仅支持 all、deliverables 或 attachments",
+  });
+});
+
 test("ensure-deliverable: 免中转入库幂等复用、并发单飞、超限 413 与路径/软链安全拦截", async (t) => {
   const { baseUrl, store, deliverablesIndex, outsideRoot } = await createCuratedHarness(t);
   assert.ok(deliverablesIndex);
@@ -397,7 +456,7 @@ test("ensure-deliverable: 免中转入库幂等复用、并发单飞、超限 41
   // 5) 软链拦截 403（目录外逃逸软链 + 目录内软链）
   const symlinkOutsideRes = await postEnsure({ scope: "deliverables", path: "symlink-outside.png" });
   assert.equal(symlinkOutsideRes.status, 403);
-  assert.equal((await symlinkOutsideRes.json()).error, "botgroup_file_path_escape");
+  assert.equal((await symlinkOutsideRes.json()).error, "botgroup_symlink_not_allowed");
 
   const symlinkInsideRes = await postEnsure({ scope: "deliverables", path: "symlink-inside.png" });
   assert.equal(symlinkInsideRes.status, 403);

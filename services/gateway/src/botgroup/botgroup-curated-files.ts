@@ -28,6 +28,9 @@ export type CuratedFileCategory = "image" | "ppt" | "doc" | "sheet" | "web" | "o
 export type CuratedFileCategoryFilter = "all" | CuratedFileCategory;
 export type CuratedFileSource = "deliverables" | "attachments" | "office_deliverable";
 
+export type CuratedFileSourceFilter = "all" | "deliverables" | "attachments";
+export type BotGroupCuratedFileSourceCounts = Record<CuratedFileSourceFilter, number>;
+
 export interface BotGroupCuratedFileItem {
   id: string;
   source: CuratedFileSource;
@@ -60,6 +63,7 @@ export interface BotGroupCuratedFilesResponse {
   ok: true;
   groupId: string;
   items: BotGroupCuratedFileItem[];
+  sourceCounts: BotGroupCuratedFileSourceCounts;
   counts: BotGroupCuratedFileCounts;
   total: number;
   nextCursor: string | null;
@@ -369,12 +373,19 @@ export async function listBotGroupCuratedFiles(input: {
   deliverablesIndex?: DeliverablesIndex;
   groupId: string;
   allowedFilesystemRoots: string[];
+  source?: string | null;
   category?: string | null;
   q?: string | null;
   limit?: number;
   cursor?: string | null;
 }): Promise<BotGroupCuratedFilesResponse> {
   const groupId = assertValidGroupId(input.groupId);
+  const sourceFilter = input.source?.trim().toLowerCase() || "all";
+  if (sourceFilter !== "all" && sourceFilter !== "deliverables" && sourceFilter !== "attachments") {
+    throw new BotGroupValidationError(
+      "文件来源仅支持 all、deliverables 或 attachments", "botgroup_invalid_source", 400,
+    );
+  }
   const rawCategory = (input.category ?? "all").trim().toLowerCase() || "all";
   if (!VALID_CATEGORY_FILTERS.has(rawCategory as CuratedFileCategoryFilter)) {
     throw new BotGroupValidationError(
@@ -543,36 +554,30 @@ export async function listBotGroupCuratedFiles(input: {
     mergedList.push({ item, aliases: new Set() });
   }
 
-  // 3) 先应用 q 搜索过滤，再统计各分类 counts（确保切换分类胶囊时其它计数稳定）
+  // 3) 去重后单次遍历，来源计数只受搜索影响，分类计数再叠加来源筛选。
   const tokens = queryText ? queryText.split(/\s+/).filter(Boolean) : [];
-  const queryFiltered = tokens.length === 0
-    ? mergedList.map((m) => m.item)
-    : mergedList
-      .map((m) => m.item)
-      .filter((item) => {
-        const hay = `${item.fileName} ${item.relativePath ?? ""} ${item.ownerName ?? ""}`.toLowerCase();
-        return tokens.every((token) => hay.includes(token));
-      });
-
+  const sourceCounts: BotGroupCuratedFileSourceCounts = { all: 0, deliverables: 0, attachments: 0 };
   const counts: BotGroupCuratedFileCounts = {
-    all: queryFiltered.length,
-    image: 0,
-    ppt: 0,
-    doc: 0,
-    sheet: 0,
-    web: 0,
-    other: 0,
+    all: 0, image: 0, ppt: 0, doc: 0, sheet: 0, web: 0, other: 0,
   };
-  for (const item of queryFiltered) {
+  const categoryFiltered: BotGroupCuratedFileItem[] = [];
+  for (const { item } of mergedList) {
+    if (tokens.length) {
+      const hay = `${item.fileName} ${item.relativePath ?? ""} ${item.ownerName ?? ""}`.toLowerCase();
+      if (!tokens.every((token) => hay.includes(token))) continue;
+    }
+    const group = item.source === "attachments" ? "attachments" : "deliverables";
+    sourceCounts.all += 1;
+    sourceCounts[group] += 1;
+    if (sourceFilter !== "all" && sourceFilter !== group) continue;
+    counts.all += 1;
     counts[item.category] += 1;
+    if (categoryFilter === "all" || item.category === categoryFilter) categoryFiltered.push(item);
   }
 
-  // 4) 应用 category 过滤 + 严格 (updatedAt DESC, id ASC) 排序 + 游标分页
-  const categoryFiltered = categoryFilter === "all"
-    ? queryFiltered
-    : queryFiltered.filter((item) => item.category === categoryFilter);
-
-  categoryFiltered.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+  // 4) 同时间戳按与游标一致的字符串顺序比较 ID。
+  categoryFiltered.sort((a, b) =>
+    b.updatedAt.localeCompare(a.updatedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
   const afterCursor = parsedCursor
     ? categoryFiltered.filter(
@@ -591,6 +596,7 @@ export async function listBotGroupCuratedFiles(input: {
     ok: true,
     groupId,
     items: pageItems,
+    sourceCounts,
     counts,
     total: categoryFiltered.length,
     nextCursor,
@@ -788,6 +794,7 @@ export async function handleBotGroupCuratedFilesRoute(input: {
         deliverablesIndex: input.deliverablesIndex,
         groupId,
         allowedFilesystemRoots: input.allowedFilesystemRoots,
+        source: input.searchParams.get("source"),
         category: input.searchParams.get("category"),
         q: input.searchParams.get("q"),
         limit: parsedLimit,

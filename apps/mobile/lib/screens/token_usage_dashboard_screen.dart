@@ -13,6 +13,7 @@ import '../features/usage/leaderboard/state/board_controller.dart';
 import '../features/usage/leaderboard/state/public_profile_controller.dart';
 import '../features/usage/leaderboard/ui/badge_sculpture.dart';
 import '../features/usage/leaderboard/ui/badges_view.dart';
+import '../features/usage/leaderboard/ui/honor_showcase.dart';
 import '../features/usage/leaderboard/ui/board_view.dart';
 import '../features/usage/leaderboard/ui/sheets/leaderboard_detail_sheets.dart';
 import '../features/usage/leaderboard/ui/sheets/leaderboard_opt_in_sheet.dart';
@@ -529,12 +530,23 @@ class _TokenUsageDashboardScreenState extends State<TokenUsageDashboardScreen>
     );
   }
 
-  Future<void> _handleTogglePin(String badgeId) async {
-    final res = await _badgesCtrl.togglePin(badgeId);
-    if (!mounted) return;
+  Future<bool> _handleTogglePin(String badgeId) async {
+    final controller = _badgesCtrl;
+    final data = controller.showcase;
+    if(data == null || controller.updatingPins) return false;
+    String? replaceId;
+    if(!data.equippedIds.contains(badgeId) && data.equippedIds.length == 3){
+      replaceId = await chooseHonorReplacement(context,data,badgeId,widget.badgeCatalog);
+      if(!mounted || replaceId==null || controller!=_badgesCtrl || controller.showcase!=data) return false;
+    }
+    final res = await controller.togglePin(badgeId,replaceId:replaceId);
+    if (!mounted || controller!=_badgesCtrl) return false;
     if (!res.ok && res.errorMessage != null) {
       AppToast.showError(context, res.errorMessage!);
+    } else if(res.ok && replaceId!=null){
+      AppToast.showSuccess(context, context.tr('已更新榜单展示徽章'));
     }
+    return res.ok;
   }
 
   void _handleLostCrowns(List<LeaderboardLostCrownEventModel> events) {
@@ -607,13 +619,7 @@ class _TokenUsageDashboardScreenState extends State<TokenUsageDashboardScreen>
         progressLabel: badge.progressLabel,
         stages: badge.stages,
         catalog: widget.badgeCatalog,
-        onToggleEquip: () async {
-          final res = await _badgesCtrl.togglePin(badge.id);
-          if (mounted && !res.ok && res.errorMessage != null) {
-            AppToast.showError(context, res.errorMessage!);
-          }
-          return res.ok;
-        },
+        onToggleEquip: () => _handleTogglePin(badge.id),
       ),
     );
   }
@@ -632,13 +638,7 @@ class _TokenUsageDashboardScreenState extends State<TokenUsageDashboardScreen>
         equipped: badge.equipped,
         progressLabel: badge.progress.label,
         catalog: widget.badgeCatalog,
-        onToggleEquip: () async {
-          final res = await _badgesCtrl.togglePin(badge.id);
-          if (mounted && !res.ok && res.errorMessage != null) {
-            AppToast.showError(context, res.errorMessage!);
-          }
-          return res.ok;
-        },
+        onToggleEquip: () => _handleTogglePin(badge.id),
       ),
     );
   }
@@ -828,6 +828,7 @@ class _TokenUsageDashboardScreenState extends State<TokenUsageDashboardScreen>
                     showLeaderboardDeveloperSheet(
                       context,
                       row: row,
+                      crowns: _boardCtrl.board?.crowns ?? const [],
                       config: widget.config,
                       avatarService: _avatarService,
                       catalog: widget.badgeCatalog,

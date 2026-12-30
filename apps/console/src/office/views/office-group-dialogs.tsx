@@ -63,7 +63,7 @@ export function CreateOfficeGroupDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="rounded-[20px] bg-[var(--office-card)] text-[var(--office-fg)] sm:max-w-[480px]">
+      <DialogContent className="rounded-[var(--radius-2xl)] bg-[var(--office-card)] text-[var(--office-fg)] sm:max-w-[480px]">
         <DialogHeader>
           <DialogTitle>新建员工群</DialogTitle>
           <DialogDescription className="sr-only">
@@ -206,7 +206,7 @@ export function OfficeGroupSettingsSheet({
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent className="bg-[var(--office-card)] text-[var(--office-fg)] sm:max-w-[420px]">
-          <SheetHeader className="border-b border-[var(--office-hairline)]">
+          <SheetHeader className="px-5 py-3 pr-14">
             <SheetTitle>协作群设置</SheetTitle>
             <SheetDescription>调整群名称、协作目标或增减群内办公专家</SheetDescription>
           </SheetHeader>
@@ -269,7 +269,7 @@ export function OfficeGroupSettingsSheet({
             </div>
           </div>
 
-          <SheetFooter className="flex-row justify-end gap-2 border-t border-[var(--office-hairline)]">
+          <SheetFooter className="flex-row justify-end gap-2 px-5 py-3.5">
             <button
               type="button"
               onClick={() => onOpenChange(false)}

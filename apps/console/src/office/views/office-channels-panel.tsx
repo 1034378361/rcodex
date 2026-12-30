@@ -736,7 +736,7 @@ export function OfficeChannelsPanel({
 
       {/* 个人微信 420px 扫码弹窗（5 态流转，暗色模式锁定纯白二维码静区） */}
       <Dialog open={qrOpen} onOpenChange={setQrOpen}>
-        <DialogContent className="rounded-[20px] bg-[var(--office-card)] p-5 text-[var(--office-fg)] sm:max-w-[420px]">
+        <DialogContent className="rounded-[var(--radius-2xl)] bg-[var(--office-card)] p-5 text-[var(--office-fg)] sm:max-w-[420px]">
           <DialogHeader className="text-center sm:text-center">
             <DialogTitle>
               {qrState === "needs_activation" ? "微信已绑定，还差最后一步" : "绑定个人微信"}
@@ -786,7 +786,7 @@ export function OfficeChannelsPanel({
                         className="size-[188px] object-contain"
                       />
                     ) : (
-                      <div className="break-all px-2 text-center text-[11px] text-[#4C4A45]">
+                      <div className="break-all px-2 text-center text-[11px] text-muted-foreground">
                         {qrFallbackText || "二维码已就绪"}
                       </div>
                     )}
@@ -849,7 +849,7 @@ export function OfficeChannelsPanel({
           side="right"
           className="flex w-full flex-col bg-[var(--office-card)] p-0 text-[var(--office-fg)] sm:max-w-[460px]"
         >
-          <SheetHeader className="border-b border-[var(--office-hairline)] px-5 py-4 text-left">
+          <SheetHeader className="px-5 py-3 pr-14 text-left">
             <SheetTitle>{feishuEditing ? "编辑飞书通道" : "配置飞书通道"}</SheetTitle>
             <SheetDescription className="sr-only">配置飞书应用凭据与推送连接</SheetDescription>
             <div className="pt-1">
@@ -984,7 +984,7 @@ export function OfficeChannelsPanel({
             )}
           </div>
 
-          <SheetFooter className="flex-row justify-end gap-2 border-t border-[var(--office-hairline)]">
+          <SheetFooter className="flex-row justify-end gap-2 px-5 py-3.5">
             <button
               type="button"
               onClick={() => setFeishuOpen(false)}
@@ -1007,7 +1007,7 @@ export function OfficeChannelsPanel({
 
       {/* 企业微信群 440px 弹窗 */}
       <Dialog open={wecomOpen} onOpenChange={setWecomOpen}>
-        <DialogContent className="rounded-[20px] bg-[var(--office-card)] p-5 text-[var(--office-fg)] sm:max-w-[440px]">
+        <DialogContent className="rounded-[var(--radius-2xl)] bg-[var(--office-card)] p-5 text-[var(--office-fg)] sm:max-w-[440px]">
           <DialogHeader className="text-left">
             <DialogTitle>{wecomEditing ? "编辑企业微信群" : "添加企业微信群机器人"}</DialogTitle>
             <DialogDescription className="sr-only">

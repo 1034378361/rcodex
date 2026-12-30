@@ -30,7 +30,7 @@ export function AutoFailoverToggleRow({
   onToggle: (nextEnabled: boolean) => void
 }) {
   return (
-    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/60 bg-background/60 px-3 py-2">
+    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/85 bg-background/60 px-3 py-2">
       <span className="text-xs font-medium text-foreground">额度受限自动切号</span>
       <div className="flex items-center gap-2">
         {busy && <Spinner className="size-3 text-muted-foreground" />}

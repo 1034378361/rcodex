@@ -1,8 +1,8 @@
 import fsSync, { constants } from "node:fs";
-import fs, { type FileHandle } from "node:fs/promises";
+import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { parseFileLocationSuffix, sessionFileETag } from "../session-file-access.js";
+import { parseFileLocationSuffix } from "../session-file-access.js";
 
 const MAX_REFERENCE_HREF_LENGTH = 8 * 1024;
 const MAX_AGY_PROFILE_SCAN = 64;
@@ -655,17 +655,4 @@ export async function createReferencedFilePolicy(
   };
 }
 
-/** 用同一个文件描述符限长读取，并复核读取期间未替换或修改。 */
-export async function readVerifiedFileBytes(handle: FileHandle, size: number, etag: string): Promise<Buffer | undefined> {
-  const before = await handle.stat();
-  if (!before.isFile() || sessionFileETag(before) !== etag) return;
-  const bytes = Buffer.allocUnsafe(size);
-  let offset = 0;
-  while (offset < size) {
-    const { bytesRead } = await handle.read(bytes, offset, size - offset, offset);
-    if (bytesRead === 0) return undefined;
-    offset += bytesRead;
-  }
-  const stats = await handle.stat();
-  return stats.isFile() && sessionFileETag(stats) === etag ? bytes : undefined;
-}
+export { readVerifiedFileBytes } from "../file-preview-cache.js";

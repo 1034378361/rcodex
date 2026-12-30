@@ -25,7 +25,6 @@ import { useAccountProfile } from "@/lib/account-profile-state"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
   buildInteractionFlowRounds,
   collectInteractionFlowRelatedPath,
@@ -159,56 +158,33 @@ export function BotGroupInteractionFlowTrigger({
   liveActivities,
   onToggle,
   buttonRef,
-  iconOnly = false,
+  segmented = false,
 }: {
   open: boolean
   receiving: boolean
   liveActivities: BotGroupLiveActivity[]
   onToggle: () => void
   buttonRef?: React.RefObject<HTMLButtonElement | null>
-  iconOnly?: boolean
+  segmented?: boolean
 }) {
   const liveCount = liveActivities.length
   const hasWaitingApproval = liveActivities.some((act) => act.status === "waiting_approval")
 
-  if (iconOnly) {
-    const label = liveCount > 0 && !open ? `交互流 · ${liveCount}` : "交互流"
+  if (segmented) {
     return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              ref={buttonRef}
-              type="button"
-              variant={open ? "secondary" : "ghost"}
-              size="icon-sm"
-              aria-expanded={open}
-              aria-controls="rc-botgroup-interaction-flow-panel"
-              aria-label={label}
-              onClick={onToggle}
-              className={cn(
-                "relative size-7 transition-all",
-                open && "ring-1 ring-primary/30",
-                receiving && "rc-flow-pill-receiving"
-              )}
-            >
-              <WorkflowIcon />
-              {liveCount > 0 && (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "pointer-events-none absolute top-1 right-1 size-1.5 rounded-full ring-2 ring-background motion-reduce:animate-none",
-                    hasWaitingApproval ? "animate-pulse bg-warning" : "animate-pulse bg-info"
-                  )}
-                />
-              )}
-            </Button>
-          }
-        />
-        <TooltipContent side="bottom" sideOffset={6}>
-          {liveCount > 0 ? `交互流 · ${liveCount}` : "查看最近协作交互流"}
-        </TooltipContent>
-      </Tooltip>
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-pressed={open}
+        aria-expanded={open}
+        aria-controls="rc-botgroup-interaction-flow-panel"
+        onClick={onToggle}
+      >
+        交互流
+        {(receiving || liveCount > 0) && (
+          <span aria-hidden="true" className={cn("trail-dot", hasWaitingApproval && "motion-safe:animate-pulse")} />
+        )}
+      </button>
     )
   }
 
@@ -223,7 +199,7 @@ export function BotGroupInteractionFlowTrigger({
       onClick={onToggle}
       title="查看最近协作交互流"
       className={cn(
-        "gap-1.5 rounded-full transition-all",
+        "gap-1.5 rounded-full transition-[color,background-color,box-shadow,transform] duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
         open && "ring-1 ring-primary/30",
         receiving && "rc-flow-pill-receiving"
       )}
@@ -773,7 +749,7 @@ export function BotGroupInteractionFlowPanel({
         className="rc-flow-overlay pointer-events-none absolute inset-x-3 top-2 z-20"
       >
         <div className="min-h-0 overflow-hidden">
-          <div className="pointer-events-auto flex max-h-[58vh] flex-col overflow-hidden rounded-xl border border-border/80 bg-card/98 shadow-lg">
+          <div className="pointer-events-auto flex max-h-[58vh] flex-col overflow-hidden rounded-[var(--radius-xl)] bg-[var(--surface-l4)] shadow-[var(--rc-elev-l4)]">
             {/* 顶部控制栏：最近 5 轮切换 + 概览 + 视口控制 + 收尾 */}
             <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/35 px-3 py-1.5">
               <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
@@ -781,7 +757,7 @@ export function BotGroupInteractionFlowPanel({
                   <div
                     role="tablist"
                     aria-label="最近协作轮次"
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border/60 bg-muted/70 p-0.5"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border/85 bg-muted/70 p-0.5"
                   >
                     {rounds.map((round) => {
                       const active = round.id === activeRound?.id
@@ -799,7 +775,7 @@ export function BotGroupInteractionFlowPanel({
                             setSelectedRoundId(round.id)
                           }}
                           className={cn(
-                            "inline-flex h-6.5 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-all",
+                            "inline-flex h-6.5 items-center gap-1.5 rounded-[var(--radius-sm)] px-2 text-xs font-medium transition-[color,background-color,box-shadow] duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
                             active
                               ? "bg-card text-foreground shadow-2xs"
                               : "text-muted-foreground hover:text-foreground"
@@ -913,7 +889,7 @@ export function BotGroupInteractionFlowPanel({
                   </div>
                 ) : !activeRound || activeRound.nodes.length === 0 ? (
                   <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
-                    <div className="flex size-10 items-center justify-center rounded-xl border border-dashed border-border bg-card text-muted-foreground">
+                    <div className="flex size-10 items-center justify-center rounded-[var(--radius-xl)] bg-[var(--surface-l2)] text-muted-foreground shadow-[var(--rc-elev-l2)]">
                       <WorkflowIcon className="size-5" />
                     </div>
                     <p className="text-xs font-medium text-foreground">暂无成员协作流</p>
@@ -1143,21 +1119,21 @@ export function BotGroupInteractionFlowPanel({
                                   </span>
                                   {node.kind === "decision" ? (
                                     <Badge
-                                      variant="secondary"
+                                      variant="default"
                                       className="h-4.5 bg-primary/12 px-1.5 py-0 text-[11px] leading-none font-medium text-primary"
                                     >
                                       {node.isFollowUp ? "跟进" : "拍板"}
                                     </Badge>
                                   ) : node.isSynthesis ? (
                                     <Badge
-                                      variant="secondary"
+                                      variant="default"
                                       className="h-4.5 px-1.5 py-0 text-[11px] leading-none font-medium"
                                     >
                                       汇总
                                     </Badge>
                                   ) : node.occurrenceIndex > 1 ? (
                                     <Badge
-                                      variant="outline"
+                                      variant="default"
                                       className="h-4.5 px-1.5 py-0 text-[11px] leading-none font-medium"
                                     >
                                       {`第 ${node.occurrenceIndex} 次`}
@@ -1250,7 +1226,7 @@ export function BotGroupInteractionFlowPanel({
               top: `${popoverPos.top}px`,
             }}
             className={cn(
-              "fixed z-50 w-74 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl ring-1 ring-foreground/8",
+              "fixed z-50 w-74 rounded-[var(--radius-xl)] bg-[var(--surface-l4)] p-3 text-popover-foreground shadow-[var(--rc-elev-l4)]",
               floatingCard.locked ? "pointer-events-auto select-text" : "pointer-events-none"
             )}
           >

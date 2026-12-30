@@ -55,6 +55,7 @@ extension _MarkdownMedia on MarkdownMessageContent {
     try {
       final document = await gatewayApi.fetchBotGroupTextFile(
         config,
+        namespaceId: namespaceId,
         groupId: groupId,
         scope: file.scope,
         path: file.relativePath,
@@ -66,6 +67,8 @@ extension _MarkdownMedia on MarkdownMessageContent {
         path: file.relativePath,
         displayTitle: file.effectiveLabel,
         config: config,
+        botGroupFileScope: file.scope.wireValue,
+        botGroupFilePath: file.relativePath,
         onDownload: (downloadContext) =>
             _downloadBotGroupFile(downloadContext, config, groupId, file),
         onOversizeFallbackDownload: () =>
@@ -96,6 +99,8 @@ extension _MarkdownMedia on MarkdownMessageContent {
     required String path,
     required String displayTitle,
     required AuthConfig config,
+    String? botGroupFileScope,
+    String? botGroupFilePath,
     required Future<void> Function(BuildContext context) onDownload,
     required Future<void> Function() onOversizeFallbackDownload,
   }) {
@@ -107,6 +112,8 @@ extension _MarkdownMedia on MarkdownMessageContent {
       gatewayConfig: config,
       sessionId: sessionId,
       botGroupId: botGroupId,
+      botGroupFileScope: botGroupFileScope,
+      botGroupFilePath: botGroupFilePath,
       taskBotId: taskBotId,
       namespaceId: namespaceId,
       gatewayApi: gatewayApi,

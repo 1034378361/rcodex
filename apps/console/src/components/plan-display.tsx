@@ -60,7 +60,7 @@ export function PlanStepsList({
                 mode === "live" ? (
                   <Spinner className="mt-0.5 size-3.5 shrink-0 text-info motion-reduce:animate-none" />
                 ) : (
-                  <CircleIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/65" />
+                  <CircleIcon className="mt-0.5 size-3.5 shrink-0 text-muted-meta" />
                 )
               ) : (
                 <CircleIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/45" />
@@ -153,7 +153,7 @@ export function MessagePlanArchiveBar({
           <PlanStepsList
             plan={plan}
             mode="archived"
-            className="mt-2 border-t border-border/45 pt-2 pb-1"
+            className="mt-2 border-t border-border/70 pt-2 pb-1"
           />
         </div>
       </div>
@@ -211,7 +211,7 @@ export function TaskBotLivePlanDock({
             )}
           />
           <span className="shrink-0 text-xs font-medium text-foreground">任务清单</span>
-          <span aria-hidden="true" className="shrink-0 text-muted-foreground/50">
+          <span aria-hidden="true" className="shrink-0 text-muted-meta">
             ·
           </span>
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
@@ -242,7 +242,7 @@ export function TaskBotLivePlanDock({
           <PlanStepsList
             plan={plan}
             mode="live"
-            className="border-t border-border/50 px-3 py-2.5"
+            className="border-t border-border/70 px-3 py-2.5"
           />
         </div>
       </div>
@@ -357,11 +357,11 @@ export function BotGroupLivePlanDock({
             <span className="max-w-28 shrink-0 truncate text-xs font-medium text-foreground">
               {act.botName}
             </span>
-            <span aria-hidden="true" className="shrink-0 text-muted-foreground/50">
+            <span aria-hidden="true" className="shrink-0 text-muted-meta">
               ·
             </span>
             <span className="shrink-0 text-xs text-muted-foreground">任务清单</span>
-            <span aria-hidden="true" className="shrink-0 text-muted-foreground/50">
+            <span aria-hidden="true" className="shrink-0 text-muted-meta">
               ·
             </span>
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
@@ -392,7 +392,7 @@ export function BotGroupLivePlanDock({
             <PlanStepsList
               plan={plan}
               mode="live"
-              className="border-t border-border/50 px-3 py-2.5"
+              className="border-t border-border/70 px-3 py-2.5"
             />
           </div>
         </div>
@@ -473,7 +473,7 @@ export function BotGroupLivePlanDock({
                       ? "border-primary/40 bg-primary/10 font-medium text-foreground"
                       : isPulsing
                         ? "border-primary/30 bg-primary/15 text-foreground"
-                        : "border-border/60 bg-muted/40 text-muted-foreground hover:bg-muted/75 hover:text-foreground"
+                        : "border-border/85 bg-muted/40 text-muted-foreground hover:bg-muted/75 hover:text-foreground"
                   )}
                 >
                   <BotAvatar
@@ -524,7 +524,7 @@ export function BotGroupLivePlanDock({
 
       <div id={panelId} className="rc-bg-collapse" data-open={state.expanded ? "true" : "false"}>
         <div className="rc-bg-collapse-inner">
-          <div className="border-t border-border/50 px-3 pt-2 pb-2.5">
+          <div className="border-t border-border/70 px-3 pt-2 pb-2.5">
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
                 <BotAvatar

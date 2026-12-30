@@ -1,4 +1,5 @@
-import { RefreshCwIcon, UploadCloudIcon } from "lucide-react"
+import { UploadCloudIcon } from "lucide-react"
+import { AnimatedRefreshIcon, AnimatedTrashIcon } from "@/components/ui/motion/animated-icons"
 import { useMarket, type Source } from "@/components/templates/use-market"
 import { MarketStatus } from "@/components/templates/market-detail"
 import { MarketCards } from "@/components/templates/market-cards"
@@ -13,10 +14,9 @@ import {
   ArrowUpRightIcon,
   BookOpenTextIcon,
   FolderGit2Icon,
-  SearchIcon,
+  ListFilterIcon,
   SparklesIcon,
   StoreIcon,
-  Trash2Icon,
   UsersIcon,
   XIcon,
 } from "lucide-react"
@@ -49,12 +49,8 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "@/components/ui/input-group"
+import { FilterSearch, CompactFilter } from "@/components/ui/compact-filter"
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   Select,
@@ -63,11 +59,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { toast } from "@/components/ui/toast"
 import type { BotGroup, TaskBot } from "@/lib/gateway-api"
 import { skillCenterApi } from "@/lib/skill-center-api"
@@ -79,7 +74,6 @@ import {
   getWorktreeModeLabel,
   isRecommendedSkillInstalled,
   normalizeInstalledSkillNames,
-  TEMPLATE_CATEGORY_FILTER_ITEMS,
   TEMPLATE_CATEGORY_OPTIONS,
   TEMPLATES_CHANGED_EVENT,
   templatesApi,
@@ -292,7 +286,9 @@ function TemplatesViewInner({
   React.useEffect(() => {
     if (!focusRequest) return
     if (focusRequest.tab) setActiveTab(focusRequest.tab)
+    setWorkplaceFocus("all")
     if (focusRequest.source) {
+      if (focusRequest.source !== "builtin") setOfficeScope("all")
       setSourceFilter(focusRequest.source === "all" ? "builtin" : focusRequest.source)
     }
     if (focusRequest.selectedId) {
@@ -486,6 +482,8 @@ function TemplatesViewInner({
   }
 
   const handleResetFilters = () => {
+    setWorkplaceFocus("all")
+    setSelectedId("")
     setSourceFilter("builtin")
     setMobileDetailOpen(false)
     setCategoryFilter("all")
@@ -562,6 +560,44 @@ function TemplatesViewInner({
     mine: t("我的发布"),
   }
   const counts = { ...activeCounts, community: market.count, mine: market.items.length }
+  const featured = isOfficeMarket && officeScope === "office"
+  const [directionOpen, setDirectionOpen] = React.useState(false)
+  const directionRef = React.useRef<HTMLButtonElement>(null)
+  const direction = featured ? workplaceFocus : categoryFilter
+  const directions = React.useMemo(() => {
+    if (!featured) return TEMPLATE_CATEGORY_OPTIONS.map(opt => ({ ...opt, count: null }))
+    const items = activeTab === "blueprints" ? blueprints : roles
+    return WORKPLACE_FOCUS_FILTERS.map(opt => ({
+      ...opt, label: opt.id === "all" ? "全部方向" : opt.label,
+      count: items.filter(item => matchesWorkplaceFocusFilter(item, opt.id)).length,
+    }))
+  }, [featured, activeTab, blueprints, roles])
+  const directionLabel = t(directions.find(opt => opt.id === direction)?.label ?? "全部方向")
+  const chooseDirection = (id: string) => {
+    if (featured) setWorkplaceFocus(id as WorkplaceFocusFilterId)
+    else setCategoryFilter(id as TemplateCategoryFilter)
+    setSelectedId("")
+    setMobileDetailOpen(false)
+    setDirectionOpen(false)
+  }
+  const scopes = [{ value: "office", label: t("职场精选") }, { value: "all", label: t("全部市场") }]
+  const chooseScope = (scope: string) => {
+    setOfficeScope(scope === "office" ? "office" : "all")
+    setSourceFilter("builtin")
+    setWorkplaceFocus("all")
+    setCategoryFilter("all")
+    setSelectedId("")
+    setMobileDetailOpen(false)
+  }
+  const chooseSource = (value: string) => {
+    if (!value || value === sourceFilter) return
+    if (featured) setOfficeScope("all")
+    setSourceFilter(value as Source)
+    setSelectedId("")
+    setMobileDetailOpen(false)
+  }
+  const rejected = market.items.some(a => a.reviewStatus === "rejected")
+  const hits = market.remote ? (sourceFilter === "mine" ? market.items.length : market.count) : activeItems.length
   const isCustomEmpty =
     sourceFilter === "custom" &&
     categoryFilter === "all" &&
@@ -571,14 +607,13 @@ function TemplatesViewInner({
   return (
     <div className="relative flex h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-background tonal-form">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="min-h-[52px] shrink-0 border-b border-border/60 px-4 py-2 md:px-6">
-          <div className="flex min-h-[35px] flex-wrap items-center justify-between gap-3">
+        <header className="min-h-[52px] shrink-0 border-b border-border/70 px-4 py-2 md:px-6">
+          <div className="flex min-h-[35px] flex-wrap items-center gap-2 max-md:justify-between md:gap-4">
             <div className="flex min-h-[35px] items-center gap-2">
-              <SidebarTrigger className="-ml-1 md:hidden" />
-              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <span className="hidden size-8 items-center justify-center rounded-lg bg-primary/10 md:flex text-primary">
                 <StoreIcon className="size-4" />
               </span>
-              <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">人才市场</h1>
+              <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">{t("人才市场")}</h1>
             </div>
 
             <Tabs
@@ -590,132 +625,98 @@ function TemplatesViewInner({
                 setMobileDetailOpen(false)
               }}
             >
-              <TabsList className="h-8">
+              <TabsList className="h-8 max-md:h-12">
                 <TabsTrigger value="blueprints" className="gap-1.5 text-xs">
-                  <UsersIcon className="size-3.5" />
-                  专家团队
+                  <UsersIcon className="hidden size-3.5 md:block" />
+                  {t("专家团队")}
                   {blueprintCounts.all > 0 && (
-                    <span className="text-[11px] opacity-75 tabular-nums">
+                    <span className="hidden text-[11px] opacity-75 tabular-nums md:inline">
                       {blueprintCounts.all}
                     </span>
                   )}
                 </TabsTrigger>
                 <TabsTrigger value="roles" className="gap-1.5 text-xs">
-                  <SparklesIcon className="size-3.5" />
-                  专家角色
+                  <SparklesIcon className="hidden size-3.5 md:block" />
+                  {t("专家角色")}
                   {roleCounts.all > 0 && (
-                    <span className="text-[11px] opacity-75 tabular-nums">
+                    <span className="hidden text-[11px] opacity-75 tabular-nums md:inline">
                       {roleCounts.all}
                     </span>
                   )}
                 </TabsTrigger>
               </TabsList>
             </Tabs>
+            <div className="flex min-w-0 flex-1 items-center gap-1 max-md:basis-full md:ml-auto md:max-w-xs">
+              <FilterSearch className="flex-1" value={searchInput} onChange={setSearchInput}
+                label={t(activeTab === "blueprints" ? "搜索专家团队" : "搜索专家名称或技能")} />
+          {market.remote && (
+            <Button
+              variant="ghost"
+              size="icon-sm" className="max-md:size-11"
+              disabled={market.reading}
+              aria-label={t("刷新列表")}
+              onClick={market.refresh}
+            >
+              <AnimatedRefreshIcon className={market.reading ? "animate-spin" : ""} />
+            </Button>
+          )}
+            </div>
           </div>
         </header>
 
-        <div className="tonal-surface mx-4 my-2 flex shrink-0 flex-wrap items-center gap-2 rounded-xl p-3 md:mx-6">
-          {isOfficeMarket && (
-            <div className="flex w-full flex-wrap items-center gap-2 pb-1">
-              <div className="inline-flex rounded-full bg-muted p-[3px]">
-                {(
-                  [
-                    { id: "office", label: "职场精选" },
-                    { id: "all", label: "全部市场" },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      setOfficeScope(opt.id)
-                      setWorkplaceFocus("all")
-                      setSelectedId("")
-                    }}
-                    className={cn(
-                      "rounded-full px-3.5 py-1 text-xs transition-colors max-sm:min-h-[44px]",
-                      officeScope === opt.id
-                        ? "bg-card font-semibold text-foreground shadow-2xs"
-                        : "font-medium text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {opt.label}
+        <div className="flex min-h-[42px] shrink-0 flex-wrap items-center gap-1.5 border-b border-border/70 px-4 py-1 md:px-6">
+          {isOfficeMarket && <>
+            <CompactFilter className="md:hidden" label={t("市场范围")} value={officeScope} options={scopes} onChange={chooseScope} />
+            <div className="hidden rounded-lg bg-muted p-0.5 md:flex">
+              {scopes.map(opt => (
+                <button key={opt.value} aria-pressed={officeScope === opt.value} onClick={() => chooseScope(opt.value)}
+                  className="rounded-md px-2 py-1 text-xs aria-pressed:bg-card aria-pressed:font-semibold">{opt.label}</button>
+              ))}
+            </div>
+          </>}
+          <CompactFilter className="xl:hidden" label={t("来源")} value={sourceFilter} onChange={chooseSource}
+            options={sources.map(value => ({ value, label: labels[value] + (value === "mine" && rejected ? " · " + t("已驳回") : "") }))} />
+          <TrailSegmented
+            aria-label={t("来源")}
+            layoutId="templates-source-filter"
+            size="xs"
+            className="hidden xl:inline-flex"
+            value={sourceFilter}
+            onValueChange={chooseSource}
+            options={sources.map((id) => ({
+              value: id,
+              label: (
+                <span className="inline-flex items-center gap-1">
+                  <span>{labels[id]}</span>
+                  {!!counts[id] && <span className="tabular-nums opacity-70">{counts[id]}</span>}
+                  {id === "mine" && rejected && (
+                    <span aria-label={t("已驳回")} className="size-1.5 rounded-full bg-destructive" />
+                  )}
+                </span>
+              ),
+            }))}
+          />
+          <div className={cn("flex min-w-0 max-w-full items-center rounded-lg md:ml-auto", direction !== "all" && "bg-primary/10 text-primary")}>
+            <Popover open={directionOpen} onOpenChange={setDirectionOpen}>
+              <PopoverTrigger ref={directionRef} className="flex min-w-0 items-center gap-1 rounded-lg px-2 py-1 text-xs hover:bg-muted max-md:min-h-11">
+                <ListFilterIcon className="size-3.5" />
+                <span className="truncate">{directionLabel}</span>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="flex w-72 max-w-[90vw] flex-row flex-wrap gap-2 p-3">
+                {directions.map(opt => (
+                  <button key={opt.id} aria-pressed={direction === opt.id} onClick={() => chooseDirection(opt.id)}
+                    className="rounded-full bg-muted px-3 py-1.5 text-xs aria-pressed:bg-primary aria-pressed:text-primary-foreground max-md:min-h-11">
+                    {t(opt.label)} {opt.count}
                   </button>
                 ))}
-              </div>
-              {officeScope === "office" && (
-                <div className="flex flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
-                  {WORKPLACE_FOCUS_FILTERS.map((opt) => {
-                    const active = workplaceFocus === opt.id
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setWorkplaceFocus(opt.id)
-                          setSelectedId("")
-                        }}
-                        className={cn(
-                          "shrink-0 rounded-full px-3 py-1 text-xs whitespace-nowrap transition-colors max-sm:min-h-[44px]",
-                          active
-                            ? "bg-[var(--office-vermilion-soft)] font-semibold text-[var(--office-vermilion)]"
-                            : "bg-muted font-medium text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        {opt.label}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-          <ToggleGroup
-            value={[sourceFilter]}
-            onValueChange={(values) => {
-              const next = values[0] as Source
-              if (next && next !== sourceFilter) {
-                setSourceFilter(next)
-                setSelectedId("")
-                setMobileDetailOpen(false)
-              }
-            }}
-            size="sm"
-            variant="default"
-            className="max-w-full flex-wrap"
-          >
-            {sources.map((id) => (
-              <ToggleGroupItem key={id} value={id} className="px-2.5 text-xs">
-                {labels[id]}{" "}
-                {!!counts[id] && <span className="text-[10px] tabular-nums opacity-70">{counts[id]}</span>}
-                {id === "mine" && market.items.some((a) => a.reviewStatus === "rejected") && (
-                  <span aria-label={t("已驳回")} className="size-1.5 rounded-full bg-destructive" />
-                )}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <Select
-            value={categoryFilter}
-            items={TEMPLATE_CATEGORY_FILTER_ITEMS}
-            onValueChange={(value) => {
-              if (value) setCategoryFilter(value as TemplateCategoryFilter)
-            }}
-          >
-            <SelectTrigger size="sm" className="w-[126px] text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {TEMPLATE_CATEGORY_OPTIONS.map((opt) => (
-                <SelectItem key={opt.id} value={opt.id}>
-                  {opt.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
+              </PopoverContent>
+            </Popover>
+            {direction !== "all" && <button aria-label={t("清除筛选")} className="grid size-7 shrink-0 place-items-center max-md:size-11"
+              onClick={() => { chooseDirection("all"); directionRef.current?.focus() }}><XIcon className="size-3.5" /></button>}
+          </div>
           {sourceFilter === "community" && (
             <Select items={sorts} value={market.sort} onValueChange={(v) => v && market.sortBy(v)}>
-              <SelectTrigger size="sm" className="text-xs">
+              <SelectTrigger size="sm" className="max-w-full text-xs max-md:min-h-11">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -727,41 +728,7 @@ function TemplatesViewInner({
               </SelectContent>
             </Select>
           )}
-          {market.remote && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              disabled={market.reading}
-              aria-label={t("刷新社区列表")}
-              onClick={market.refresh}
-            >
-              <RefreshCwIcon className={market.reading ? "animate-spin" : ""} />
-            </Button>
-          )}
-          <InputGroup className="h-7 min-w-[200px] flex-1 bg-card sm:max-w-xs">
-            <InputGroupAddon align="inline-start">
-              <SearchIcon className="size-3.5" />
-            </InputGroupAddon>
-            <InputGroupInput
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder={
-                activeTab === "blueprints" ? "搜索专家团队..." : "搜索专家名称或技能..."
-              }
-              className="text-xs"
-            />
-            {searchInput && (
-              <InputGroupAddon align="inline-end">
-                <InputGroupButton
-                  size="icon-xs"
-                  aria-label="清空搜索"
-                  onClick={() => setSearchInput("")}
-                >
-                  <XIcon />
-                </InputGroupButton>
-              </InputGroupAddon>
-            )}
-          </InputGroup>
+          <span className="text-xs tabular-nums text-muted-foreground">{t("结果")} {hits}</span>
         </div>
 
       {market.remote && active && (
@@ -774,11 +741,7 @@ function TemplatesViewInner({
           loading={market.loading}
           refresh={market.refresh}
           changed={market.refresh}
-          reset={() => {
-            setCategoryFilter("all")
-            setSearchInput("")
-            setDebouncedQuery("")
-          }}
+          reset={handleResetFilters}
           builtin={handleResetFilters}
           skill={(name) => (
             <SkillStatusPill key={name} skillName={name} installedSet={installedSkills} />
@@ -787,6 +750,7 @@ function TemplatesViewInner({
           local={(id) => {
             setActiveTab(kind === "org_blueprint" ? "blueprints" : "roles")
             handleResetFilters()
+            setOfficeScope("all")
             setSourceFilter("custom")
             handleSelectItem(id)
             setListNonce((n) => n + 1)
@@ -813,7 +777,7 @@ function TemplatesViewInner({
           tabIndex={0}
           onKeyDown={handleListKeyDown}
           className={cn(
-            "min-h-0 flex-col border-border/60 outline-none md:flex md:w-[44%] md:border-r lg:w-[48%]",
+            "min-h-0 flex-col border-border/85 outline-none md:flex md:w-[44%] md:border-r lg:w-[48%]",
             mobileDetailOpen ? "hidden" : "flex flex-1 md:flex-none"
           )}
         >
@@ -847,11 +811,10 @@ function TemplatesViewInner({
                       </EmptyDescription>
                     )}
                   </EmptyHeader>
-                  {!isCustomEmpty && (
-                    <Button size="xs" variant="secondary" onClick={handleResetFilters}>
-                      重置筛选
-                    </Button>
-                  )}
+                  {!isCustomEmpty && <>
+                    <span className="max-w-full truncate text-xs">{[featured ? scopes[0].label : labels[sourceFilter], directionLabel, debouncedQuery].filter(Boolean).join(" · ")}</span>
+                    <Button size="sm" className="max-md:min-h-11" onClick={handleResetFilters}>{t("重置筛选")}</Button>
+                  </>}
                 </Empty>
               ) : activeTab === "blueprints" ? (
                 <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
@@ -917,7 +880,7 @@ function TemplatesViewInner({
             mobileDetailOpen ? "flex" : "hidden"
           )}
         >
-          <div className="flex shrink-0 items-center border-b border-border/60 px-3 py-2 md:hidden">
+          <div className="flex shrink-0 items-center border-b border-border/70 px-3 py-2 md:hidden">
             <Button size="xs" variant="ghost" onClick={() => setMobileDetailOpen(false)}>
               <ArrowLeftIcon data-icon="inline-start" />
               返回列表
@@ -981,7 +944,7 @@ function TemplatesViewInner({
                       {(blueprintDetail.members ?? []).map((member, index) => (
                         <div
                           key={member.memberKey || `${member.handle}-${index}`}
-                          className="flex flex-col gap-2 rounded-xl bg-card p-3"
+                          className="flex flex-col gap-2 rounded-[var(--radius-xl)] bg-[var(--surface-l2)] p-3 shadow-[var(--rc-elev-l2)]"
                         >
                           <div className="flex items-start gap-2.5">
                             <BotAvatar
@@ -1058,7 +1021,7 @@ function TemplatesViewInner({
                 </div>
               </ScrollArea>
 
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-card px-6 py-3">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-card px-6 py-3">
                 <div>
                   {blueprintDetail.source === "custom" && (
                     <Button
@@ -1073,7 +1036,7 @@ function TemplatesViewInner({
                         })
                       }
                     >
-                      <Trash2Icon data-icon="inline-start" />
+                      <AnimatedTrashIcon data-icon="inline-start" />
                       删除自定义
                     </Button>
                   )}
@@ -1182,7 +1145,7 @@ function TemplatesViewInner({
                 </div>
               </ScrollArea>
 
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-card px-6 py-3">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-card px-6 py-3">
                 <div>
                   {roleDetail.source === "custom" && (
                     <Button
@@ -1197,7 +1160,7 @@ function TemplatesViewInner({
                         })
                       }
                     >
-                      <Trash2Icon data-icon="inline-start" />
+                      <AnimatedTrashIcon data-icon="inline-start" />
                       删除自定义
                     </Button>
                   )}
@@ -1223,6 +1186,7 @@ function TemplatesViewInner({
           done={() => {
             market.publish("")
             handleResetFilters()
+            setOfficeScope("all")
             setSourceFilter("mine")
             market.refresh()
           }}

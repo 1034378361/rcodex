@@ -82,7 +82,7 @@ export function BrowserButton({ action, mode = "toolbar" }: {
   return (
     <Tooltip>
       <TooltipTrigger render={
-        <Button type="button" variant="outline" size={mode === "compact" ? "icon-xs" : mode === "fallback" ? "sm" : "xs"}
+        <Button type="button" variant="secondary" size={mode === "compact" ? "icon-xs" : mode === "fallback" ? "sm" : "xs"}
           disabled={action.opening} onClick={action.open} aria-label={t("使用浏览器打开")} />
       }>
         {action.opening ? <Spinner className="size-3" /> : <ExternalLinkIcon className="size-3" />}
@@ -105,7 +105,7 @@ export function BrowserPermissionBanner({ action, close, download, downloading }
   return (
     <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warning-border bg-warning-soft px-3 py-2 text-xs text-warning-foreground">
       <span className="mr-auto">{t("需先开启「允许本机默认应用打开文件」权限。")}</span>
-      <Button type="button" size="xs" variant="outline" onClick={() => {
+      <Button type="button" size="xs" variant="secondary" onClick={() => {
         close()
         window.location.hash = "#system/security"
       }}>{t("前往安全设置")}</Button>

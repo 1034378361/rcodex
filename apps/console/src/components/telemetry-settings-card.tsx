@@ -205,7 +205,7 @@ export function TelemetrySettingsCard({
   return (
     <section>
       <h2 className="mb-2 px-1 text-xs font-medium text-muted-foreground">匿名统计与排行榜</h2>
-      <Card className="rounded-2xl border-0 shadow-none px-4"><TelemetryFields editAccount={editAccount} /></Card>
+      <Card variant="group" className="px-4"><TelemetryFields editAccount={editAccount} /></Card>
 
     </section>
   )

@@ -60,11 +60,11 @@ function isFailedLog(entry: PluginHookLogEntry): boolean {
 
 function statusBadgeMeta(status: string): {
   label: string
-  variant: "secondary" | "destructive" | "outline"
+  variant: "default" | "danger"
 } {
-  if (status === "success") return { label: "成功", variant: "secondary" }
-  if (status === "timeout") return { label: "超时", variant: "destructive" }
-  return { label: "失败", variant: "destructive" }
+  if (status === "success") return { label: "成功", variant: "default" }
+  if (status === "timeout") return { label: "超时", variant: "danger" }
+  return { label: "失败", variant: "danger" }
 }
 
 export function PluginLogsDialog({
@@ -139,7 +139,7 @@ export function PluginLogsDialog({
         )}
 
         {/* 轻量工具条 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2.5">
           <Label className="cursor-pointer text-xs font-normal text-muted-foreground">
             <Switch
               size="sm"
@@ -166,7 +166,7 @@ export function PluginLogsDialog({
             <Button
               type="button"
               size="xs"
-              variant="outline"
+              variant="secondary"
               disabled={refreshing}
               onClick={onRefresh}
             >
@@ -236,7 +236,7 @@ export function PluginLogsDialog({
         </ScrollArea>
 
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
             关闭
           </Button>
         </DialogFooter>

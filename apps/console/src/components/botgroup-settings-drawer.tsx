@@ -42,7 +42,8 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { SegmentedControl } from "@/components/ui/segmented-control"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import {
@@ -1056,6 +1057,8 @@ export function BotGroupSettingsDrawer({
       drawerStyle={drawerResize.drawerStyle}
       innerWidthClassName={drawerResize.innerWidthClassName}
       resizable={drawerResize.resizable}
+      overlayMode={mode === "create"}
+      closeOnEscape
       headerExtra={
         mode === "edit" ? (
           <div className="flex items-center gap-1.5">
@@ -1103,36 +1106,20 @@ export function BotGroupSettingsDrawer({
               <div className="flex flex-col gap-5">
                 {mode === "create" && (
                   <div className="flex flex-col gap-3">
-                    <ToggleGroup
-                      variant="default"
-                      size="sm"
-                      spacing={0}
+                    <SegmentedControl
                       aria-label="建群方式"
-                      className="grid w-full grid-cols-2"
-                      value={[createMode]}
-                      onValueChange={(nextValues) => {
+                      fullWidth
+                      disabled={aiGenerating || savingGroup}
+                      value={createMode}
+                      onValueChange={(next) => {
                         if (aiGenerating || savingGroup) return
-                        const next = nextValues[0]
-                        if (next === "ai" || next === "manual") {
-                          setCreateMode(next)
-                        }
+                        setCreateMode(next)
                       }}
-                    >
-                      <ToggleGroupItem
-                        value="ai"
-                        disabled={aiGenerating || savingGroup}
-                        className="h-8 text-xs text-muted-foreground aria-pressed:text-foreground"
-                      >
-                        AI 创建
-                      </ToggleGroupItem>
-                      <ToggleGroupItem
-                        value="manual"
-                        disabled={aiGenerating || savingGroup}
-                        className="h-8 text-xs text-muted-foreground aria-pressed:text-foreground"
-                      >
-                        手动创建
-                      </ToggleGroupItem>
-                    </ToggleGroup>
+                      options={[
+                        { value: "ai", label: "AI 创建" },
+                        { value: "manual", label: "手动创建" },
+                      ]}
+                    />
 
                     {createMode === "ai" && !aiHasGenerated && (
                       <AiDraftGeneratorCard
@@ -1164,7 +1151,7 @@ export function BotGroupSettingsDrawer({
                                 onDraftChange((prev) => ({ ...prev, workspacePath: next }))
                               }
                               recentWorkspaces={recentWorkspaces}
-                              placeholder="留空为咨询/分析群；可选绑定项目目录"
+                              placeholder="留空为咨询群，或选择项目目录"
                             />
                           </Field>
                         }
@@ -1183,7 +1170,7 @@ export function BotGroupSettingsDrawer({
                       <div className="flex flex-col gap-3">
                         {/* 1) 顶部需求摘要条（默认折叠） */}
                         {!aiPromptExpanded ? (
-                          <div className="flex flex-col gap-2 rounded-xl bg-card p-3">
+                          <div className="flex flex-col gap-2 rounded-[var(--radius-xl)] bg-[var(--surface-l2)] p-3 shadow-[var(--rc-elev-l2)]">
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex min-w-0 items-center gap-1.5">
                                 <span className="shrink-0 text-xs font-semibold text-foreground">
@@ -1191,7 +1178,7 @@ export function BotGroupSettingsDrawer({
                                 </span>
                                 {aiModelSummaryText && (
                                   <Badge
-                                    variant="secondary"
+                                    variant="default"
                                     className="h-4.5 max-w-[140px] truncate px-1.5 font-mono text-[10px]"
                                     title={aiModelSummaryText}
                                   >
@@ -1269,10 +1256,10 @@ export function BotGroupSettingsDrawer({
                                         onDraftChange((prev) => ({ ...prev, workspacePath: next }))
                                       }
                                       recentWorkspaces={recentWorkspaces}
-                                      placeholder="留空为咨询/分析群；可选绑定项目目录"
+                                      placeholder="留空为咨询群，或选择项目目录"
                                     />
                                   </Field>
-                                  <div className="flex items-center justify-end gap-2 border-t border-border/60 pt-2">
+                                  <div className="flex items-center justify-end gap-2 pt-2">
                                     <Button
                                       type="button"
                                       size="xs"
@@ -1353,7 +1340,7 @@ export function BotGroupSettingsDrawer({
                         )}
 
                         {/* 2) 极简编队预览卡（核心确认面） */}
-                        <div className="flex flex-col gap-3 rounded-xl bg-card p-3">
+                        <div className="flex flex-col gap-3 rounded-[var(--radius-xl)] bg-[var(--surface-l2)] p-3 shadow-[var(--rc-elev-l2)]">
                           {/* Layer 1: 群信息摘要 */}
                           <div className="flex flex-col gap-2">
                             <Field className="gap-1">
@@ -1381,7 +1368,7 @@ export function BotGroupSettingsDrawer({
                             )}
                             {draft.workspacePath.trim() && (
                               <div className="flex items-center gap-1.5">
-                                <Badge variant="outline" className="h-5 px-2 text-[11px]">
+                                <Badge variant="default" className="h-5 px-2 text-[11px]">
                                   {draft.worktreeMode === "isolated"
                                     ? "隔离 Git worktree"
                                     : "直接修改主目录"}
@@ -1412,19 +1399,19 @@ export function BotGroupSettingsDrawer({
 
                           {/* Layer 2: 复用已有成员区 */}
                           {draft.members.length > 0 && (
-                            <section className="flex flex-col gap-2 border-t border-border/60 pt-3">
+                            <section className="flex flex-col gap-2 pt-3">
                               <div className="flex items-center gap-1.5">
                                 <span className="text-xs font-semibold text-foreground">
                                   复用已有成员
                                 </span>
                                 <Badge
-                                  variant="secondary"
+                                  variant="default"
                                   className="h-4.5 px-1.5 text-[11px] tabular-nums"
                                 >
                                   {draft.members.length}
                                 </Badge>
                                 <Badge
-                                  variant="secondary"
+                                  variant="default"
                                   className="h-4.5 px-1.5 text-[10px] font-medium"
                                 >
                                   复用
@@ -1477,7 +1464,7 @@ export function BotGroupSettingsDrawer({
                                           )}
                                           {!isLead && isWritable && (
                                             <Badge
-                                              variant="outline"
+                                              variant="default"
                                               className="h-4 shrink-0 px-1.5 text-[10px]"
                                             >
                                               可改文件
@@ -1537,8 +1524,8 @@ export function BotGroupSettingsDrawer({
                                       )}
 
                                       {isExpanded && (
-                                        <div className="flex flex-col gap-2.5 border-t border-border/60 px-2.5 py-2.5">
-                                          <div className="flex flex-col gap-1.5 rounded-md bg-card px-2.5 py-2">
+                                        <div className="flex flex-col gap-2.5 px-2.5 py-2.5">
+                                          <div className="flex flex-col gap-1.5 rounded-md bg-[var(--surface-l2)] px-2.5 py-2 shadow-[var(--rc-elev-l2)]">
                                             <label className="flex cursor-pointer items-center justify-between gap-2 text-xs">
                                               <span>设为群负责人</span>
                                               <Switch
@@ -1550,7 +1537,7 @@ export function BotGroupSettingsDrawer({
                                               />
                                             </label>
                                             {draft.workspacePath.trim() && (
-                                              <label className="flex cursor-pointer items-center justify-between gap-2 border-t border-border/50 pt-1.5 text-xs">
+                                              <label className="flex cursor-pointer items-center justify-between gap-2 pt-1.5 text-xs">
                                                 <span>允许修改工作区文件</span>
                                                 <Switch
                                                   checked={isWritable}
@@ -1672,7 +1659,7 @@ export function BotGroupSettingsDrawer({
                                 size="lg"
                                 preferStatic
                                 className={cn(
-                                  "size-[42px] rounded-xl transition-all duration-200",
+                                  "size-[42px] rounded-[var(--radius-xl)] transition-[box-shadow,transform,opacity] duration-200 motion-reduce:transition-none",
                                   selected &&
                                     "ring-2 ring-foreground ring-offset-2 ring-offset-card",
                                   !selected &&
@@ -1769,9 +1756,9 @@ export function BotGroupSettingsDrawer({
                             side="bottom"
                             align="end"
                             sideOffset={8}
-                            className="w-[300px] gap-0 overflow-hidden rounded-xl p-0 shadow-lg"
+                            className="w-[300px] gap-0 overflow-hidden rounded-[var(--radius-xl)] p-0"
                           >
-                            <div className="flex items-center gap-2 border-b border-border px-2.5 py-2">
+                            <div className="flex items-center gap-2 px-2.5 py-2">
                               <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
                               <input
                                 ref={searchInputRef}
@@ -1802,7 +1789,7 @@ export function BotGroupSettingsDrawer({
                             </div>
 
                             {showCandidateTagBar && (
-                              <div className="flex flex-wrap gap-1 border-b border-border/70 px-2.5 py-1.5">
+                              <div className="flex flex-wrap gap-1 px-2.5 py-1.5">
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1924,7 +1911,7 @@ export function BotGroupSettingsDrawer({
                               )}
                             </div>
 
-                            <div className="flex items-center justify-between border-t border-border bg-muted/45 px-3 py-1.5 text-[11px] text-muted-foreground">
+                            <div className="flex items-center justify-between bg-[var(--trail-drawer-well)] px-3 py-1.5 text-[11px] text-muted-foreground">
                               <span>
                                 {remainingBots.length > 0
                                   ? `剩余 ${remainingBots.length} 位可添加`
@@ -1951,7 +1938,7 @@ export function BotGroupSettingsDrawer({
 
                     {/* 单成员内联编辑卡 */}
                     {selectedMember && (
-                      <div className="flex flex-col gap-2.5 rounded-lg bg-muted p-3">
+                      <div className="flex flex-col gap-2.5 rounded-[var(--radius-xl)] bg-muted p-3">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex min-w-0 items-center gap-2">
                             <BotAvatar
@@ -1959,7 +1946,7 @@ export function BotGroupSettingsDrawer({
                               seed={selectedMember.botId}
                               size="sm"
                               preferStatic
-                              className="size-7 shrink-0 rounded-lg"
+                              className="size-7 shrink-0 rounded-[var(--radius-sm)]"
                             />
                             <div className="min-w-0">
                               <div className="truncate text-xs font-semibold text-foreground">
@@ -2007,7 +1994,7 @@ export function BotGroupSettingsDrawer({
                           )}
                         </div>
 
-                        <div className="flex flex-col gap-2 rounded-lg bg-card px-3 py-2.5">
+                        <div className="flex flex-col gap-2 rounded-[var(--radius-lg)] bg-[var(--surface-l2)] px-3 py-2.5 shadow-[var(--rc-elev-l2)]">
                           <label
                             htmlFor={`bg-ed-lead-${selectedMember.botId}`}
                             className={cn(
@@ -2042,7 +2029,7 @@ export function BotGroupSettingsDrawer({
                             <label
                               htmlFor={`bg-ed-write-${selectedMember.botId}`}
                               className={cn(
-                                "flex items-center justify-between gap-3 border-t border-border/60 pt-2",
+                                "flex items-center justify-between gap-3 pt-2",
                                 selectedMember.isLead
                                   ? "cursor-not-allowed opacity-75"
                                   : "cursor-pointer"
@@ -2161,39 +2148,25 @@ export function BotGroupSettingsDrawer({
                         onDraftChange((prev) => ({ ...prev, workspacePath: next }))
                       }
                       recentWorkspaces={recentWorkspaces}
-                      placeholder="留空为咨询/分析群（独立交付目录）"
+                      placeholder="留空为咨询群，或选择项目目录"
                     />
                   </Field>
                   {draft.workspacePath.trim() && (
                     <Field className="gap-1.5">
                       <FieldLabel className="text-xs text-muted-foreground">代码隔离策略</FieldLabel>
-                      <ToggleGroup
-                        variant="default"
-                        size="sm"
-                        spacing={0}
+                      <TrailSegmented<"isolated" | "direct">
                         aria-label="代码隔离策略"
-                        className="grid w-full grid-cols-2"
-                        value={[draft.worktreeMode]}
-                        onValueChange={(nextValues) => {
-                          const next = nextValues[0]
-                          if (next === "isolated" || next === "direct") {
-                            onDraftChange((prev) => ({ ...prev, worktreeMode: next }))
-                          }
-                        }}
-                      >
-                        <ToggleGroupItem
-                          value="isolated"
-                          className="h-8 whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground"
-                        >
-                          隔离 Git worktree
-                        </ToggleGroupItem>
-                        <ToggleGroupItem
-                          value="direct"
-                          className="h-8 whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground"
-                        >
-                          直接修改主目录
-                        </ToggleGroupItem>
-                      </ToggleGroup>
+                        layoutId="botgroup-worktree-mode"
+                        fullWidth
+                        value={draft.worktreeMode}
+                        onValueChange={(next) =>
+                          onDraftChange((prev) => ({ ...prev, worktreeMode: next }))
+                        }
+                        options={[
+                          { value: "isolated", label: "隔离 Git worktree" },
+                          { value: "direct", label: "直接修改主目录" },
+                        ]}
+                      />
                       <p className="text-[11px] leading-relaxed text-muted-foreground">
                         {draft.worktreeMode === "isolated"
                           ? "同群成员共享 1 个独立 Git worktree 分支，改动互通且绝不污染主工作区。"
@@ -2224,7 +2197,7 @@ export function BotGroupSettingsDrawer({
                             }
                           />
                         </label>
-                        <div className="flex items-center justify-between border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
+                        <div className="flex items-center justify-between pt-2.5 text-xs text-muted-foreground">
                           <label htmlFor="bg-ed-max-hops">单轮接力上限</label>
                           <Input
                             id="bg-ed-max-hops"
@@ -2241,7 +2214,7 @@ export function BotGroupSettingsDrawer({
                             className="h-7 w-20 px-2 text-center text-xs tabular-nums"
                           />
                         </div>
-                        <div className="flex items-center justify-between border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
+                        <div className="flex items-center justify-between pt-2.5 text-xs text-muted-foreground">
                           <label htmlFor="bg-ed-max-pingpong">同对成员往复上限（轮）</label>
                           <Input
                             id="bg-ed-max-pingpong"
@@ -2388,7 +2361,7 @@ export function BotGroupSettingsDrawer({
                               </ul>
 
                               {liveActivities.length > 0 && (
-                                <div className="flex items-start gap-2 rounded-lg bg-card px-2.5 py-2 text-[11px] font-medium text-[var(--warning-foreground)]">
+                                <div className="flex items-start gap-2 rounded-[var(--radius-lg)] bg-[var(--surface-l2)] px-2.5 py-2 text-[11px] font-medium text-[var(--warning-foreground)] shadow-[var(--rc-elev-l2)]">
                                   <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" />
                                   <span>
                                     当前有 {liveActivities.length}{" "}
@@ -2565,7 +2538,7 @@ export function BotGroupSettingsDrawer({
             )}
 
             {/* Sticky Footer */}
-            <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 bg-background/95 px-4 py-3">
+            <footer className="flex shrink-0 items-center justify-between gap-2 bg-[var(--trail-drawer-bg)] px-5 py-3.5">
               {isAiCreateFlow && !aiHasGenerated ? (
                 <>
                   <span className="inline-flex min-w-0 items-center gap-1.5 truncate text-[11.5px] text-muted-foreground">

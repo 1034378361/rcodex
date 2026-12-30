@@ -1,14 +1,19 @@
 import { NeedsEntry } from "@/components/global-needs-input"
 import * as React from "react"
+import { useReducedMotion } from "motion/react"
+import { OfficeNavMotionPills } from "@/office/components/office-nav-motion-pills"
 import {
   ChevronDownIcon,
   ChevronRightIcon,
   PanelLeftIcon,
   PlusIcon,
   SearchIcon,
-  SettingsIcon,
-  SlidersHorizontalIcon,
 } from "lucide-react"
+import {
+  AnimatedSettingsIcon,
+  AnimatedSlidersIcon,
+  AttentionListItem,
+} from "@/components/ui/motion"
 import { AccountUserAvatar } from "@/components/account-user-avatar"
 import { PreferencesPopover } from "@/components/preferences-popover"
 import { RcLogoAvatar } from "@/components/rc-logo-avatar"
@@ -95,6 +100,8 @@ export function OfficeSidebarLedger({
   const [employeesSectionOpen, setEmployeesSectionOpen] = React.useState(true)
   const [showAllGroups, setShowAllGroups] = React.useState(false)
   const [showAllEmployees, setShowAllEmployees] = React.useState(false)
+  const [hoveredShelfId, setHoveredShelfId] = React.useState<string | null>(null)
+  const shouldReduceMotion = useReducedMotion()
 
   const totalCount = groups.length + employees.length
   const showSearch = totalCount > SEARCH_THRESHOLD
@@ -154,14 +161,13 @@ export function OfficeSidebarLedger({
       className={cn(
         "flex h-full min-h-0 flex-col bg-[var(--office-sidebar)]",
         isMobileDrawer
-          ? "w-full px-2 pt-1 pb-2"
-          : "hidden w-[248px] shrink-0 border-r border-[var(--office-hairline)] px-2.5 pt-3.5 pb-3 sm:flex"
+          ? "w-full px-3 pt-1 pb-2"
+          : "hidden w-[248px] shrink-0 border-r border-[var(--office-hairline)] px-3 pt-3.5 pb-3 sm:flex"
       )}
     >
-      <NeedsEntry />
       {/* 顶区：品牌 + 收折 + 新建任务 + 仅看进行中 */}
       {!isMobileDrawer && (
-        <div className="mb-3 flex items-center justify-between gap-2 px-1">
+        <div className="mb-3 flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <RcLogoAvatar size="md" title="rCodex 办公" />
             <span className="truncate text-[15px] font-semibold tracking-[-0.02em] text-[var(--office-fg)]">
@@ -184,11 +190,12 @@ export function OfficeSidebarLedger({
       )}
 
       <div className="flex shrink-0 flex-col gap-1.5 pb-2.5">
+        <NeedsEntry flush />
         <button
           type="button"
           onClick={onNewTask}
           className={cn(
-            "flex h-9 w-full items-center justify-between rounded-[10px] bg-[var(--office-card)] px-3 text-[13px] font-medium text-[var(--office-fg)] shadow-[var(--office-shadow-card)] transition-colors hover:bg-[var(--office-card-warm)] max-sm:min-h-[44px]",
+            "flex h-9 w-full items-center justify-between rounded-[var(--rc-radius-shell-item)] bg-[var(--office-card)] px-3 text-[13px] font-medium text-[var(--office-fg)] shadow-[var(--office-shadow-card)] transition-colors hover:bg-[var(--office-card-warm)] max-sm:min-h-[44px]",
             activeView === "home" && "ring-1 ring-[var(--office-vermilion-border)]"
           )}
         >
@@ -235,7 +242,7 @@ export function OfficeSidebarLedger({
       </div>
 
       {/* 中区：员工群 + 数字员工 双一等公民常驻直切主区 */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pt-1.5 pr-1 pb-4">
         {/* 主区 1：员工群 */}
         <section aria-label="员工群列表" className="flex flex-col gap-1">
           <div className="flex items-center justify-between px-1.5 py-0.5">
@@ -270,20 +277,20 @@ export function OfficeSidebarLedger({
                 <button
                   type="button"
                   onClick={onCreateGroup}
-                  className="rounded-[10px] px-2.5 py-2 text-left text-[12px] text-[var(--office-fg-muted)] hover:bg-[var(--office-muted)] max-sm:min-h-[44px]"
+                  className="rounded-[var(--rc-radius-shell-item)] px-2.5 py-2 text-left text-[12px] text-[var(--office-fg-muted)] hover:bg-[var(--office-muted)] max-sm:min-h-[44px]"
                 >
                   {onlyActive ? "暂无进行中的员工群" : "拉几位专家建个协作群"}
                 </button>
               ) : (
                 visibleGroups.map((g) => {
                   const active = activeView === "groups" && activeGroupId === g.groupId
-                  return (
+                  const groupBtn = (
                     <button
                       key={g.groupId}
                       type="button"
                       onClick={() => onSelectGroup(g.groupId)}
                       className={cn(
-                        "relative flex min-h-[38px] w-full items-center gap-2 rounded-[10px] px-2 py-1.5 text-left transition-colors max-sm:min-h-[44px]",
+                        "relative flex min-h-[38px] w-full items-center gap-2 rounded-[var(--rc-radius-shell-item)] px-2 py-1.5 text-left transition-colors max-sm:min-h-[44px]",
                         active
                           ? "bg-[var(--office-card)] font-semibold text-[var(--office-fg)] shadow-[var(--office-shadow-card)]"
                           : "text-[var(--office-fg-secondary)] hover:bg-[var(--office-muted)]/85 hover:text-[var(--office-fg)]"
@@ -298,6 +305,9 @@ export function OfficeSidebarLedger({
                       />
                     </button>
                   )
+                  return visibleGroups.length <= 60 ? (
+                    <AttentionListItem key={g.groupId} active={false} className="bg-transparent p-0 shadow-none hover:bg-transparent dark:hover:bg-transparent">{groupBtn}</AttentionListItem>
+                  ) : groupBtn
                 })
               )}
               {!normalizedQ && filteredGroups.length > DEFAULT_VISIBLE_GROUPS && (
@@ -344,17 +354,17 @@ export function OfficeSidebarLedger({
           {employeesSectionOpen && (
             <div className="flex flex-col gap-0.5">
               {visibleEmployees.length === 0 ? (
-                <div className="rounded-[10px] px-2.5 py-2 text-[12px] text-[var(--office-fg-muted)]">
+                <div className="rounded-[var(--rc-radius-shell-item)] px-2.5 py-2 text-[12px] text-[var(--office-fg-muted)]">
                   {onlyActive ? "暂无进行中的任务" : "开始发指令将自动启用办公总助"}
                 </div>
               ) : (
                 visibleEmployees.map((emp) => {
                   const active = activeView === "workspace" && activeBotId === emp.botId
-                  return (
+                  const empRow = (
                     <div
                       key={emp.botId}
                       className={cn(
-                        "group relative flex min-h-[38px] w-full items-center gap-2 rounded-[10px] px-2 py-1 transition-colors max-sm:min-h-[44px]",
+                        "group relative flex min-h-[38px] w-full items-center gap-2 rounded-[var(--rc-radius-shell-item)] px-2 py-1 transition-colors max-sm:min-h-[44px]",
                         active
                           ? "bg-[var(--office-card)] font-semibold text-[var(--office-fg)] shadow-[var(--office-shadow-card)]"
                           : "text-[var(--office-fg-secondary)] hover:bg-[var(--office-muted)]/85 hover:text-[var(--office-fg)]"
@@ -393,6 +403,9 @@ export function OfficeSidebarLedger({
                       </button>
                     </div>
                   )
+                  return visibleEmployees.length <= 60 ? (
+                    <AttentionListItem key={emp.botId} active={false} className="bg-transparent p-0 shadow-none hover:bg-transparent dark:hover:bg-transparent">{empRow}</AttentionListItem>
+                  ) : empRow
                 })
               )}
               {!normalizedQ && filteredEmployees.length > DEFAULT_VISIBLE_EMPLOYEES && (
@@ -411,40 +424,33 @@ export function OfficeSidebarLedger({
 
       {/* 底区：紧凑 4 项低频货架 + 账户与外观偏好 */}
       <div className="mt-2 shrink-0 border-t border-[var(--office-hairline)] pt-2">
-        <div className="flex flex-col gap-0.5">
-          {OFFICE_SIDEBAR_SHELF_ITEMS.map((item) => {
+        <div className="flex flex-col gap-0.5" onMouseLeave={() => setHoveredShelfId(null)}>
+          {[
+            ...OFFICE_SIDEBAR_SHELF_ITEMS,
+            { id: "settings" as const, label: "设置", icon: AnimatedSettingsIcon },
+          ].map((item) => {
             const Icon = item.icon
             const active = activeView === item.id
+            const hovered = hoveredShelfId === item.id && !active
             return (
               <button
                 key={item.id}
                 type="button"
+                onMouseEnter={() => setHoveredShelfId(item.id)}
                 onClick={() => onNavigateShelf(item.id)}
                 className={cn(
-                  "flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12.5px] transition-colors max-sm:min-h-[44px]",
+                  "relative isolate flex h-8 w-full items-center gap-2 overflow-visible rounded-[10px] px-2 text-left text-[12.5px] transition-colors max-sm:min-h-[44px]",
                   active
-                    ? "bg-[var(--office-card)] font-semibold text-[var(--office-fg)] shadow-2xs"
-                    : "font-medium text-[var(--office-fg-secondary)] hover:bg-[var(--office-muted)] hover:text-[var(--office-fg)]"
+                    ? "font-semibold text-[var(--office-fg)]"
+                    : "font-medium text-[var(--office-fg-secondary)] hover:text-[var(--office-fg)]"
                 )}
               >
+                <OfficeNavMotionPills active={active} hovered={hovered} reducedMotion={shouldReduceMotion} />
                 <Icon className="size-3.5 shrink-0" />
                 <span className="truncate">{item.label}</span>
               </button>
             )
           })}
-          <button
-            type="button"
-            onClick={() => onNavigateShelf("settings")}
-            className={cn(
-              "flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12.5px] transition-colors max-sm:min-h-[44px]",
-              activeView === "settings"
-                ? "bg-[var(--office-card)] font-semibold text-[var(--office-fg)] shadow-2xs"
-                : "font-medium text-[var(--office-fg-secondary)] hover:bg-[var(--office-muted)] hover:text-[var(--office-fg)]"
-            )}
-          >
-            <SettingsIcon className="size-3.5 shrink-0" />
-            <span className="truncate">设置</span>
-          </button>
         </div>
 
         <div className="mt-1.5 flex items-center gap-1 pt-1">
@@ -475,7 +481,7 @@ export function OfficeSidebarLedger({
                 title="外观偏好"
                 className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-[var(--office-fg-secondary)] transition-colors hover:bg-[var(--office-muted)] hover:text-[var(--office-fg)] max-sm:size-11"
               >
-                <SlidersHorizontalIcon className="size-3.5" />
+                <AnimatedSlidersIcon className="size-3.5" />
               </button>
             }
           />

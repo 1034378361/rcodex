@@ -22,7 +22,7 @@ final class ImageGallerySaver {
         self.getSaveCacheDirectory(result: result)
         return
       }
-      if call.method == "shareImage" {
+      if call.method == "shareImage" || call.method == "shareGroupFile" {
         self.share(call: call, result: result)
         return
       }
@@ -206,15 +206,32 @@ final class ImageGallerySaver {
   private func share(call: FlutterMethodCall, result: @escaping FlutterResult) {
     guard
       let arguments = call.arguments as? [String: Any],
-      let path = arguments["path"] as? String,
-      normalizedMimeType(arguments["mimeType"] as? String) != nil
+      let path = arguments["path"] as? String
     else {
-      result(FlutterError(code: "invalid_image", message: "Image arguments are invalid.", details: nil))
+      result(FlutterError(code: "invalid_file", message: "Missing file path.", details: nil))
       return
     }
-
-    guard let fileURL = validatedFileURL(path: path, result: result) else {
-      return
+    let fileURL: URL
+    if call.method == "shareGroupFile" {
+      let manager = FileManager.default
+      let root = manager.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL
+        .appendingPathComponent("image-save")
+      fileURL = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
+      let folder = fileURL.deletingLastPathComponent()
+      guard folder.lastPathComponent.hasPrefix("group-share-"),
+            folder.deletingLastPathComponent().path == root.path,
+            let attrs = try? manager.attributesOfItem(atPath: fileURL.path),
+            attrs[.type] as? FileAttributeType == .typeRegular else {
+        result(FlutterError(code: "invalid_file", message: "Invalid share file.", details: nil))
+        return
+      }
+    } else {
+      guard normalizedMimeType(arguments["mimeType"] as? String) != nil else {
+        result(FlutterError(code: "invalid_image", message: "Unsupported image type.", details: nil))
+        return
+      }
+      guard let image = validatedFileURL(path: path, result: result) else { return }
+      fileURL = image
     }
 
     DispatchQueue.main.async {

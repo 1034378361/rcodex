@@ -204,19 +204,45 @@ class _TaskBotModelPanelState extends State<_TaskBotModelPanel> {
                                     color: tokens.textMuted,
                                   ),
                               filled: true,
-                              fillColor: tokens.surfaceRaised,
+                              fillColor:
+                                  ThemeData.estimateBrightnessForColor(
+                                        tokens.pageBackground,
+                                      ) ==
+                                      Brightness.dark
+                                  ? tokens.surfaceWell
+                                  : tokens.surfaceSoft,
                               isDense: true,
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide.none,
+                                borderSide: BorderSide(
+                                  color:
+                                      ThemeData.estimateBrightnessForColor(
+                                            tokens.pageBackground,
+                                          ) ==
+                                          Brightness.dark
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : tokens.border.withValues(alpha: 0.72),
+                                  width: 0.5,
+                                ),
                               ),
                               enabledBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide.none,
+                                borderSide: BorderSide(
+                                  color:
+                                      ThemeData.estimateBrightnessForColor(
+                                            tokens.pageBackground,
+                                          ) ==
+                                          Brightness.dark
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : tokens.border.withValues(alpha: 0.72),
+                                  width: 0.5,
+                                ),
                               ),
                               focusedBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide.none,
+                                borderSide: BorderSide(
+                                  color: tokens.primary.withValues(alpha: 0.42),
+                                ),
                               ),
                               prefixIcon: Icon(
                                 Icons.search_rounded,

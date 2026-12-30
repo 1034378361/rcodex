@@ -1,54 +1,104 @@
 part of 'gateway_api.dart';
 
 mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
+  static final _pendingAttachments = <Object, Future<RemoteDocumentModel>>{};
+
   /// 附件大小可能未知或过期，按实际响应流限制内存，提前退出时取消订阅。
   Future<RemoteDocumentModel> fetchTaskBotAttachmentText(
     AuthConfig config, {
+    String? namespaceId,
+    bool group = false,
     required String botId,
     required String attachmentId,
     required String fileName,
     required int maxBytes,
   }) async {
-    final limit = maxBytes.clamp(0, 10 * 1024 * 1024);
-    final path =
-        '/taskbots/${Uri.encodeComponent(botId)}/attachments/${Uri.encodeComponent(attachmentId)}';
-    const unavailable = SessionFilePreviewUnavailableException('该文件无法作为文本预览。');
-    return _withResolvedConfig(config, (effective) async {
-      final request =
-          http.Request('GET', GatewayEndpoint.buildHttpUri(effective, path))
-            ..followRedirects = false
-            ..headers.addAll(_authHeaders(effective));
-      final response = await _gatewayHttpClient.send(request);
-      final status = response.statusCode;
-      if (status != 200 || (response.contentLength ?? 0) > limit) {
-        await response.stream.listen(null).cancel();
-        if (status == 200 || const {413, 415, 422}.contains(status)) {
+    final key = (
+      this,
+      config.baseUrl,
+      config.token,
+      config.activeRemoteNodeId,
+      namespaceId,
+      group,
+      botId,
+      attachmentId,
+      fileName,
+      maxBytes,
+    );
+    final pending = _pendingAttachments[key];
+    if (pending != null) return pending;
+    Future<RemoteDocumentModel> load() async {
+      final limit = maxBytes.clamp(0, 10 * 1024 * 1024);
+      final path = group
+          ? '/botgroups/${Uri.encodeComponent(botId)}/attachments/${Uri.encodeComponent(attachmentId)}'
+          : '/taskbots/${Uri.encodeComponent(botId)}/attachments/${Uri.encodeComponent(attachmentId)}';
+      const unavailable = SessionFilePreviewUnavailableException(
+        '该文件无法作为文本预览。',
+      );
+      final cache = fileCache(
+        config,
+        namespaceId,
+        group,
+        botId,
+        null,
+        attachmentId,
+      );
+      final old = await cache?.read();
+      RemoteDocumentModel decode(List<int> bytes) {
+        if (bytes.length > limit || bytes.take(4096).contains(0))
+          throw unavailable;
+        try {
+          return RemoteDocumentModel(
+            title: fileName,
+            markdown: utf8.decode(bytes),
+            sourceUrl: '',
+          );
+        } on FormatException {
           throw unavailable;
         }
-        throw GatewayApiException(
-          statusCode: status,
-          message: '${ProtocolText.current("无法打开该文件链接")} (HTTP $status)',
-        );
       }
-      final bytes = BytesBuilder(copy: false);
-      await for (final chunk in response.stream.timeout(requestTimeout)) {
-        if (bytes.length + chunk.length > limit) throw unavailable;
-        if (bytes.length < 4096 &&
-            chunk.take(4096 - bytes.length).contains(0)) {
-          throw unavailable;
+
+      if (old != null) return decode(old.bytes);
+      return _withResolvedConfig(config, (effective) async {
+        final request =
+            http.Request('GET', GatewayEndpoint.buildHttpUri(effective, path))
+              ..followRedirects = false
+              ..headers.addAll(_authHeaders(effective));
+        final response = await _gatewayHttpClient.send(request);
+        final status = response.statusCode;
+        if (status != 200 || (response.contentLength ?? 0) > limit) {
+          await response.stream.listen(null).cancel();
+          if (status == 200 || const {413, 415, 422}.contains(status)) {
+            throw unavailable;
+          }
+          throw GatewayApiException(
+            statusCode: status,
+            message: '${ProtocolText.current("无法打开该文件链接")} (HTTP $status)',
+          );
         }
-        bytes.add(chunk);
-      }
-      try {
-        return RemoteDocumentModel(
-          title: fileName,
-          markdown: utf8.decode(bytes.takeBytes(), allowMalformed: false),
-          sourceUrl: '',
-        );
-      } on FormatException {
-        throw unavailable;
-      }
-    }, retryPrimaryOnFailure: false);
+        final bytes = BytesBuilder(copy: false);
+        await for (final chunk in response.stream.timeout(requestTimeout)) {
+          if (bytes.length + chunk.length > limit) throw unavailable;
+          if (bytes.length < 4096 &&
+              chunk.take(4096 - bytes.length).contains(0)) {
+            throw unavailable;
+          }
+          bytes.add(chunk);
+        }
+        final raw = bytes.takeBytes();
+        final document = decode(raw);
+        await cache?.write(raw, '', response.headers['content-type'] ?? '');
+        return document;
+      }, retryPrimaryOnFailure: false);
+    }
+
+    final job = load();
+    _pendingAttachments[key] = job;
+    try {
+      return await job;
+    } finally {
+      _pendingAttachments.remove(key);
+    }
   }
 
   /// 解析智能体消息中的文件链接（工作区 / 专属目录），不依赖会话 ID。
@@ -68,8 +118,10 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
           '/taskbots/$encoded/workspace-files/resolve',
           queryParameters: {
             'href': href,
-            if (messageId?.trim().isNotEmpty == true) 'messageId': messageId!.trim(),
-            if (threadId?.trim().isNotEmpty == true) 'threadId': threadId!.trim(),
+            if (messageId?.trim().isNotEmpty == true)
+              'messageId': messageId!.trim(),
+            if (threadId?.trim().isNotEmpty == true)
+              'threadId': threadId!.trim(),
           },
         ),
         headers: _headers(effectiveConfig),
@@ -94,11 +146,21 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
   /// 读取智能体工作区/专属目录文本文件内容（413/415/422 统一转为预览不可用异常以便降级下载）。
   Future<RemoteDocumentModel> fetchTaskBotTextFile(
     AuthConfig config, {
+    String? namespaceId,
     required String botId,
     required TaskBotFileScope scope,
     required String path,
   }) async {
     final encoded = Uri.encodeComponent(botId);
+    final cache = fileCache(
+      config,
+      namespaceId,
+      false,
+      botId,
+      scope.wireValue,
+      path,
+    );
+    final old = await cache?.read();
     final response = await _withResolvedConfig(
       config,
       (effective) => _gatewayHttpClient.get(
@@ -107,7 +169,10 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
           '/taskbots/$encoded/workspace-files/content',
           queryParameters: {'scope': scope.wireValue, 'path': path},
         ),
-        headers: _headers(effective),
+        headers: {
+          ..._headers(effective),
+          if (old != null) 'If-None-Match': old.etag,
+        },
       ),
     );
     if (response.statusCode == 413 ||
@@ -117,15 +182,20 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
         _friendlyErrorMessage(response, '该文件无法作为文本预览。'),
       );
     }
-    if (response.statusCode != 200) {
+    final unchanged = response.statusCode == 304 && old != null;
+    if (!unchanged && response.statusCode != 200) {
       throw Exception(
         _friendlyErrorMessage(response, ProtocolText.current('加载智能体文件内容失败')),
       );
     }
+    final bytes = unchanged ? old.bytes : response.bodyBytes;
+    final etag = response.headers['etag'] ?? '';
+    if (!unchanged && etag.isNotEmpty)
+      await cache?.write(bytes, etag, response.headers['content-type'] ?? '');
     final normalizedPath = path.replaceAll('\\', '/');
     return RemoteDocumentModel(
       title: normalizedPath.split('/').last,
-      markdown: utf8.decode(response.bodyBytes),
+      markdown: utf8.decode(bytes),
       sourceUrl: 'taskbot://$botId/${scope.wireValue}/$normalizedPath',
     );
   }
@@ -133,6 +203,7 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
   /// 流式下载智能体工作区/专属目录文件。
   Future<DownloadedSessionFile> downloadTaskBotWorkspaceFile(
     AuthConfig config, {
+    String? namespaceId,
     required String botId,
     required TaskBotFileScope scope,
     required String path,
@@ -146,6 +217,14 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
         : path.replaceAll('\\', '/').split('/').last;
     return _downloadGatewayBinary(
       config,
+      cache: fileCache(
+        config,
+        namespaceId,
+        false,
+        botId,
+        scope.wireValue,
+        path,
+      ),
       path: '/taskbots/$encoded/workspace-files/download',
       queryParameters: {'scope': scope.wireValue, 'path': path},
       fileName: normalizedName,
@@ -312,7 +391,8 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
           '/sessions/$sessionId/files/resolve',
           queryParameters: {
             'href': href,
-            if (messageId?.trim().isNotEmpty == true) 'messageId': messageId!.trim(),
+            if (messageId?.trim().isNotEmpty == true)
+              'messageId': messageId!.trim(),
           },
         ),
         headers: _headers(effectiveConfig),
@@ -399,7 +479,8 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
           '/botgroups/$encoded/files/resolve',
           queryParameters: {
             'href': href,
-            if (messageSeq != null && messageSeq > 0) 'messageSeq': '$messageSeq',
+            if (messageSeq != null && messageSeq > 0)
+              'messageSeq': '$messageSeq',
           },
         ),
         headers: _headers(effectiveConfig),
@@ -424,11 +505,21 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
   /// 读取协作群文本/代码文件内容（413/415/422 统一转为预览不可用异常以便降级下载）。
   Future<RemoteDocumentModel> fetchBotGroupTextFile(
     AuthConfig config, {
+    String? namespaceId,
     required String groupId,
     required BotGroupFileScope scope,
     required String path,
   }) async {
     final encoded = Uri.encodeComponent(groupId);
+    final cache = fileCache(
+      config,
+      namespaceId,
+      true,
+      groupId,
+      scope.wireValue,
+      path,
+    );
+    final old = await cache?.read();
     final response = await _withResolvedConfig(
       config,
       (effectiveConfig) => _gatewayHttpClient.get(
@@ -437,7 +528,10 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
           '/botgroups/$encoded/files/content',
           queryParameters: {'scope': scope.wireValue, 'path': path},
         ),
-        headers: _headers(effectiveConfig),
+        headers: {
+          ..._headers(effectiveConfig),
+          if (old != null) 'If-None-Match': old.etag,
+        },
       ),
     );
     if (response.statusCode == 413 ||
@@ -447,13 +541,18 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
         _friendlyErrorMessage(response, '该文件无法作为文本预览。'),
       );
     }
-    if (response.statusCode != 200) {
+    final unchanged = response.statusCode == 304 && old != null;
+    if (!unchanged && response.statusCode != 200) {
       throw Exception(_friendlyErrorMessage(response, '加载群文件内容失败'));
     }
+    final bytes = unchanged ? old.bytes : response.bodyBytes;
+    final etag = response.headers['etag'] ?? '';
+    if (!unchanged && etag.isNotEmpty)
+      await cache?.write(bytes, etag, response.headers['content-type'] ?? '');
     final normalizedPath = path.replaceAll('\\', '/');
     return RemoteDocumentModel(
       title: normalizedPath.split('/').last,
-      markdown: utf8.decode(response.bodyBytes),
+      markdown: utf8.decode(bytes),
       sourceUrl: 'botgroup://$groupId/${scope.wireValue}/$normalizedPath',
     );
   }
@@ -461,6 +560,7 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
   /// 流式下载协作群文件（工作区 / 交付物 / 群附件）。
   Future<DownloadedSessionFile> downloadBotGroupFile(
     AuthConfig config, {
+    String? namespaceId,
     required String groupId,
     required BotGroupFileScope scope,
     required String path,
@@ -474,6 +574,14 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
         : path.replaceAll('\\', '/').split('/').last;
     return _downloadGatewayBinary(
       config,
+      cache: fileCache(
+        config,
+        namespaceId,
+        true,
+        groupId,
+        scope.wireValue,
+        path,
+      ),
       path: '/botgroups/$encoded/files/download',
       queryParameters: {'scope': scope.wireValue, 'path': path},
       fileName: normalizedName,

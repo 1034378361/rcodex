@@ -18,6 +18,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
+import { Keycap } from "@/components/ui/motion/keycap"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
 import { useI18n } from "@/lib/i18n"
@@ -359,20 +360,20 @@ export function MemoryApprovalInbox({
           </span>
         )}
         {isEnglish ? (
-          <span data-i18n-ignore="true" className="hidden sm:inline">
-            Shortcuts: <kbd className="rounded px-1 py-0.5 text-[11px]">J</kbd>/
-            <kbd className="rounded px-1 py-0.5 text-[11px]">K</kbd> navigate ·{" "}
-            <kbd className="rounded px-1 py-0.5 text-[11px]">A</kbd> approve ·{" "}
-            <kbd className="rounded px-1 py-0.5 text-[11px]">E</kbd> edit ·{" "}
-            <kbd className="rounded px-1 py-0.5 text-[11px]">R</kbd> reject
+          <span data-i18n-ignore="true" className="hidden items-center gap-1 sm:inline-flex">
+            Shortcuts: <Keycap listenKey="j" className="size-5 text-[11px]">J</Keycap>/
+            <Keycap listenKey="k" className="size-5 text-[11px]">K</Keycap> navigate ·{" "}
+            <Keycap listenKey="a" className="size-5 text-[11px]">A</Keycap> approve ·{" "}
+            <Keycap listenKey="e" className="size-5 text-[11px]">E</Keycap> edit ·{" "}
+            <Keycap listenKey="r" className="size-5 text-[11px]">R</Keycap> reject
           </span>
         ) : (
-          <span className="hidden sm:inline">
-            快捷键：<kbd className="rounded px-1 py-0.5 text-[11px]">J</kbd>/
-            <kbd className="rounded px-1 py-0.5 text-[11px]">K</kbd> 切换 ·{" "}
-            <kbd className="rounded px-1 py-0.5 text-[11px]">A</kbd> 批准 ·{" "}
-            <kbd className="rounded px-1 py-0.5 text-[11px]">E</kbd> 编辑 ·{" "}
-            <kbd className="rounded px-1 py-0.5 text-[11px]">R</kbd> 驳回
+          <span className="hidden items-center gap-1 sm:inline-flex">
+            快捷键：<Keycap listenKey="j" className="size-5 text-[11px]">J</Keycap>/
+            <Keycap listenKey="k" className="size-5 text-[11px]">K</Keycap> 切换 ·{" "}
+            <Keycap listenKey="a" className="size-5 text-[11px]">A</Keycap> 批准 ·{" "}
+            <Keycap listenKey="e" className="size-5 text-[11px]">E</Keycap> 编辑 ·{" "}
+            <Keycap listenKey="r" className="size-5 text-[11px]">R</Keycap> 驳回
           </span>
         )}
       </div>
@@ -510,7 +511,7 @@ export function MemoryApprovalInbox({
                         >
                           <span
                             className={cn(
-                              "w-8 shrink-0 select-none text-center py-0.5 border-r border-border/40 font-semibold",
+                              "w-8 shrink-0 select-none text-center py-0.5 border-r border-border/85 font-semibold",
                               line.type === "add" && "bg-[var(--memory-diff-add-gutter)]",
                               line.type === "del" && "bg-[var(--memory-diff-del-gutter)]",
                             )}

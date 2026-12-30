@@ -199,7 +199,7 @@ export function SystemSecurityPanel({
             </Button>
           )}
         </div>
-        <div className="divide-y divide-border/50 overflow-hidden rounded-2xl bg-card">
+        <div className="divide-y divide-border/50 overflow-hidden rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]">
           <div className="flex items-start justify-between gap-4 px-5 py-4">
             <div className="flex min-w-0 gap-3">
               <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
@@ -224,7 +224,7 @@ export function SystemSecurityPanel({
         <h3 className="mb-2 px-1 text-xs font-medium text-muted-foreground">
           工作区授权根目录（{roots.length}）
         </h3>
-        <div className="flex flex-col gap-3 rounded-2xl bg-card p-5">
+        <div className="flex flex-col gap-3 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-5 shadow-[var(--rc-elev-l2)]">
           <div className="flex items-center gap-2">
             <FolderPlusIcon className="size-4 shrink-0 text-muted-foreground" />
             <p className="text-xs text-muted-foreground">
@@ -263,7 +263,7 @@ export function SystemSecurityPanel({
                       <Trash2Icon className="size-3.5" />
                     </Button>
                   ) : (
-                    <Badge variant="secondary" className="shrink-0 font-sans text-[11px] font-normal">
+                    <Badge variant="default" className="shrink-0 font-sans text-[11px] font-normal">
                       默认配置
                     </Badge>
                   )}

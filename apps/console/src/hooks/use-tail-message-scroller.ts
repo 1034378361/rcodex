@@ -1,9 +1,17 @@
 import * as React from "react"
 import {
+  computeAboveViewportDriftCompensation,
+  computeDampedFollowStep,
   isScrollViewportLaidOut,
   isViewportNearBottom,
   resolveActivationScrollAction,
   resolveNearBottomOnScroll,
+  resolveScrollAnchorModeOnScroll,
+  shouldAnchorLongStreamReply,
+  STREAM_DETACH_BOTTOM_PX,
+  STREAM_RELOCK_BOTTOM_PX,
+  TOUCH_DETACH_DELTA_PX,
+  type ScrollAnchorMode,
 } from "@/lib/tail-message-scroll"
 import { canAutoFillViewportHistory } from "@/lib/virtual-message-window"
 
@@ -15,6 +23,51 @@ interface PendingPrependAnchor {
   anchorOffsetTop: number
   prevHeight: number
   prevTop: number
+}
+
+interface ReadingAnchor {
+  messageId: string
+  offsetTop: number
+}
+
+function readReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches
+}
+
+function readWindowInactive(): boolean {
+  if (typeof document === "undefined") return false
+  return document.hidden || document.documentElement.dataset.windowInactive === "1"
+}
+
+function escapeAttrValue(value: string): string {
+  return typeof CSS !== "undefined" && typeof CSS.escape === "function"
+    ? CSS.escape(value)
+    : value.replace(/["\\]/g, "\\$&")
+}
+
+function captureFirstVisibleAnchor(viewport: HTMLElement): ReadingAnchor | null {
+  const viewportRect = viewport.getBoundingClientRect()
+  const nodes = viewport.querySelectorAll<HTMLElement>("[data-message-id]")
+  for (const el of nodes) {
+    const rect = el.getBoundingClientRect()
+    if (rect.bottom > viewportRect.top + 4) {
+      const messageId = el.getAttribute("data-message-id")
+      if (messageId) {
+        return { messageId, offsetTop: rect.top - viewportRect.top }
+      }
+    }
+  }
+  return null
+}
+
+function measureAnchorDrift(viewport: HTMLElement, anchor: ReadingAnchor): number {
+  const el = viewport.querySelector<HTMLElement>(
+    `[data-message-id="${escapeAttrValue(anchor.messageId)}"]`
+  )
+  if (!el) return 0
+  const nextOffsetTop = el.getBoundingClientRect().top - viewport.getBoundingClientRect().top
+  return computeAboveViewportDriftCompensation(anchor.offsetTop, nextOffsetTop)
 }
 
 export interface UseTailMessageScrollerOptions {
@@ -33,6 +86,12 @@ export interface UseTailMessageScrollerOptions {
   /** 是否正在首次加载当前会话/群。 */
   loadingInitial: boolean
   suppressInitialBottom?: boolean
+  /** 是否处于历史分片隔离态（DETACHED_HISTORY）。 */
+  detachedHistory?: boolean
+  /** 当前活跃且按首现序排列的流式 turnId 列表（用于长回复首屏稳锚与防复锁）。 */
+  activeStreamTurnIds?: readonly string[]
+  /** 是否启用协作群流式四态阅读优先稳锚与 rAF 轻量阻尼追随。 */
+  smoothStreamFollow?: boolean
   /** 是否还有更早历史可向上加载。 */
   hasMore: boolean
   /** 是否正在向上加载更早历史。 */
@@ -45,7 +104,8 @@ export interface UseTailMessageScrollerOptions {
 
 /**
  * 统一的“尾部优先 + 顶部 280px 哨兵无感翻页 + 前插阅读锚点保持”滚动 Hook。
- * 对齐会话流水交互：进入小助手或 BOT 群先展示尾部最新消息，上滑自然往前加载历史且不跳动。
+ * 开启 `smoothStreamFollow` 时升级为阅读优先四态状态机（FOLLOWING / ANCHORED_LONG_REPLY / USER_READING / DETACHED_HISTORY），
+ * 支持 rAF 阻尼追随、长回复首屏稳锚、触摸/键盘瞬时脱锁与非贴底态上方高度补偿。
  */
 export function useTailMessageScroller(options: UseTailMessageScrollerOptions) {
   const {
@@ -58,6 +118,9 @@ export function useTailMessageScroller(options: UseTailMessageScrollerOptions) {
     nearBottomThreshold = NEAR_BOTTOM_THRESHOLD_PX,
     loadingInitial,
     suppressInitialBottom = false,
+    detachedHistory = false,
+    activeStreamTurnIds = [],
+    smoothStreamFollow = false,
     hasMore,
     loadingOlder,
     olderError,
@@ -78,8 +141,26 @@ export function useTailMessageScroller(options: UseTailMessageScrollerOptions) {
   const autoLoadReadyAtRef = React.useRef(0)
   const autoFillCountRef = React.useRef(0)
   const nearBottomRef = React.useRef(true)
+  const anchorModeRef = React.useRef<ScrollAnchorMode>(
+    detachedHistory ? "DETACHED_HISTORY" : "FOLLOWING"
+  )
+  const [scrollAnchorMode, setScrollAnchorMode] = React.useState<ScrollAnchorMode>(
+    detachedHistory ? "DETACHED_HISTORY" : "FOLLOWING"
+  )
+  const dismissedAnchorTurnIdsRef = React.useRef<Set<string>>(new Set())
+  const readingAnchorRef = React.useRef<ReadingAnchor | null>(null)
+  const followRafRef = React.useRef(0)
+  const programmaticScrollUntilRef = React.useRef(0)
+  const isTouchingRef = React.useRef(false)
+  const touchStartYRef = React.useRef<number | null>(null)
   const activeRef = React.useRef(active)
   activeRef.current = active
+  const detachedHistoryRef = React.useRef(detachedHistory)
+  detachedHistoryRef.current = detachedHistory
+  const activeStreamTurnIdsRef = React.useRef<readonly string[]>(activeStreamTurnIds)
+  activeStreamTurnIdsRef.current = activeStreamTurnIds
+  const smoothStreamFollowRef = React.useRef(smoothStreamFollow)
+  smoothStreamFollowRef.current = smoothStreamFollow
   const prevActiveRef = React.useRef(active)
   const savedScrollTopRef = React.useRef<number | null>(null)
   const prevScrollHeightRef = React.useRef<number | null>(null)
@@ -88,58 +169,280 @@ export function useTailMessageScroller(options: UseTailMessageScrollerOptions) {
   const prevLastItemKeyRef = React.useRef(lastItemKey)
   const prevTailSignatureRef = React.useRef(tailSignature)
 
+  const setAnchorMode = React.useCallback((next: ScrollAnchorMode) => {
+    anchorModeRef.current = next
+    nearBottomRef.current = next === "FOLLOWING"
+    setScrollAnchorMode((prev) => (prev === next ? prev : next))
+  }, [])
+
+  const cancelFollowRaf = React.useCallback(() => {
+    if (followRafRef.current) {
+      window.cancelAnimationFrame(followRafRef.current)
+      followRafRef.current = 0
+    }
+  }, [])
+
+  const writeProgrammaticScrollTop = React.useCallback((viewport: HTMLElement, nextTop: number) => {
+    // 标记程序写入保护锁，避免阻尼追随或锚点补偿中间帧误触发脱锁
+    programmaticScrollUntilRef.current = performance.now() + 80
+    viewport.scrollTop = nextTop
+    savedScrollTopRef.current = viewport.scrollTop
+    prevScrollHeightRef.current = viewport.scrollHeight
+  }, [])
+
+  const checkLongReplyAnchor = React.useCallback(
+    (viewport: HTMLElement): boolean => {
+      if (!smoothStreamFollowRef.current || detachedHistoryRef.current) return false
+      if (anchorModeRef.current !== "FOLLOWING") return false
+      const ids = activeStreamTurnIdsRef.current
+      if (ids.length === 0) return false
+      const primaryTurnId = ids.find((id) => !dismissedAnchorTurnIdsRef.current.has(id)) ?? null
+      if (!primaryTurnId) return false
+      const primaryEl = viewport.querySelector<HTMLElement>(
+        `[data-bg-stream-turn="${escapeAttrValue(primaryTurnId)}"]`
+      )
+      if (!primaryEl) return false
+      const viewportRect = viewport.getBoundingClientRect()
+      const primaryRect = primaryEl.getBoundingClientRect()
+      const streamGroupEl = viewport.querySelector<HTMLElement>('[data-stream-group="true"]')
+      const groupBottom = streamGroupEl
+        ? Math.max(primaryRect.bottom, streamGroupEl.getBoundingClientRect().bottom)
+        : primaryRect.bottom
+      const shouldAnchor = shouldAnchorLongStreamReply({
+        mode: anchorModeRef.current,
+        hasActiveStream: true,
+        primaryTurnId,
+        dismissedTurnIds: dismissedAnchorTurnIdsRef.current,
+        streamTopRelViewport: primaryRect.top - viewportRect.top,
+        streamBlockHeight: groupBottom - primaryRect.top,
+        clientHeight: viewport.clientHeight,
+      })
+      if (shouldAnchor) {
+        cancelFollowRaf()
+        pendingForceBottomRef.current = false
+        setAnchorMode("ANCHORED_LONG_REPLY")
+        readingAnchorRef.current = captureFirstVisibleAnchor(viewport)
+        savedScrollTopRef.current = viewport.scrollTop
+        prevScrollHeightRef.current = viewport.scrollHeight
+        return true
+      }
+      return false
+    },
+    [cancelFollowRaf, setAnchorMode]
+  )
+
+  const scheduleFollowToBottom = React.useCallback(
+    (viewport: HTMLElement, instant = false) => {
+      if (!activeRef.current || !isScrollViewportLaidOut(viewport)) return
+      if (isTouchingRef.current || detachedHistoryRef.current) return
+      if (checkLongReplyAnchor(viewport)) return
+
+      const useInstant =
+        instant ||
+        !smoothStreamFollowRef.current ||
+        readReducedMotion() ||
+        readWindowInactive()
+
+      const maxTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight)
+      const gap = maxTop - viewport.scrollTop
+      if (gap <= 0.5) {
+        cancelFollowRaf()
+        prevScrollHeightRef.current = viewport.scrollHeight
+        savedScrollTopRef.current = viewport.scrollTop
+        return
+      }
+
+      if (useInstant) {
+        cancelFollowRaf()
+        writeProgrammaticScrollTop(viewport, viewport.scrollHeight)
+        return
+      }
+
+      if (followRafRef.current) return
+      const stepFrame = () => {
+        followRafRef.current = 0
+        const el = viewportRef.current
+        if (
+          !el ||
+          !activeRef.current ||
+          !isScrollViewportLaidOut(el) ||
+          isTouchingRef.current ||
+          anchorModeRef.current !== "FOLLOWING" ||
+          detachedHistoryRef.current
+        ) {
+          return
+        }
+        if (checkLongReplyAnchor(el)) return
+        const targetMax = Math.max(0, el.scrollHeight - el.clientHeight)
+        const currentGap = targetMax - el.scrollTop
+        if (currentGap <= 0.5) {
+          savedScrollTopRef.current = el.scrollTop
+          prevScrollHeightRef.current = el.scrollHeight
+          return
+        }
+        const step = computeDampedFollowStep(
+          currentGap,
+          readReducedMotion() || readWindowInactive()
+        )
+        writeProgrammaticScrollTop(el, el.scrollTop + step)
+        if (Math.max(0, el.scrollHeight - el.clientHeight) - el.scrollTop > 0.5) {
+          followRafRef.current = window.requestAnimationFrame(stepFrame)
+        }
+      }
+      followRafRef.current = window.requestAnimationFrame(stepFrame)
+    },
+    [cancelFollowRaf, checkLongReplyAnchor, writeProgrammaticScrollTop]
+  )
+
+  const compensateAboveViewportDrift = React.useCallback(
+    (viewport: HTMLElement) => {
+      if (!smoothStreamFollowRef.current || isTouchingRef.current) return
+      const mode = anchorModeRef.current
+      if (mode !== "USER_READING" && mode !== "ANCHORED_LONG_REPLY") return
+      const anchor = readingAnchorRef.current
+      if (!anchor) {
+        readingAnchorRef.current = captureFirstVisibleAnchor(viewport)
+        return
+      }
+      const drift = measureAnchorDrift(viewport, anchor)
+      if (drift !== 0) {
+        writeProgrammaticScrollTop(viewport, viewport.scrollTop + drift)
+      }
+      readingAnchorRef.current = captureFirstVisibleAnchor(viewport)
+    },
+    [writeProgrammaticScrollTop]
+  )
+
+  // 随 activeStreamTurnIds 清理已结束的 dismissedTurnId，防无界增长
+  React.useEffect(() => {
+    const activeSet = new Set(activeStreamTurnIds)
+    for (const id of dismissedAnchorTurnIdsRef.current) {
+      if (!activeSet.has(id)) dismissedAnchorTurnIdsRef.current.delete(id)
+    }
+  }, [activeStreamTurnIds])
+
+  // 同步外部 detachedHistory 状态进入/退出 DETACHED_HISTORY
+  React.useLayoutEffect(() => {
+    if (!smoothStreamFollow) return
+    if (detachedHistory) {
+      cancelFollowRaf()
+      setAnchorMode("DETACHED_HISTORY")
+    } else if (anchorModeRef.current === "DETACHED_HISTORY") {
+      for (const id of activeStreamTurnIdsRef.current) {
+        dismissedAnchorTurnIdsRef.current.add(id)
+      }
+      readingAnchorRef.current = null
+      setAnchorMode("FOLLOWING")
+    }
+  }, [detachedHistory, smoothStreamFollow, cancelFollowRaf, setAnchorMode])
+
   React.useEffect(() => {
     loadOlderRef.current = onLoadOlder
   }, [onLoadOlder])
 
-  // 切换小助手或群时，重置初始滚底标记与顶部哨兵防误触冷却期。
+  // 切换小助手或群时，重置初始滚底标记、防复锁集合与顶部哨兵防误触冷却期。
   React.useLayoutEffect(() => {
     if (prevScopeKeyRef.current === scopeKey) return
+    cancelFollowRaf()
     prevScopeKeyRef.current = scopeKey
     prevLastItemKeyRef.current = ""
     prevTailSignatureRef.current = ""
     pendingInitialBottomRef.current = true
     pendingForceBottomRef.current = false
     pendingPrependAnchorRef.current = null
-    nearBottomRef.current = true
+    dismissedAnchorTurnIdsRef.current.clear()
+    readingAnchorRef.current = null
+    setAnchorMode(detachedHistoryRef.current ? "DETACHED_HISTORY" : "FOLLOWING")
     savedScrollTopRef.current = null
     prevScrollHeightRef.current = null
     pendingRestoreOnActivateRef.current = false
     autoFillCountRef.current = 0
     autoLoadReadyAtRef.current = Date.now() + 400
-  }, [scopeKey])
+  }, [scopeKey, cancelFollowRaf, setAnchorMode])
 
   // 记录切走隐藏态（display: none）前的真实滚动状态，并在切回时触发一次恢复校准。
   React.useLayoutEffect(() => {
     const wasActive = prevActiveRef.current
     prevActiveRef.current = active
     if (wasActive && !active) {
+      cancelFollowRaf()
       const viewport = viewportRef.current
       if (viewport && isScrollViewportLaidOut(viewport)) {
         savedScrollTopRef.current = viewport.scrollTop
         prevScrollHeightRef.current = viewport.scrollHeight
-        nearBottomRef.current = isViewportNearBottom(viewport, nearBottomThreshold)
+        if (smoothStreamFollowRef.current) {
+          if (anchorModeRef.current === "FOLLOWING") {
+            nearBottomRef.current = isViewportNearBottom(viewport, STREAM_RELOCK_BOTTOM_PX)
+          }
+        } else {
+          nearBottomRef.current = isViewportNearBottom(viewport, nearBottomThreshold)
+        }
       }
       pendingRestoreOnActivateRef.current = true
     }
-  }, [active, nearBottomThreshold])
+  }, [active, nearBottomThreshold, cancelFollowRaf])
 
-  // 监听用户滚动位置与异步内容撑高（图片解码/代码高亮/虚拟行高实测），贴底态下自动紧跟底部。
+  // 页面从后台切回前台时：FOLLOWING 态 0ms 瞬平到底，非贴底态保持阅读位
+  React.useEffect(() => {
+    if (!smoothStreamFollow || typeof document === "undefined") return
+    const handleVisibility = () => {
+      if (document.hidden || !activeRef.current) return
+      const viewport = viewportRef.current
+      if (!viewport || !isScrollViewportLaidOut(viewport)) return
+      if (anchorModeRef.current === "FOLLOWING" && !detachedHistoryRef.current) {
+        scheduleFollowToBottom(viewport, true)
+      }
+    }
+    document.addEventListener("visibilitychange", handleVisibility)
+    return () => document.removeEventListener("visibilitychange", handleVisibility)
+  }, [smoothStreamFollow, scheduleFollowToBottom])
+
+  // 监听用户滚动、触控、键盘手势与异步内容撑高
   React.useEffect(() => {
     const viewport = viewportNode ?? viewportRef.current
     if (!viewport) return
 
-    const snapToBottom = () => {
-      viewport.scrollTop = viewport.scrollHeight
-      savedScrollTopRef.current = viewport.scrollTop
-      prevScrollHeightRef.current = viewport.scrollHeight
-    }
-
     const handleScroll = () => {
-      // 隐藏态（display: none）下浏览器可能上报归零尺寸与滚动事件，跳过以避免污染阅读状态。
       if (!activeRef.current || !isScrollViewportLaidOut(viewport)) return
-      // 首屏滚底尚未执行前，忽略初始 scrollTop=0 对贴底意图的误覆盖。
       if (pendingInitialBottomRef.current) return
+
+      const isProgrammatic = performance.now() <= programmaticScrollUntilRef.current
+      if (smoothStreamFollowRef.current) {
+        if (isProgrammatic) {
+          savedScrollTopRef.current = viewport.scrollTop
+          prevScrollHeightRef.current = viewport.scrollHeight
+          return
+        }
+        const nextMode = resolveScrollAnchorModeOnScroll({
+          previousMode: anchorModeRef.current,
+          detachedHistory: detachedHistoryRef.current,
+          previousScrollTop: savedScrollTopRef.current,
+          previousScrollHeight: prevScrollHeightRef.current,
+          current: viewport,
+          relockPx: STREAM_RELOCK_BOTTOM_PX,
+          detachPx: STREAM_DETACH_BOTTOM_PX,
+          userScrollGesture: isTouchingRef.current,
+        })
+        savedScrollTopRef.current = viewport.scrollTop
+        prevScrollHeightRef.current = viewport.scrollHeight
+        if (nextMode === "FOLLOWING" && anchorModeRef.current !== "FOLLOWING") {
+          for (const id of activeStreamTurnIdsRef.current) {
+            dismissedAnchorTurnIdsRef.current.add(id)
+          }
+        }
+        if (nextMode !== anchorModeRef.current) {
+          if (nextMode !== "FOLLOWING") cancelFollowRaf()
+          setAnchorMode(nextMode)
+        }
+        if (nextMode === "USER_READING" || nextMode === "ANCHORED_LONG_REPLY") {
+          readingAnchorRef.current = captureFirstVisibleAnchor(viewport)
+        } else {
+          readingAnchorRef.current = null
+        }
+        if (nextMode !== "FOLLOWING") pendingForceBottomRef.current = false
+        return
+      }
+
       const nextNearBottom = resolveNearBottomOnScroll({
         previousNearBottom: nearBottomRef.current,
         previousScrollTop: savedScrollTopRef.current,
@@ -150,23 +453,74 @@ export function useTailMessageScroller(options: UseTailMessageScrollerOptions) {
       savedScrollTopRef.current = viewport.scrollTop
       prevScrollHeightRef.current = viewport.scrollHeight
       nearBottomRef.current = nextNearBottom
-      // 发送后主动上翻，迟到的回执不再强制回底。
       if (!nextNearBottom) pendingForceBottomRef.current = false
+    }
+
+    const detachToUserReading = () => {
+      cancelFollowRaf()
+      pendingForceBottomRef.current = false
+      if (smoothStreamFollowRef.current) {
+        if (!detachedHistoryRef.current) {
+          setAnchorMode("USER_READING")
+          readingAnchorRef.current = captureFirstVisibleAnchor(viewport)
+        }
+      } else {
+        nearBottomRef.current = false
+      }
     }
 
     const handleWheel = (e: WheelEvent) => {
       if (!activeRef.current || pendingInitialBottomRef.current) return
       if (e.deltaY < 0 && viewport.scrollHeight > viewport.clientHeight + 1) {
-        nearBottomRef.current = false
-        pendingForceBottomRef.current = false
+        detachToUserReading()
+      }
+    }
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (!activeRef.current || pendingInitialBottomRef.current) return
+      isTouchingRef.current = true
+      touchStartYRef.current = e.touches[0]?.clientY ?? null
+      cancelFollowRaf()
+    }
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (!activeRef.current || pendingInitialBottomRef.current) return
+      const startY = touchStartYRef.current
+      const curY = e.touches[0]?.clientY
+      if (startY !== null && typeof curY === "number") {
+        // 手指向下滑动（clientY 增大）表示翻看上文历史
+        if (curY - startY > TOUCH_DETACH_DELTA_PX) {
+          detachToUserReading()
+        }
+      }
+    }
+
+    const handleTouchEnd = () => {
+      isTouchingRef.current = false
+      touchStartYRef.current = null
+      if (smoothStreamFollowRef.current && anchorModeRef.current === "USER_READING") {
+        readingAnchorRef.current = captureFirstVisibleAnchor(viewport)
+      }
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!activeRef.current || pendingInitialBottomRef.current) return
+      if (e.key === "PageUp" || e.key === "ArrowUp" || e.key === "Home") {
+        if (viewport.scrollHeight > viewport.clientHeight + 1) {
+          detachToUserReading()
+        }
       }
     }
 
     handleScroll()
     viewport.addEventListener("scroll", handleScroll, { passive: true })
     viewport.addEventListener("wheel", handleWheel, { passive: true })
+    viewport.addEventListener("touchstart", handleTouchStart, { passive: true })
+    viewport.addEventListener("touchmove", handleTouchMove, { passive: true })
+    viewport.addEventListener("touchend", handleTouchEnd, { passive: true })
+    viewport.addEventListener("touchcancel", handleTouchEnd, { passive: true })
+    viewport.addEventListener("keydown", handleKeyDown)
 
-    // 内容异步撑高（晚于首屏 2 帧）时，若仍处于贴底意图则实时补偿滚至底部。
     const resizeObserver =
       typeof ResizeObserver === "function"
         ? new ResizeObserver(() => {
@@ -179,9 +533,20 @@ export function useTailMessageScroller(options: UseTailMessageScrollerOptions) {
             ) {
               return
             }
+            if (smoothStreamFollowRef.current) {
+              if (anchorModeRef.current === "FOLLOWING") {
+                scheduleFollowToBottom(viewport, false)
+              } else if (
+                anchorModeRef.current === "USER_READING" ||
+                anchorModeRef.current === "ANCHORED_LONG_REPLY"
+              ) {
+                compensateAboveViewportDrift(viewport)
+              }
+              return
+            }
             if (nearBottomRef.current) {
               if (viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 1) {
-                snapToBottom()
+                writeProgrammaticScrollTop(viewport, viewport.scrollHeight)
               } else {
                 prevScrollHeightRef.current = viewport.scrollHeight
                 savedScrollTopRef.current = viewport.scrollTop
@@ -198,56 +563,69 @@ export function useTailMessageScroller(options: UseTailMessageScrollerOptions) {
     }
 
     return () => {
+      cancelFollowRaf()
       viewport.removeEventListener("scroll", handleScroll)
       viewport.removeEventListener("wheel", handleWheel)
+      viewport.removeEventListener("touchstart", handleTouchStart)
+      viewport.removeEventListener("touchmove", handleTouchMove)
+      viewport.removeEventListener("touchend", handleTouchEnd)
+      viewport.removeEventListener("touchcancel", handleTouchEnd)
+      viewport.removeEventListener("keydown", handleKeyDown)
       resizeObserver?.disconnect()
     }
-  }, [scopeKey, active, viewportNode, nearBottomThreshold, suppressInitialBottom])
+  }, [
+    scopeKey,
+    active,
+    viewportNode,
+    nearBottomThreshold,
+    suppressInitialBottom,
+    cancelFollowRaf,
+    setAnchorMode,
+    scheduleFollowToBottom,
+    compensateAboveViewportDrift,
+    writeProgrammaticScrollTop,
+  ])
 
   /** 在向列表头部前插更早历史前调用，记录当前视口第一条可见消息的精确偏移。 */
   const capturePrependAnchor = React.useCallback(() => {
     const viewport = viewportRef.current
     if (!viewport) return
-    const viewportRect = viewport.getBoundingClientRect()
-    let anchorMessageId: string | null = null
-    let anchorOffsetTop = 0
-    const nodes = viewport.querySelectorAll<HTMLElement>("[data-message-id]")
-    for (const el of nodes) {
-      const rect = el.getBoundingClientRect()
-      if (rect.bottom > viewportRect.top + 4) {
-        anchorMessageId = el.getAttribute("data-message-id")
-        anchorOffsetTop = rect.top - viewportRect.top
-        break
-      }
-    }
+    const first = captureFirstVisibleAnchor(viewport)
     pendingPrependAnchorRef.current = {
-      anchorMessageId,
-      anchorOffsetTop,
+      anchorMessageId: first?.messageId ?? null,
+      anchorOffsetTop: first?.offsetTop ?? 0,
       prevHeight: viewport.scrollHeight,
       prevTop: viewport.scrollTop,
     }
   }, [])
 
-  /** 主动要求在下一次消息渲染后滚至底部（例如用户刚发出新消息或点击回到最新）。 */
+  /** 主动要求在下一次消息渲染后滚至底部（记录当前活跃流 turnId 防止长回复稳锚下一帧复锁）。 */
   const requestScrollToBottom = React.useCallback(() => {
+    cancelFollowRaf()
+    for (const id of activeStreamTurnIdsRef.current) {
+      dismissedAnchorTurnIdsRef.current.add(id)
+    }
     pendingForceBottomRef.current = true
-    nearBottomRef.current = true
+    readingAnchorRef.current = null
+    setAnchorMode("FOLLOWING")
     const viewport = viewportRef.current
     if (viewport && activeRef.current && isScrollViewportLaidOut(viewport)) {
-      viewport.scrollTop = viewport.scrollHeight
-      savedScrollTopRef.current = viewport.scrollTop
-      prevScrollHeightRef.current = viewport.scrollHeight
+      writeProgrammaticScrollTop(viewport, viewport.scrollHeight)
     }
-  }, [])
+  }, [cancelFollowRaf, setAnchorMode, writeProgrammaticScrollTop])
 
-  const suspendAutoScrollForJump = React.useCallback((cooldownMs = 800) => {
-    pendingInitialBottomRef.current = false
-    pendingForceBottomRef.current = false
-    pendingRestoreOnActivateRef.current = false
-    pendingPrependAnchorRef.current = null
-    nearBottomRef.current = false
-    autoLoadReadyAtRef.current = Math.max(autoLoadReadyAtRef.current, Date.now() + cooldownMs)
-  }, [])
+  const suspendAutoScrollForJump = React.useCallback(
+    (cooldownMs = 800) => {
+      cancelFollowRaf()
+      pendingInitialBottomRef.current = false
+      pendingForceBottomRef.current = false
+      pendingRestoreOnActivateRef.current = false
+      pendingPrependAnchorRef.current = null
+      setAnchorMode(detachedHistoryRef.current ? "DETACHED_HISTORY" : "USER_READING")
+      autoLoadReadyAtRef.current = Math.max(autoLoadReadyAtRef.current, Date.now() + cooldownMs)
+    },
+    [cancelFollowRaf, setAnchorMode]
+  )
 
   // 首屏定位到底部、前插后还原阅读锚点、切回显隐恢复、以及贴底时跟随最新消息。
   React.useLayoutEffect(() => {
@@ -261,7 +639,6 @@ export function useTailMessageScroller(options: UseTailMessageScrollerOptions) {
       return
     }
 
-    // 隐藏态（display: none）下容器宽高为 0，暂缓滚动并保留待消费的尾部变更与恢复标记。
     if (!active || !isScrollViewportLaidOut(viewport)) {
       return
     }
@@ -274,20 +651,18 @@ export function useTailMessageScroller(options: UseTailMessageScrollerOptions) {
         const el = viewportRef.current
         if (!el) return false
         if (pendingAnchor.anchorMessageId) {
-          const escapedId =
-            typeof CSS !== "undefined" && typeof CSS.escape === "function"
-              ? CSS.escape(pendingAnchor.anchorMessageId)
-              : pendingAnchor.anchorMessageId.replace(/["\\]/g, "\\$&")
-          const anchorEl = el.querySelector<HTMLElement>(`[data-message-id="${escapedId}"]`)
-          if (anchorEl) {
-            const nextOffsetTop =
-              anchorEl.getBoundingClientRect().top - el.getBoundingClientRect().top
-            const drift = nextOffsetTop - pendingAnchor.anchorOffsetTop
-            if (Math.abs(drift) > 0.5) {
-              el.scrollTop += drift
-            }
-            return true
+          const drift = measureAnchorDrift(el, {
+            messageId: pendingAnchor.anchorMessageId,
+            offsetTop: pendingAnchor.anchorOffsetTop,
+          })
+          if (drift !== 0) {
+            writeProgrammaticScrollTop(el, el.scrollTop + drift)
           }
+          return Boolean(
+            el.querySelector(
+              `[data-message-id="${escapeAttrValue(pendingAnchor.anchorMessageId)}"]`
+            )
+          )
         }
         return false
       }
@@ -300,37 +675,30 @@ export function useTailMessageScroller(options: UseTailMessageScrollerOptions) {
       }
       const delta = viewport.scrollHeight - pendingAnchor.prevHeight
       if (delta > 0) {
-        viewport.scrollTop = pendingAnchor.prevTop + delta
+        writeProgrammaticScrollTop(viewport, pendingAnchor.prevTop + delta)
       }
       prevLastItemKeyRef.current = lastItemKey
       return
     }
 
-    // 2) 首屏数据到达后立即直达最底部，杜绝先停顶部再慢慢加载的观感
+    // 2) 首屏数据到达后立即直达最底部
     if (pendingInitialBottomRef.current) {
       if (loadingInitial || itemCount === 0) return
       pendingInitialBottomRef.current = false
       pendingRestoreOnActivateRef.current = false
-      nearBottomRef.current = true
+      setAnchorMode(detachedHistoryRef.current ? "DETACHED_HISTORY" : "FOLLOWING")
       autoLoadReadyAtRef.current = Date.now() + 320
-      viewport.scrollTop = viewport.scrollHeight
-      savedScrollTopRef.current = viewport.scrollTop
-      prevScrollHeightRef.current = viewport.scrollHeight
+      writeProgrammaticScrollTop(viewport, viewport.scrollHeight)
       prevLastItemKeyRef.current = lastItemKey
       prevTailSignatureRef.current = tailSignature
-      // 次帧再校准一次，消除 content-visibility:auto 与 Markdown 排版导致的高度差
       let raf2 = 0
       const raf1 = window.requestAnimationFrame(() => {
         if (activeRef.current && viewportRef.current && nearBottomRef.current && isScrollViewportLaidOut(viewportRef.current)) {
-          viewportRef.current.scrollTop = viewportRef.current.scrollHeight
-          savedScrollTopRef.current = viewportRef.current.scrollTop
-          prevScrollHeightRef.current = viewportRef.current.scrollHeight
+          writeProgrammaticScrollTop(viewportRef.current, viewportRef.current.scrollHeight)
         }
         raf2 = window.requestAnimationFrame(() => {
           if (activeRef.current && viewportRef.current && nearBottomRef.current && isScrollViewportLaidOut(viewportRef.current)) {
-            viewportRef.current.scrollTop = viewportRef.current.scrollHeight
-            savedScrollTopRef.current = viewportRef.current.scrollTop
-            prevScrollHeightRef.current = viewportRef.current.scrollHeight
+            writeProgrammaticScrollTop(viewportRef.current, viewportRef.current.scrollHeight)
           }
         })
       })
@@ -340,7 +708,7 @@ export function useTailMessageScroller(options: UseTailMessageScrollerOptions) {
       }
     }
 
-    // 2.5) 从保活隐藏态切回可见态时，恢复贴底（含后台新消息与浏览器归零）或原阅读位置。
+    // 2.5) 从保活隐藏态切回可见态时恢复贴底或原阅读位置
     if (pendingRestoreOnActivateRef.current && !loadingInitial && itemCount > 0) {
       pendingRestoreOnActivateRef.current = false
       const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight)
@@ -357,22 +725,22 @@ export function useTailMessageScroller(options: UseTailMessageScrollerOptions) {
       prevTailSignatureRef.current = tailSignature
       if (action.type === "scroll-to-bottom") {
         pendingForceBottomRef.current = false
-        nearBottomRef.current = true
-        viewport.scrollTop = viewport.scrollHeight
-        savedScrollTopRef.current = viewport.scrollTop
-        prevScrollHeightRef.current = viewport.scrollHeight
+        if (anchorModeRef.current !== "FOLLOWING") {
+          for (const id of activeStreamTurnIdsRef.current) {
+            dismissedAnchorTurnIdsRef.current.add(id)
+          }
+        }
+        readingAnchorRef.current = null
+        setAnchorMode("FOLLOWING")
+        writeProgrammaticScrollTop(viewport, viewport.scrollHeight)
         let raf2 = 0
         const raf1 = window.requestAnimationFrame(() => {
           if (activeRef.current && viewportRef.current && nearBottomRef.current && isScrollViewportLaidOut(viewportRef.current)) {
-            viewportRef.current.scrollTop = viewportRef.current.scrollHeight
-            savedScrollTopRef.current = viewportRef.current.scrollTop
-            prevScrollHeightRef.current = viewportRef.current.scrollHeight
+            writeProgrammaticScrollTop(viewportRef.current, viewportRef.current.scrollHeight)
           }
           raf2 = window.requestAnimationFrame(() => {
             if (activeRef.current && viewportRef.current && nearBottomRef.current && isScrollViewportLaidOut(viewportRef.current)) {
-              viewportRef.current.scrollTop = viewportRef.current.scrollHeight
-              savedScrollTopRef.current = viewportRef.current.scrollTop
-              prevScrollHeightRef.current = viewportRef.current.scrollHeight
+              writeProgrammaticScrollTop(viewportRef.current, viewportRef.current.scrollHeight)
             }
           })
         })
@@ -382,44 +750,73 @@ export function useTailMessageScroller(options: UseTailMessageScrollerOptions) {
         }
       }
       if (action.type === "restore-position") {
-        viewport.scrollTop = action.scrollTop
-        savedScrollTopRef.current = viewport.scrollTop
+        writeProgrammaticScrollTop(viewport, action.scrollTop)
         const appliedTop = viewport.scrollTop
         const rafId = window.requestAnimationFrame(() => {
           const el = viewportRef.current
           if (!el || !activeRef.current || !isScrollViewportLaidOut(el)) return
-          // 仅在切回同帧内尚未被用户手动滚走时补偿布局回弹
           if (Math.abs(el.scrollTop - appliedTop) <= 1 && Math.abs(el.scrollTop - action.scrollTop) > 1) {
-            el.scrollTop = Math.max(0, Math.min(Math.max(0, el.scrollHeight - el.clientHeight), action.scrollTop))
-            savedScrollTopRef.current = el.scrollTop
+            writeProgrammaticScrollTop(
+              el,
+              Math.max(0, Math.min(Math.max(0, el.scrollHeight - el.clientHeight), action.scrollTop))
+            )
           }
+          readingAnchorRef.current = captureFirstVisibleAnchor(el)
         })
         return () => window.cancelAnimationFrame(rafId)
       }
       return
     }
 
-    // 3) 尾部出现新消息、流式内容增长或主动要求滚底时，若当前贴近底部则留在底部
+    // 3) 尾部变更或流式更新：FOLLOWING 阻尼追随 / 长回复稳锚；非贴底态补偿上方高度漂移
     const tailChanged =
       (Boolean(lastItemKey) && lastItemKey !== prevLastItemKeyRef.current) ||
       (Boolean(tailSignature) && tailSignature !== prevTailSignatureRef.current)
     prevLastItemKeyRef.current = lastItemKey
     prevTailSignatureRef.current = tailSignature
-    if (pendingForceBottomRef.current || (tailChanged && nearBottomRef.current)) {
+    if (pendingForceBottomRef.current) {
       pendingForceBottomRef.current = false
-      viewport.scrollTop = viewport.scrollHeight
-      savedScrollTopRef.current = viewport.scrollTop
-      prevScrollHeightRef.current = viewport.scrollHeight
-      const rafId = window.requestAnimationFrame(() => {
-        if (activeRef.current && viewportRef.current && nearBottomRef.current && isScrollViewportLaidOut(viewportRef.current)) {
-          viewportRef.current.scrollTop = viewportRef.current.scrollHeight
-          savedScrollTopRef.current = viewportRef.current.scrollTop
-          prevScrollHeightRef.current = viewportRef.current.scrollHeight
-        }
-      })
-      return () => window.cancelAnimationFrame(rafId)
+      scheduleFollowToBottom(viewport, true)
+      return
     }
-  }, [scopeKey, active, viewportNode, itemCount, firstItemKey, lastItemKey, tailSignature, loadingInitial, suppressInitialBottom, suspendAutoScrollForJump])
+    if (tailChanged) {
+      if (smoothStreamFollowRef.current) {
+        if (anchorModeRef.current === "FOLLOWING") {
+          scheduleFollowToBottom(viewport, false)
+        } else if (
+          anchorModeRef.current === "USER_READING" ||
+          anchorModeRef.current === "ANCHORED_LONG_REPLY"
+        ) {
+          compensateAboveViewportDrift(viewport)
+        }
+        return
+      }
+      if (nearBottomRef.current) {
+        writeProgrammaticScrollTop(viewport, viewport.scrollHeight)
+        const rafId = window.requestAnimationFrame(() => {
+          if (activeRef.current && viewportRef.current && nearBottomRef.current && isScrollViewportLaidOut(viewportRef.current)) {
+            writeProgrammaticScrollTop(viewportRef.current, viewportRef.current.scrollHeight)
+          }
+        })
+        return () => window.cancelAnimationFrame(rafId)
+      }
+    }
+  }, [
+    scopeKey,
+    active,
+    viewportNode,
+    itemCount,
+    firstItemKey,
+    lastItemKey,
+    tailSignature,
+    loadingInitial,
+    suppressInitialBottom,
+    suspendAutoScrollForJump,
+    setAnchorMode,
+    scheduleFollowToBottom,
+    compensateAboveViewportDrift,
+    writeProgrammaticScrollTop,
+  ])
 
   // 顶部 280px 哨兵无感预加载更早历史；超高屏首屏未满时按上限自动补拉直到填满视口。
   React.useEffect(() => {
@@ -499,6 +896,7 @@ export function useTailMessageScroller(options: UseTailMessageScrollerOptions) {
     setViewportRef,
     viewportNode,
     olderSentinelRef,
+    scrollAnchorMode,
     capturePrependAnchor,
     requestScrollToBottom,
     suspendAutoScrollForJump,

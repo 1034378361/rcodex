@@ -375,7 +375,7 @@ export function OfficeStarterShowcase({
       </div>
 
       <AlertDialog open={Boolean(pendingRecipe)} onOpenChange={(o) => !o && setPendingRecipe(null)}>
-        <AlertDialogContent className="rounded-[20px] bg-[var(--office-card)] text-[var(--office-fg)]">
+        <AlertDialogContent className="rounded-[var(--radius-2xl)] bg-[var(--office-card)] text-[var(--office-fg)]">
           <AlertDialogHeader>
             <AlertDialogTitle>替换当前输入内容？</AlertDialogTitle>
             <AlertDialogDescription className="sr-only">

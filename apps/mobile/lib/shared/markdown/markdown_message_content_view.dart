@@ -199,6 +199,7 @@ class MarkdownMessageContent extends StatelessWidget {
       fileName: file.effectiveLabel,
       download: (cancellation, onProgress) => gatewayApi.downloadBotGroupFile(
         config,
+        namespaceId: namespaceId,
         groupId: groupId,
         scope: file.scope,
         path: file.relativePath,

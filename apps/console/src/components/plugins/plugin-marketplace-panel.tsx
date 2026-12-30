@@ -11,12 +11,11 @@ import {
   DownloadIcon,
   ExternalLinkIcon,
   PlusIcon,
-  RefreshCwIcon,
   Settings2Icon,
   ShieldCheckIcon,
   StoreIcon,
-  Trash2Icon,
 } from "lucide-react"
+import { AnimatedRefreshIcon, AnimatedTrashIcon } from "@/components/ui/motion/animated-icons"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -316,7 +315,7 @@ function CatalogSources({
         </div>
 
         <div className="flex gap-2">
-        <Button size="icon-sm" variant="ghost" aria-label="刷新市场目录" disabled={retryingSync} onClick={() => void handleRetrySync()}><RefreshCwIcon /></Button>
+        <Button size="icon-sm" variant="ghost" aria-label="刷新市场目录" disabled={retryingSync} onClick={() => void handleRetrySync()}><AnimatedRefreshIcon /></Button>
         <Button size="sm" variant="secondary" onClick={() => setManageOpen(true)}
         >
           <Settings2Icon data-icon="inline-start" />
@@ -355,7 +354,7 @@ function CatalogSources({
             {retryingSync ? (
               <Spinner data-icon="inline-start" />
             ) : (
-              <RefreshCwIcon data-icon="inline-start" />
+              <AnimatedRefreshIcon data-icon="inline-start" />
             )}
             重试同步
           </Button>
@@ -403,7 +402,7 @@ function CatalogSources({
               <Card
                 variant="surface"
                 key={`${item.marketId || "default"}-${item.id}`}
-                className="flex flex-col justify-between gap-2 rounded-xl p-3 transition-colors hover:bg-accent"
+                className="flex flex-col justify-between gap-2 rounded-xl p-3 transition-[box-shadow,background-color,transform] duration-[160ms] ease-[var(--rc-ease-out)] hover:bg-accent hover:shadow-[var(--rc-elev-l2-hover)] motion-reduce:transition-none"
               >
                 <div className="flex flex-col gap-2">
                   <div className="flex items-start justify-between gap-2">
@@ -421,7 +420,7 @@ function CatalogSources({
                         </span>
                         <TrustIcon tier={isVerified ? "verified" : "community"} />
                         {incompatible && (
-                          <Badge variant="destructive" className="h-5 px-1.5 text-[11px]">
+                          <Badge variant="danger" className="h-5 px-1.5 text-[11px]">
                             需升级网关
                           </Badge>
                         )}
@@ -484,7 +483,7 @@ function CatalogSources({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2">
+                <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2">
                   <PluginFeatures
                     permissions={item.capabilities}
                     allowlist={item.networkEgressAllowlist}
@@ -523,7 +522,7 @@ function CatalogSources({
 
             return (
               <>
-                <SheetHeader className="border-b border-border/60 pb-3">
+                <SheetHeader className="px-5 py-3 pr-14">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <SheetTitle className="text-base">{detailItem.name}</SheetTitle>
                     <span className="font-mono text-xs text-muted-foreground">
@@ -604,7 +603,7 @@ function CatalogSources({
                   )}
                 </div>
 
-                <SheetFooter className="border-t border-border/60 px-4 py-3">
+                <SheetFooter className="px-5 py-3.5">
                   <Button
                     type="button"
                     className="w-full"
@@ -677,7 +676,7 @@ function CatalogSources({
                           aria-label={`刷新 ${market.name || market.id}`}
                           onClick={() => void handleRefreshMarket(market.id)}
                         >
-                          {busy ? <Spinner className="size-3.5" /> : <RefreshCwIcon className="size-3.5" />}
+                          {busy ? <Spinner className="size-3.5" /> : <AnimatedRefreshIcon className="size-3.5" />}
                         </Button>
                         {!market.builtin && (
                           <Button
@@ -689,7 +688,7 @@ function CatalogSources({
                             onClick={() => void handleRemoveMarket(market.id)}
                             className="text-destructive hover:text-destructive"
                           >
-                            <Trash2Icon className="size-3.5" />
+                            <AnimatedTrashIcon className="size-3.5" />
                           </Button>
                         )}
                       </div>

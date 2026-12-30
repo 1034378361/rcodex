@@ -4,6 +4,7 @@ import {
   LanguagesIcon,
   MonitorIcon,
   MoonIcon,
+  PanelBottomIcon,
   SlidersIcon,
   SunIcon,
   Volume2Icon,
@@ -11,9 +12,9 @@ import {
 } from "lucide-react"
 import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { SidebarMenuButton } from "@/components/ui/sidebar"
 import { Switch } from "@/components/ui/switch"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useI18n } from "@/lib/i18n"
 import { useTheme, type ThemeMode } from "@/lib/theme"
 import {
@@ -85,6 +86,7 @@ export function PreferencesPopover({
       >
         <div className="flex flex-col gap-3">
           {!isDefaultStyle && (
+            // 安全逃生舱：风格包可能覆写 CSS 变量，恢复默认入口刻意保持硬编码高对比色
             <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[#52525B]/40 bg-[#18181B] px-3 py-2 text-xs text-[#FFFFFF]">
               <span className="truncate">当前风格：{activePack.name}</span>
               <button
@@ -98,38 +100,26 @@ export function PreferencesPopover({
           )}
 
           <div className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-medium text-muted-foreground">外观模式</span>
-            <ToggleGroup
-              variant="outline"
-              size="sm"
-              spacing={0}
+            <span className="text-xs font-medium text-muted-foreground">外观模式</span>
+            <SegmentedControl
               aria-label="外观模式"
-              className="w-full"
-              value={[mode]}
-              onValueChange={(nextValues) => {
-                const next = nextValues[0] as ThemeMode | undefined
-                if (next) setMode(next)
-              }}
-            >
-              {MODE_OPTIONS.map((opt) => {
+              fullWidth
+              value={mode}
+              onValueChange={setMode}
+              options={MODE_OPTIONS.map((opt) => {
                 const Icon = opt.icon
-                return (
-                  <ToggleGroupItem
-                    key={opt.id}
-                    value={opt.id}
-                    className="flex-1 whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground"
-                  >
-                    <Icon className="size-3.5 shrink-0" />
-                    <span>{opt.label}</span>
-                  </ToggleGroupItem>
-                )
+                return {
+                  value: opt.id,
+                  label: opt.label,
+                  icon: <Icon className="size-3.5 shrink-0" />,
+                }
               })}
-            </ToggleGroup>
+            />
           </div>
 
           <Label
             htmlFor="pref-sound"
-            className="w-full cursor-pointer justify-between gap-2 border-t border-border/60 pt-2.5 text-xs font-medium"
+            className="w-full cursor-pointer justify-between gap-2 border-t border-border/70 pt-2.5 text-xs font-medium"
           >
             <span className="flex items-center gap-1.5">
               {soundEnabled ? (
@@ -150,9 +140,12 @@ export function PreferencesPopover({
           {onToggleQuotaBar && (
             <Label
               htmlFor="pref-quota-bar"
-              className="w-full cursor-pointer justify-between gap-2 border-t border-border/60 pt-2.5 text-xs font-medium"
+              className="w-full cursor-pointer justify-between gap-2 border-t border-border/70 pt-2.5 text-xs font-medium"
             >
-              <span>底部额度栏</span>
+              <span className="flex items-center gap-1.5">
+                <PanelBottomIcon className="size-3.5 text-muted-foreground" />
+                <span>底部额度栏</span>
+              </span>
               <Switch
                 id="pref-quota-bar"
                 size="sm"
@@ -162,40 +155,24 @@ export function PreferencesPopover({
             </Label>
           )}
 
-          <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+          <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2.5">
             <span className="flex items-center gap-1.5 text-xs font-medium">
               <LanguagesIcon className="size-3.5 text-muted-foreground" />
               <span>语言</span>
             </span>
-            <ToggleGroup
-              variant="outline"
-              size="sm"
-              spacing={0}
+            <SegmentedControl
               aria-label="语言"
-              value={[isEnglish ? "en" : "zh"]}
-              onValueChange={(nextValues) => {
-                const next = nextValues[0]
-                if (next === "zh" || next === "en") setLocale(next)
-              }}
-            >
-              <ToggleGroupItem
-                value="zh"
-                data-i18n-ignore="true"
-                className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground"
-              >
-                中文
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="en"
-                className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground"
-              >
-                EN
-              </ToggleGroupItem>
-            </ToggleGroup>
+              value={isEnglish ? "en" : "zh"}
+              onValueChange={(next) => setLocale(next)}
+              options={[
+                { value: "zh", label: "中文", i18nIgnore: true },
+                { value: "en", label: "EN" },
+              ]}
+            />
           </div>
 
           {onOpenAppearance && (
-            <div className="border-t border-border/60 pt-2">
+            <div className="border-t border-border/70 pt-2">
               <button
                 type="button"
                 onClick={() => {

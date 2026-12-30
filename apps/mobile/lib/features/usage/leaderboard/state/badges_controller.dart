@@ -64,7 +64,8 @@ class LeaderboardBadgesController extends ChangeNotifier {
   bool _disposed = false;
 
   List<LeaderboardMasteryBadgeModel> get filteredMasteryBadges {
-    final list = showcase?.masteryBadges ?? const <LeaderboardMasteryBadgeModel>[];
+    final list =
+        showcase?.masteryBadges ?? const <LeaderboardMasteryBadgeModel>[];
     return switch (filter) {
       LeaderboardBadgeFilter.all => list,
       LeaderboardBadgeFilter.unlocked =>
@@ -149,8 +150,9 @@ class LeaderboardBadgesController extends ChangeNotifier {
 
   /// 切换某枚已解锁徽章的榜单佩戴状态（最多 3 枚；第 4 枚本地拦截不发请求；失败按版本回滚）。
   Future<({bool ok, String? errorMessage, bool limitReached})> togglePin(
-    String badgeId,
-  ) async {
+    String badgeId, {
+    String? replaceId,
+  }) async {
     if (_disposed || updatingPins) {
       return (ok: false, errorMessage: null, limitReached: false);
     }
@@ -181,7 +183,17 @@ class LeaderboardBadgesController extends ChangeNotifier {
 
     final previousIds = List<String>.from(current.equippedIds);
     final nextIds = <String>[];
-    if (previousIds.contains(badgeId)) {
+    // 一次 PATCH 保留原槽顺序，避免先卸下再佩戴导致部分成功。
+    if (replaceId != null) {
+      final slot = previousIds.indexOf(replaceId);
+      if (slot < 0 ||
+          previousIds.length != maxEquippedBadges ||
+          previousIds.contains(badgeId)) {
+        return (ok: false, errorMessage: null, limitReached: false);
+      }
+      nextIds.addAll(previousIds);
+      nextIds[slot] = badgeId;
+    } else if (previousIds.contains(badgeId)) {
       for (final id in previousIds) {
         if (id != badgeId && !nextIds.contains(id)) nextIds.add(id);
       }

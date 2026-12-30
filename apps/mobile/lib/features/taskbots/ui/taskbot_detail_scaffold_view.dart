@@ -142,6 +142,7 @@ extension _TaskBotDetailScaffoldView on _TaskBotDetailPresentation {
                       AppRouter.openTaskBotFiles(
                         context,
                         (_) => TaskBotFilesScreen(
+                          namespaceId: widget.namespaceId,
                           config: widget.config,
                           bot: detailBot,
                           gatewayApi: widget.gatewayApi,

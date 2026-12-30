@@ -1,8 +1,9 @@
+import { scanDemandAnchors, type DemandQuery } from "./botgroup-demand-anchors.js";
 import { projectPendingReviews } from "./botgroup-review-projection.js";
 import { mergeTurnMetrics } from "./botgroup-session-audit.js";
 import { compactBranch } from "./botgroup-synthesis.js";
 import { readPolicy } from "../storage-governance-policy.js";
-import { readOverlay, replaceSegmentFile, appendOverlay, archivePattern, clearActive, readSegment as readTextOrUndefined, writeArchive } from "./botgroup-message-segments.js";
+import { readSegmentSnapshot, readOverlay, replaceSegmentFile, appendOverlay, archivePattern, clearActive, readSegment as readTextOrUndefined, writeArchive } from "./botgroup-message-segments.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -623,6 +624,8 @@ export interface QueryGroupMessagesResult {
   messages: BotGroupMessage[];
   latestSeq: number;
   hasMore: boolean;
+  hasMoreOlder: boolean;
+  hasMoreNewer: boolean;
   targetFound?: boolean;
 }
 
@@ -1131,13 +1134,14 @@ export class BotGroupStore {
     return this.readIndex(groupId);
   }
 
-  private async readIndex(groupId: string): Promise<BotGroupMessageIndex> {
+  private async readIndex(groupId: string, snapshotOnly = false): Promise<BotGroupMessageIndex> {
     const dir = this.groupDir(groupId);
     const dirty = this.dirtyIndexes.get(groupId);
     if (dirty) return structuredClone(dirty.index);
     const index = await readJsonFile<BotGroupMessageIndex>(path.join(dir, MESSAGE_INDEX_FILE));
     if (!index) return defaultMessageIndex(new Date().toISOString());
     if (index.segments.some(seg => !archivePattern.test(seg.fileName))) throw new Error("归档索引无效");
+    if (snapshotOnly) return index;
     if (!this.checked.has(groupId)) {
       const before = index.latestSeq;
       await this.recoverTail(dir, index);
@@ -2004,179 +2008,94 @@ export class BotGroupStore {
     return result;
   }
 
+  async queryDemandAnchors(groupId: string, query: DemandQuery = {}) {
+    // 不触发冷启动未决拍板对账，确保只读请求严格遵守扫描预算。
+    const dir = this.groupDir(groupId);
+    // 与切段互斥地取得索引和热段，归档解压及筛选均在锁外完成。
+    const { index, active } = await this.enqueueGroupWrite(groupId, async () => {
+      const index = await this.readIndex(groupId, true);
+      const last = index.segments.at(-1)?.maxSeq ?? 0;
+      const active = last < index.latestSeq && last + 1 < (query.beforeSeq ?? Infinity)
+        ? await readSegmentSnapshot(path.join(dir, ACTIVE_MESSAGES_FILE)) : undefined;
+      return { index, active };
+    });
+    return scanDemandAnchors(dir, groupId, index, query, active);
+  }
+
   async queryMessages(
     groupId: string,
     options: QueryGroupMessagesOptions = {},
   ): Promise<QueryGroupMessagesResult> {
+    const { aroundSeq, beforeSeq, afterSeq } = options;
+    if ([aroundSeq, beforeSeq, afterSeq].filter(v => v !== undefined).length > 1) {
+      throw new BotGroupValidationError("aroundSeq、beforeSeq 与 afterSeq 不能同时传入", "botgroup_invalid_timeline_query", 400);
+    }
     const dir = this.groupDir(groupId);
     const index = await this.getStoredMessageIndex(groupId);
+    const { latestSeq, segments } = index;
     const limit = Math.max(1, Math.min(BOTGROUP_MAX_PAGE_LIMIT, options.limit ?? BOTGROUP_DEFAULT_PAGE_LIMIT));
-
-    if (options.aroundSeq !== undefined && Number.isFinite(options.aroundSeq)) {
-      const aroundSeq = Math.floor(options.aroundSeq);
-      if (aroundSeq <= 0 || index.latestSeq === 0 || aroundSeq > index.latestSeq) {
-        return { messages: [], latestSeq: index.latestSeq, hasMore: false, targetFound: false };
-      }
-
-      const beforeCount = options.limit === undefined
-        ? 20
-        : Math.floor(limit / 2);
-      const afterCount = options.limit === undefined
-        ? 20
-        : Math.max(0, limit - 1 - beforeCount);
-
-      const lastArchivedMax = index.segments.length > 0
-        ? index.segments[index.segments.length - 1]!.maxSeq
-        : 0;
-      const orderedFiles = [
-        ...index.segments.map((seg) => ({
-          fileName: seg.fileName,
-          minSeq: seg.minSeq,
-          maxSeq: seg.maxSeq,
-        })),
-        {
-          fileName: ACTIVE_MESSAGES_FILE,
-          minSeq: lastArchivedMax + 1,
-          maxSeq: index.latestSeq,
-        },
-      ];
-
-      let segIdx = orderedFiles.findIndex(
-        (seg) => aroundSeq >= seg.minSeq && aroundSeq <= seg.maxSeq,
-      );
-      if (segIdx < 0) {
-        for (let i = orderedFiles.length - 1; i >= 0; i -= 1) {
-          if (orderedFiles[i]!.minSeq <= aroundSeq) {
-            segIdx = i;
-            break;
-          }
-        }
-      }
-      if (segIdx < 0) {
-        return { messages: [], latestSeq: index.latestSeq, hasMore: false, targetFound: false };
-      }
-
-      const centerRaw = await readTextOrUndefined(path.join(dir, orderedFiles[segIdx]!.fileName));
-      const centerEntries = centerRaw ? parseNdjsonMessages(centerRaw) : [];
-      const targetIdx = centerEntries.findIndex((m) => m.seq === aroundSeq);
-      if (targetIdx < 0) {
-        return { messages: [], latestSeq: index.latestSeq, hasMore: false, targetFound: false };
-      }
-
-      let before = centerEntries.slice(Math.max(0, targetIdx - beforeCount), targetIdx);
-      let hasMore = targetIdx - beforeCount > 0;
-      // 单卡只需判断前方是否有消息，避免为 hasMore 解压邻段。
-      if (!beforeCount && !hasMore) {
-        hasMore = index.segments.some((seg, i) => i < segIdx && seg.count > 0);
-      }
-      for (let j = segIdx - 1; beforeCount > 0 && j >= 0; j -= 1) {
-        const segRaw = await readTextOrUndefined(path.join(dir, orderedFiles[j]!.fileName));
-        if (!segRaw) continue;
-        const segEntries = parseNdjsonMessages(segRaw);
-        if (segEntries.length === 0) continue;
-        if (before.length >= beforeCount) {
-          hasMore = true;
-          break;
-        }
-        const need = beforeCount - before.length;
-        if (segEntries.length > need) hasMore = true;
-        before = [...segEntries.slice(-need), ...before];
-      }
-
-      const after = centerEntries.slice(targetIdx + 1, targetIdx + 1 + afterCount);
-      for (let j = segIdx + 1; j < orderedFiles.length && after.length < afterCount; j += 1) {
-        const segRaw = await readTextOrUndefined(path.join(dir, orderedFiles[j]!.fileName));
-        if (!segRaw) continue;
-        const segEntries = parseNdjsonMessages(segRaw);
-        if (segEntries.length === 0) continue;
-        const need = afterCount - after.length;
-        after.push(...segEntries.slice(0, need));
-      }
-
-      return {
-        messages: [...before, centerEntries[targetIdx]!, ...after],
-        latestSeq: index.latestSeq,
-        hasMore,
-        targetFound: true,
-      };
-    }
-
-    if (options.afterSeq !== undefined && Number.isFinite(options.afterSeq)) {
-      const afterSeq = Math.max(0, Math.floor(options.afterSeq));
-      if (afterSeq >= index.latestSeq) {
-        return { messages: [], latestSeq: index.latestSeq, hasMore: false };
-      }
-      const collected: BotGroupMessage[] = [];
-      for (const seg of index.segments) {
-        if (seg.maxSeq <= afterSeq) continue;
-        const raw = await readTextOrUndefined(path.join(dir, seg.fileName));
-        if (!raw) continue;
-        for (const msg of parseNdjsonMessages(raw)) {
-          if (msg.seq <= afterSeq) continue;
-          collected.push(msg);
-          if (collected.length > limit) {
-            return {
-              messages: collected.slice(0, limit),
-              latestSeq: index.latestSeq,
-              hasMore: true,
-            };
-          }
-        }
-      }
-      const activeRaw = await readTextOrUndefined(path.join(dir, ACTIVE_MESSAGES_FILE));
-      if (activeRaw) {
-        for (const msg of parseNdjsonMessages(activeRaw)) {
-          if (msg.seq <= afterSeq) continue;
-          collected.push(msg);
-          if (collected.length > limit) {
-            return {
-              messages: collected.slice(0, limit),
-              latestSeq: index.latestSeq,
-              hasMore: true,
-            };
-          }
-        }
-      }
-      return { messages: collected, latestSeq: index.latestSeq, hasMore: false };
-    }
-
-    // 默认或 beforeSeq 翻页：从最新分段往前扫，凑满 limit + 1 条即停，避免读取更早的历史段。
-    const beforeSeq = options.beforeSeq !== undefined && Number.isFinite(options.beforeSeq)
-      ? Math.max(0, Math.floor(options.beforeSeq))
-      : Number.POSITIVE_INFINITY;
-
-    const filesDesc: string[] = [ACTIVE_MESSAGES_FILE];
-    for (let i = index.segments.length - 1; i >= 0; i -= 1) {
-      const seg = index.segments[i]!;
-      if (seg.minSeq >= beforeSeq) continue;
-      filesDesc.push(seg.fileName);
-    }
-
-    const collectedDesc: BotGroupMessage[] = [];
-    let hasMore = false;
-
-    for (const fileName of filesDesc) {
-      const raw = await readTextOrUndefined(path.join(dir, fileName));
-      if (!raw) continue;
-      const entries = parseNdjsonMessages(raw);
-      for (let i = entries.length - 1; i >= 0; i -= 1) {
-        const msg = entries[i]!;
-        if (msg.seq >= beforeSeq) continue;
-        if (collectedDesc.length >= limit) {
-          hasMore = true;
-          break;
-        }
-        collectedDesc.push(msg);
-      }
-      if (hasMore) break;
-    }
-
-    collectedDesc.reverse();
-    return {
-      messages: collectedDesc,
-      latestSeq: index.latestSeq,
-      hasMore,
+    const active = { fileName: ACTIVE_MESSAGES_FILE, minSeq: (segments.at(-1)?.maxSeq ?? 0) + 1, maxSeq: latestSeq };
+    let oldest = segments[0]?.minSeq;
+    const read = async (i: number) => {
+      const raw = await readTextOrUndefined(path.join(dir, (segments[i] ?? active).fileName));
+      const entries = raw ? parseNdjsonMessages(raw).filter(m => m.seq <= latestSeq) : [];
+      if (!segments.length) oldest = entries[0]?.seq;
+      return entries;
     };
+    const page = (messages: BotGroupMessage[]): QueryGroupMessagesResult => {
+      const hasMoreOlder = !!messages.length && messages[0]!.seq > (oldest ?? 0);
+      const hasMoreNewer = !!messages.length && messages.at(-1)!.seq < latestSeq;
+      return {
+        messages, latestSeq, hasMoreOlder, hasMoreNewer,
+        hasMore: afterSeq === undefined ? hasMoreOlder : hasMoreNewer,
+        ...(aroundSeq === undefined ? {} : { targetFound: !!messages.length }),
+      };
+    };
+
+    if (aroundSeq !== undefined) {
+      if (aroundSeq <= 0 || aroundSeq > latestSeq) return page([]);
+      const center = aroundSeq >= active.minSeq ? segments.length
+        : segments.findIndex(seg => seg.minSeq <= aroundSeq && aroundSeq <= seg.maxSeq);
+      if (center < 0) return page([]);
+      const entries = await read(center);
+      const target = entries.findIndex(m => m.seq === aroundSeq);
+      if (target < 0) return page([]);
+      const size = options.limit === undefined ? 41 : limit;
+      const left = Math.floor((size - 1) / 2);
+      const right = size - 1 - left;
+      let before = entries.slice(Math.max(0, target - left), target);
+      const after = entries.slice(target + 1, target + 1 + right);
+      for (let i = center - 1; i >= 0 && before.length < left; i--) {
+        before = [...(await read(i)).slice(before.length - left), ...before];
+      }
+      for (let i = center + 1; i <= segments.length && after.length < right; i++) {
+        after.push(...(await read(i)).slice(0, right - after.length));
+      }
+      return page([...before, entries[target]!, ...after]);
+    }
+
+    // 按查询方向连续取满一页，利用索引两端判断余量，无需展开额外的相邻段。
+    const messages: BotGroupMessage[] = [];
+    if (afterSeq !== undefined) {
+      for (let i = 0; i <= segments.length && messages.length < limit; i++) {
+        if ((segments[i] ?? active).maxSeq <= afterSeq) continue;
+        for (const msg of await read(i)) {
+          if (msg.seq > afterSeq) messages.push(msg);
+          if (messages.length === limit) break;
+        }
+      }
+    } else {
+      const cursor = beforeSeq ?? Infinity;
+      for (let i = segments.length; i >= 0 && messages.length < limit; i--) {
+        if ((segments[i] ?? active).minSeq >= cursor) continue;
+        const entries = await read(i);
+        for (let j = entries.length - 1; j >= 0 && messages.length < limit; j--) {
+          if (entries[j]!.seq < cursor) messages.push(entries[j]!);
+        }
+      }
+      messages.reverse();
+    }
+    return page(messages);
   }
 
   private memberSessionsFilePath(groupId: string): string {

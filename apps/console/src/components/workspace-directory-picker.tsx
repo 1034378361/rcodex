@@ -257,7 +257,7 @@ export function WorkspaceDirectoryPicker({
         <Button
           type="button"
           size="xs"
-          variant="outline"
+          variant="secondary"
           className={
             mobileTouchTargets ? "max-sm:min-h-[44px] max-sm:px-3" : undefined
           }

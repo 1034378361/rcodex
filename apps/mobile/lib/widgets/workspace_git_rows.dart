@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../l10n/app_text.dart';
+import '../theme/app_theme_tokens.dart';
 import '../models/workspace_git_status.dart';
 
 String formatWorkspaceGitTime(DateTime? time) {
@@ -104,7 +105,7 @@ class WorkspaceGitCommitRow extends StatelessWidget {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: colors.surfaceContainerHighest.withValues(
+                          color: context.appThemeTokens.surfaceSoft.withValues(
                             alpha: .65,
                           ),
                           borderRadius: BorderRadius.circular(5),

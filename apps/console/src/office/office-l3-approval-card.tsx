@@ -1,5 +1,6 @@
 import * as React from "react"
 import { ShieldAlertIcon } from "lucide-react"
+import { DynamicHeightBox } from "@/components/ui/motion/dynamic-height-box"
 import { toast } from "@/components/ui/toast"
 import {
   fetchOfficeApprovals,
@@ -66,8 +67,9 @@ export function OfficeL3ApprovalCard() {
       {items.map((item) => (
         <div
           key={item.approvalId}
-          className="flex flex-col gap-2.5 rounded-2xl border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3.5 text-xs"
+          className="flex flex-col rounded-2xl border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3.5 text-xs"
         >
+          <DynamicHeightBox contentClassName="flex flex-col gap-2.5">
           <div className="flex items-start gap-2">
             <ShieldAlertIcon className="mt-0.5 size-4 shrink-0 text-[var(--warning-foreground)]" />
             <div className="min-w-0">
@@ -130,6 +132,7 @@ export function OfficeL3ApprovalCard() {
               </button>
             </div>
           )}
+          </DynamicHeightBox>
         </div>
       ))}
     </div>

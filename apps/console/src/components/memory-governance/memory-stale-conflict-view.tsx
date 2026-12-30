@@ -401,7 +401,7 @@ function ConflictPanel({
                           )}
                         />
                         <MemoryScopeBadge scope={conflict.scope} />
-                        <Badge variant="destructive" className="text-[11px] rounded-[5px]">
+                        <Badge variant="danger" className="text-[11px] rounded-[5px]">
                           内容冲突
                         </Badge>
                         {conflict.existingSnapshot.pinned && <MemoryPinnedBadge pinned />}
@@ -417,7 +417,7 @@ function ConflictPanel({
                     </CardDescription>
                     {decision && (
                       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <Badge variant="secondary">
+                        <Badge variant="default">
                           {isEnglish ? "Suggested · " : "建议 · "}{advice[decision.verdict]}
                         </Badge>
                         <span className="min-w-0 break-words">{decision.reason}</span>
@@ -432,7 +432,7 @@ function ConflictPanel({
                           <span className="text-xs font-semibold text-foreground">
                             已有记忆：{conflict.existingSnapshot.title}
                           </span>
-                          <Badge variant="outline" className="text-[11px]">
+                          <Badge variant="default" className="text-[11px]">
                             命中 {conflict.existingSnapshot.hitCount} 次
                           </Badge>
                         </div>
@@ -672,7 +672,7 @@ function ConflictPanel({
 
       {/* 多选悬浮操作栏 */}
       {selectedIds.length > 0 && (
-        <div className="sticky bottom-3 z-20 mx-auto max-w-2xl rounded-xl bg-popover/98 shadow-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="sticky bottom-3 z-20 mx-auto max-w-2xl rounded-[var(--radius-xl)] bg-[var(--surface-l4)] shadow-[var(--rc-elev-l4)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs font-medium text-foreground">
             {isEnglish ? (
               <span data-i18n-ignore="true">

@@ -13,6 +13,7 @@ import {
 } from "lucide-react"
 import { AiDraftGeneratorCard } from "@/components/ai-draft-generator-card"
 import { BotAvatar } from "@/components/bot-avatar"
+import { DynamicHeightBox } from "@/components/ui/motion"
 import {
   ModelPickerPopover,
   type ModelCatalogProvider,
@@ -40,7 +41,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { toast } from "@/components/ui/toast"
 import { skillCenterApi } from "@/lib/skill-center-api"
 import { enqueueSkillInstallBatch } from "@/lib/skill-install-queue"
@@ -703,44 +704,23 @@ export function TaskBotCreateDrawer({
       <form onSubmit={handleFormSubmit} className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 tonal-form overflow-y-auto bg-background px-4 py-4">
           <div className="flex flex-col gap-4">
-            {!market && <ToggleGroup
-              variant="default"
-              size="sm"
-              spacing={0}
-              aria-label="创建方式"
-              className="grid w-full grid-cols-3"
-              value={[createMode]}
-              onValueChange={(nextValues) => {
-                const next = nextValues[0]
-                if (next === "template" || next === "ai" || next === "manual") {
-                  handleSwitchCreateMode(next)
-                }
-              }}
-            >
-              <ToggleGroupItem
-                value="template"
+            {!market && (
+              <TrailSegmented<"template" | "ai" | "manual">
+                aria-label="创建方式"
+                layoutId="taskbot-create-mode"
+                fullWidth
                 disabled={isAiBusy || manualCreating}
-                className="h-8 gap-1 text-xs text-muted-foreground aria-pressed:text-foreground"
-              >
-                <StoreIcon className="size-3.5" />
-                选专家角色
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="ai"
-                disabled={isAiBusy || manualCreating}
-                className="h-8 text-xs text-muted-foreground aria-pressed:text-foreground"
-              >
-                AI 创建
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="manual"
-                disabled={isAiBusy || manualCreating}
-                className="h-8 text-xs text-muted-foreground aria-pressed:text-foreground"
-              >
-                手动创建
-              </ToggleGroupItem>
-            </ToggleGroup>}
+                value={createMode}
+                onValueChange={handleSwitchCreateMode}
+                options={[
+                  { value: "template", label: "选专家角色", icon: <StoreIcon className="size-3.5" /> },
+                  { value: "ai", label: "AI 创建" },
+                  { value: "manual", label: "手动创建" },
+                ]}
+              />
+            )}
 
+            <DynamicHeightBox>
             {createMode === "ai" ? (
               <div className="flex flex-col gap-3">
                 {aiPhase !== "commit_failed" && (
@@ -789,7 +769,7 @@ export function TaskBotCreateDrawer({
                 )}
 
                 {(aiPhase === "generating" || aiPhase === "creating") && (
-                  <div className="flex items-center gap-2 rounded-xl bg-card px-3 py-2.5 text-xs">
+                  <div className="flex items-center gap-2 rounded-[var(--radius-xl)] bg-[var(--surface-l2)] px-3 py-2.5 text-xs shadow-[var(--rc-elev-l2)]">
                     <div
                       className={cn(
                         "flex items-center gap-1.5 font-medium",
@@ -823,7 +803,7 @@ export function TaskBotCreateDrawer({
                 )}
 
                 {aiPhase === "commit_failed" && pendingAiDraft && (
-                  <div className="flex flex-col gap-3 rounded-xl bg-card p-3">
+                  <div className="flex flex-col gap-3 rounded-[var(--radius-xl)] bg-[var(--surface-l2)] p-3 shadow-[var(--rc-elev-l2)]">
                     {commitError && (
                       <div className="flex items-start gap-1.5 rounded-lg bg-[var(--destructive-soft)] px-2.5 py-2 text-[11.5px] text-[var(--destructive-foreground)]">
                         <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" />
@@ -878,7 +858,7 @@ export function TaskBotCreateDrawer({
                       </ul>
                     )}
 
-                    <div className="flex items-center justify-end border-t border-border/60 pt-2">
+                    <div className="flex items-center justify-end pt-2">
                       <Button
                         type="button"
                         size="xs"
@@ -901,25 +881,18 @@ export function TaskBotCreateDrawer({
                 {createMode === "template" && (
                   <div className="flex flex-col gap-3 rounded-xl tonal-surface p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <ToggleGroup
-                        size="sm"
-                        variant="default"
-                        value={[roleSourceFilter]}
-                        onValueChange={(values) => {
-                          const next = values[0] as TemplateSourceFilter | undefined
-                          if (next) setRoleSourceFilter(next)
-                        }}
-                      >
-                        <ToggleGroupItem value="all" className="h-7 px-2 text-[11px]">
-                          全部
-                        </ToggleGroupItem>
-                        <ToggleGroupItem value="builtin" className="h-7 px-2 text-[11px]">
-                          官方内置
-                        </ToggleGroupItem>
-                        <ToggleGroupItem value="custom" className="h-7 px-2 text-[11px]">
-                          我的自定义
-                        </ToggleGroupItem>
-                      </ToggleGroup>
+                      <TrailSegmented<TemplateSourceFilter>
+                        aria-label="角色来源筛选"
+                        layoutId="taskbot-role-source-filter"
+                        size="xs"
+                        value={roleSourceFilter}
+                        onValueChange={setRoleSourceFilter}
+                        options={[
+                          { value: "all", label: "全部" },
+                          { value: "builtin", label: "官方内置" },
+                          { value: "custom", label: "我的自定义" },
+                        ]}
+                      />
 
                       <InputGroup className="h-7 min-w-[140px] flex-1 bg-card sm:max-w-[180px]">
                         <InputGroupAddon align="inline-start">
@@ -1005,7 +978,7 @@ export function TaskBotCreateDrawer({
                     )}
 
                     {selectedRoleMissingSkills.length > 0 && (
-                      <div className="flex flex-col gap-2 rounded-lg bg-card px-2.5 py-2 text-[11px] text-muted-foreground">
+                      <div className="flex flex-col gap-2 rounded-[var(--radius-lg)] bg-[var(--surface-l2)] px-2.5 py-2 text-[11px] text-muted-foreground shadow-[var(--rc-elev-l2)]">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span>未安装推荐技能：</span>
                           {selectedRoleResolvedSkills
@@ -1013,7 +986,7 @@ export function TaskBotCreateDrawer({
                             .map((item) => (
                               <Badge
                                 key={item.id}
-                                variant="outline"
+                                variant="default"
                                 className={
                                   item.status === "installable"
                                     ? "h-4 border-dashed border-primary/45 px-1.5 font-mono text-[10px] text-primary"
@@ -1047,7 +1020,7 @@ export function TaskBotCreateDrawer({
 
                 <FieldGroup className="tonal-surface gap-3.5 rounded-xl p-4">
                   {form.avatar && (
-                    <div className="flex items-center justify-between gap-2.5 rounded-xl bg-muted px-3 py-2">
+                    <div className="flex items-center justify-between gap-2.5 rounded-[var(--radius-md)] bg-muted px-3 py-2">
                       <div className="flex min-w-0 items-center gap-2.5">
                         <BotAvatar
                           avatar={form.avatar as TaskBotAvatar}
@@ -1195,6 +1168,7 @@ export function TaskBotCreateDrawer({
 
               </>
             )}
+            </DynamicHeightBox>
           </div>
         </div>
 
@@ -1208,7 +1182,7 @@ export function TaskBotCreateDrawer({
           />
         )}
 
-        <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 bg-background/95 px-4 py-3">
+        <footer className="flex shrink-0 items-center justify-between gap-2 bg-[var(--trail-drawer-bg)] px-5 py-3.5">
           {createMode === "ai" ? (
             <>
               <span className="inline-flex min-w-0 items-center gap-1.5 truncate text-[11.5px] text-muted-foreground">

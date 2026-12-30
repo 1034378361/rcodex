@@ -200,7 +200,7 @@ class BotGroupSemanticBadge extends StatelessWidget {
         tokens.success,
       ),
       BotGroupBadgeTone.create => (tokens.primarySoft, tokens.primary),
-      BotGroupBadgeTone.neutral => (tokens.surfaceRaised, tokens.textMuted),
+      BotGroupBadgeTone.neutral => (tokens.surfaceWell, tokens.textSecondary),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),

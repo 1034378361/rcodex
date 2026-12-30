@@ -125,7 +125,15 @@ test("落库 Markdown 引用才签发不透明票据，内容、Range、ETag 与
   const preview = await fx.request(tokenPath("content", file.fileToken));
   assert.equal(preview.status, 200);
   assert.equal(preview.headers.get("x-rcodex-file-readonly"), "1");
-  assert.equal(preview.headers.get("cache-control"), "private, no-store");
+  assert.equal(preview.headers.get("cache-control"), "private, no-cache");
+  const previewTag = preview.headers.get("etag");
+  assert.ok(previewTag);
+  const hit = await fx.request(tokenPath("content", file.fileToken), { headers: { "If-None-Match": previewTag } });
+  assert.equal(hit.status, 304);
+  assert.equal(hit.headers.get("vary"), "Authorization");
+  assert.equal(hit.headers.get("x-rcodex-file-readonly"), "1");
+  assert.equal(hit.headers.get("x-rcodex-file-path"), null);
+  assert.equal(await hit.text(), "");
   assert.equal(await preview.text(), "0123456789");
   const download = tokenPath("download", file.fileToken);
   const range = await fx.request(download, { headers: { Range: "bytes=2-4" } });

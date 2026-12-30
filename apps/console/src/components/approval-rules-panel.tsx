@@ -85,10 +85,10 @@ function resolvePermissionMeta(requestMethod?: string): PermissionMeta {
   return { label: "通用授权", Icon: ShieldCheckIcon }
 }
 
-function resolveRiskBadgeVariant(riskLevel?: string): "danger" | "warning" | "secondary" {
+function resolveRiskBadgeVariant(riskLevel?: string): "danger" | "warning" | "default" {
   if (riskLevel === "risk") return "danger"
   if (riskLevel === "attention" || riskLevel === "warn") return "warning"
-  return "secondary"
+  return "default"
 }
 
 function resolveRiskLabel(rule: ApprovalRuleItem): string {
@@ -364,7 +364,7 @@ export function ApprovalRulesSection({
   }
 
   return (
-    <div className="flex flex-col gap-4 rounded-2xl bg-card p-5">
+    <div className="flex flex-col gap-4 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-5 shadow-[var(--rc-elev-l2)]">
       {/* 标题与全部展开/折叠 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -382,17 +382,17 @@ export function ApprovalRulesSection({
       {rules.length > 0 && (
         <div className="flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <Badge variant="secondary" className="font-normal">
+            <Badge variant="default" className="font-normal">
               {`总规则 ${rules.length}`}
             </Badge>
-            <Badge variant="secondary" className="font-normal">
+            <Badge variant="default" className="font-normal">
               {`涉及项目 ${allGroups.length}`}
             </Badge>
             <button
               type="button"
               onClick={() => setRiskOnly((prev) => !prev)}
               className={cn(
-                "inline-flex h-5 cursor-pointer items-center gap-1 rounded-4xl border px-2 text-xs font-medium transition-colors",
+                "inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs font-medium transition-colors",
                 highRiskTotal > 0
                   ? riskOnly
                     ? "border-danger-border bg-danger-soft text-danger-foreground ring-2 ring-danger-border/40"
@@ -466,7 +466,7 @@ export function ApprovalRulesSection({
           <Skeleton className="h-20 w-full rounded-lg" />
         </div>
       ) : rules.length === 0 ? (
-        <Empty className="border border-dashed border-border/70 bg-background/40 py-8">
+        <Empty className="rounded-[var(--radius-xl)] bg-[var(--surface-l2)] py-8 shadow-[var(--rc-elev-l2)]">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <ShieldCheckIcon />
@@ -478,7 +478,7 @@ export function ApprovalRulesSection({
           </EmptyHeader>
         </Empty>
       ) : filteredGroups.length === 0 ? (
-        <Empty className="border border-dashed border-border/70 bg-background/40 py-8">
+        <Empty className="rounded-[var(--radius-xl)] bg-[var(--surface-l2)] py-8 shadow-[var(--rc-elev-l2)]">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <SearchIcon />
@@ -492,7 +492,7 @@ export function ApprovalRulesSection({
             <Button
               type="button"
               size="xs"
-              variant="outline"
+              variant="secondary"
               onClick={() => {
                 setSearchQuery("")
                 setRiskOnly(false)
@@ -513,7 +513,7 @@ export function ApprovalRulesSection({
             return (
               <section
                 key={group.key}
-                className="overflow-hidden rounded-lg border border-border/60 bg-background/85"
+                className="overflow-hidden rounded-lg border border-border/85 bg-background/85"
               >
                 {/* 项目分组头 */}
                 <div className="flex items-start justify-between gap-2 px-3.5 py-2.5">
@@ -539,7 +539,7 @@ export function ApprovalRulesSection({
                         >
                           {group.workspaceName}
                         </span>
-                        <Badge variant="secondary" className="h-4.5 px-1.5 text-[11px] font-normal">
+                        <Badge variant="default" className="h-4.5 px-1.5 text-[11px] font-normal">
                           {`${group.rules.length} 条`}
                         </Badge>
                         {group.highRiskCount > 0 && (
@@ -579,7 +579,7 @@ export function ApprovalRulesSection({
 
                 {/* 组内规则信息卡片（2 列网格） */}
                 {isExpanded && (
-                  <div className="border-t border-border/50 bg-muted/20 p-3">
+                  <div className="border-t border-border/70 bg-muted/20 p-3">
                     <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                       {group.rules.map((rule) => {
                         const { label: permLabel, Icon: PermIcon } = resolvePermissionMeta(
@@ -593,7 +593,7 @@ export function ApprovalRulesSection({
                         return (
                           <article
                             key={rule.id}
-                            className="flex flex-col justify-between gap-2.5 rounded-lg border border-border/60 bg-background p-3 text-xs shadow-2xs"
+                            className="flex flex-col justify-between gap-2.5 rounded-lg border border-border/85 bg-background p-3 text-xs shadow-2xs"
                           >
                             {/* 卡片头部：权限类型 + 风险标签 + 单条撤销 */}
                             <div className="flex items-center justify-between gap-2">

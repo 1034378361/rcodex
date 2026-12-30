@@ -1,3 +1,7 @@
+import 'dart:convert';
+import '../models/chat_image.dart';
+import '../models/auth_config.dart';
+import 'attachment_file_cache_service.dart';
 import '../di/service_registry.dart';
 import 'package:http/http.dart' as http;
 import 'package:rcodex_protocol/contracts/gateway_api_environment.dart';
@@ -13,6 +17,38 @@ import 'session_file_download_service.dart';
 export 'package:rcodex_protocol/services/gateway_api.dart' hide GatewayApi;
 
 class GatewayApi extends protocol.GatewayApi {
+  @override
+  protocol.GatewayFileCache? fileCache(
+    AuthConfig config,
+    String? namespaceId,
+    bool group,
+    String target,
+    String? scope,
+    String path,
+  ) {
+    if (target.trim().isEmpty || path.trim().isEmpty) return null;
+    return DiskGatewayFile(
+      ServiceRegistry.attachmentFileCache,
+      AttachmentFileCacheKey(
+        namespaceId: ChatImageSourceModel.resolveGatewayIsolationKey(
+          config,
+          namespaceId: namespaceId,
+        ),
+        scope: scope == null
+            ? (group
+                  ? AttachmentCacheScope.botgroup
+                  : AttachmentCacheScope.taskbot)
+            : (group
+                  ? AttachmentCacheScope.botgroupFile
+                  : AttachmentCacheScope.taskbotFile),
+        targetId: AttachmentFileCacheKey.isolatedTarget(config, target),
+        attachmentId: scope == null
+            ? path
+            : jsonEncode([providerId, scope, path]),
+      ),
+    );
+  }
+
   static const sessionAttachmentChunkBytes =
       protocol.GatewayApi.sessionAttachmentChunkBytes;
 

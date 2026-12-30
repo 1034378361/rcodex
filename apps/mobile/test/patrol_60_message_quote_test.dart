@@ -5,6 +5,7 @@ import 'package:rcodex_protocol/models/session_followup_queue.dart';
 import 'package:remote_vibecoding_mobile/models/botgroup.dart';
 import 'package:remote_vibecoding_mobile/models/taskbot.dart';
 import 'package:remote_vibecoding_mobile/theme/app_theme_factory.dart';
+import 'package:remote_vibecoding_mobile/theme/app_theme_tokens.dart';
 import 'package:remote_vibecoding_mobile/widgets/message_quote_widgets.dart';
 import 'package:remote_vibecoding_mobile/widgets/session_followup_queue_bar.dart';
 
@@ -189,6 +190,14 @@ void main() {
 
       expect(find.textContaining('水牛'), findsOneWidget);
       expect(find.text('请帮我核对这一段'), findsOneWidget);
+
+      // 未显式传入 onBubbleColor 时必须使用 textPrimary/textSecondary，严禁回退到暗色近黑 onDarkAction。
+      final darkTokens = AppThemeFactory.warmCharcoal()
+          .extension<AppThemeTokens>()!;
+      final quoteBody = tester.widget<Text>(find.text('请帮我核对这一段'));
+      expect(quoteBody.style?.color, darkTokens.textSecondary);
+      final quoteSender = tester.widget<Text>(find.textContaining('水牛'));
+      expect(quoteSender.style?.color, darkTokens.textPrimary);
 
       await tester.tap(find.byType(MessageQuoteBubbleBlock));
       await tester.pump();

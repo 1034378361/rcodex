@@ -17,7 +17,9 @@ const progressTrackVariants = cva(
   }
 )
 
-const progressIndicatorVariants = cva("h-full transition-all", {
+const progressIndicatorVariants = cva(
+  "h-full transition-[width,transform,background-color] duration-[var(--rc-motion-fast)] ease-[var(--rc-ease-out)] motion-reduce:transition-none",
+  {
   variants: {
     variant: {
       default: "bg-primary",

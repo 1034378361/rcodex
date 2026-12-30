@@ -195,7 +195,7 @@ export function SettingsStatusPanel({
                   )}
                 </div>
 
-                <Card className="gap-4 rounded-2xl border-0 px-4 shadow-none">
+                <Card variant="group" className="gap-4 px-4">
                   <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
                     <div className="flex min-w-0 flex-col gap-1 break-words">
                       <span className="text-xs text-muted-foreground">总会话数</span>
@@ -282,7 +282,7 @@ export function SettingsStatusPanel({
 
               <div className="flex flex-col gap-2">
                 <h3 className="px-1 text-xs font-medium text-muted-foreground">服务环境</h3>
-                <Card className="grid gap-4 rounded-2xl border-0 px-4 shadow-none sm:grid-cols-2">
+                <Card variant="group" className="grid gap-4 px-4 sm:grid-cols-2">
                   <div className="flex min-w-0 flex-col gap-1 break-words">
                     <span className="text-xs text-muted-foreground">Gateway 名称与版本</span>
                     <span className="text-sm font-semibold">

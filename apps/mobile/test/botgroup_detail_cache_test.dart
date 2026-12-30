@@ -272,7 +272,7 @@ void main() {
       first.completeError(Exception('网络异常'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('消息加载失败'), findsOneWidget);
+      expect(find.text('加载失败，请检查网关连接'), findsOneWidget);
       expect(tester.getRect(surface), position);
       await tester.tap(find.text('重试'));
       await tester.pump();

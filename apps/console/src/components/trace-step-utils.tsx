@@ -105,7 +105,7 @@ export function TraceStepClockText({
   return (
     <span
       className={cn(
-        "shrink-0 font-mono text-[11px] text-muted-foreground/75 tabular-nums",
+        "shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums",
         className
       )}
     >

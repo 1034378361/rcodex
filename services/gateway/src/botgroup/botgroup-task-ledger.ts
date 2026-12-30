@@ -1,3 +1,4 @@
+import type { QualityCheckContext } from "./botgroup-quality-check.js";
 import type {WorkReview} from "./botgroup-work-review.js";
 import { bindReceipt, closeReceipts, type HandoffReceipt } from "./botgroup-handoff-receipt.js";
 import { randomUUID } from "node:crypto";
@@ -73,6 +74,7 @@ export interface PersistedDispatchIntent {
   workId?:string;
   inputRevision?:number;
   approvalId?:string;
+  qualityCheck?: QualityCheckContext;
   accepted?: {sessionId:string;turnId:string;at:string};
   intentId: string; // 一次分配，跨重试不变
   waveKey: string;

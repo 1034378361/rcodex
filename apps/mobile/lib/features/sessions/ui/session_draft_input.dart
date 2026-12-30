@@ -116,14 +116,15 @@ Widget sessionDraftInput(
                         assistant ? '想聊点什么？' : '描述一下你现在要做什么',
                       ),
                       hintMaxLines: 1,
+                      // 首页与会话页都由外层表面绘制底色与聚焦边框，输入控件本身禁描边禁填充，避免出现内框线。
                       border: InputBorder.none,
-                      // 首页与会话页都由外层表面绘制聚焦边框。
-                      focusedBorder: composerTheme == null
-                          ? null
-                          : InputBorder.none,
-                      fillColor: composerTheme == null
-                          ? null
-                          : Colors.transparent,
+                      enabledBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      errorBorder: InputBorder.none,
+                      focusedErrorBorder: InputBorder.none,
+                      filled: false,
+                      fillColor: Colors.transparent,
                       hintStyle: Theme.of(context).textTheme.bodyMedium
                           ?.copyWith(color: colorScheme.onSurfaceVariant),
                       contentPadding: EdgeInsets.fromLTRB(

@@ -110,7 +110,6 @@ const scheduleEnglish = <String, String>{
   '执行详情': 'Run details',
   '执行过程': 'Activity',
   '执行配置': 'Runtime settings',
-  '排队中': 'Queued',
   '搜索': 'Search',
   '搜索任务': 'Search tasks',
   '放弃未保存的修改？': 'Discard unsaved changes?',

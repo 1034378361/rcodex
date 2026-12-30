@@ -21,9 +21,12 @@ interface JumpOptions {
   loadAround: (groupId: string, seq: number, signal: AbortSignal) => Promise<{
     messages: BotGroupMessage[]
     hasMore?: boolean
+    hasMoreOlder?: boolean
+    hasMoreNewer?: boolean
+    latestSeq?: number
     targetFound?: boolean
   }>
-  mergePage: (messages: BotGroupMessage[], hasMore?: boolean) => void
+  mergePage: (messages: BotGroupMessage[], hasMore?: boolean, newer?: boolean, latestSeq?: number) => void
   mount: (key: string) => boolean
   alignViewportScrollTop: (top: number) => void
   clearPinnedKey: () => void
@@ -65,6 +68,7 @@ export function useBotGroupMessageJump(options: JumpOptions) {
     let frame = 0
     let attempts = 0
     let alignedAt: number | undefined
+    let motion: { start: number; from: number } | undefined
     let stableFrames = 0
     let listening: HTMLElement | null = null
     const finish = () => {
@@ -74,7 +78,7 @@ export function useBotGroupMessageJump(options: JumpOptions) {
     }
     const fail = (title: string) => {
       if (!current()) return
-      toast.add({ title, type: "info" })
+      toast.add({ title, type: "warning" })
       finish()
     }
     const listen = (viewport: HTMLElement | null) => {
@@ -110,6 +114,16 @@ export function useBotGroupMessageJump(options: JumpOptions) {
           targetHeight: rect.height,
         })
         if (alignedAt === undefined || !isJumpAligned(viewport.scrollTop, top)) {
+          // 已挂载的本地行短距离缓动，虚拟行挂载后直接校准。
+          if (alignedAt === undefined && !attempts && window.matchMedia?.("(prefers-reduced-motion: no-preference)").matches) {
+            motion ??= { start: time, from: viewport.scrollTop }
+            const progress = Math.min(1, (time - motion.start) / 180)
+            if (progress < 1 && !isJumpAligned(viewport.scrollTop, top)) {
+              api.alignViewportScrollTop(top + (motion.from - top) * (1 - progress) ** 3)
+              frame = window.requestAnimationFrame(locate)
+              return
+            }
+          }
           api.alignViewportScrollTop(top)
           stableFrames = 0
           if (alignedAt === undefined) {
@@ -132,8 +146,8 @@ export function useBotGroupMessageJump(options: JumpOptions) {
         const page = await api.loadAround(groupId, seq, request.signal)
         if (!current()) return
         if (page.targetFound === false) return fail("原消息已不存在")
-        if (!page.messages?.length) return fail("未找到对应聊天消息")
-        latest.current.mergePage(page.messages, page.hasMore)
+        if (!page.messages?.some(m => m.seq === seq)) return fail("未找到对应聊天消息")
+        latest.current.mergePage(page.messages, page.hasMoreOlder ?? page.hasMore, page.hasMoreNewer, page.latestSeq)
       }
       frame = window.requestAnimationFrame(locate)
     }

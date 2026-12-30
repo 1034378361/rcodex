@@ -144,7 +144,7 @@ export function SkillMarketplaceDetailDrawer({
       >
         {skill && (
           <>
-            <SheetHeader className="shrink-0 gap-2 border-b border-border/70 px-5 pt-4 pb-3.5 pr-12">
+            <SheetHeader className="shrink-0 gap-2 px-5 py-3 pr-14">
               <div className="flex flex-wrap items-center gap-2">
                 <SheetTitle className="min-w-0 truncate text-base font-semibold text-foreground">
                   {skill.name}
@@ -155,14 +155,14 @@ export function SkillMarketplaceDetailDrawer({
                     官方精选
                   </Badge>
                 ) : (
-                  <Badge variant="outline" className="h-5 px-1.5 text-[11px] font-normal">
+                  <Badge variant="default" className="h-5 px-1.5 text-[11px] font-normal">
                     {skill.sourceName || "社区"}
                   </Badge>
                 )}
                 {skill.categories.slice(0, 2).map((cat) => (
                   <Badge
                     key={cat}
-                    variant="secondary"
+                    variant="default"
                     className="h-5 px-1.5 text-[11px] font-normal"
                   >
                     {SKILL_MARKETPLACE_CATEGORY_LABELS[cat] ?? cat}
@@ -194,7 +194,7 @@ export function SkillMarketplaceDetailDrawer({
                   skill.requirements.slice(0, 3).map((req) => (
                     <Badge
                       key={req}
-                      variant="outline"
+                      variant="default"
                       className="h-4 px-1.5 text-[10px] font-normal text-muted-foreground"
                     >
                       需 {req}
@@ -253,7 +253,7 @@ export function SkillMarketplaceDetailDrawer({
                   <div className="rounded-xl tonal-surface p-4">
                     <MarkdownContent content={previewMarkdown} />
                     {previewSource === "excerpt_fallback" && previewRepoUrl && (
-                      <div className="mt-3 border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
+                      <div className="mt-3 pt-2.5 text-xs text-muted-foreground">
                         <a
                           href={previewRepoUrl}
                           target="_blank"
@@ -275,7 +275,7 @@ export function SkillMarketplaceDetailDrawer({
             </ScrollArea>
 
             {assignExpanded && !isInstalled && (
-              <div className="shrink-0 border-t border-border/45 bg-muted/60 px-5 py-3">
+              <div className="mx-5 shrink-0 rounded-[14px] bg-[var(--trail-drawer-well)] px-4 py-3">
                 <div className="mb-2 flex items-center justify-between text-xs">
                   <span className="font-medium text-foreground">安装后同时分配给智能体</span>
                   <span className="text-muted-foreground tabular-nums">
@@ -295,7 +295,7 @@ export function SkillMarketplaceDetailDrawer({
                             "flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs transition-colors",
                             checked
                               ? "border-primary/40 bg-primary/8 text-foreground"
-                              : "border-border/60 bg-card text-foreground hover:bg-muted/40"
+                              : "border-border/85 bg-card text-foreground hover:bg-muted/40"
                           )}
                         >
                           <Checkbox
@@ -311,7 +311,7 @@ export function SkillMarketplaceDetailDrawer({
               </div>
             )}
 
-            <SheetFooter className="shrink-0 flex-row flex-wrap items-center justify-end gap-2 border-t border-border/70 px-5 py-3">
+            <SheetFooter className="shrink-0 flex-row flex-wrap items-center justify-end gap-2 px-5 py-3.5">
               {isInstalled ? (
                 <>
                   <Button

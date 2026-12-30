@@ -272,3 +272,17 @@ export function providerCapabilitiesForSessionProvider(
 ): ProviderCapabilities {
   return providerCapabilitiesForType(provider === "codex" ? "codex" : provider);
 }
+
+/**
+ * 若目标 Provider 声明支持指定的会话权限模式则返回该模式，否则返回 undefined。
+ * 调用方组装 `runtimeConfig` 时应统一经此过滤，避免向 `claude-code`、`pi-agent`
+ * 或不支持 `auto` 的 `deepseek-harness` 误传不受支持的权限模式。
+ */
+export function resolveSupportedPermissionMode(
+  provider: SessionProvider | string | null | undefined,
+  mode: SessionPermissionMode | undefined,
+): SessionPermissionMode | undefined {
+  if (!mode) return undefined;
+  const supported = providerCapabilitiesForSessionProvider(provider).runtimeConfig.permissionModes;
+  return supported.includes(mode) ? mode : undefined;
+}

@@ -1,1 +1,76 @@
-.v3-sm .rcb-detail-lg { display: none; }
+@layer components {
+  .honor-art {
+    flex: none;
+    max-width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    object-fit: contain;
+    filter: drop-shadow(
+      0 2px 3px color-mix(in srgb, var(--foreground) 16%, transparent)
+    );
+  }
+  .honor-art[width="72"],
+  .honor-art[width="76"],
+  .honor-art[width="92"],
+  .honor-art[width="96"],
+  .honor-art[width="120"],
+  .honor-art[width="124"] {
+    filter: drop-shadow(
+      0 6px 8px color-mix(in srgb, var(--foreground) 18%, transparent)
+    );
+  }
+  .dark .honor-art {
+    filter: drop-shadow(0 4px 6px rgb(0 0 0 / 48%));
+  }
+  .honor-art.honor-muted {
+    filter: grayscale(1) contrast(0.5);
+    opacity: 0.34;
+  }
+}
+
+@layer components {
+  .honor-stage {
+    display: grid;
+    place-items: center;
+    position: relative;
+    width: 100%;
+    padding: 8px;
+    background: radial-gradient(
+      ellipse 30% 9% at 50% 90%,
+      color-mix(in srgb, var(--foreground) 9%, transparent),
+      transparent
+    );
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .honor-stage img {
+      transform: var(--tilt, none);
+      transition: transform 120ms ease-out;
+    }
+    .honor-stage::after {
+      content: "";
+      position: absolute;
+      pointer-events: none;
+      width: 18px;
+      height: 78%;
+      background: linear-gradient(
+        90deg,
+        transparent,
+        rgb(255 255 255 / 28%),
+        transparent
+      );
+      opacity: 0;
+      animation: honor-sheen 700ms ease-out;
+    }
+  }
+  @keyframes honor-sheen {
+    from {
+      transform: translateX(-65px) skew(-20deg);
+    }
+    45% {
+      opacity: 1;
+    }
+    to {
+      transform: translateX(65px) skew(-20deg);
+    }
+  }
+}

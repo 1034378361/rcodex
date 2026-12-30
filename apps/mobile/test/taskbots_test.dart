@@ -45,7 +45,7 @@ void main() {
     expect(selectDrawerVisibleTaskBots(bots,limit:1).visibleItems.length,3);
     final cleared = recent.copyWith(pinned:false,clearPinnedAt:true);
     expect(cleared.isPinned,false);
-    expect(sortDrawerTaskBotsForTab([cleared,busy]).first.id,'busy');
+    expect(sortDrawerTaskBotsForTab([cleared,busy]).first.id,'recent');
   });
   const config = AuthConfig(
     baseUrl: 'http://127.0.0.1:8787',

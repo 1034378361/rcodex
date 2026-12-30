@@ -89,3 +89,38 @@ test("待处理仅绑定 Alt+I，保留 ⌘K 和 Ctrl+K 命令搜索", () => {
     assert.equal(isNeedsInputShortcut({ ...shortcut, [modifier]: true }), false)
   }
 })
+
+test("待处理入口只显示单行标签和计数，运行数保留在提示与无障碍名称中", async (ctx) => {
+  const { createServer } = await import("vite")
+  const { createElement } = await import("react")
+  const { renderToStaticMarkup } = await import("react-dom/server")
+  const server = await createServer({
+    configFile: false,
+    root: import.meta.dirname + "/..",
+    resolve: { alias: { "@": import.meta.dirname + "/../src" } },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  })
+  ctx.after(() => server.close())
+  const { Context, NeedsEntry } = await server.ssrLoadModule("/src/components/needs-entry.tsx")
+  const render = (props: Record<string, boolean>, count = 120) =>
+    renderToStaticMarkup(createElement(Context.Provider, {
+      value: { count, running: 8, open: false, show: () => {} },
+    }, createElement(NeedsEntry, props)))
+
+  for (const props of [{}, { compact: true }, { flush: true }, { icon: true }]) {
+    const html = render(props)
+    const label = props.compact ? "待处理" : "待我处理"
+    const description = label + " · 120 · 运行中 8 · Alt+I"
+    assert.ok(html.includes('title="' + description + '"'))
+    assert.ok(html.includes('aria-label="' + description + '"'))
+    assert.match(html, /<button[^>]*whitespace-nowrap/)
+    assert.match(html, /<svg[^>]*shrink-0/)
+    assert.match(html, /<span[^>]*shrink-0[^>]*whitespace-nowrap[^>]*>(?:99\+|<span data-slot="number-flow-metric" aria-label="99\+")/)
+    assert.equal(html.replace(/<[^>]*>/g, ""), (props.icon ? "" : label) + "99+")
+    if (props.icon) assert.match(html, /absolute top-0 right-0/)
+    else assert.match(html, /truncate[^>]*group-data-\[collapsible=icon\]:hidden/)
+  }
+  assert.equal(render({}, 0).replace(/<[^>]*>/g, ""), "待我处理")
+  assert.equal(render({}, 99).replace(/<[^>]*>/g, ""), "待我处理99")
+})

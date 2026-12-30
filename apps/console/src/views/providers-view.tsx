@@ -10,11 +10,11 @@ import {
   ChevronDownIcon,
   MicIcon,
   PlusIcon,
-  RefreshCwIcon,
   SearchIcon,
   TerminalIcon,
   XIcon,
 } from "lucide-react"
+import { AnimatedRefreshIcon } from "@/components/ui/motion/animated-icons"
 import { CliRuntimeCenter, hasRuntimeUpdate } from "@/components/cli-runtime-center"
 import { ModelBrandIcon } from "@/components/model-brand-icon"
 import {
@@ -58,7 +58,7 @@ import { Sheet, SheetContent } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { VoucherRedeemCard } from "@/components/voucher-redeem-card"
 import { GatewayApiError } from "@/lib/gateway-api"
 import { useI18n } from "@/lib/i18n"
@@ -1294,11 +1294,11 @@ export function ProvidersView({
       {/* 工具独立换行，避免窄屏时撑高标题栏。 */}
       <div className="shrink-0 bg-background/95 px-4 md:px-6 xl:inset-shadow-[0_-1px_0] xl:inset-shadow-border/60">
         <div className="mx-auto flex max-w-[1320px] flex-col xl:flex-row xl:gap-3">
-          <header className="-mx-4 min-h-[52px] shrink-0 border-b border-border/60 px-4 py-2 md:-mx-6 md:px-6 xl:mx-0 xl:self-start xl:border-transparent xl:px-0">
+          <header className="-mx-4 min-h-[52px] shrink-0 border-b border-border/70 px-4 py-2 md:-mx-6 md:px-6 xl:mx-0 xl:self-start xl:border-transparent xl:px-0">
             <div className="flex min-h-[35px] items-center gap-2.5">
               <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">模型服务</h1>
               <Badge
-                variant="secondary"
+                variant="default"
                 className="h-5.5 gap-1.5 px-2.5 text-xs font-normal text-muted-foreground tabular-nums"
               >
                 <span
@@ -1338,42 +1338,30 @@ export function ProvidersView({
               )}
             </div>
 
-            {/* 分组胶囊（375px 单行横滑 ≥44px 热区，零毛玻璃） */}
-            <div className="max-sm:w-full max-sm:overflow-x-auto max-sm:office-no-scrollbar max-sm:office-scroll-fade-x">
-              <ToggleGroup
-                size="sm"
-                spacing={0}
+            {/* 分组胶囊（375px 自动折行 ≤2 行，零横向滚动） */}
+            <div className="max-sm:w-full">
+              <SegmentedControl
                 aria-label="筛选模型源类型"
-                value={[filterGroup]}
-                onValueChange={(nextValues) => {
-                  const next = nextValues[0] as ProviderFilterGroup | undefined
-                  if (next) handleFilterGroupChange(next)
-                }}
-                className="max-sm:w-max"
-              >
-                {(officeMode
-                  ? ([
-                      { id: "all", label: "全部" },
-                      { id: "voice", label: "语音服务" },
-                      { id: "enabled", label: "已启用" },
-                    ] as Array<{ id: ProviderFilterGroup; label: string }>)
-                  : ([
-                      { id: "all", label: "全部" },
-                      { id: "cli", label: "Agent CLI" },
-                      { id: "api", label: "中转与 API" },
-                      { id: "voice", label: "语音服务" },
-                      { id: "enabled", label: "已启用" },
-                    ] as Array<{ id: ProviderFilterGroup; label: string }>)
-                ).map((tab) => (
-                  <ToggleGroupItem
-                    key={tab.id}
-                    value={tab.id}
-                    className="whitespace-nowrap text-xs text-muted-foreground aria-pressed:text-foreground max-sm:min-h-[44px]"
-                  >
-                    {tab.label}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
+                value={filterGroup}
+                onValueChange={handleFilterGroupChange}
+                className="max-sm:h-auto max-sm:w-full max-sm:flex-wrap"
+                itemClassName="max-sm:min-h-[44px]"
+                options={
+                  officeMode
+                    ? [
+                        { value: "all", label: "全部" },
+                        { value: "voice", label: "语音服务" },
+                        { value: "enabled", label: "已启用" },
+                      ]
+                    : [
+                        { value: "all", label: "全部" },
+                        { value: "cli", label: "Agent CLI" },
+                        { value: "api", label: "中转与 API" },
+                        { value: "voice", label: "语音服务" },
+                        { value: "enabled", label: "已启用" },
+                      ]
+                }
+              />
             </div>
 
             {/* 刷新 */}
@@ -1386,7 +1374,7 @@ export function ProvidersView({
               disabled={refreshing}
               onClick={() => void loadAll({ silent: true })}
             >
-              <RefreshCwIcon className={cn("size-3.5", refreshing && "animate-spin")} />
+              <AnimatedRefreshIcon className={cn("size-3.5", refreshing && "animate-spin")} />
             </Button>
 
             {/* CLI 运行时抽屉入口（就绪计数 + 待补齐琥珀点 / 后台补齐中 Spinner；办公视角隐藏，研发态保留） */}
@@ -1497,7 +1485,7 @@ export function ProvidersView({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h2 className="px-1 text-xs font-medium text-muted-foreground">我的模型源</h2>
-                <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
                   {filteredProviders.length}
                 </span>
               </div>
@@ -1929,6 +1917,7 @@ export function ProvidersView({
         }
         confirmLabel={deleteStep === "force" ? "强制删除" : "确认删除"}
         destructive
+        requireHold
         pending={deleteBusy}
         onConfirm={() => void handleConfirmDelete()}
       />

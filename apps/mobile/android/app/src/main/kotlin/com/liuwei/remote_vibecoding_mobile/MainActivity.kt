@@ -249,7 +249,7 @@ class MainActivity : FlutterActivity() {
                     ?: result.error("cache_directory_unavailable", "Image gallery saver is unavailable.", null)
                 "saveImage" -> imageGallerySaver?.save(call, result)
                     ?: result.error("save_failed", "Image gallery saver is unavailable.", null)
-                "shareImage" -> imageGallerySaver?.share(call, result)
+                "shareImage", "shareGroupFile" -> imageGallerySaver?.share(call, result)
                     ?: result.error("share_failed", "Image gallery saver is unavailable.", null)
                 else -> result.notImplemented()
             }

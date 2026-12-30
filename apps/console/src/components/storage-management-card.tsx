@@ -273,7 +273,7 @@ export function StorageManagementCard({ embedded = false }: { embedded?: boolean
       )}
       {data && (
         <>
-          <div className="grid min-w-0 gap-4 rounded-2xl bg-card p-4">
+          <div className="grid min-w-0 gap-4 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-4 shadow-[var(--rc-elev-l2)]">
             <div className="flex flex-wrap gap-x-12 gap-y-2 text-xs text-muted-foreground">
               <div>
                 rCodex 占用
@@ -416,7 +416,7 @@ export function StorageManagementCard({ embedded = false }: { embedded?: boolean
               )}
             </div>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-4 shadow-[var(--rc-elev-l2)]">
             <label className="flex flex-wrap items-center gap-2">
               插件保留版本数
               <select
@@ -447,7 +447,7 @@ export function StorageManagementCard({ embedded = false }: { embedded?: boolean
               />
             </label>
           </div>
-          <div className="mx-4 flex flex-col gap-3 border-t border-border/50 pt-4">
+          <div className="mx-4 flex flex-col gap-3 border-t border-border/70 pt-4">
             <label className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2">自动回收闲置工作树{savingWorktree && <Spinner />}</span>
               <Switch checked={data.policy.autoReclaimWorktrees ?? false} disabled={locked}
@@ -467,7 +467,7 @@ export function StorageManagementCard({ embedded = false }: { embedded?: boolean
             </>}
           </div>
           {!!data.externalHints?.length && (
-            <details className="min-w-0 rounded-2xl bg-card p-4">
+            <details className="min-w-0 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-4 shadow-[var(--rc-elev-l2)]">
               <summary className="cursor-pointer">外部目录（只读）</summary>
               <ul className="mt-2 divide-y">
                 {data.externalHints.map((item) => (

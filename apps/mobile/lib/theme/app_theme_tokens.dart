@@ -13,6 +13,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     required this.pageBackgroundAlt,
     required this.surface,
     required this.surfaceSoft,
+    this.surfaceWell = const Color(0xFFEBE9E2),
     required this.surfaceRaised,
     required this.primary,
     required this.primarySoft,
@@ -22,12 +23,14 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     this.infoSoft = const Color(0xFFEFF6FF),
     this.infoBorder = const Color(0xFFBFDBFE),
     required this.warning,
+    this.warningText = const Color(0xFFB45309),
     required this.warningSoft,
     required this.warningBorder,
     required this.success,
     required this.successSoft,
     this.successBorder = const Color(0xFFBBF7D0),
     required this.danger,
+    this.dangerText = const Color(0xFFC23B32),
     required this.dangerSoft,
     required this.dangerBorder,
     required this.textPrimary,
@@ -53,6 +56,8 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final Color pageBackgroundAlt;
   final Color surface;
   final Color surfaceSoft;
+  /// 内嵌凹槽色：用于暗色输入框、分段轨、骨架底与次级槽位，严格低于 surface。
+  final Color surfaceWell;
   final Color surfaceRaised;
   final Color primary;
   final Color primarySoft;
@@ -62,12 +67,16 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final Color infoSoft;
   final Color infoBorder;
   final Color warning;
+  /// 软底警告文字专用色（确保四套主题对比度 >= 4.5:1）。
+  final Color warningText;
   final Color warningSoft;
   final Color warningBorder;
   final Color success;
   final Color successSoft;
   final Color successBorder;
   final Color danger;
+  /// 软底危险文字专用色（确保四套主题对比度 >= 4.5:1）。
+  final Color dangerText;
   final Color dangerSoft;
   final Color dangerBorder;
   final Color textPrimary;
@@ -92,6 +101,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     pageBackgroundAlt: Color(0xFFEDF2F7),
     surface: Color(0xFFFFFFFF),
     surfaceSoft: Color(0xFFF3F6FA),
+    surfaceWell: Color(0xFFE6ECF3),
     surfaceRaised: Color(0xFFFFFFFF),
     primary: Color(0xFF2563EB),
     primarySoft: Color(0xFFEAF2FF),
@@ -101,20 +111,22 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     infoSoft: Color(0xFFEFF6FF),
     infoBorder: Color(0xFFBFDBFE),
     warning: Color(0xFFD97706),
+    warningText: Color(0xFFB45309),
     warningSoft: Color(0xFFFFF7ED),
     warningBorder: Color(0xFFFED7AA),
-    success: Color(0xFF16A34A),
+    success: Color(0xFF15803D),
     successSoft: Color(0xFFECFDF3),
     successBorder: Color(0xFFBBF7D0),
     danger: Color(0xFFDC2626),
+    dangerText: Color(0xFFC23B32),
     dangerSoft: Color(0xFFFEF2F2),
     dangerBorder: Color(0xFFFECACA),
     textPrimary: Color(0xFF111827),
     textSecondary: Color(0xFF475569),
-    textMuted: Color(0xFF64748B),
+    textMuted: Color(0xFF556377),
     border: Color(0xFFD8E0EA),
     shadow: Color(0xFF111827),
-    neutral: Color(0xFF64748B),
+    neutral: Color(0xFF556377),
     neutralSoft: Color(0xFFF1F5FA),
     commandGit: Color(0xFF2563EB),
     commandShell: Color(0xFF334155),
@@ -164,7 +176,8 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     pageBackgroundAlt: Color(0xFF101827),
     surface: Color(0xFF111827),
     surfaceSoft: Color(0xFF172033),
-    surfaceRaised: Color(0xFF111827),
+    surfaceWell: Color(0xFF0D1322),
+    surfaceRaised: Color(0xFF1A2438),
     primary: Color(0xFF38BDF8),
     primarySoft: Color(0xFF102A3A),
     accent: Color(0xFF22D3EE),
@@ -173,12 +186,14 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     infoSoft: Color(0xFF102A3A),
     infoBorder: Color(0xFF1E4E68),
     warning: Color(0xFFF59E0B),
+    warningText: Color(0xFFF59E0B),
     warningSoft: Color(0xFF3A2A10),
     warningBorder: Color(0xFF7C4A03),
     success: Color(0xFF34D399),
     successSoft: Color(0xFF123629),
     successBorder: Color(0xFF1B5E43),
     danger: Color(0xFFFB7185),
+    dangerText: Color(0xFFFB7185),
     dangerSoft: Color(0xFF421820),
     dangerBorder: Color(0xFF7F1D1D),
     textPrimary: Color(0xFFE5EDF7),
@@ -231,13 +246,14 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     motion: AppMotionVisualTokens.developerDark,
   );
 
-  /// 暖炭深色：与 Console v2 暗色同源，明确区分画布 / 卡片 / 浮层三阶层级。
+  /// 暖炭深色：与 Console v2 暗色同源，严守 凹槽 < 画布 < 卡片 < 软底 < 浮层 递增光学海拔。
   static const warmCharcoal = AppThemeTokens(
-    pageBackground: Color(0xFF141413),
-    pageBackgroundAlt: Color(0xFF1A1A18),
-    surface: Color(0xFF1F1F1D),
-    surfaceSoft: Color(0xFF282825),
-    surfaceRaised: Color(0xFF262624),
+    pageBackground: Color(0xFF121211),
+    pageBackgroundAlt: Color(0xFF181816),
+    surface: Color(0xFF20201E),
+    surfaceSoft: Color(0xFF242422),
+    surfaceWell: Color(0xFF171716),
+    surfaceRaised: Color(0xFF282826),
     primary: Color(0xFFECECE8),
     primarySoft: Color(0xFF2C2C29),
     accent: Color(0xFFB4B3AE),
@@ -246,17 +262,19 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     infoSoft: Color(0x2460A5FA),
     infoBorder: Color(0x4760A5FA),
     warning: Color(0xFFFBBF24),
+    warningText: Color(0xFFFBBF24),
     warningSoft: Color(0x26FBBF24),
     warningBorder: Color(0x57FBBF24),
     success: Color(0xFF4ADE80),
     successSoft: Color(0x244ADE80),
     successBorder: Color(0x474ADE80),
     danger: Color(0xFFF87171),
+    dangerText: Color(0xFFF87171),
     dangerSoft: Color(0x26F87171),
     dangerBorder: Color(0x57F87171),
     textPrimary: Color(0xFFF2F2EF),
     textSecondary: Color(0xFFB4B3AE),
-    // 兼顾 surfaceSoft (#282825) 上的 WCAG AA ≥ 4.5:1 小字号可读性
+    // 兼顾 surfaceSoft (#242422) 与 surfaceRaised (#282826) 上的 WCAG AA ≥ 4.5:1 小字号可读性
     textMuted: Color(0xFF93928D),
     border: Color(0xFF2C2C2A),
     shadow: Color(0xFF000000),
@@ -312,6 +330,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     Color? pageBackgroundAlt,
     Color? surface,
     Color? surfaceSoft,
+    Color? surfaceWell,
     Color? surfaceRaised,
     Color? primary,
     Color? primarySoft,
@@ -321,12 +340,14 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     Color? infoSoft,
     Color? infoBorder,
     Color? warning,
+    Color? warningText,
     Color? warningSoft,
     Color? warningBorder,
     Color? success,
     Color? successSoft,
     Color? successBorder,
     Color? danger,
+    Color? dangerText,
     Color? dangerSoft,
     Color? dangerBorder,
     Color? textPrimary,
@@ -352,6 +373,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       pageBackgroundAlt: pageBackgroundAlt ?? this.pageBackgroundAlt,
       surface: surface ?? this.surface,
       surfaceSoft: surfaceSoft ?? this.surfaceSoft,
+      surfaceWell: surfaceWell ?? this.surfaceWell,
       surfaceRaised: surfaceRaised ?? this.surfaceRaised,
       primary: primary ?? this.primary,
       primarySoft: primarySoft ?? this.primarySoft,
@@ -361,12 +383,14 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       infoSoft: infoSoft ?? this.infoSoft,
       infoBorder: infoBorder ?? this.infoBorder,
       warning: warning ?? this.warning,
+      warningText: warningText ?? this.warningText,
       warningSoft: warningSoft ?? this.warningSoft,
       warningBorder: warningBorder ?? this.warningBorder,
       success: success ?? this.success,
       successSoft: successSoft ?? this.successSoft,
       successBorder: successBorder ?? this.successBorder,
       danger: danger ?? this.danger,
+      dangerText: dangerText ?? this.dangerText,
       dangerSoft: dangerSoft ?? this.dangerSoft,
       dangerBorder: dangerBorder ?? this.dangerBorder,
       textPrimary: textPrimary ?? this.textPrimary,
@@ -402,6 +426,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       pageBackgroundAlt: blend(pageBackgroundAlt, other.pageBackgroundAlt),
       surface: blend(surface, other.surface),
       surfaceSoft: blend(surfaceSoft, other.surfaceSoft),
+      surfaceWell: blend(surfaceWell, other.surfaceWell),
       surfaceRaised: blend(surfaceRaised, other.surfaceRaised),
       primary: blend(primary, other.primary),
       primarySoft: blend(primarySoft, other.primarySoft),
@@ -411,12 +436,14 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       infoSoft: blend(infoSoft, other.infoSoft),
       infoBorder: blend(infoBorder, other.infoBorder),
       warning: blend(warning, other.warning),
+      warningText: blend(warningText, other.warningText),
       warningSoft: blend(warningSoft, other.warningSoft),
       warningBorder: blend(warningBorder, other.warningBorder),
       success: blend(success, other.success),
       successSoft: blend(successSoft, other.successSoft),
       successBorder: blend(successBorder, other.successBorder),
       danger: blend(danger, other.danger),
+      dangerText: blend(dangerText, other.dangerText),
       dangerSoft: blend(dangerSoft, other.dangerSoft),
       dangerBorder: blend(dangerBorder, other.dangerBorder),
       textPrimary: blend(textPrimary, other.textPrimary),

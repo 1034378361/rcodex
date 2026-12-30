@@ -83,6 +83,7 @@ Future<void> openTaskBotFileByHref(
               : (name, result) => fileSaver(name, result.file),
           download: (c, p) => gatewayApi.downloadTaskBotWorkspaceFile(
             config,
+            namespaceId: namespaceId,
             botId: botId,
             scope: file.scope,
             path: file.relativePath,
@@ -116,6 +117,7 @@ Future<void> openTaskBotFileByHref(
       try {
         final document = await gatewayApi.fetchTaskBotTextFile(
           config,
+          namespaceId: namespaceId,
           botId: botId,
           scope: file.scope,
           path: file.relativePath,

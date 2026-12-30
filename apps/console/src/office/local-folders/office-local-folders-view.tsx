@@ -565,7 +565,7 @@ export default function OfficeLocalFoldersView({
           </div>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1 overflow-x-auto text-xs text-[var(--office-fg-secondary)]">
+            <div className="flex min-w-0 items-center flex-wrap gap-1 text-xs text-[var(--office-fg-secondary)]">
               {currentPath && (
                 <button
                   type="button"
@@ -583,7 +583,7 @@ export default function OfficeLocalFoldersView({
                 type="button"
                 onClick={() => navigatePath("")}
                 className={cn(
-                  "shrink-0 rounded-md px-1.5 py-1 hover:bg-[var(--office-muted)] max-sm:min-h-[44px]",
+                  "max-w-full shrink-0 truncate rounded-md px-1.5 py-1 hover:bg-[var(--office-muted)] max-sm:min-h-[44px]",
                   !currentPath && "font-semibold text-[var(--office-fg)]"
                 )}
               >
@@ -611,7 +611,7 @@ export default function OfficeLocalFoldersView({
           </div>
         )}
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
           {CATEGORY_OPTIONS.map((opt) => (
             <button
               key={opt.id}

@@ -222,7 +222,7 @@ test("研发群附件上传、安全预览下载、纯附件发消息与上下�
     assert.equal(imgGetRes.statusCode, 200);
     assert.equal(imgGetRes.headers.get("content-type"), "image/png");
     assert.equal(imgGetRes.headers.get("x-content-type-options"), "nosniff");
-    assert.equal(imgGetRes.headers.get("cache-control"), "private, max-age=2592000, immutable");
+    assert.equal(imgGetRes.headers.get("cache-control"), "private, max-age=31536000, immutable");
     const imgEtag = imgGetRes.headers.get("etag");
     assert.ok(imgEtag && imgEtag.length > 0);
     assert.ok(imgGetRes.headers.get("content-disposition")?.startsWith("inline;"));
@@ -243,7 +243,7 @@ test("研发群附件上传、安全预览下载、纯附件发消息与上下�
     await img304Res.finished;
     assert.equal(img304Res.statusCode, 304);
     assert.equal(img304Res.headers.get("etag"), imgEtag);
-    assert.equal(img304Res.headers.get("cache-control"), "private, max-age=2592000, immutable");
+    assert.equal(img304Res.headers.get("cache-control"), "private, max-age=31536000, immutable");
     assert.equal(img304Res.bodyBuffer().length, 0);
 
     const imgMissRes = new MockHttpResponse();

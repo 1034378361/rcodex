@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom"
+import { useI18n } from "@/lib/i18n"
 import * as React from "react"
 import {
   AlertCircleIcon,
@@ -19,11 +21,13 @@ import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { copyTextToClipboard } from "@/lib/clipboard-files"
 import { gatewayApi, GatewayApiError } from "@/lib/gateway-api"
-import { sanitizeOfficePreviewErrorMessage } from "@/lib/office-taskbot-preview-helpers"
+import { loadBotGroupHtmlPreviewBundle } from "@/lib/botgroup-html-preview-client"
 import {
-  ensureBotGroupFileDeliverable,
-  type CuratedGroupFileItem,
-} from "@/lib/botgroup-curated-files-api"
+  isAllowedHtmlPreviewScope,
+  type HtmlPreviewLoadedAsset,
+} from "@/lib/html-preview-protocol"
+import { sanitizeOfficePreviewErrorMessage } from "@/lib/office-taskbot-preview-helpers"
+import { ensureBotGroupFileDeliverable, type CuratedGroupFileItem } from "@/lib/botgroup-curated-files-api"
 import {
   buildCuratedFileQuotePrompt,
   formatCuratedFileSize,
@@ -31,10 +35,7 @@ import {
   isCuratedOfficeDocFile,
   isCuratedTextOrHtmlFile,
 } from "@/components/plugins/botgroup-curated-files-helpers"
-import {
-  fetchOfficePreviewImageBlob,
-  type OfficeDeliverableItem,
-} from "@/office/office-sprint2-api"
+import { fetchOfficePreviewImageBlob, type OfficeDeliverableItem } from "@/office/office-sprint2-api"
 import {
   mapDeliverableToPreviewTab,
   OfficeDeliverablePreviewStage,
@@ -45,6 +46,8 @@ import { cn } from "@/lib/utils"
 const SLOW_LOADING_ESCAPE_MS = 8_000
 
 export interface BotGroupCuratedFileStageProps {
+  disablePrecision: boolean
+  toolbar: HTMLDivElement | null
   groupId: string
   item: CuratedGroupFileItem
   /** 外部是否请求立即进入图片标记精修模式 */
@@ -52,7 +55,7 @@ export interface BotGroupCuratedFileStageProps {
   onDeliverableEnsured?: (itemId: string, deliverable: OfficeDeliverableItem) => void
   onDownload: (item: CuratedGroupFileItem) => void
   onQuoteToGroup: (prompt: string) => void
-  onApplyPrecisionEdit: (payload: { prompt: string; summary: string }) => void
+  onApplyPrecisionEdit: (payload: { prompt: string; summary: string }) => boolean
   onRefreshList: () => void
   onPrecisionActiveChange?: (active: boolean) => void
 }
@@ -67,6 +70,8 @@ export interface BotGroupCuratedFileStageProps {
 export function BotGroupCuratedFileStage({
   groupId,
   item,
+  toolbar,
+  disablePrecision,
   autoEnterPrecision = false,
   onDeliverableEnsured,
   onDownload,
@@ -75,10 +80,11 @@ export function BotGroupCuratedFileStage({
   onRefreshList,
   onPrecisionActiveChange,
 }: BotGroupCuratedFileStageProps) {
+  const { t } = useI18n()
   const [stageMode, setStageMode] = React.useState<"preview" | "precision">(
     autoEnterPrecision && item.canPrecisionEdit ? "precision" : "preview"
   )
-  const [loading, setLoading] = React.useState(false)
+  const [loading, setLoading] = React.useState(true)
   const [slowEscapeVisible, setSlowEscapeVisible] = React.useState(false)
   const [errorState, setErrorState] = React.useState<{
     kind: "missing" | "error"
@@ -87,6 +93,8 @@ export function BotGroupCuratedFileStage({
 
   const [imageUrl, setImageUrl] = React.useState("")
   const [textContent, setTextContent] = React.useState<string | null>(null)
+  const [htmlAssets, setHtmlAssets] = React.useState<HtmlPreviewLoadedAsset[] | null>(null)
+  const [htmlPartial, setHtmlPartial] = React.useState(false)
   const [htmlMode, setHtmlMode] = React.useState<"preview" | "source">("preview")
   const [htmlViewport, setHtmlViewport] = React.useState<"desktop" | "mobile">("desktop")
   const [mdMode, setMdMode] = React.useState<"preview" | "source">("preview")
@@ -105,6 +113,8 @@ export function BotGroupCuratedFileStage({
     setMdMode("preview")
     setErrorState(null)
     setTextContent(null)
+    setHtmlAssets(null)
+    setHtmlPartial(false)
     setDeliverableTab(null)
     setImageUrl("")
   }, [autoEnterPrecision, item.canPrecisionEdit, item.id])
@@ -121,9 +131,7 @@ export function BotGroupCuratedFileStage({
   const isOfficeDoc = isCuratedOfficeDocFile(item)
   const isImage = item.category === "image"
   const needDeliverableStage =
-    !item.tooLargeForPreview &&
-    item.previewable &&
-    (isOfficeDoc || (isImage && stageMode === "precision"))
+    !item.tooLargeForPreview && item.previewable && (isOfficeDoc || (isImage && stageMode === "precision"))
 
   // 主加载流（严格带 AbortController 与 >8s 耗时逃生提示）
   React.useEffect(() => {
@@ -204,8 +212,25 @@ export function BotGroupCuratedFileStage({
         return
       }
 
-      // 3. HTML / Markdown / 文本 / JSON（直走 GET /files/content）
+      // 3. HTML / Markdown / 文本 / JSON（群自有 workspace/deliverables HTML 走多文件增强，其他走单文件）
       if (isTextOrHtml && item.scope && item.relativePath) {
+        if (isHtml && isAllowedHtmlPreviewScope(item.scope)) {
+          const enhanced = await loadBotGroupHtmlPreviewBundle(
+            {
+              groupId,
+              scope: item.scope,
+              path: item.relativePath,
+            },
+            controller.signal
+          )
+          if (controller.signal.aborted) return
+          if (enhanced.kind === "enhanced") {
+            setTextContent(enhanced.bundle.html)
+            setHtmlAssets(enhanced.bundle.assets)
+            setHtmlPartial(enhanced.bundle.partial)
+            return
+          }
+        }
         const content = await gatewayApi.readBotGroupFileContent(
           groupId,
           item.scope,
@@ -220,8 +245,7 @@ export function BotGroupCuratedFileStage({
     void run()
       .catch((err) => {
         if (controller.signal.aborted) return
-        const isMissing =
-          err instanceof GatewayApiError && (err.status === 404 || err.status === 403)
+        const isMissing = err instanceof GatewayApiError && (err.status === 404 || err.status === 403)
         setErrorState({
           kind: isMissing ? "missing" : "error",
           message: isMissing
@@ -273,27 +297,81 @@ export function BotGroupCuratedFileStage({
     }
   }
 
+  // 工具与文件操作共用舞台顶栏，正文只占剩余空间。
+  function tools(html: boolean, toggle: boolean) {
+    if (!toolbar) return null
+    const mode = html ? htmlMode : mdMode
+    const setMode = html ? setHtmlMode : setMdMode
+    const button =
+      "inline-flex size-7 items-center justify-center gap-1 rounded-md text-xs aria-pressed:bg-card aria-pressed:shadow-sm hover:bg-muted max-sm:size-11"
+    return createPortal(
+      <>
+        {toggle && (
+          <div className="flex rounded-lg bg-muted/80 p-0.5">
+            {(["preview", "source"] as const).map((value) => {
+              const Icon = value === "preview" ? EyeIcon : Code2Icon
+              const label = t(value === "source" ? "源码" : html ? "预览" : "阅读")
+              return (
+                <button
+                  key={value}
+                  aria-label={label}
+                  title={label}
+                  aria-pressed={mode === value}
+                  className={cn(button, "xl:w-auto xl:px-2")}
+                  onClick={() => setMode(value)}
+                >
+                  <Icon className="size-3.5" />
+                  <span className="hidden xl:inline">{label}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+        {html && mode === "preview" && (
+          <div className="flex rounded-lg bg-muted/80 p-0.5">
+            {(["desktop", "mobile"] as const).map((value) => {
+              const Icon = value === "desktop" ? MonitorIcon : SmartphoneIcon
+              const label = t(value === "desktop" ? "桌面视口" : "手机视口")
+              return (
+                <button
+                  key={value}
+                  aria-label={label}
+                  title={label}
+                  aria-pressed={htmlViewport === value}
+                  className={button}
+                  onClick={() => setHtmlViewport(value)}
+                >
+                  <Icon className="size-3.5" />
+                </button>
+              )
+            })}
+          </div>
+        )}
+        <button className={button} aria-label={t("复制全文")} title={t("复制全文")} onClick={handleCopyText}>
+          {copied ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
+        </button>
+      </>,
+      toolbar
+    )
+  }
+
   // 1. >20 MB 超大文件原位降级卡
   if (item.tooLargeForPreview) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-6">
-        <div className="flex w-full max-w-[400px] flex-col items-center gap-4 rounded-2xl bg-[var(--office-card,var(--card))] p-6 text-center shadow-[var(--office-shadow-card,var(--surface-shadow))]">
+        <div className="flex w-full max-w-[400px] flex-col items-center gap-4 rounded-[var(--rc-radius-card)] bg-card p-6 text-center shadow-[var(--surface-shadow)]">
           <div className="flex size-11 items-center justify-center rounded-full bg-[var(--warning-soft)] text-[var(--warning-foreground)]">
             <FileWarningIcon className="size-5" />
           </div>
           <div className="flex max-w-full flex-col gap-1">
-            <p className="max-w-full truncate text-sm font-semibold text-[var(--office-fg,var(--foreground))]">
-              {item.fileName}
-            </p>
-            <p className="text-xs text-[var(--office-fg-secondary,var(--muted-foreground))]">
-              文件超过 20 MB 在线预览上限
-            </p>
+            <p className="max-w-full truncate text-sm font-semibold text-foreground">{item.fileName}</p>
+            <p className="text-xs text-muted-foreground">文件超过 20 MB 在线预览上限</p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               onClick={() => onDownload(item)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--office-primary,var(--primary))] px-4 text-xs font-semibold text-[var(--office-primary-fg,var(--primary-foreground))] hover:opacity-90 max-sm:min-h-[44px]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground hover:opacity-90 max-sm:min-h-[44px]"
             >
               <DownloadIcon className="size-3.5" />
               <span>下载原件</span>
@@ -301,7 +379,7 @@ export function BotGroupCuratedFileStage({
             <button
               type="button"
               onClick={() => onQuoteToGroup(buildCuratedFileQuotePrompt(item))}
-              className="inline-flex h-9 items-center rounded-[10px] bg-[var(--office-secondary,var(--secondary))] px-3.5 text-xs font-medium text-[var(--office-fg,var(--foreground))] hover:bg-[var(--office-hover,var(--accent))] max-sm:min-h-[44px]"
+              className="inline-flex h-9 items-center rounded-[10px] bg-secondary px-3.5 text-xs font-medium text-foreground hover:bg-accent max-sm:min-h-[44px]"
             >
               引用到群聊
             </button>
@@ -322,28 +400,20 @@ export function BotGroupCuratedFileStage({
       .join(" · ")
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-6">
-        <div className="flex w-full max-w-[400px] flex-col items-center gap-4 rounded-2xl bg-[var(--office-card,var(--card))] p-6 text-center shadow-[var(--office-shadow-card,var(--surface-shadow))]">
-          <div className="flex size-11 items-center justify-center rounded-full bg-[var(--office-muted,var(--muted))] text-[var(--office-fg-secondary,var(--muted-foreground))]">
+        <div className="flex w-full max-w-[400px] flex-col items-center gap-4 rounded-[var(--rc-radius-card)] bg-card p-6 text-center shadow-[var(--surface-shadow)]">
+          <div className="flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <FileIcon className="size-5" />
           </div>
           <div className="flex max-w-full flex-col gap-1">
-            <p className="max-w-full truncate text-sm font-semibold text-[var(--office-fg,var(--foreground))]">
-              {item.fileName}
-            </p>
-            {meta && (
-              <p className="font-mono text-[11.5px] text-[var(--office-fg-muted,var(--muted-foreground))] tabular-nums">
-                {meta}
-              </p>
-            )}
-            <p className="text-xs text-[var(--office-fg-secondary,var(--muted-foreground))]">
-              暂不支持在线预览
-            </p>
+            <p className="max-w-full truncate text-sm font-semibold text-foreground">{item.fileName}</p>
+            {meta && <p className="font-mono text-[11.5px] text-muted-foreground tabular-nums">{meta}</p>}
+            <p className="text-xs text-muted-foreground">暂不支持在线预览</p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               onClick={() => onDownload(item)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--office-primary,var(--primary))] px-4 text-xs font-semibold text-[var(--office-primary-fg,var(--primary-foreground))] hover:opacity-90 max-sm:min-h-[44px]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground hover:opacity-90 max-sm:min-h-[44px]"
             >
               <DownloadIcon className="size-3.5" />
               <span>下载原件</span>
@@ -351,7 +421,7 @@ export function BotGroupCuratedFileStage({
             <button
               type="button"
               onClick={() => onQuoteToGroup(buildCuratedFileQuotePrompt(item))}
-              className="inline-flex h-9 items-center rounded-[10px] bg-[var(--office-secondary,var(--secondary))] px-3.5 text-xs font-medium text-[var(--office-fg,var(--foreground))] hover:bg-[var(--office-hover,var(--accent))] max-sm:min-h-[44px]"
+              className="inline-flex h-9 items-center rounded-[10px] bg-secondary px-3.5 text-xs font-medium text-foreground hover:bg-accent max-sm:min-h-[44px]"
             >
               引用到群聊
             </button>
@@ -365,18 +435,13 @@ export function BotGroupCuratedFileStage({
   if (errorState && !loading) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-6">
-        <div className="flex w-full max-w-[400px] flex-col items-center gap-4 rounded-2xl bg-[var(--office-card,var(--card))] p-6 text-center shadow-[var(--office-shadow-card,var(--surface-shadow))]">
+        <div className="flex w-full max-w-[400px] flex-col items-center gap-4 rounded-[var(--rc-radius-card)] bg-card p-6 text-center shadow-[var(--surface-shadow)]">
           <div className="flex size-11 items-center justify-center rounded-full bg-[var(--warning-soft)] text-[var(--warning-foreground)]">
             <AlertCircleIcon className="size-5" />
           </div>
           <div className="flex max-w-full flex-col gap-1">
-            <p className="max-w-full truncate text-sm font-semibold text-[var(--office-fg,var(--foreground))]">
-              {item.fileName}
-            </p>
-            <p
-              role="alert"
-              className="text-xs leading-relaxed text-[var(--office-fg-secondary,var(--muted-foreground))]"
-            >
+            <p className="max-w-full truncate text-sm font-semibold text-foreground">{item.fileName}</p>
+            <p role="alert" className="text-xs leading-relaxed text-muted-foreground">
               {errorState.message}
             </p>
           </div>
@@ -385,7 +450,7 @@ export function BotGroupCuratedFileStage({
               <button
                 type="button"
                 onClick={onRefreshList}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--office-primary,var(--primary))] px-4 text-xs font-semibold text-[var(--office-primary-fg,var(--primary-foreground))] hover:opacity-90 max-sm:min-h-[44px]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground hover:opacity-90 max-sm:min-h-[44px]"
               >
                 <RefreshCwIcon className="size-3.5" />
                 <span>刷新列表</span>
@@ -395,7 +460,7 @@ export function BotGroupCuratedFileStage({
                 <button
                   type="button"
                   onClick={() => setRetryNonce((n) => n + 1)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--office-primary,var(--primary))] px-4 text-xs font-semibold text-[var(--office-primary-fg,var(--primary-foreground))] hover:opacity-90 max-sm:min-h-[44px]"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground hover:opacity-90 max-sm:min-h-[44px]"
                 >
                   <RefreshCwIcon className="size-3.5" />
                   <span>重试</span>
@@ -403,7 +468,7 @@ export function BotGroupCuratedFileStage({
                 <button
                   type="button"
                   onClick={() => onDownload(item)}
-                  className="inline-flex h-9 items-center gap-1 rounded-[10px] bg-[var(--office-secondary,var(--secondary))] px-3.5 text-xs font-medium text-[var(--office-fg,var(--foreground))] hover:bg-[var(--office-hover,var(--accent))] max-sm:min-h-[44px]"
+                  className="inline-flex h-9 items-center gap-1 rounded-[10px] bg-secondary px-3.5 text-xs font-medium text-foreground hover:bg-accent max-sm:min-h-[44px]"
                 >
                   <DownloadIcon className="size-3.5" />
                   <span>下载原件</span>
@@ -420,22 +485,18 @@ export function BotGroupCuratedFileStage({
   if (loading) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-        <Spinner className="size-5 text-[var(--office-fg-muted,var(--muted-foreground))]" />
+        <Spinner className="size-5 text-muted-foreground" />
         <div className="flex max-w-xs flex-col gap-1">
-          <span className="truncate text-xs font-medium text-[var(--office-fg,var(--foreground))]">
-            {item.fileName}
-          </span>
-          <span className="text-xs text-[var(--office-fg-muted,var(--muted-foreground))]">
-            正在准备预览…
-          </span>
+          <span className="truncate text-xs font-medium text-foreground">{item.fileName}</span>
+          <span className="text-xs text-muted-foreground">正在准备预览…</span>
         </div>
         {slowEscapeVisible && (
-          <div className="mt-2 flex items-center gap-3 rounded-xl bg-[var(--office-muted,var(--muted))] px-3.5 py-2.5 text-xs text-[var(--office-fg-secondary,var(--muted-foreground))] transition-opacity duration-150">
+          <div className="mt-2 flex items-center gap-3 rounded-xl bg-muted px-3.5 py-2.5 text-xs text-muted-foreground transition-opacity duration-150">
             <span>耗时较长，可直接下载查看</span>
             <button
               type="button"
               onClick={() => onDownload(item)}
-              className="font-semibold text-[var(--office-fg,var(--foreground))] underline underline-offset-2 max-sm:min-h-[44px]"
+              className="font-semibold text-foreground underline underline-offset-2 max-sm:min-h-[44px]"
             >
               下载原件
             </button>
@@ -462,11 +523,10 @@ export function BotGroupCuratedFileStage({
                   scope: "botgroup",
                   groupId,
                   onSubmitPrepared: async (prepared) => {
-                    onApplyPrecisionEdit({
+                    return onApplyPrecisionEdit({
                       prompt: prepared.agentPrompt,
                       summary: prepared.displaySummary,
                     })
-                    return true
                   },
                 }
               : undefined
@@ -480,26 +540,30 @@ export function BotGroupCuratedFileStage({
   // 6. 纯看图秒开模式（点击「标记修改」按需触发 ensure-deliverable 进入精修舞台）
   if (isImage && imageUrl) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3 sm:p-4">
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto rounded-2xl bg-[var(--office-card,var(--card))] p-4 shadow-[var(--office-shadow-card,var(--surface-shadow))]">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-5">
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto rounded-[var(--rc-radius-card)] bg-card p-4 shadow-[var(--surface-shadow)]">
           <img
             src={imageUrl}
             alt={item.fileName}
-            className="max-h-full max-w-full rounded-lg object-contain"
+            className="max-h-full max-w-full rounded-[var(--rc-radius-card-inner)] object-contain"
           />
         </div>
-        {item.canPrecisionEdit && (
-          <div className="mt-3 hidden items-center justify-end gap-2 sm:flex">
+        {item.canPrecisionEdit &&
+          toolbar &&
+          createPortal(
             <button
               type="button"
+              disabled={disablePrecision}
+              aria-label={t("标记修改")}
+              title={t("标记修改")}
               onClick={() => setStageMode("precision")}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--office-primary,var(--primary))] px-3.5 text-xs font-semibold text-[var(--office-primary-fg,var(--primary-foreground))] hover:opacity-90"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground max-sm:size-11"
             >
-              <PenToolIcon className="size-3.5" />
-              <span>标记修改</span>
-            </button>
-          </div>
-        )}
+              <PenToolIcon className="size-4" />
+              <span className="hidden sm:inline">{t("标记修改")}</span>
+            </button>,
+            toolbar
+          )}
       </div>
     )
   }
@@ -508,92 +572,20 @@ export function BotGroupCuratedFileStage({
   if (isHtml && textContent !== null) {
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--office-hairline,var(--border))] bg-[var(--office-card,var(--card))] px-4 py-2">
-          <div className="inline-flex items-center rounded-[9px] bg-[var(--office-muted,var(--muted))] p-0.5">
-            <button
-              type="button"
-              onClick={() => setHtmlMode("preview")}
-              className={cn(
-                "inline-flex h-7 items-center gap-1 rounded-[7px] px-2.5 text-xs font-medium",
-                htmlMode === "preview"
-                  ? "bg-[var(--office-seg-active,var(--card))] text-[var(--office-fg,var(--foreground))] shadow-2xs"
-                  : "text-[var(--office-fg-secondary,var(--muted-foreground))]"
-              )}
-            >
-              <EyeIcon className="size-3.5" />
-              <span>预览</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setHtmlMode("source")}
-              className={cn(
-                "inline-flex h-7 items-center gap-1 rounded-[7px] px-2.5 text-xs font-medium",
-                htmlMode === "source"
-                  ? "bg-[var(--office-seg-active,var(--card))] text-[var(--office-fg,var(--foreground))] shadow-2xs"
-                  : "text-[var(--office-fg-secondary,var(--muted-foreground))]"
-              )}
-            >
-              <Code2Icon className="size-3.5" />
-              <span>源码</span>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            {htmlMode === "preview" && (
-              <div className="inline-flex items-center rounded-[9px] bg-[var(--office-muted,var(--muted))] p-0.5">
-                <button
-                  type="button"
-                  aria-label="桌面视口"
-                  onClick={() => setHtmlViewport("desktop")}
-                  className={cn(
-                    "inline-flex size-7 items-center justify-center rounded-[7px]",
-                    htmlViewport === "desktop"
-                      ? "bg-[var(--office-seg-active,var(--card))] text-[var(--office-fg,var(--foreground))] shadow-2xs"
-                      : "text-[var(--office-fg-secondary,var(--muted-foreground))]"
-                  )}
-                >
-                  <MonitorIcon className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="手机视口"
-                  onClick={() => setHtmlViewport("mobile")}
-                  className={cn(
-                    "inline-flex size-7 items-center justify-center rounded-[7px]",
-                    htmlViewport === "mobile"
-                      ? "bg-[var(--office-seg-active,var(--card))] text-[var(--office-fg,var(--foreground))] shadow-2xs"
-                      : "text-[var(--office-fg-secondary,var(--muted-foreground))]"
-                  )}
-                >
-                  <SmartphoneIcon className="size-3.5" />
-                </button>
-              </div>
-            )}
-            <button
-              type="button"
-              aria-label="复制源码"
-              onClick={() => void handleCopyText()}
-              className="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-xs text-[var(--office-fg-secondary,var(--muted-foreground))] hover:bg-[var(--office-muted,var(--muted))]"
-            >
-              {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-              <span>{copied ? "已复制" : "复制"}</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-hidden">
-          <HtmlSandboxPreviewBody
-            htmlContent={textContent}
-            loading={false}
-            error=""
-            fileName={item.fileName}
-            mode={htmlMode}
-            viewport={htmlViewport}
-            reloadNonce={0}
-            onSwitchToSource={() => setHtmlMode("source")}
-            onDownload={() => onDownload(item)}
-          />
-        </div>
+        {tools(true, true)}
+        <HtmlSandboxPreviewBody
+          htmlContent={textContent}
+          previewAssets={htmlAssets}
+          previewPartial={htmlPartial}
+          loading={false}
+          error=""
+          fileName={item.fileName}
+          mode={htmlMode}
+          viewport={htmlViewport}
+          reloadNonce={0}
+          onSwitchToSource={() => setHtmlMode("source")}
+          onDownload={() => onDownload(item)}
+        />
       </div>
     )
   }
@@ -603,56 +595,13 @@ export function BotGroupCuratedFileStage({
     const isMarkdown = item.ext.toLowerCase() === "md" || item.ext.toLowerCase() === "mdx"
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--office-hairline,var(--border))] bg-[var(--office-card,var(--card))] px-4 py-2">
-          {isMarkdown ? (
-            <div className="inline-flex items-center rounded-[9px] bg-[var(--office-muted,var(--muted))] p-0.5">
-              <button
-                type="button"
-                onClick={() => setMdMode("preview")}
-                className={cn(
-                  "inline-flex h-7 items-center rounded-[7px] px-2.5 text-xs font-medium",
-                  mdMode === "preview"
-                    ? "bg-[var(--office-seg-active,var(--card))] text-[var(--office-fg,var(--foreground))] shadow-2xs"
-                    : "text-[var(--office-fg-secondary,var(--muted-foreground))]"
-                )}
-              >
-                阅读
-              </button>
-              <button
-                type="button"
-                onClick={() => setMdMode("source")}
-                className={cn(
-                  "inline-flex h-7 items-center rounded-[7px] px-2.5 text-xs font-medium",
-                  mdMode === "source"
-                    ? "bg-[var(--office-seg-active,var(--card))] text-[var(--office-fg,var(--foreground))] shadow-2xs"
-                    : "text-[var(--office-fg-secondary,var(--muted-foreground))]"
-                )}
-              >
-                源码
-              </button>
-            </div>
-          ) : (
-            <span className="font-mono text-xs text-[var(--office-fg-muted,var(--muted-foreground))]">
-              {item.ext.toUpperCase()}
-            </span>
-          )}
-          <button
-            type="button"
-            aria-label="复制全文"
-            onClick={() => void handleCopyText()}
-            className="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-xs text-[var(--office-fg-secondary,var(--muted-foreground))] hover:bg-[var(--office-muted,var(--muted))]"
-          >
-            {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-            <span>{copied ? "已复制" : "复制"}</span>
-          </button>
-        </div>
-
-        <div className="office-thin-scroll min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-          <div className="mx-auto max-w-[740px] rounded-2xl bg-[var(--office-card,var(--card))] p-5 shadow-[var(--office-shadow-card,var(--surface-shadow))]">
+        {tools(false, isMarkdown)}
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+          <div className="mx-auto max-w-3xl rounded-[var(--rc-radius-card)] bg-card p-5 shadow-[var(--surface-shadow)]">
             {isMarkdown && mdMode === "preview" ? (
               <MarkdownContent content={textContent} />
             ) : (
-              <pre className="overflow-x-auto font-mono text-xs leading-relaxed whitespace-pre-wrap text-[var(--office-fg,var(--foreground))]">
+              <pre className="overflow-x-auto font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground">
                 {textContent}
               </pre>
             )}

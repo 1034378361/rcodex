@@ -1,6 +1,7 @@
 import * as React from "react"
-import { CheckIcon, CopyIcon, PencilIcon, XIcon } from "lucide-react"
+import { PencilIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { CopyMorphButton } from "@/components/ui/motion"
 import { toast } from "@/components/ui/toast"
 import { copyTextToClipboard } from "@/lib/clipboard-files"
 import {
@@ -42,19 +43,17 @@ export function CopyMessageAction({ text }: { text: string }) {
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button
-            type="button"
-            variant="ghost"
+          <CopyMorphButton
+            copied={copied}
+            copyLabel={label}
+            copiedLabel={label}
             size="icon-xs"
             data-slot="copy-message-action"
-            aria-label={label}
             className="text-muted-foreground hover:text-foreground"
-            onClick={() => void handleCopy()}
+            onCopy={() => void handleCopy()}
           />
         }
-      >
-        {copied ? <CheckIcon /> : <CopyIcon />}
-      </TooltipTrigger>
+      />
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
   )

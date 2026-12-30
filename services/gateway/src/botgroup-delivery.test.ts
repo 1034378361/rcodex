@@ -311,3 +311,84 @@ test("BotGroupDeliveryCoordinator 已有旧 waveId 的成员被实时 steer 进�
     .map((item) => item.parallelWaveId);
   assert.ok(synthesisWaves.includes(wave2Id), "新波次应在 dev 仅回传旧 waveId 时仍正常触发 Fan-in");
 });
+
+test("T07 重复目标、超跳数与往返上限保持保护且真实报错", async () => {
+  const executed: BotGroupDeliveryItem[] = [];
+  let coordinator!: BotGroupDeliveryCoordinator;
+  coordinator = new BotGroupDeliveryCoordinator(async (ctx) => {
+    executed.push(...ctx.batch);
+    for (const generation of ctx.getActiveGenerations()) {
+      if (ctx.isCancelled(generation)) continue;
+      const genItems = ctx.batch.filter((item) => item.generation === generation);
+      coordinator.recordTurnOutcome(ctx.groupId, generation, ctx.targetBotId, {
+        responded: true,
+        hop: Math.max(...genItems.map((item) => item.hop)),
+        parallelWaveIds: genItems
+          .map((item) => item.parallelWaveId)
+          .filter((w): w is string => Boolean(w)),
+      });
+    }
+  });
+
+  // 1) 同批重复目标去重，仅派发 1 次
+  const c1 = coordinator.startChain({
+    groupId: "g-t07-dup",
+    senderName: "管理员",
+    content: "去重测试",
+    targetBotIds: ["dev"],
+    maxHops: 10,
+  });
+  await coordinator.waitIdle("g-t07-dup");
+  const dupRes = coordinator.prepareHandoffs("g-t07-dup", c1.generation, [
+    { fromBotId: "dev", fromName: "Dev", targetBotId: "qa", task: "审查1", parentHop: 1 },
+    { fromBotId: "dev", fromName: "Dev", targetBotId: "qa", task: "审查2", parentHop: 1 },
+  ]);
+  assert.equal(dupRes.accepted.length, 1);
+  assert.ok(dupRes.skippedDuplicateTargets.length >= 1);
+  coordinator.commitPreparedHandoffs(dupRes, 10);
+  await coordinator.waitIdle("g-t07-dup");
+  assert.equal(executed.filter((i) => i.groupId === "g-t07-dup" && i.targetBotId === "qa").length, 1);
+
+  // 2) 超跳数限制返回 max_hops
+  const c2 = coordinator.startChain({
+    groupId: "g-t07-hops",
+    senderName: "管理员",
+    content: "超跳数",
+    targetBotIds: ["dev"],
+    maxHops: 1,
+  });
+  await coordinator.waitIdle("g-t07-hops");
+  const hopRes = coordinator.prepareHandoffs("g-t07-hops", c2.generation, [
+    { fromBotId: "dev", fromName: "Dev", targetBotId: "qa", task: "第2跳", parentHop: 1 },
+  ]);
+  assert.equal(hopRes.accepted.length, 0);
+  assert.equal(hopRes.blockedReason, "max_hops");
+
+  // 3) 成员对往返超限返回 ping_pong（单对上限 5 轮 => 第 11 次交接拦截）
+  const c3 = coordinator.startChain({
+    groupId: "g-t07-pp",
+    senderName: "管理员",
+    content: "往返测试",
+    targetBotIds: ["dev"],
+    maxHops: 30,
+    maxPingPongRounds: 5,
+  });
+  await coordinator.waitIdle("g-t07-pp");
+  let lastBlocked: string | undefined;
+  let hop = 1;
+  for (let round = 0; round < 12; round++) {
+    const from = round % 2 === 0 ? "dev" : "qa";
+    const to = round % 2 === 0 ? "qa" : "dev";
+    const r = coordinator.prepareHandoffs("g-t07-pp", c3.generation, [
+      { fromBotId: from, fromName: from, targetBotId: to, task: `轮 ${round}`, parentHop: hop },
+    ]);
+    if (r.accepted.length === 0) {
+      lastBlocked = r.blockedReason ?? (r.skippedDuplicateTargets.length ? "duplicate" : undefined);
+      break;
+    }
+    coordinator.commitPreparedHandoffs(r, 20 + round);
+    await coordinator.waitIdle("g-t07-pp");
+    hop++;
+  }
+  assert.equal(lastBlocked, "ping_pong");
+});

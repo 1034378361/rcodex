@@ -1045,6 +1045,7 @@ class _DelayedHtmlBotGroupFileGatewayApi extends _FakeBotGroupFileGatewayApi {
   @override
   Future<RemoteDocumentModel> fetchBotGroupTextFile(
     AuthConfig config, {
+    String? namespaceId,
     required String groupId,
     required BotGroupFileScope scope,
     required String path,
@@ -1116,6 +1117,7 @@ class _FakeBotGroupFileGatewayApi extends GatewayApi {
   @override
   Future<RemoteDocumentModel> fetchBotGroupTextFile(
     AuthConfig config, {
+    String? namespaceId,
     required String groupId,
     required BotGroupFileScope scope,
     required String path,
@@ -1146,6 +1148,7 @@ class _FakeBotGroupFileGatewayApi extends GatewayApi {
   @override
   Future<DownloadedSessionFile> downloadBotGroupFile(
     AuthConfig config, {
+    String? namespaceId,
     required String groupId,
     required BotGroupFileScope scope,
     required String path,
@@ -1232,6 +1235,7 @@ class _FakeTaskBotFileGatewayApi extends GatewayApi {
   @override
   Future<RemoteDocumentModel> fetchTaskBotTextFile(
     AuthConfig config, {
+    String? namespaceId,
     required String botId,
     required TaskBotFileScope scope,
     required String path,
@@ -1250,6 +1254,7 @@ class _FakeTaskBotFileGatewayApi extends GatewayApi {
   @override
   Future<DownloadedSessionFile> downloadTaskBotWorkspaceFile(
     AuthConfig config, {
+    String? namespaceId,
     required String botId,
     required TaskBotFileScope scope,
     required String path,

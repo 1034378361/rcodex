@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../widgets/app_floating_app_bar.dart';
 import '../widgets/settings_scaffold.dart';
 import '../l10n/app_text.dart';
+import '../theme/app_theme_tokens.dart';
 import '../l10n/domains/session_text.dart';
 import '../models/approval_rule.dart';
 import '../models/auth_config.dart';
@@ -182,7 +183,7 @@ class _ApprovalRulesScreenState extends State<ApprovalRulesScreen>
                       fontWeight: FontWeight.w700,
                     ),
                     selectedColor: colorScheme.primary.withValues(alpha: 0.12),
-                    backgroundColor: colorScheme.surfaceContainerHighest
+                    backgroundColor: context.appThemeTokens.surfaceSoft
                         .withValues(alpha: 0.28),
                     shape: StadiumBorder(side: BorderSide.none),
                     onSelected: (_) {

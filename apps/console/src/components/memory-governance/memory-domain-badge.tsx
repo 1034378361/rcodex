@@ -64,7 +64,7 @@ export function MemoryScopeBadge({
   const style = SCOPE_STYLE_MAP[scope] ?? SCOPE_STYLE_MAP.user
   return (
     <Badge
-      variant="outline"
+      variant="default"
       className={cn(
         "gap-1.5 font-medium text-[11px] leading-none px-2 py-0.5 rounded-[5px]",
         style.bg,
@@ -88,7 +88,7 @@ export function MemoryKindBadge({
 }) {
   return (
     <Badge
-      variant="secondary"
+      variant="default"
       className={cn("text-[11px] font-medium rounded-[5px] px-2 py-0.5", className)}
     >
       {MEMORY_KIND_LABELS[kind] ?? kind}
@@ -113,7 +113,7 @@ export function MemoryStatusBadge({
   }
   if (status === "superseded" || status === "forgotten") {
     return (
-      <Badge variant="secondary" className={cn("text-[11px] rounded-[5px]", className)}>
+      <Badge variant="default" className={cn("text-[11px] rounded-[5px]", className)}>
         {label}
       </Badge>
     )
@@ -142,7 +142,7 @@ export function MemoryPinnedBadge({
   if (!pinned) return null
   return (
     <Badge
-      variant="outline"
+      variant="default"
       className={cn(
         "gap-1 text-[11px] font-medium rounded-[5px] border-[var(--memory-pin-border)] bg-[var(--memory-pin-bg)] text-[var(--memory-pin-fg)]",
         className,
@@ -169,7 +169,7 @@ export function MemoryApplicabilityBadge({
     if (!showUnclassified || !pinned) return null
     return (
       <Badge
-        variant="outline"
+        variant="default"
         className={cn("text-[11px] font-normal rounded-[5px] text-muted-foreground", className)}
       >
         待分类
@@ -188,7 +188,7 @@ export function MemoryApplicabilityBadge({
   }
   return (
     <Badge
-      variant="secondary"
+      variant="default"
       className={cn("text-[11px] font-medium rounded-[5px]", className)}
     >
       按需触发

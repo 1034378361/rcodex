@@ -86,7 +86,7 @@ export function StaleCacheBanner({
         variant="secondary"
         disabled={retrying}
         onClick={onRetry}
-        className="shrink-0 border-0 bg-card/85 text-foreground shadow-none hover:bg-card"
+        className="shrink-0"
       >
         {retrying ? (
           <>

@@ -3,6 +3,7 @@ import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog
 import { cn } from "cn"
 
 import { Button } from "@/components/ui/button"
+import { HoldConfirmButton } from "@/components/ui/motion/hold-confirm-button"
 import { Spinner } from "@/components/ui/spinner"
 
 function AlertDialog({ ...props }: AlertDialogPrimitive.Root.Props) {
@@ -17,57 +18,19 @@ function AlertDialogPortal({ ...props }: AlertDialogPrimitive.Portal.Props) {
   return <AlertDialogPrimitive.Portal data-slot="alert-dialog-portal" {...props} />
 }
 
-function prefersReducedMotion(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-    return true
-  }
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches
-}
-
-function mergeRefs<T>(...refs: Array<React.Ref<T> | undefined>): React.RefCallback<T> {
-  return (node) => {
-    for (const ref of refs) {
-      if (!ref) continue
-      if (typeof ref === "function") {
-        ref(node)
-      } else {
-        ;(ref as React.MutableRefObject<T | null>).current = node
-      }
-    }
-  }
-}
-
 function AlertDialogOverlay({
   className,
   disableBlur = false,
-  ref,
   ...props
 }: AlertDialogPrimitive.Backdrop.Props & {
   disableBlur?: boolean
-  ref?: React.Ref<HTMLDivElement>
 }) {
-  const localRef = React.useRef<HTMLDivElement | null>(null)
-
-  // 遵循 Web Console 动效约束：仅使用 Web Animations API，并在 prefers-reduced-motion 下完全禁用动画
-  React.useLayoutEffect(() => {
-    const el = localRef.current
-    if (!el || prefersReducedMotion() || typeof el.animate !== "function") return
-    const anim = el.animate([{ opacity: 0 }, { opacity: 1 }], {
-      duration: 120,
-      easing: "cubic-bezier(0.2, 0, 0, 1)",
-    })
-    return () => anim.cancel()
-  }, [])
-
   return (
     <AlertDialogPrimitive.Backdrop
-      ref={mergeRefs(localRef, ref)}
       data-slot="alert-dialog-overlay"
+      data-no-blur={disableBlur ? "true" : undefined}
       className={cn(
-        "fixed inset-0 isolate z-50 motion-reduce:animate-none motion-reduce:transition-none",
-        disableBlur
-          ? "bg-black/35 dark:bg-black/62"
-          : "bg-black/15 supports-backdrop-filter:backdrop-blur-xs",
+        "fixed inset-0 isolate z-50 bg-[var(--scrim)] transition-opacity duration-[var(--rc-motion-fast)] ease-[var(--rc-ease-out)] data-starting-style:opacity-0 data-ending-style:pointer-events-none data-ending-style:duration-[120ms] data-ending-style:ease-[var(--rc-ease-exit)] data-ending-style:opacity-0 motion-reduce:transition-none",
         className
       )}
       {...props}
@@ -79,42 +42,20 @@ function AlertDialogContent({
   className,
   size = "default",
   disableBlur = false,
-  ref,
   ...props
 }: AlertDialogPrimitive.Popup.Props & {
   size?: "default" | "sm"
   /** 禁用背景模糊滤镜，改用纯色暗幕。 */
   disableBlur?: boolean
-  ref?: React.Ref<HTMLDivElement>
 }) {
-  const localRef = React.useRef<HTMLDivElement | null>(null)
-
-  // 使用 Web Animations API 做入场动效（仅作用于 opacity/scale，不影响居中的 translate），reduced-motion 时直接跳过
-  React.useLayoutEffect(() => {
-    const el = localRef.current
-    if (!el || prefersReducedMotion() || typeof el.animate !== "function") return
-    const anim = el.animate(
-      [
-        { opacity: 0, scale: "0.96" },
-        { opacity: 1, scale: "1" },
-      ],
-      {
-        duration: 140,
-        easing: "cubic-bezier(0.2, 0, 0, 1)",
-      }
-    )
-    return () => anim.cancel()
-  }, [])
-
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay disableBlur={disableBlur} />
       <AlertDialogPrimitive.Popup
-        ref={mergeRefs(localRef, ref)}
         data-slot="alert-dialog-content"
         data-size={size}
         className={cn(
-          "group/alert-dialog-content fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 outline-none motion-reduce:animate-none motion-reduce:transition-none data-[size=default]:sm:max-w-md data-[size=sm]:max-w-xs",
+          "group/alert-dialog-content fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] -translate-x-1/2 -translate-y-1/2 gap-4 max-h-[calc(100dvh-2.5rem)] overflow-y-auto rounded-[var(--radius-2xl)] bg-[var(--surface-l4)] p-5 text-sm text-popover-foreground shadow-[var(--rc-elev-l4)] outline-none transition-[opacity,transform] duration-[var(--rc-motion-fast)] ease-[var(--rc-ease-out)] data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:pointer-events-none data-ending-style:duration-[120ms] data-ending-style:ease-[var(--rc-ease-exit)] data-ending-style:scale-[0.96] data-ending-style:opacity-0 motion-reduce:transition-none data-[size=default]:sm:max-w-md data-[size=sm]:max-w-xs",
           className
         )}
         {...props}
@@ -138,7 +79,7 @@ function AlertDialogFooter({ className, ...props }: React.ComponentProps<"div">)
     <div
       data-slot="alert-dialog-footer"
       className={cn(
-        "-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end",
+        "flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end",
         className
       )}
       {...props}
@@ -171,8 +112,8 @@ function AlertDialogDescription({
 
 function AlertDialogAction({
   className,
-  variant = "default",
-  size = "default",
+  variant = "primary",
+  size = "md",
   ...props
 }: React.ComponentProps<typeof Button>) {
   return (
@@ -188,8 +129,8 @@ function AlertDialogAction({
 
 function AlertDialogCancel({
   className,
-  variant = "outline",
-  size = "default",
+  variant = "secondary",
+  size = "md",
   ...props
 }: AlertDialogPrimitive.Close.Props &
   Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
@@ -216,6 +157,7 @@ function ConfirmAlertDialog({
   confirmClassName,
   cancelLabel = "取消",
   destructive = true,
+  requireHold = false,
   pending = false,
   onConfirm,
   extraContent,
@@ -228,6 +170,8 @@ function ConfirmAlertDialog({
   confirmClassName?: string
   cancelLabel?: string
   destructive?: boolean
+  /** 开启后使用 1.2s 长按阻尼充能确认按钮，防止误触不可逆高危操作 */
+  requireHold?: boolean
   pending?: boolean
   onConfirm: () => void | Promise<void>
   extraContent?: React.ReactNode
@@ -248,16 +192,28 @@ function ConfirmAlertDialog({
         {extraContent}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>{cancelLabel}</AlertDialogCancel>
-          <AlertDialogAction
-            type="button"
-            className={confirmClassName}
-            variant={destructive ? "destructive" : "default"}
-            disabled={pending}
-            onClick={() => void onConfirm()}
-          >
-            {pending && <Spinner data-icon="inline-start" />}
-            {confirmLabel}
-          </AlertDialogAction>
+          {requireHold ? (
+            <HoldConfirmButton
+              size="md"
+              className={confirmClassName}
+              pending={pending}
+              holdLabel={`继续长按…`}
+              onConfirm={onConfirm}
+            >
+              {confirmLabel}
+            </HoldConfirmButton>
+          ) : (
+            <AlertDialogAction
+              type="button"
+              className={confirmClassName}
+              variant={destructive ? "danger" : "primary"}
+              disabled={pending}
+              onClick={() => void onConfirm()}
+            >
+              {pending && <Spinner data-icon="inline-start" />}
+              {confirmLabel}
+            </AlertDialogAction>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

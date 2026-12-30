@@ -16,6 +16,8 @@ export type ConsoleErrorReportRoute =
   | "system"
   | "other"
 
+export type ConsoleErrorRetryState = "none" | "retrying" | "recovered" | "failed"
+
 export interface ConsoleErrorReportPayload {
   build: string
   scope: ConsoleErrorReportScope
@@ -27,12 +29,14 @@ export interface ConsoleErrorReportPayload {
   topFrame: string | null
   route: ConsoleErrorReportRoute
   count: number
+  retryState?: ConsoleErrorRetryState
 }
 
 export interface ConsoleErrorReporterOptions {
   endpoint?: string
   token?: string | null
   route?: string
+  retryState?: ConsoleErrorRetryState
   now?: number
   fetchImpl?: typeof fetch
   storage?: Pick<Storage, "getItem"> | null
@@ -165,6 +169,13 @@ function defaultAuthToken(storage?: Pick<Storage, "getItem"> | null): string {
   }
 }
 
+const ALLOWED_RETRY_STATES = new Set<ConsoleErrorRetryState>([
+  "none",
+  "retrying",
+  "recovered",
+  "failed",
+])
+
 /**
  * 构造严格白名单的脱敏错误指纹载荷（严禁包含原始 message、stack、正文、草稿、文件路径、ID 或 Token）。
  */
@@ -173,6 +184,7 @@ export function buildConsoleErrorReportPayload(
   scope: string,
   component?: string | null,
   routeHint?: unknown,
+  retryStateHint?: unknown,
 ): ConsoleErrorReportPayload {
   const safeScope: ConsoleErrorReportScope = ALLOWED_SCOPES.has(scope as ConsoleErrorReportScope)
     ? (scope as ConsoleErrorReportScope)
@@ -186,6 +198,11 @@ export function buildConsoleErrorReportPayload(
   const safeComponent =
     typeof component === "string" && SAFE_COMPONENT_RE.test(component) ? component : null
   const safeBuild = SAFE_BUILD_ID_RE.test(consoleBuildId) ? consoleBuildId : "dev"
+  const safeRetryState =
+    typeof retryStateHint === "string" &&
+    ALLOWED_RETRY_STATES.has(retryStateHint as ConsoleErrorRetryState)
+      ? (retryStateHint as ConsoleErrorRetryState)
+      : undefined
 
   return {
     build: safeBuild,
@@ -198,11 +215,13 @@ export function buildConsoleErrorReportPayload(
     topFrame: extractSafeTopFrame(error instanceof Error ? error.stack : null),
     route: resolveSafeRoute(routeHint),
     count: 1,
+    ...(safeRetryState ? { retryState: safeRetryState } : {}),
   }
 }
 
 export function buildConsoleErrorFingerprint(payload: ConsoleErrorReportPayload): string {
-  return `${payload.build}|${payload.scope}|${payload.code ?? ""}|${payload.component ?? ""}|${payload.topFrame ?? ""}`
+  // 纳入已严格白名单脱敏的 resource，确保同构建同页 10s 内不同懒加载模块失败各自独立上报
+  return `${payload.build}|${payload.scope}|${payload.code ?? ""}|${payload.component ?? ""}|${payload.resource ?? ""}|${payload.topFrame ?? ""}`
 }
 
 export function resetConsoleErrorReporterForTest(): void {
@@ -231,7 +250,13 @@ export function reportConsoleClientError(
     const now = options.now ?? Date.now()
     if (totalSentCount >= CONSOLE_ERROR_MAX_REPORTS_PER_LIFECYCLE) return false
 
-    const payload = buildConsoleErrorReportPayload(error, scope, component, options.route)
+    const payload = buildConsoleErrorReportPayload(
+      error,
+      scope,
+      component,
+      options.route,
+      options.retryState,
+    )
     const fingerprint = buildConsoleErrorFingerprint(payload)
     const lastSent = lastSentByFingerprint.get(fingerprint)
     if (lastSent !== undefined && now - lastSent >= 0 && now - lastSent < CONSOLE_ERROR_DEDUP_WINDOW_MS) {

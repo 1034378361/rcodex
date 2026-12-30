@@ -37,7 +37,7 @@ export function OfficeSwitchToDevConfirmDialog({
       <DialogContent
         disableBlur
         showCloseButton={false}
-        className="w-[min(420px,calc(100vw-24px))] rounded-[20px] border border-[var(--office-hairline-strong)] bg-[var(--office-card)] p-5 text-[var(--office-fg)] shadow-[var(--office-shadow-lift)]"
+        className="w-[min(420px,calc(100vw-24px))] rounded-[var(--radius-2xl)] border border-[var(--office-hairline-strong)] bg-[var(--office-card)] p-5 text-[var(--office-fg)] shadow-[var(--office-shadow-lift)]"
       >
         <DialogHeader className="gap-0">
           <DialogTitle className="text-[15px] font-semibold text-[var(--office-fg)]">

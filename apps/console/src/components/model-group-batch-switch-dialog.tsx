@@ -21,7 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { toast } from "@/components/ui/toast"
 import { ModelBrandIcon } from "@/components/model-brand-icon"
 import { useI18n } from "@/lib/i18n"
@@ -344,7 +344,7 @@ export function ModelGroupBatchSwitchDialog({
         showCloseButton={!submitting}
         className="flex max-h-[88dvh] max-w-[min(34rem,calc(100%-1.5rem))] flex-col gap-0 overflow-hidden p-0"
       >
-        <DialogHeader className="shrink-0 border-b border-border/50 px-5 py-4">
+        <DialogHeader className="shrink-0 px-5 py-4">
           <DialogTitle>{t("按 Provider 批量换源")}</DialogTitle>
         </DialogHeader>
 
@@ -408,7 +408,7 @@ export function ModelGroupBatchSwitchDialog({
                       clientRequestIdRef.current = generateBatchClientRequestId()
                     }}
                   >
-                    <SelectTrigger className="w-full border-0 bg-muted/65">
+                    <SelectTrigger className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -440,7 +440,7 @@ export function ModelGroupBatchSwitchDialog({
                       clientRequestIdRef.current = generateBatchClientRequestId()
                     }}
                   >
-                    <SelectTrigger className="w-full border-0 bg-muted/65">
+                    <SelectTrigger className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -460,24 +460,20 @@ export function ModelGroupBatchSwitchDialog({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <ToggleGroup
-                  value={[strategy]}
-                  onValueChange={(vals) => {
-                    const next = vals[0] as MatchStrategy | undefined
-                    if (next) {
-                      setStrategy(next)
-                      clientRequestIdRef.current = generateBatchClientRequestId()
-                    }
+                <TrailSegmented<MatchStrategy>
+                  aria-label={t("模型匹配策略")}
+                  layoutId="model-group-batch-strategy"
+                  size="xs"
+                  value={strategy}
+                  onValueChange={(next) => {
+                    setStrategy(next)
+                    clientRequestIdRef.current = generateBatchClientRequestId()
                   }}
-                  className="rounded-lg bg-muted/65 p-0.5"
-                >
-                  <ToggleGroupItem value="same_or_default" className="h-7 px-2.5 text-xs aria-pressed:bg-card aria-pressed:shadow-2xs">
-                    {t("优先同名模型")}
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="uniform" className="h-7 px-2.5 text-xs aria-pressed:bg-card aria-pressed:shadow-2xs">
-                    {t("统一指定模型")}
-                  </ToggleGroupItem>
-                </ToggleGroup>
+                  options={[
+                    { value: "same_or_default", label: t("优先同名模型") },
+                    { value: "uniform", label: t("统一指定模型") },
+                  ]}
+                />
 
                 {strategy === "uniform" && targetProvider && (
                   <Select
@@ -488,7 +484,7 @@ export function ModelGroupBatchSwitchDialog({
                       clientRequestIdRef.current = generateBatchClientRequestId()
                     }}
                   >
-                    <SelectTrigger size="sm" className="max-w-52 border-0 bg-muted/65">
+                    <SelectTrigger size="sm" className="max-w-52">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -509,7 +505,7 @@ export function ModelGroupBatchSwitchDialog({
                   {previewItems.map((item) => (
                     <div
                       key={item.group.id}
-                      className="flex items-center gap-2 rounded-lg bg-card px-3 py-2 text-xs shadow-2xs"
+                      className="flex items-center gap-2 rounded-[calc(var(--radius-xl)-8px)] bg-card px-3 py-2 text-xs shadow-2xs"
                     >
                       <span
                         data-i18n-ignore="true"
@@ -553,7 +549,7 @@ export function ModelGroupBatchSwitchDialog({
           )}
         </div>
 
-        <DialogFooter className="mx-0 mb-0 shrink-0 border-t border-border/50 bg-muted/35 px-5 py-3">
+        <DialogFooter className="mx-0 mb-0 shrink-0 px-5 py-3">
           {failedWriteThroughGroups.length > 0 ? (
             <Button onClick={() => void handleCompensateSync()} disabled={reconciling}>
               {reconciling && <Spinner data-icon="inline-start" />}

@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit",
+    "check:i18n": "node --experimental-strip-types scripts/check-i18n-coverage.mjs",
     "test": "node scripts/run-tests.mjs",
     "preview": "vite preview",
     "test:smoke": "node tests/e2e/console-smoke.mjs"
@@ -22,6 +23,7 @@
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.85.0",
+    "motion": "^15.0.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",

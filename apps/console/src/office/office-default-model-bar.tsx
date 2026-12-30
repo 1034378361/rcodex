@@ -217,7 +217,7 @@ export function OfficeDefaultModelBar() {
         <Sheet open={open && isMobile} onOpenChange={setOpen}>
           <SheetContent
             side="bottom"
-            className="rounded-t-[20px] bg-[var(--office-card)] px-4 pt-4 pb-6 text-[var(--office-fg)]"
+            className="rounded-t-[var(--radius-2xl)] bg-[var(--office-card)] px-4 pt-4 pb-6 text-[var(--office-fg)]"
           >
             <SheetHeader className="pb-2 text-left">
               <SheetTitle className="text-sm font-semibold">默认助手模型</SheetTitle>

@@ -1,5 +1,6 @@
 import * as React from "react"
 import { consoleRealtime } from "@/lib/console-realtime"
+import { mergeBotGroupMessagesBySeq } from "@/lib/botgroup-live-stream"
 import {
   gatewayApi,
   type BotGroupMessage,
@@ -46,6 +47,7 @@ export function useOfficeGroupsData(opts: {
   const seenGroupDocsRef = React.useRef<Map<string, Set<string>>>(new Map())
   const groupAbortRef = React.useRef<AbortController | null>(null)
   const groupReqSeqRef = React.useRef(0)
+  const latestMsgSeqRef = React.useRef(0)
 
   const activeGroup = React.useMemo(
     () => groups.find((g) => g.id === activeGroupId) ?? groups[0] ?? null,
@@ -94,20 +96,44 @@ export function useOfficeGroupsData(opts: {
   const loadTimeline = React.useCallback(
     async (groupId: string, loadOpts?: { seq?: number; silent?: boolean }) => {
       if (!groupId) {
+        latestMsgSeqRef.current = 0
         setMessages([])
         setTimelineLoading(false)
         return
       }
+      const useIncremental = Boolean(loadOpts?.silent && latestMsgSeqRef.current > 0)
       if (!loadOpts?.silent) setTimelineLoading(true)
       try {
-        const res = await gatewayApi.getBotGroupTimeline(groupId, { limit: 40 })
+        const res = await gatewayApi.getBotGroupTimeline(
+          groupId,
+          useIncremental
+            ? { afterSeq: latestMsgSeqRef.current, limit: 40 }
+            : { limit: 40 }
+        )
         if (activeGroupIdRef.current !== groupId) return
         if (loadOpts?.seq !== undefined && loadOpts.seq !== groupReqSeqRef.current) return
-        setMessages((res.messages ?? []).filter((m) => m.kind === "chat"))
+        const incomingChat = (res.messages ?? []).filter((m) => m.kind === "chat")
+        const rawMessages = res.messages ?? []
+        const tailSeq = rawMessages[rawMessages.length - 1]?.seq ?? 0
+        const nextLatest = Math.max(res.latestSeq ?? 0, tailSeq)
+        if (useIncremental) {
+          if (tailSeq > latestMsgSeqRef.current) {
+            latestMsgSeqRef.current = tailSeq
+          }
+          if (incomingChat.length > 0) {
+            setMessages((prev) => mergeBotGroupMessagesBySeq(prev, incomingChat))
+          }
+        } else {
+          latestMsgSeqRef.current = nextLatest
+          setMessages(incomingChat)
+        }
       } catch {
         if (activeGroupIdRef.current !== groupId) return
         if (loadOpts?.seq !== undefined && loadOpts.seq !== groupReqSeqRef.current) return
-        setMessages([])
+        if (!useIncremental) {
+          latestMsgSeqRef.current = 0
+          setMessages([])
+        }
       } finally {
         if (
           !loadOpts?.silent &&
@@ -190,6 +216,7 @@ export function useOfficeGroupsData(opts: {
     setPreviewExpanded(false)
     setMobilePreviewOpen(false)
     onGroupSwitch?.()
+    latestMsgSeqRef.current = 0
     if (!activeGroup?.id) {
       setMessages([])
       setGroupDeliverables([])

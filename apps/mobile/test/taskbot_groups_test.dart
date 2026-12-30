@@ -168,13 +168,109 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  Future<void> groupByTag(WidgetTester t) async {
+    await t.tap(find.byIcon(Icons.tune_rounded));
+    await t.pumpAndSettle();
+    await tap(t, '按标签分组');
+    await tap(t, '全部 · 3');
+  }
+
+  testWidgets('平铺时置顶项紧接工具栏，普通项紧接置顶项', (t) async {
+    await mount(t);
+    final pinned = find.text('Alpha');
+    expect(pinned, findsOneWidget);
+    expect(find.text('置顶 · 1'), findsNothing);
+    expect(
+      t.getTopLeft(pinned).dy,
+      t.getBottomLeft(find.byType(IconButton).last).dy,
+    );
+    expect(t.getTopLeft(find.text('Beta')).dy, t.getBottomLeft(pinned).dy);
+  });
+
+  testWidgets('旧分组缓存不覆盖新版平铺，显式切换分组持久化', (t) async {
+    const suffix = 'http://localhost:8787.test.null';
+    SharedPreferences.setMockInitialValues({'bots.tags.$suffix': false});
+    await mount(t);
+    expect(find.text('Dev · 1'), findsNothing);
+    expect(find.text('Beta'), findsOneWidget);
+    await groupByTag(t);
+    expect(
+      (await SharedPreferences.getInstance()).getBool('bots.tags.v2.$suffix'),
+      false,
+    );
+    await t.pumpWidget(const SizedBox());
+    await mount(t);
+    expect(find.text('Dev · 1'), findsOneWidget);
+  });
+
+  test('小组和未分类同样参与待办、运行与组内最新动作提权', () {
+    final entries = [
+      const TaskBotModel(
+        id: 'old',
+        name: 'old',
+        tags: ['big'],
+        lastMessageAt: '2026-01-01',
+        updatedAt: '2030-01-01',
+      ),
+      const TaskBotModel(id: 'idle', name: 'idle', tags: ['big']),
+      const TaskBotModel(
+        id: 'reply',
+        name: 'reply',
+        tags: ['small'],
+        lastMessageAt: '2026-01-02',
+      ),
+      const TaskBotModel(
+        id: 'latest',
+        name: 'latest',
+        lastMessageAt: '2025-02-01',
+        lastActiveAt: '2026-01-03',
+      ),
+      bots.first,
+    ];
+    Iterable<String> groups() =>
+        tagBuckets(entries, taskBotTagPool(entries)).keys;
+    expect(sortTaskBotsLikeConsole(entries).map((b) => b.id), [
+      '1',
+      'latest',
+      'reply',
+      'old',
+      'idle',
+    ]);
+    expect(groups(), [pinnedBucket, '', 'small', 'big']);
+    entries[3] = const TaskBotModel(
+      id: 'run',
+      name: 'run',
+      runningChatCount: 1,
+    );
+    entries[2] = const TaskBotModel(
+      id: 'wait',
+      name: 'wait',
+      tags: ['small'],
+      stats: TaskBotStats(awaitingConfirmation: 1),
+    );
+    expect(groups(), [pinnedBucket, 'small', '', 'big']);
+    entries[3] = const TaskBotModel(
+      id: 'wait',
+      name: 'wait',
+      pendingApprovalCount: 1,
+    );
+    entries[2] = const TaskBotModel(
+      id: 'run',
+      name: 'run',
+      tags: ['small'],
+      stats: TaskBotStats(runningScheduleCount: 1),
+    );
+    expect(groups(), [pinnedBucket, '', 'small', 'big']);
+  });
+
   testWidgets('英文暗色窄屏与空分组入口', (t) async {
     AppText.setLocalePreset(AppLocalePreset.en);
     addTearDown(() => AppText.setLocalePreset(AppLocalePreset.system));
     await t.binding.setSurfaceSize(const Size(320, 640));
     addTearDown(() => t.binding.setSurfaceSize(null));
     await mount(t, dark: true);
-    expect(find.text('Untagged · 1'), findsOneWidget);
+    expect(find.text('Untagged · 1'), findsNothing);
+    expect(find.text('Gamma'), findsOneWidget);
     await tap(t, 'Model groups');
     expect(find.text('Ungrouped · 1'), findsOneWidget);
     expect(t.takeException(), isNull);
@@ -192,6 +288,7 @@ void main() {
   });
   testWidgets('折叠计数、置顶可见、恢复偏好和搜索清空', (t) async {
     await mount(t);
+    await groupByTag(t);
     expect(find.text('置顶 · 1'), findsOneWidget);
     await tap(t, 'Dev · 1');
     expect(find.text('Alpha'), findsOneWidget);
@@ -215,6 +312,7 @@ void main() {
   });
   testWidgets('置顶仅出现一次，次标签筛选临时展开，清除后恢复折叠', (t) async {
     await mount(t);
+    await groupByTag(t);
     expect(find.text('Alpha'), findsOneWidget);
     await tap(t, '置顶 · 1');
     expect(find.text('Alpha'), findsNothing);

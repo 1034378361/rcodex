@@ -391,9 +391,9 @@ export function QuickConnectPresetDialog({
           showCloseButton={!submitting}
           className="flex max-h-[88vh] flex-col gap-0 p-0 sm:max-w-[480px]"
         >
-          <DialogHeader className="shrink-0 gap-1.5 border-b border-border/70 px-5 pt-5 pb-3.5 pr-12">
+          <DialogHeader className="shrink-0 gap-1.5 px-5 pt-5 pb-3.5 pr-12">
             <div className="flex items-center gap-3">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/60">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/85 bg-muted/60">
                 <ModelBrandIcon
                   provider={preset.brandKey}
                   providerLabel={preset.name}
@@ -665,10 +665,10 @@ export function QuickConnectPresetDialog({
               </div>
             </div>
 
-          <DialogFooter className="shrink-0 border-t border-border/70 bg-background/95 px-5 py-3">
+          <DialogFooter className="shrink-0 bg-[var(--surface-l4)] px-5 py-3">
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               size="sm"
               disabled={submitting}
               onClick={requestClose}

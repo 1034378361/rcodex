@@ -4533,3 +4533,30 @@ test("BotGroupDeliveryCoordinator：getRemainingHops 统一口径、旧波次队
   );
   assert.ok(received.length >= 0);
 });
+
+test("T09 静态提示词包含内部质检与终审三组正反例，且保持发布审批隔离", () => {
+  const prompt = buildGroupChatStaticInstructions({
+    group: {
+      id: "g-t09",
+      name: "研发群",
+      workspacePath: "/tmp/ws",
+      capabilityPolicyMode: "enforced",
+      members: [
+        { botId: "lead-bot", handle: "lead", isLead: true, focus: "架构" },
+        { botId: "qa-bot", handle: "qa", isLead: false, focus: "测试", capabilities: ["code.review", "orchestrate.delegate", "approval.request"] },
+      ],
+      orchestration: { autonomousEnabled: true, maxAutonomousHops: 30 },
+    } as never,
+    member: { botId: "qa-bot", handle: "qa", isLead: false, focus: "测试", capabilities: ["code.review", "orchestrate.delegate", "approval.request"] } as never,
+    bot: { id: "qa-bot", name: "QA", provider: "codex", repoKnowledgePaths: [] } as never,
+    botHomeDir: "/tmp/home",
+    coreFiles: { identity: "", soul: "", memory: "" },
+    knowledgeFiles: [],
+    nameByBotId: SAMPLE_NAMES,
+    botGroupActionToolsEnabled: true,
+  });
+  assert.match(prompt, /内部质检与终审边界（三组正反例）/);
+  assert.match(prompt, /省略 `handoffs\[\]\.review`/);
+  assert.match(prompt, /review_target_is_author/);
+  assert.match(prompt, /跳过合入\/推送\/上线审批/);
+});

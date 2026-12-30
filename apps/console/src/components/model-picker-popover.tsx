@@ -21,6 +21,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { Label } from "@/components/ui/label"
+import { DynamicHeightBox } from "@/components/ui/motion"
 import {
   Popover,
   PopoverClose,
@@ -284,7 +285,8 @@ export function ReasoningEffortSlider({
                 <span
                   className={cn(
                     "size-1 rounded-full",
-                    filled ? "bg-white/70" : "bg-muted-foreground/45"
+                    // 白名单：圆点位于饱和渐变滑轨 .rc-effort-fill 上方，固定高对比浅白点
+                    filled ? "bg-white/75" : "bg-muted-foreground/45"
                   )}
                 />
               </button>
@@ -551,13 +553,13 @@ export function ModelPickerPopover({
               />
               <span className="min-w-0 flex-1 truncate">{m.label || m.id}</span>
               {selected && effortTag && (
-                <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[10px]">
+                <Badge variant="default" className="h-4 shrink-0 px-1.5 text-[10px]">
                   {effortTag}
                 </Badge>
               )}
               {showServiceTier && itemSupportsFast && (
                 <Badge
-                  variant={selected && fastEnabled ? "default" : "secondary"}
+                  variant={selected && fastEnabled ? "default" : "default"}
                   className={cn(
                     "h-4 shrink-0 gap-0.5 px-1.5 text-[10px]",
                     !(selected && fastEnabled) && "bg-transparent text-muted-foreground"
@@ -616,12 +618,12 @@ export function ModelPickerPopover({
               {displayModel}
             </span>
             {!isUnset && activeProvider?.label && (
-              <Badge variant="secondary" className="h-4.5 px-1.5 text-[10px] font-normal">
+              <Badge variant="default" className="h-4.5 px-1.5 text-[10px] font-normal">
                 {activeProvider.label}
               </Badge>
             )}
             {modelUnavailable && (
-              <Badge variant="destructive" className="h-4.5 px-1.5 text-[10px] font-normal">
+              <Badge variant="danger" className="h-4.5 px-1.5 text-[10px] font-normal">
                 模型不可用
               </Badge>
             )}
@@ -641,7 +643,7 @@ export function ModelPickerPopover({
       </span>
       <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
         {!inlineRuntimeControls && effortTag && (
-          <Badge variant="secondary" className="h-5 px-1.5 text-[11px] font-medium">
+          <Badge variant="default" className="h-5 px-1.5 text-[11px] font-medium">
             {effortTag}
           </Badge>
         )}
@@ -700,14 +702,14 @@ export function ModelPickerPopover({
           <span className="flex shrink-0 items-center gap-1.5">
             {!isUnset && triggerVariant === "outline" && activeProvider?.label && (
               <Badge
-                variant="secondary"
+                variant="default"
                 className="h-4 max-w-24 shrink-0 truncate px-1.5 text-[10px] font-normal"
               >
                 {activeProvider.label}
               </Badge>
             )}
             {effortTag && (
-              <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[10px] font-medium">
+              <Badge variant="default" className="h-4 shrink-0 px-1.5 text-[10px] font-medium">
                 {effortTag}
               </Badge>
             )}
@@ -723,11 +725,11 @@ export function ModelPickerPopover({
         align={align}
         showBackdrop
         onClick={(e) => e.stopPropagation()}
-        className="w-84 gap-2 overflow-hidden rounded-2xl p-2 shadow-lg"
+        className="w-84 gap-2 overflow-hidden rounded-[var(--radius-2xl)] p-2"
       >
         <PopoverClose className="sr-only">关闭模型选择器</PopoverClose>
 
-        <InputGroup className="h-8 shrink-0 rounded-lg bg-muted/60">
+        <InputGroup className="h-8 shrink-0">
           <InputGroupAddon align="inline-start">
             <SearchIcon className="size-3.5" />
           </InputGroupAddon>
@@ -739,6 +741,7 @@ export function ModelPickerPopover({
           />
         </InputGroup>
 
+        <DynamicHeightBox>
         <ScrollArea className="max-h-72 pr-1">
           {filteredProviders.length === 0 ? (
             <Empty className="border-0 py-6">
@@ -771,7 +774,7 @@ export function ModelPickerPopover({
                           size={14}
                         />
                         <span className="min-w-0 flex-1 truncate">{prov.label}</span>
-                        <Badge variant="secondary" className="h-4 px-1.5 text-[10px] tabular-nums">
+                        <Badge variant="default" className="h-4 px-1.5 text-[10px] tabular-nums">
                           {entry.models.length}
                         </Badge>
                       </span>
@@ -798,7 +801,7 @@ export function ModelPickerPopover({
                   />
                   <span className="truncate">{filteredProviders[0].provider.label}</span>
                 </span>
-                <Badge variant="secondary" className="h-4 px-1.5 text-[10px] tabular-nums">
+                <Badge variant="default" className="h-4 px-1.5 text-[10px] tabular-nums">
                   {filteredProviders[0].models.length}
                 </Badge>
               </div>
@@ -806,6 +809,7 @@ export function ModelPickerPopover({
             </div>
           )}
         </ScrollArea>
+        </DynamicHeightBox>
 
         {/* 底部一体化推理强度星光粒子滑轨 + Fast 加速开关（内联模式已就地展示时保持紧凑，仅在非内联模式下渲染） */}
         {!inlineRuntimeControls && hasRuntimeControls && (
@@ -818,7 +822,7 @@ export function ModelPickerPopover({
                 </span>
                 <div className="flex items-center gap-1.5">
                   {effortOptions.length > 0 && activeEffortOption && (
-                    <Badge variant="secondary" className="h-5 px-2 text-xs font-semibold tabular-nums">
+                    <Badge variant="default" className="h-5 px-2 text-xs font-semibold tabular-nums">
                       {activeEffortOption.label}
                     </Badge>
                   )}
@@ -863,17 +867,17 @@ export function ModelPickerPopover({
 
   if (triggerVariant === "field" && inlineRuntimeControls) {
     return (
-      <div data-slot="model-field" className="overflow-hidden rounded-xl border border-input bg-card transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/15">
+      <div data-slot="model-field" className="overflow-hidden rounded-[var(--radius-xl)] bg-[var(--input-bg)] shadow-[var(--rc-elev-input)] transition-[background-color,box-shadow] duration-[var(--rc-motion-micro)] motion-reduce:transition-none focus-within:shadow-[var(--rc-elev-input-focus)]">
         {popoverNode}
         {hasRuntimeControls && (
-          <div className="flex flex-col gap-2.5 border-t border-border bg-muted/35 px-3.5 py-3">
+          <div className="flex flex-col gap-2.5 border-t border-foreground/[0.06] px-3.5 py-3 dark:border-white/[0.06]">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium text-muted-foreground">
                   {effortOptions.length > 0 ? "推理强度" : "响应速度"}
                 </span>
                 {effortOptions.length > 0 && activeEffortOption && (
-                  <Badge variant="secondary" className="h-5 px-2 text-xs font-semibold tabular-nums">
+                  <Badge variant="default" className="h-5 px-2 text-xs font-semibold tabular-nums">
                     {activeEffortOption.label}
                   </Badge>
                 )}

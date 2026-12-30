@@ -76,15 +76,30 @@ class ImageGallerySaver(private val activity: Activity) {
 
     fun share(call: MethodCall, result: MethodChannel.Result) {
         val path = call.argument<String>("path")
-        val mimeType = normalizeMimeType(call.argument<String>("mimeType"))
         val subject = call.argument<String>("subject")?.trim()?.takeIf { it.isNotEmpty() }
-        val source = validateSource(path, result) ?: return
-        if (mimeType == null) {
-            result.error("invalid_image", "Unsupported image type.", null)
-            return
-        }
         try {
             val cacheRoot = activity.cacheDir.canonicalFile
+            val source: File
+            val mimeType: String
+            if (call.method == "shareGroupFile") {
+                // 仅允许由群文件分享流程准备的单文件缓存，拒绝越界路径。
+                source = File(path.orEmpty()).canonicalFile
+                val folder = source.parentFile
+                if (!source.isFile || folder == null || !folder.name.startsWith("group-share-") ||
+                    folder.parentFile != File(cacheRoot, "image-save")
+                ) {
+                    result.error("share_failed", "Invalid share file.", null)
+                    return
+                }
+                mimeType = android.webkit.MimeTypeMap.getSingleton()
+                    .getMimeTypeFromExtension(source.extension.lowercase()) ?: "application/octet-stream"
+            } else {
+                source = validateSource(path, result) ?: return
+                mimeType = normalizeMimeType(call.argument<String>("mimeType")) ?: run {
+                    result.error("invalid_image", "Unsupported image type.", null)
+                    return
+                }
+            }
             val shareFile = if (
                 source.path == cacheRoot.path ||
                 source.path.startsWith(cacheRoot.path + File.separator)

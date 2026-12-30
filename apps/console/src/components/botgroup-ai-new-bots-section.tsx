@@ -81,18 +81,18 @@ export function BotGroupAiNewBotsSection({
       className={cn(
         "flex flex-col gap-2.5",
         embedded
-          ? "border-t border-border/60 pt-3"
+          ? "border-t border-border/70 pt-3"
           : "rounded-xl border border-border/75 bg-card p-3"
       )}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <span className="text-xs font-semibold text-foreground">待新建成员</span>
-          <Badge variant="secondary" className="h-4.5 px-1.5 text-[11px] tabular-nums">
+          <Badge variant="default" className="h-4.5 px-1.5 text-[11px] tabular-nums">
             {includedCount}/{pendingNewBots.length}
           </Badge>
           <Badge
-            variant="outline"
+            variant="default"
             className="h-4.5 border-primary/40 bg-primary/10 px-1.5 text-[10px] font-medium text-primary"
           >
             新建
@@ -134,7 +134,7 @@ export function BotGroupAiNewBotsSection({
                 "rounded-lg border transition-colors",
                 item.included
                   ? "border-border/80 bg-background/80"
-                  : "border-border/50 bg-muted/35 opacity-70"
+                  : "border-border/85 bg-muted/35 opacity-70"
               )}
             >
               <div className="flex items-center gap-2 px-2.5 py-2">
@@ -163,7 +163,7 @@ export function BotGroupAiNewBotsSection({
                     </Badge>
                   )}
                   {hasOverride && (
-                    <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-[10px]">
+                    <Badge variant="default" className="h-4 shrink-0 px-1.5 text-[10px]">
                       独立模型
                     </Badge>
                   )}
@@ -191,7 +191,7 @@ export function BotGroupAiNewBotsSection({
               )}
 
               {isExpanded && (
-                <div className="flex flex-col gap-2.5 border-t border-border/60 px-2.5 py-2.5">
+                <div className="flex flex-col gap-2.5 border-t border-border/70 px-2.5 py-2.5">
                   <Field className="gap-1">
                     <FieldLabel className="text-[11px] text-muted-foreground">名称</FieldLabel>
                     <Input
@@ -215,7 +215,7 @@ export function BotGroupAiNewBotsSection({
                     />
                   </Field>
 
-                  <div className="flex flex-col gap-1.5 rounded-md border border-border/60 bg-card/70 px-2.5 py-2">
+                  <div className="flex flex-col gap-1.5 rounded-md border border-border/85 bg-card/70 px-2.5 py-2">
                     <label className="flex cursor-pointer items-center justify-between gap-2 text-xs">
                       <span>设为群负责人</span>
                       <Switch
@@ -227,7 +227,7 @@ export function BotGroupAiNewBotsSection({
                       />
                     </label>
                     {hasWorkspace && (
-                      <label className="flex cursor-pointer items-center justify-between gap-2 border-t border-border/50 pt-1.5 text-xs">
+                      <label className="flex cursor-pointer items-center justify-between gap-2 border-t border-border/70 pt-1.5 text-xs">
                         <span>允许修改工作区文件</span>
                         <Switch
                           checked={isWritable}

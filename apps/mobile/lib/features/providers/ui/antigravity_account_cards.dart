@@ -9,7 +9,7 @@ extension _AccountCards on _AntigravityAccountPanelState {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: context.appThemeTokens.surfaceSoft,
         borderRadius: AppSettingsStyle.controlRadius,
         border: Border.all(color: colors.outlineVariant),
       ),
@@ -123,7 +123,7 @@ extension _AccountCards on _AntigravityAccountPanelState {
     final colors = Theme.of(context).colorScheme;
     return Container(
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
+        color: context.appThemeTokens.surfaceWell,
         borderRadius: AppSettingsStyle.controlRadius,
         border: Border.all(color: colors.outlineVariant),
       ),

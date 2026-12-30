@@ -167,7 +167,7 @@ export function AgentResourceMonitorCard() {
           </label>
           <Button
             size="icon-sm"
-            variant="outline"
+            variant="secondary"
             aria-label="刷新"
             title={
               data ? new Date(data.sampledAt).toLocaleTimeString() : t("刷新")
@@ -272,7 +272,7 @@ export function AgentResourceMonitorCard() {
             <>
               <span>没有匹配的智能体</span>{" "}
               <Button
-                variant="outline"
+                variant="secondary"
                 size="xs"
                 onClick={() => {
                   setQuery("")
@@ -311,7 +311,7 @@ export function AgentResourceMonitorCard() {
               const action = (
                 <Button
                   size="xs"
-                  variant="outline"
+                  variant="secondary"
                   disabled={disabled || !canRelease(i)}
                   onClick={() => setPlan(releasePlan(data, i.instanceId))}
                 >

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/app_text.dart';
+import '../theme/app_theme_tokens.dart';
 import '../models/auth_config.dart';
 import '../models/remote_document.dart';
 import '../models/reply_html.dart';
@@ -242,7 +243,7 @@ class _WorkspaceTextFileViewerScreenState
           child: MarkdownMessageContent(
             text: widget.document.markdown,
             foregroundColor: colorScheme.onSurface,
-            codeBackgroundColor: colorScheme.surfaceContainerHigh.withValues(
+            codeBackgroundColor: context.appThemeTokens.surfaceWell.withValues(
               alpha: 0.68,
             ),
             quoteAccentColor: colorScheme.primary,

@@ -1,10 +1,12 @@
 import { MetaText, StatusDot } from "@/components/ui/tag-meta"
+import { useI18n } from "@/lib/i18n"
 import * as React from "react"
 import {
   ActivityIcon,
   AlertCircleIcon,
   ArrowLeftIcon,
   CalendarClockIcon,
+  CheckIcon,
   PauseIcon,
   PencilIcon,
   PlayIcon,
@@ -13,6 +15,7 @@ import {
   Trash2Icon,
   ZapIcon,
 } from "lucide-react"
+import { BotAvatar } from "@/components/bot-avatar"
 import { ConfirmAlertDialog } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -51,7 +54,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { getConsoleDateLocale } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import {
@@ -146,7 +149,7 @@ export function TargetScheduleStatusStrip({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 bg-muted/25 px-4 py-1.5 text-xs">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/25 px-4 py-1.5 text-xs">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {(runningCount > 0 || hbRunning) && (
           <StatusDot tone="success">
@@ -193,7 +196,7 @@ export function TargetScheduleStatusStrip({
         )}
 
         {hasAutoPaused && !hbEnabled && (
-          <Badge variant="destructive">巡检已自动暂停</Badge>
+          <Badge variant="danger">巡检已自动暂停</Badge>
         )}
       </div>
 
@@ -571,7 +574,7 @@ function ScheduleCard({
   return (
     <div
       className={cn(
-        "flex flex-col gap-2.5 rounded-2xl border-0 p-4 shadow-none transition-colors",
+        "flex flex-col gap-2.5 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-4 shadow-[var(--rc-elev-l2)] transition-colors",
         running
           ? "bg-success-soft"
           : item.status === "active"
@@ -681,7 +684,7 @@ function ScheduleCard({
       {(item.status === "active" ||
         Boolean(item.lastRunAt) ||
         Boolean(item.targetMentions && item.targetMentions.length > 0)) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/40 pt-2 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
           {item.status === "active" && (
             <span>下次执行：{formatScheduleTime(item.nextRunAt)}</span>
           )}
@@ -728,38 +731,20 @@ function ScheduleFormFields({
       </Field>
       <Field>
         <FieldLabel>触发方式</FieldLabel>
-        <ToggleGroup
-          size="sm"
-          spacing={0}
-          aria-label="触发方式"
-          className="flex-wrap"
-          value={[form.triggerType]}
-          onValueChange={(nextValues) => {
-            const next = nextValues[0]
-            if (next === "cron" || next === "once" || next === "interval") {
-              form.setTriggerType(next)
-            }
-          }}
-        >
-          <ToggleGroupItem
-            value="cron"
-            className="text-xs whitespace-nowrap text-muted-foreground aria-pressed:text-foreground"
-          >
-            Cron 周期
-          </ToggleGroupItem>
-          <ToggleGroupItem
-            value="once"
-            className="text-xs whitespace-nowrap text-muted-foreground aria-pressed:text-foreground"
-          >
-            一次性时间
-          </ToggleGroupItem>
-          <ToggleGroupItem
-            value="interval"
-            className="text-xs whitespace-nowrap text-muted-foreground aria-pressed:text-foreground"
-          >
-            固定间隔
-          </ToggleGroupItem>
-        </ToggleGroup>
+        <div>
+          <TrailSegmented<"cron" | "once" | "interval">
+            aria-label="触发方式"
+            layoutId={`target-schedule-trigger-${targetKind}`}
+            size="xs"
+            value={form.triggerType}
+            onValueChange={form.setTriggerType}
+            options={[
+              { value: "cron", label: "Cron 周期" },
+              { value: "once", label: "一次性时间" },
+              { value: "interval", label: "固定间隔" },
+            ]}
+          />
+        </div>
       </Field>
 
       {form.triggerType === "cron" && (
@@ -809,53 +794,46 @@ function ScheduleFormFields({
       {targetKind === "taskbot" && (
         <Field>
           <FieldLabel>结果投递</FieldLabel>
-          <ToggleGroup
-            size="sm"
-            spacing={0}
-            aria-label="结果投递"
-            className="flex-wrap"
-            value={[form.deliveryMode]}
-            onValueChange={(nextValues) => {
-              const next = nextValues[0]
-              if (next === "source_session" || next === "isolated") {
-                form.setDeliveryMode(next)
-              }
-            }}
-          >
-            <ToggleGroupItem
-              value="source_session"
-              className="text-xs whitespace-nowrap text-muted-foreground aria-pressed:text-foreground"
-            >
-              写入智能体对话（推荐）
-            </ToggleGroupItem>
-            <ToggleGroupItem
-              value="isolated"
-              className="text-xs whitespace-nowrap text-muted-foreground aria-pressed:text-foreground"
-            >
-              仅记录在任务历史
-            </ToggleGroupItem>
-          </ToggleGroup>
+          <div>
+            <TrailSegmented<"source_session" | "isolated">
+              aria-label="结果投递"
+              layoutId={`target-schedule-delivery-${targetKind}`}
+              size="xs"
+              value={form.deliveryMode}
+              onValueChange={form.setDeliveryMode}
+              options={[
+                { value: "source_session", label: "写入智能体对话（推荐）" },
+                { value: "isolated", label: "仅记录在任务历史" },
+              ]}
+            />
+          </div>
         </Field>
       )}
 
       {targetKind === "botgroup" && groupMembers && groupMembers.length > 0 && (
         <Field>
-          <FieldLabel>指定唤醒成员（留空则由群路由自动分配）</FieldLabel>
+          <div className="flex items-center justify-between gap-2">
+            <FieldLabel>指定唤醒成员（留空则由群路由自动分配）</FieldLabel>
+            {form.selectedMentions.length > 0 && (
+              <span className="shrink-0 text-[11px] font-medium text-primary tabular-nums">
+                {form.selectedMentions.length}/{groupMembers.length}
+              </span>
+            )}
+          </div>
           <div className="flex flex-wrap gap-1.5">
             {groupMembers.map((member) => {
               const active = form.selectedMentions.includes(member.botId)
+              const displayName = member.name || member.handle || member.botId
+              const titleText =
+                member.handle && member.handle !== displayName
+                  ? `${displayName} (@${member.handle})`
+                  : displayName
               return (
-                <Button
+                <button
                   key={member.botId}
                   type="button"
-                  size="xs"
-                  variant="secondary"
                   aria-pressed={active}
-                  className={cn(
-                    active
-                      ? "bg-primary/10 text-primary hover:bg-primary/15"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
+                  title={titleText}
                   onClick={() =>
                     form.setSelectedMentions((prev) =>
                       prev.includes(member.botId)
@@ -863,9 +841,25 @@ function ScheduleFormFields({
                         : [...prev, member.botId]
                     )
                   }
+                  className={cn(
+                    "inline-flex h-7 max-w-full cursor-pointer items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-1 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none",
+                    active
+                      ? "bg-primary/12 text-primary ring-1 ring-inset ring-primary/30 hover:bg-primary/16"
+                      : "bg-[var(--surface-well)]/75 text-foreground/85 hover:bg-[var(--surface-well)] hover:text-foreground"
+                  )}
                 >
-                  @{member.handle || member.name}
-                </Button>
+                  <BotAvatar
+                    avatar={member.avatar}
+                    seed={member.botId || displayName}
+                    size="xs"
+                    preferStatic
+                    className="size-5 shrink-0 rounded-full"
+                  />
+                  <span data-i18n-ignore="true" className="max-w-[168px] truncate">
+                    {displayName}
+                  </span>
+                  {active && <CheckIcon className="size-3 shrink-0" />}
+                </button>
               )
             })}
           </div>
@@ -939,7 +933,7 @@ function ScheduleListBody({
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
-              className="flex flex-col gap-2.5 rounded-2xl bg-card p-4"
+              className="flex flex-col gap-2.5 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-4 shadow-[var(--rc-elev-l2)]"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -1097,6 +1091,7 @@ export function TargetSchedulesListSection({
   onRequestCreate?: () => void
   onChanged?: () => void
 }) {
+  const { t } = useI18n()
   const state = useTargetSchedulesState({
     targetKind,
     targetId,
@@ -1182,7 +1177,7 @@ export function TargetSchedulesListSection({
           showCloseButton={!state.saving}
           className="flex max-h-[88vh] flex-col gap-0 p-0 sm:max-w-lg"
         >
-          <DialogHeader className="shrink-0 border-b border-border/70 px-5 pt-5 pr-12 pb-3.5">
+          <DialogHeader className="shrink-0 px-5 pt-5 pr-12 pb-3.5">
             <DialogTitle>
               {state.editingSchedule
                 ? `编辑${targetKind === "taskbot" ? "智能体" : "协作群"}「${targetName}」的定时任务`
@@ -1190,8 +1185,10 @@ export function TargetSchedulesListSection({
             </DialogTitle>
             <DialogDescription>
               {state.editingSchedule
-                ? "修改后将在下一次调度时按新配置执行。"
-                : `到达计划时间后自动触发执行，结果会写入${targetKind === "taskbot" ? "智能体对话" : "群消息流"}并按需推送通知。`}
+                ? t("修改后将在下一次调度时按新配置执行。")
+                : targetKind === "taskbot"
+                  ? t("到达计划时间后自动触发执行，结果会写入智能体对话并按需推送通知。")
+                  : t("到达计划时间后自动触发执行，结果会写入群消息流并按需推送通知。")}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -1205,7 +1202,7 @@ export function TargetSchedulesListSection({
                 state={state}
               />
             </div>
-            <DialogFooter className="shrink-0 border-t border-border/70 bg-background/95 px-5 py-3">
+            <DialogFooter className="shrink-0 bg-[var(--surface-l4)] px-5 py-3">
               <Button
                 type="button"
                 variant="secondary"
@@ -1297,7 +1294,7 @@ export function BotGroupSchedulesSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-xl">
-        <SheetHeader className="shrink-0 border-b border-border/70 px-5 pt-5 pr-12 pb-3.5">
+        <SheetHeader className="shrink-0 px-5 py-3 pr-14">
           {viewMode === "list" ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1377,7 +1374,7 @@ export function BotGroupSchedulesSheet({
         </div>
 
         {viewMode !== "list" && (
-          <SheetFooter className="shrink-0 flex-row justify-end gap-2 border-t border-border/70 bg-background/95 px-5 py-3">
+          <SheetFooter className="shrink-0 flex-row justify-end gap-2 px-5 py-3.5">
             <Button type="button" variant="ghost" onClick={closeForm}>
               取消
             </Button>

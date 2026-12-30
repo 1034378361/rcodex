@@ -7,6 +7,7 @@ import {
   ChevronsLeftRightIcon,
   Maximize2Icon,
   MessageSquareIcon,
+  PlusIcon,
   PuzzleIcon,
   RefreshCwIcon,
   SearchIcon,
@@ -91,8 +92,9 @@ interface QuickNavCommand {
 }
 
 const QUICK_NAV_ITEMS: QuickNavCommand[] = [
+  { id: "nav:launcher", label: "发起新需求", view: "launcher", keywords: "new create launch demand chat agent group 新建 发起 需求", icon: PlusIcon },
   { id: "nav:sessions", label: "会话", view: "sessions", keywords: "chat sessions", icon: MessageSquareIcon },
-  { id: "nav:taskbots", label: "小助手", view: "taskbots", keywords: "bots assistants", icon: BotIcon },
+  { id: "nav:taskbots", label: "智能体", view: "taskbots", keywords: "bots assistants agents 智能体 小助手", icon: BotIcon },
   { id: "nav:botgroups", label: "协作群", view: "botgroups", keywords: "groups botgroups", icon: UsersIcon },
   { id: "nav:skills", label: "技能", view: "skills", keywords: "skills mcp", icon: WrenchIcon },
   { id: "nav:plugins", label: "插件", view: "plugins", keywords: "plugins market", icon: PuzzleIcon },
@@ -733,7 +735,7 @@ export function PluginHostProvider({
           aria-hidden={!drawerOpen}
           style={{ "--plugin-drawer-w": `${drawerWidth}px` } as React.CSSProperties}
           className={cn(
-            "fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-border/80 bg-background shadow-2xl transition-transform duration-200 md:w-[var(--plugin-drawer-w)] md:max-w-[calc(100vw-32px)]",
+            "fixed inset-y-0 right-0 z-40 flex w-full flex-col border-0 bg-[var(--surface-l4)] shadow-[var(--rc-elev-l4)] transition-transform duration-200 motion-reduce:transition-none md:w-[var(--plugin-drawer-w)] md:max-w-[calc(100vw-32px)]",
             drawerOpen ? "translate-x-0" : "pointer-events-none translate-x-full"
           )}
         >
@@ -747,7 +749,7 @@ export function PluginHostProvider({
           />
 
           {/* 抽屉顶栏：保活 Tab 条（最多 3 个） + 刷新 / 弹窗放大 / 关闭 */}
-          <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3">
+          <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3">
             <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
               {drawerKeys.map((key) => {
                 const s = slotByKey.get(key)
@@ -886,12 +888,12 @@ export function PluginHostProvider({
         <DialogContent className="flex h-[82vh] max-w-5xl flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
           {activeModalSlot && (
             <>
-              <DialogHeader className="flex shrink-0 flex-row items-center justify-between border-b border-border/60 px-4 py-3">
+              <DialogHeader className="flex shrink-0 flex-row items-center justify-between px-4 py-3">
                 <div className="flex items-center gap-2">
                   <DialogTitle className="text-sm font-semibold">
                     {activeModalSlot.panel.title || activeModalSlot.plugin.name}
                   </DialogTitle>
-                  <Badge variant="outline" className="h-5 px-1.5 text-[11px] font-normal">
+                  <Badge variant="default" className="h-5 px-1.5 text-[11px] font-normal">
                     {activeModalSlot.plugin.name || activeModalSlot.plugin.id}
                   </Badge>
                 </div>
@@ -943,9 +945,9 @@ export function PluginHostProvider({
         <section
           role="dialog"
           aria-label={activePopoverSlot.panel.title || activePopoverSlot.plugin.name}
-          className="fixed right-4 bottom-9 z-40 flex h-[min(600px,80vh)] w-[440px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-border/80 bg-background shadow-2xl"
+          className="fixed right-4 bottom-9 z-40 flex h-[min(600px,80vh)] w-[440px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[var(--radius-xl)] border-0 bg-[var(--surface-l4)] shadow-[var(--rc-elev-l4)]"
         >
-          <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3">
+          <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3">
             <div className="flex min-w-0 items-center gap-2">
               <PluginSlotIcon
                 logo={activePopoverSlot.logoSrc}
@@ -1032,7 +1034,7 @@ export function PluginHostProvider({
           showCloseButton={false}
           className="top-[22%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-lg"
         >
-          <div className="flex items-center gap-2 border-b border-border/60 px-3">
+          <div className="flex items-center gap-2 border-b border-border/70 px-3">
             <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
             <Input
               autoFocus
@@ -1063,7 +1065,7 @@ export function PluginHostProvider({
             </kbd>
           </div>
 
-          <ScrollArea className="max-h-80">
+          <ScrollArea className="max-h-[288px]">
             {flatEntries.length === 0 ? (
               <div className="px-4 py-10 text-center text-xs text-muted-foreground">
                 无匹配命令
@@ -1072,7 +1074,7 @@ export function PluginHostProvider({
               <div className="flex flex-col gap-3 p-2">
                 {filteredNavItems.length > 0 && (
                   <div className="flex flex-col gap-0.5">
-                    <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
+                    <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
                       快速导航
                     </div>
                     {filteredNavItems.map((item, idx) => {
@@ -1085,7 +1087,7 @@ export function PluginHostProvider({
                           onMouseEnter={() => setPaletteIndex(idx)}
                           onClick={() => runPaletteEntry({ type: "nav", item })}
                           className={cn(
-                            "flex w-full cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition-colors",
+                            "flex h-8 w-full cursor-pointer items-center justify-between rounded-md px-2.5 text-left text-[13px] transition-colors",
                             isSelected
                               ? "bg-accent text-accent-foreground"
                               : "text-foreground hover:bg-muted/60"
@@ -1103,7 +1105,7 @@ export function PluginHostProvider({
 
                 {filteredCommands.length > 0 && (
                   <div className="flex flex-col gap-0.5">
-                    <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
+                    <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
                       插件命令
                     </div>
                     {filteredCommands.map((slot, cIdx) => {
@@ -1116,7 +1118,7 @@ export function PluginHostProvider({
                           onMouseEnter={() => setPaletteIndex(flatIdx)}
                           onClick={() => runPaletteEntry({ type: "cmd", slot })}
                           className={cn(
-                            "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors",
+                            "flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 text-left text-[13px] transition-colors",
                             isSelected
                               ? "bg-accent text-accent-foreground"
                               : "text-foreground hover:bg-muted/60"
@@ -1127,7 +1129,7 @@ export function PluginHostProvider({
                             <span className="truncate">{slot.command.title}</span>
                           </span>
                           <span className="flex shrink-0 items-center gap-1.5">
-                            <Badge variant="outline" className="h-4 px-1 text-[10px] font-normal">
+                            <Badge variant="default" className="h-4 px-1 text-[10px] font-normal">
                               {slot.plugin.name || slot.plugin.id}
                             </Badge>
                             {slot.command.shortcut && (

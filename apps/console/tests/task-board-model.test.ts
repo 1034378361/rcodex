@@ -8,6 +8,7 @@ import type {
   BotGroupBoardTask,
 } from "../src/lib/gateway-api.ts"
 import {
+  TASK_BOARD_FLOW_GPU_LOAD_SHEDDING_THRESHOLD,
   buildTaskBoardLaneUnits,
   formatShortBotLabel,
   formatTaskBoardError,
@@ -18,6 +19,10 @@ import {
   getTaskLastExecutedTimeMs,
   packBoardTaskSteps,
   shouldShedFlowGpuLoad,
+  boardDuty,
+  boardProgress,
+  matchesBoardTask,
+  currentAssignments,
   splitBoardColumns,
   splitFlowVisibilityLanes,
 } from "../src/lib/task-board-model.ts"
@@ -98,10 +103,21 @@ test("splitBoardColumns 正确分栏并统一按最新时间倒序排列", () =>
     effectiveStatus: "ignored",
   })
 
-  const cols = splitBoardColumns([tUnclaimed, tWaiting, tErr, tRun, tDone, tIgnored])
+  const cols = splitBoardColumns([
+    tUnclaimed,
+    tWaiting,
+    tErr,
+    tRun,
+    tDone,
+    tIgnored,
+  ])
   assert.deepEqual(
     cols.attention.map((t) => t.id),
-    ["t-unclaimed", "t-err", "t-wait"]
+    ["t-err", "t-wait"]
+  )
+  assert.deepEqual(
+    cols.unclaimed.map((t) => t.id),
+    ["t-unclaimed"]
   )
   assert.deepEqual(
     cols.running.map((t) => t.id),
@@ -136,7 +152,10 @@ test("buildTaskBoardLaneUnits 按 mergedAt 切分入支步骤与共享后续步�
     updatedAt: "2026-12-15T10:20:00.000Z",
     steps: [
       makeStep("p1", 0, "2026-12-15T10:05:00.000Z", { botId: "bot-pm" }),
-      makeStep("p2", 1, "2026-12-15T10:20:00.000Z", { botId: "bot-fe", state: "running" }),
+      makeStep("p2", 1, "2026-12-15T10:20:00.000Z", {
+        botId: "bot-fe",
+        state: "running",
+      }),
     ],
   })
   const tSec = makeTask({
@@ -276,8 +295,28 @@ test("splitFlowVisibilityLanes 与 shouldShedFlowGpuLoad 控制折叠和 GPU 降
     []
   )
 
-  assert.equal(shouldShedFlowGpuLoad(lanes), true)
-  assert.equal(shouldShedFlowGpuLoad(lanes.filter((l) => l.id !== "r1")), false)
+  // 日常 3 条并发任务不再触发降载；达到新阈值 15 条才进入降载
+  assert.equal(TASK_BOARD_FLOW_GPU_LOAD_SHEDDING_THRESHOLD, 15)
+  assert.equal(shouldShedFlowGpuLoad(lanes), false)
+  const heavyLanes = buildTaskBoardLaneUnits(
+    Array.from({ length: 15 }, (_, idx) =>
+      makeTask({ id: `hr-${idx}`, title: `HR-${idx}`, effectiveStatus: "running" })
+    ),
+    []
+  )
+  assert.equal(shouldShedFlowGpuLoad(heavyLanes), true)
+  assert.equal(shouldShedFlowGpuLoad(heavyLanes.slice(0, 14)), false)
+
+  const flowSrc = fs.readFileSync(
+    path.join(CONSOLE_ROOT, "src/components/task-board/task-board-flow.tsx"),
+    "utf8"
+  )
+  const boardCssSrc = fs.readFileSync(
+    path.join(CONSOLE_ROOT, "src/components/task-board/task-board.css"),
+    "utf8"
+  )
+  assert.doesNotMatch(flowSrc, /lowPowerFlow && "animate-none"/)
+  assert.doesNotMatch(boardCssSrc, /\.tb-flow\[data-low="true"\]\s+\.animate-spin/)
 
   // 构造 14 条按时间倒序的混合状态轨道（含较早但未闭环的 r3），验证默认严格保序只折第 13 条起更早轨道
   const manyTasks = Array.from({ length: 14 }, (_, idx) => {
@@ -285,7 +324,8 @@ test("splitFlowVisibilityLanes 与 shouldShedFlowGpuLoad 控制折叠和 GPU 降
     return makeTask({
       id: `lane-${idx + 1}`,
       title: `任务 ${idx + 1}`,
-      effectiveStatus: idx === 13 ? "running" : idx === 12 ? "attention" : "done",
+      effectiveStatus:
+        idx === 13 ? "running" : idx === 12 ? "attention" : "done",
       owner: idx === 12 ? { botId: "bot-ui", name: "UI" } : undefined,
       updatedAt: `2026-12-15T10:${mm}:00.000Z`,
     })
@@ -299,7 +339,9 @@ test("splitFlowVisibilityLanes 与 shouldShedFlowGpuLoad 控制折叠和 GPU 降
   )
 
   // 反选 UI 成员时自动展平并释放折叠区命中的 lane-13
-  const focusedSplit = splitFlowVisibilityLanes(manyLanes, { focusedBotId: "bot-ui" })
+  const focusedSplit = splitFlowVisibilityLanes(manyLanes, {
+    focusedBotId: "bot-ui",
+  })
   assert.ok(focusedSplit.visibleLanes.some((l) => l.id === "lane-13"))
   assert.deepEqual(
     focusedSplit.collapsedLanes.map((l) => l.id),
@@ -317,7 +359,9 @@ test("getTaskLastExecutedAt 与看板/流向按最后一步执行时间倒序及
     completedAt: "2026-12-15T08:05:00.000Z",
     steps: [
       makeStep("s1", 0, "2026-12-15T08:02:00.000Z"),
-      makeStep("s2", 1, "2026-12-15T09:00:00.000Z", { at: "2026-12-15T11:30:00.000Z" }),
+      makeStep("s2", 1, "2026-12-15T09:00:00.000Z", {
+        at: "2026-12-15T11:30:00.000Z",
+      }),
     ],
   })
   const runningOlderStep = makeTask({
@@ -339,11 +383,18 @@ test("getTaskLastExecutedAt 与看板/流向按最后一步执行时间倒序及
     completedAt: "2026-12-15T12:59:00.000Z", // 不可被 completedAt 拉偏
   })
 
-  assert.equal(getTaskLastExecutedAt(doneWithRecentStep), "2026-12-15T11:30:00.000Z")
-  assert.equal(getTaskLastExecutedAt(runningOlderStep), "2026-12-15T10:45:00.000Z")
+  assert.equal(
+    getTaskLastExecutedAt(doneWithRecentStep),
+    "2026-12-15T11:30:00.000Z"
+  )
+  assert.equal(
+    getTaskLastExecutedAt(runningOlderStep),
+    "2026-12-15T10:45:00.000Z"
+  )
   assert.equal(getTaskLastExecutedAt(noStepTask), "2026-12-15T11:45:00.000Z")
   assert.ok(
-    getTaskLastExecutedTimeMs(noStepTask) > getTaskLastExecutedTimeMs(doneWithRecentStep)
+    getTaskLastExecutedTimeMs(noStepTask) >
+      getTaskLastExecutedTimeMs(doneWithRecentStep)
   )
 
   const lanes = buildTaskBoardLaneUnits(
@@ -400,7 +451,10 @@ test("getMergeablePrimaryTargets、错误文案脱敏与时长格式化", () => 
     targets.map((t) => t.id),
     ["t2"]
   )
-  assert.deepEqual(getMergeablePrimaryTargets(alreadyMerged, [source, sameGroupOk]), [])
+  assert.deepEqual(
+    getMergeablePrimaryTargets(alreadyMerged, [source, sameGroupOk]),
+    []
+  )
 
   assert.equal(getAttentionReasonLabel("waiting_user"), "待拍板")
   assert.equal(getAttentionReasonLabel("error_interrupted"), "已中断")
@@ -414,7 +468,10 @@ test("getMergeablePrimaryTargets、错误文案脱敏与时长格式化", () => 
     formatTaskBoardError({ code: "botgroup_task_merge_conflict" }),
     "两条需求当前不可合并，请确认同群且未已合并或忽略"
   )
-  assert.equal(formatTaskBoardError(new Error("HTTP 500 Internal")), "操作失败，请重试")
+  assert.equal(
+    formatTaskBoardError(new Error("HTTP 500 Internal")),
+    "操作失败，请重试"
+  )
 })
 
 test("Console 已完整接入平台级任务看板、单群非模态轻抽屉与 aroundSeq 精准回跳", () => {
@@ -426,7 +483,10 @@ test("Console 已完整接入平台级任务看板、单群非模态轻抽屉与
     path.join(CONSOLE_ROOT, "src/components/app-shell.tsx"),
     "utf8"
   )
-  const appSrc = fs.readFileSync(path.join(CONSOLE_ROOT, "src/shells/dev-shell.tsx"), "utf8")
+  const appSrc = fs.readFileSync(
+    path.join(CONSOLE_ROOT, "src/shells/dev-shell.tsx"),
+    "utf8"
+  )
   const botGroupsSrc = fs.readFileSync(
     path.join(CONSOLE_ROOT, "src/views/botgroups-view.tsx"),
     "utf8"
@@ -447,7 +507,11 @@ test("Console 已完整接入平台级任务看板、单群非模态轻抽屉与
   for (const prop of ["taskBoardAttentionCount", "taskBoardRunningCount"]) {
     assert.ok(appShellSrc.includes(prop) && appSrc.includes(prop))
   }
-  assert.ok(appSrc.includes('if (view === "task-board" && hasOpenTasks) setTaskBoardInitialGroupId("")'))
+  assert.ok(
+    appSrc.includes(
+      'if (view === "task-board" && hasOpenTasks) setTaskBoardInitialGroupId("")'
+    )
+  )
   assert.ok(appSrc.includes("TaskBoardView"))
   assert.ok(appSrc.includes("refreshTaskBoardBadge"))
 
@@ -483,15 +547,15 @@ test("formatShortBotLabel 精确提取短昵称且看板/流向图遵循 shadcn 
   assert.equal(viewSrc.includes("border-t-info"), false)
   assert.equal(viewSrc.includes("border-t-success"), false)
   assert.equal(flowSrc.includes("border-l-[3px]"), false)
-  assert.ok(viewSrc.includes("MAX_INLINE_GROUPS = 3"))
+  assert.ok(viewSrc.includes("MAX_INLINE_GROUPS = 4"))
 
   // 流向图自然紧凑流与成员短昵称直出
   assert.equal(flowSrc.includes("items-stretch justify-between"), false)
-  assert.ok(flowSrc.includes("justify-start gap-3 md:flex-row md:items-center md:gap-6"))
+  assert.ok(flowSrc.includes("tb-lane"))
   assert.equal(flowSrc.includes("md:min-w-[740px]"), false)
-  assert.ok(flowSrc.includes("WorkflowIcon"))
+  assert.ok(flowSrc.includes("boardSteps(task)"))
   assert.ok(flowSrc.includes("formatShortBotLabel"))
-  assert.ok(cardsSrc.includes('variant="outline"'))
+  assert.ok(cardsSrc.includes("tb-track"))
 
   // 泳道严格按最新时间倒序（即使旧待关注也不会压过新完成任务）
   const lanesOrder = buildTaskBoardLaneUnits(
@@ -642,4 +706,140 @@ test("看板请求生命周期", async (t) => {
     await act(() => root.unmount())
     assert.ok(reads[8].signal.aborted)
   })
+})
+
+test("占位步不计数，单步无比例，多步按完成数钳位", () => {
+  const task = makeTask({
+    id: "a",
+    title: "审查",
+    steps: [makeStep("0", 0, "", { state: "unclaimed", botId: undefined })],
+  })
+  assert.equal(boardProgress(task).total, 0)
+  task.steps.push(makeStep("1", 1, "", { durationMs: 1000 }))
+  assert.equal(boardProgress(task).percent, undefined)
+  task.steps.push(makeStep("2", 2, "", { state: "running", durationMs: 2600 }))
+  assert.equal(boardProgress(task).percent, 50)
+  assert.equal(boardProgress(task).duration, 3600)
+  task.steps[1].state = "running"
+  assert.equal(boardProgress(task).percent, 15)
+  task.steps[1].state = task.steps[2].state = "done"
+  assert.equal(boardProgress(task).percent, 92)
+})
+
+test("成员执勤取最近运行步，关键词与聚焦取交集", () => {
+  const task = makeTask({
+    id: "a",
+    title: "审查",
+    steps: [
+      makeStep("x", 1, "2026-01-02", { state: "running", summary: "Review" }),
+    ],
+  })
+  const old = makeTask({
+    id: "b",
+    title: "旧任务",
+    steps: [makeStep("y", 1, "2026-01-01", { state: "running" })],
+  })
+  assert.equal(
+    currentAssignments([task, old]).get("bot-1")?.text,
+    "#100 · Review"
+  )
+  assert.ok(matchesBoardTask(task, "review", "bot-1"))
+  assert.ok(matchesBoardTask(task, "#100", null))
+  assert.ok(!matchesBoardTask(task, "review", "bot-2"))
+  assert.ok(!matchesBoardTask(task, "不存在", "bot-1"))
+})
+
+test("执勤矩阵按 Gateway 的 taskCount 和真实运行步骤统计，重复执行只计一人", () => {
+  const members = Array.from({ length: 6 }, (_, i) => ({
+    botId: "bot-" + i,
+    name: "成员" + i,
+    taskCount: i + 1,
+  }))
+  const steps = [1, 2, 2].map((i, j) =>
+    makeStep("s" + j, i, "2026-01-02", { state: "running" })
+  )
+  const tasks = [
+    makeTask({ id: "a", title: "任务一", steps }),
+    makeTask({ id: "b", title: "任务二", steps: [steps[0]] }),
+    ...(["ignored", "done"] as const).map((effectiveStatus) =>
+      makeTask({
+        id: effectiveStatus,
+        title: "历史",
+        effectiveStatus,
+        steps: [makeStep("x", 3, "", { state: "running" })],
+      })
+    ),
+  ]
+  const { roster, busy, lit } = boardDuty(members, tasks)
+  assert.equal(busy, 2)
+  assert.equal(lit, 3)
+  assert.equal(roster[5].taskCount, 6)
+  assert.ok(roster[1].assignment)
+  assert.ok(roster[2].assignment)
+  assert.equal(roster[3].assignment, undefined)
+  assert.equal(boardDuty(members, []).busy, 0)
+  assert.equal(boardDuty([], []).lit, 0)
+})
+
+test("执勤侧栏单行截断且任务看板亮暗双主题对齐 L0-L4 光学海拔（零旧绿竖杠）", () => {
+  const agentsSrc = fs.readFileSync(
+    path.join(CONSOLE_ROOT, "src/components/task-board/task-board-agents.tsx"),
+    "utf8"
+  )
+  const cssSrc = fs.readFileSync(
+    path.join(CONSOLE_ROOT, "src/components/task-board/task-board.css"),
+    "utf8"
+  )
+  const flowSrc = fs.readFileSync(
+    path.join(CONSOLE_ROOT, "src/components/task-board/task-board-flow.tsx"),
+    "utf8"
+  )
+
+  assert.match(agentsSrc, /className="min-w-0 flex-1"/)
+  assert.match(agentsSrc, /className="block truncate font-medium text-foreground"/)
+  assert.doesNotMatch(agentsSrc, /block break-words/)
+
+  assert.doesNotMatch(cssSrc, /inset\s+[23]px\s+0\s+var\(--brand-dot\)/)
+  assert.match(cssSrc, /--tb-well:\s*var\(--surface-well\)/)
+  assert.match(cssSrc, /--tb-card-shadow:\s*var\(--rc-elev-l2\)/)
+  assert.match(cssSrc, /background:\s*var\(--surface-l1-rail\)/)
+  assert.match(cssSrc, /box-shadow:\s*var\(--rc-elev-l3\)/)
+  assert.match(cssSrc, /box-shadow:\s*var\(--rc-elev-input\)/)
+  assert.match(cssSrc, /box-shadow:\s*var\(--rc-elev-input-focus\)/)
+  assert.match(cssSrc, /border-radius:\s*var\(--radius-xl\)/)
+  assert.match(cssSrc, /border-radius:\s*var\(--radius-lg\)/)
+  assert.match(flowSrc, /<div className="flex flex-col gap-1\.5">/)
+})
+
+test("任务看板流向视图不再向最右侧汇总胶囊绘制跨屏长连线，仅保留真实下游 merge 汇聚线", () => {
+  const flowSrc = fs.readFileSync(
+    path.join(CONSOLE_ROOT, "src/components/task-board/task-board-flow.tsx"),
+    "utf8"
+  )
+  assert.match(flowSrc, /endKey\?: string/)
+  assert.match(flowSrc, /if \(endKey\) connect\(startKey, endKey, fallbackTone/)
+  assert.match(flowSrc, /if \(endKey\) \{[\s\S]*?connect\(pk, endKey, fallbackTone/)
+  const edgeLogic = flowSrc.slice(flowSrc.indexOf("const connectColumns"), flowSrc.indexOf("setSvgEdges(segments)"))
+  assert.doesNotMatch(edgeLogic, /terminal:\$\{lane\.id\}/)
+  assert.match(edgeLogic, /mergeKey,\s*"merge"/)
+  assert.match(flowSrc, /data-flow-node=\{`terminal:\$\{lane\.id\}`\}/)
+})
+
+test("B04: partial_cancelled 文案清晰且卡片与浮窗分离视图标完与台账结案", () => {
+  assert.equal(getAttentionReasonLabel("partial_cancelled"), "部分完成，待核对")
+
+  const cardsSrc = fs.readFileSync(
+    path.join(CONSOLE_ROOT, "src/components/task-board/task-board-cards.tsx"),
+    "utf8"
+  )
+  const popoverSrc = fs.readFileSync(
+    path.join(CONSOLE_ROOT, "src/components/task-board/task-board-popover.tsx"),
+    "utf8"
+  )
+  assert.match(cardsSrc, /aria-label="核对并结案"/)
+  assert.match(cardsSrc, /aria-label="仅标记看板完成"/)
+  assert.match(popoverSrc, /task\.attentionReason === "partial_cancelled"/)
+  assert.match(popoverSrc, /核对并结案/)
+  assert.match(popoverSrc, /仅标看板完成/)
+  assert.match(popoverSrc, /确认结案/)
 })

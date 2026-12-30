@@ -275,7 +275,7 @@ export function SkillEditorDrawer({
           showCloseButton={!isBusy}
           className="flex w-full flex-col gap-0 p-0 sm:max-w-[540px]"
         >
-          <SheetHeader className="border-b border-border px-5 py-4">
+          <SheetHeader className="px-5 py-3 pr-14">
             <SheetTitle className="text-sm font-semibold">{title}</SheetTitle>
           </SheetHeader>
 
@@ -291,14 +291,14 @@ export function SkillEditorDrawer({
                     }
                   }}
                 >
-                  <TabsList className="w-full rounded-xl bg-muted p-1">
-                    <TabsTrigger value="bundle" className="flex-1 rounded-lg text-xs">
+                  <TabsList className="w-full border-b border-border/60">
+                    <TabsTrigger value="bundle" className="flex-1 text-xs">
                       技能包
                     </TabsTrigger>
-                    <TabsTrigger value="markdown" className="flex-1 rounded-lg text-xs">
+                    <TabsTrigger value="markdown" className="flex-1 text-xs">
                       单文件 Markdown
                     </TabsTrigger>
-                    <TabsTrigger value="git" className="flex-1 rounded-lg text-xs">
+                    <TabsTrigger value="git" className="flex-1 text-xs">
                       Git 仓库
                     </TabsTrigger>
                   </TabsList>
@@ -312,8 +312,8 @@ export function SkillEditorDrawer({
                     if (v === "rules" || v === "files") setEditTab(v)
                   }}
                 >
-                  <TabsList className="w-full rounded-xl bg-muted p-1">
-                    <TabsTrigger value="rules" className="relative flex-1 rounded-lg text-xs">
+                  <TabsList className="w-full border-b border-border/60">
+                    <TabsTrigger value="rules" className="relative flex-1 text-xs">
                       <span>规则与信息</span>
                       {isFormDirty && (
                         <span
@@ -322,7 +322,7 @@ export function SkillEditorDrawer({
                         />
                       )}
                     </TabsTrigger>
-                    <TabsTrigger value="files" className="flex-1 rounded-lg text-xs">
+                    <TabsTrigger value="files" className="flex-1 text-xs">
                       附属文件（{companionCount}）
                     </TabsTrigger>
                   </TabsList>
@@ -459,7 +459,7 @@ export function SkillEditorDrawer({
               {!isBundleMode && !inCompanionFilesTab && error && <FieldError>{error}</FieldError>}
             </div>
 
-            <SheetFooter className="flex-row items-center justify-between gap-2 border-t border-border px-5 py-3.5">
+            <SheetFooter className="flex-row items-center justify-between gap-2 px-5 py-3.5">
               {inCompanionFilesTab ? (
                 <>
                   <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
@@ -476,7 +476,7 @@ export function SkillEditorDrawer({
                       </>
                     )}
                   </div>
-                  <Button type="button" variant="outline" size="sm" onClick={requestClose}>
+                  <Button type="button" variant="secondary" size="sm" onClick={requestClose}>
                     关闭
                   </Button>
                 </>
@@ -484,7 +484,7 @@ export function SkillEditorDrawer({
                 <div className="flex w-full justify-end gap-2">
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     disabled={isBusy}
                     onClick={requestClose}

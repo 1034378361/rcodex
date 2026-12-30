@@ -54,6 +54,12 @@ AttachmentFileCacheKey key(AttachmentCacheScope scope) =>
       attachment: doc,
     )!;
 
+const uploadScopes = [
+  AttachmentCacheScope.session,
+  AttachmentCacheScope.botgroup,
+  AttachmentCacheScope.taskbot,
+];
+
 void main() {
   late Directory root;
   late GeneratedImageCacheService images;
@@ -114,7 +120,7 @@ void main() {
     var requests = 0;
     await http.runWithClient(
       () async {
-        for (final scope in AttachmentCacheScope.values) {
+        for (final scope in uploadScopes) {
           expect(await upload(scope), [image, doc]);
           final source = switch (scope) {
             AttachmentCacheScope.session =>
@@ -129,6 +135,10 @@ void main() {
               groupId: target,
               namespaceId: ns,
               attachment: image,
+            ),
+            AttachmentCacheScope.taskbotFile ||
+            AttachmentCacheScope.botgroupFile => throw StateError(
+              "工作区文件不属于消息附件上传",
             ),
             AttachmentCacheScope.taskbot => buildTaskBotAttachmentImageSource(
               config: config,
@@ -259,7 +269,7 @@ void main() {
       expect(t.takeException(), isNull);
     }
 
-    for (final scope in AttachmentCacheScope.values) {
+    for (final scope in uploadScopes) {
       await t.runAsync(() => upload(scope));
       await export(key(scope));
       expect(await t.runAsync(() => files.find(key(scope))), isNotNull);

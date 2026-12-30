@@ -117,7 +117,7 @@ export function OfficeComposer({
   return (
     <div
       className={cn(
-        "office-desk-surface @container/office-composer relative flex flex-col gap-2 rounded-[20px] transition-colors @[500px]/office-composer:gap-2.5",
+        "office-desk-surface @container/office-composer relative flex flex-col gap-2 rounded-[var(--radius-2xl)] transition-colors @[500px]/office-composer:gap-2.5",
         variant === "hero"
           ? "px-4 pt-4 pb-3 @[500px]/office-composer:px-5 @[500px]/office-composer:pt-5 @[500px]/office-composer:pb-3.5"
           : "px-3 pt-2.5 pb-2 @[500px]/office-composer:px-4 @[500px]/office-composer:pt-3.5 @[500px]/office-composer:pb-2.5",

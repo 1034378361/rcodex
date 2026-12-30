@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test, { type TestContext } from "node:test"
-import { requestFormData, requestJson } from "../src/lib/gateway-api.ts"
+import { gatewayApi, requestFormData, requestJson } from "../src/lib/gateway-api.ts"
 import {
   ReplayWindow64,
   clearRelayE2eeUpgraded,
@@ -188,7 +188,7 @@ async function createMockE2eeGateway() {
       path: string
       headers: Record<string, string>
       bodyBytes: Uint8Array
-    }) => { statusCode?: number; json?: unknown },
+    }) => { statusCode?: number; json?: unknown; etag?: string },
   ): Promise<Response> {
     rpcCount += 1
     const outer = JSON.parse(bodyText) as {
@@ -231,7 +231,7 @@ async function createMockE2eeGateway() {
     const innerPayload = textEncoder.encode(
       JSON.stringify({
         statusCode: innerResult.statusCode ?? 200,
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", etag: innerResult.etag },
         bodyBase64: b64(textEncoder.encode(JSON.stringify(innerResult.json ?? { ok: true }))),
       }),
     )
@@ -380,18 +380,36 @@ test("relayFetch uses E2EE directly on relay.rcodex.org and lazy-upgrades on 426
   // 1) relay.rcodex.org -> goes straight to /e2ee/handshake + /e2ee/rpc
   setupMockLocation(t, "relay.rcodex.org", `${PREFIX}/console/`)
   const seenUrls: string[] = []
+  const validators: (string|null)[] = []
+  let version = '"a"'
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     seenUrls.push(url)
     if (url === `${PREFIX}/e2ee/handshake`) return gw.handleHandshake(String(init?.body || "{}"))
     if (url === `${PREFIX}/e2ee/rpc`) {
-      return gw.handleRpc(String(init?.body || "{}"), (req) => ({ json: { ok: true, path: req.path } }))
+      return gw.handleRpc(String(init?.body || "{}"), (req) => {
+        if (!req.path.startsWith("/taskbots/")) return { json: { ok: true, path: req.path } }
+        const tag = new Headers(req.headers).get("if-none-match")
+        validators.push(tag)
+        return { statusCode: tag === version ? 304 : 200, etag: version, json: { version } }
+      })
     }
     throw new Error(`relay.rcodex.org should never leak plaintext URL: ${url}`)
   })
   const relayRes = await requestJson<{ ok: boolean; path: string }>("/console-api/overview")
   assert.deepEqual(relayRes, { ok: true, path: "/console-api/overview" })
   assert.deepEqual(seenUrls, [`${PREFIX}/e2ee/handshake`, `${PREFIX}/e2ee/rpc`])
+
+  const attachment = () => gatewayApi.downloadTaskBotAttachment("b", "att_test")
+  await Promise.all([attachment(),attachment()])
+  await attachment()
+  assert.deepEqual(validators,[null])
+  const open = () => gatewayApi.readTaskBotFileContent("b","workspace","x.txt")
+  const first = await open()
+  assert.equal(await open(), first)
+  version = '"b"'
+  assert.notEqual(await open(), first)
+  assert.deepEqual(validators,[null,null,'"a"','"a"'])
 
   // 2) 127.0.0.1 -> plaintext first -> 426 relay_e2ee_required upgrades -> P2P recovery 404 falls back to plaintext
   setupMockLocation(t, "127.0.0.1", `${PREFIX}/console/`)

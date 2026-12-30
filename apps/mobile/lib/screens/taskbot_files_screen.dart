@@ -22,12 +22,14 @@ class TaskBotFilesScreen extends StatefulWidget {
     super.key,
     required this.config,
     required this.bot,
+    this.namespaceId,
     this.gatewayApi = const GatewayApi(),
     this.initialScope = TaskBotFileScope.workspace,
   });
 
   final AuthConfig config;
   final TaskBotModel bot;
+  final String? namespaceId;
   final GatewayApi gatewayApi;
   final TaskBotFileScope initialScope;
 
@@ -41,6 +43,7 @@ class _TaskBotFilesScreenState extends State<TaskBotFilesScreen>
   @override
   Object identityOf(TaskBotFilesScreen page) => (
     page.config,
+    page.namespaceId,
     page.gatewayApi,
     page.bot.id,
     page.initialScope,
@@ -108,64 +111,58 @@ class _TaskBotFilesScreenState extends State<TaskBotFilesScreen>
     unawaited(c.loadDirectory(target.path, highlight: name));
   }
 
-  Future<void> _openEntry(
-    TaskBotFileEntryModel entry,
-  ) => _openGate.run(() async {
-    if (!mounted) return;
-    if (entry.isDirectory) {
-      await c.loadDirectory(entry.path);
-      return;
-    }
+  Future<void> _openEntry(TaskBotFileEntryModel entry) =>
+      _openGate.run(() async {
+        if (!mounted) return;
+        if (entry.isDirectory) {
+          await c.loadDirectory(entry.path);
+          return;
+        }
 
-    if (entry.isImage) {
-      final encodedBotId = Uri.encodeComponent(widget.bot.id);
-      await openRemoteImageViewer(
-        context,
-        buildGatewayPathImageSource(
-          config: widget.config,
-          originalSource:
-              'taskbot-file://${widget.bot.id}/${c.scope.wireValue}/${entry.path}',
-          displayLabel: entry.effectiveLabel,
-          apiPath: '/taskbots/$encodedBotId/workspace-files/download',
-          queryParameters: {
-            'scope': c.scope.wireValue,
-            'path': entry.path,
-            'inline': '1',
-          },
-        ),
-      );
-      return;
-    }
+        if (entry.isImage) {
+          await openRemoteImageViewer(
+            context,
+            buildTaskBotFileImageSource(
+              config: widget.config,
+              botId: widget.bot.id,
+              scope: c.scope,
+              entry: entry,
+              namespaceId: widget.namespaceId,
+            ),
+          );
+          return;
+        }
 
-    if (entry.isTextPreviewable) {
-      final c = this.c;
-      final scope = c.scope;
-      await openRemoteTextDocumentPreview(
-        context,
-        fileName: entry.name,
-        isTargetCurrent: () => c.active && c.scope == scope,
-        filePath: entry.path,
-        gatewayConfig: widget.config,
-        taskBotId: widget.bot.id,
-        gatewayApi: widget.gatewayApi,
-        fetchDocument: () => c.gatewayApi.fetchTaskBotTextFile(
-          c.config,
-          botId: c.targetId,
-          scope: scope,
-          path: entry.path,
-        ),
-        onFallbackDownload: () async {
-          if (c.active && c.scope == scope) await _downloadEntry(entry);
-        },
-        onDownload: (_) async {
-          if (c.active && c.scope == scope) await _downloadEntry(entry);
-        },
-      );
-      return;
-    }
+        if (entry.isTextPreviewable) {
+          final c = this.c;
+          final scope = c.scope;
+          await openRemoteTextDocumentPreview(
+            context,
+            fileName: entry.name,
+            isTargetCurrent: () => c.active && c.scope == scope,
+            filePath: entry.path,
+            gatewayConfig: widget.config,
+            taskBotId: widget.bot.id,
+            gatewayApi: widget.gatewayApi,
+            fetchDocument: () => c.gatewayApi.fetchTaskBotTextFile(
+              c.config,
+              namespaceId: widget.namespaceId,
+              botId: c.targetId,
+              scope: scope,
+              path: entry.path,
+            ),
+            onFallbackDownload: () async {
+              if (c.active && c.scope == scope) await _downloadEntry(entry);
+            },
+            onDownload: (_) async {
+              if (c.active && c.scope == scope) await _downloadEntry(entry);
+            },
+          );
+          return;
+        }
 
-    await _downloadEntry(entry);
-  });
+        await _downloadEntry(entry);
+      });
 
   Future<void> _downloadEntry(TaskBotFileEntryModel entry) {
     return downloadAndSaveRemoteFile(
@@ -174,6 +171,7 @@ class _TaskBotFilesScreenState extends State<TaskBotFilesScreen>
       download: (cancellation, onProgress) =>
           widget.gatewayApi.downloadTaskBotWorkspaceFile(
             widget.config,
+            namespaceId: widget.namespaceId,
             botId: widget.bot.id,
             scope: c.scope,
             path: entry.path,
@@ -348,6 +346,7 @@ class _TaskBotFilesScreenState extends State<TaskBotFilesScreen>
                       download: (cancellation, onProgress) =>
                           widget.gatewayApi.downloadTaskBotWorkspaceFile(
                             widget.config,
+                            namespaceId: widget.namespaceId,
                             botId: widget.bot.id,
                             scope: c.scope,
                             path: entry.path,

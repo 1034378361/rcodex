@@ -323,7 +323,7 @@ export function LocalFilePreview({
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-card">
       {/* 52px 预览顶栏，与左栏水平基准线齐平 */}
-      <header className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-border/55 px-3 sm:px-4">
+      <header className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3 sm:px-4">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <Button
             type="button"
@@ -483,7 +483,7 @@ export function LocalFilePreview({
 
       {/* HTML / SVG 安全沙箱预览提示条 */}
       {(fileKind === "html" || fileKind === "svg") && viewMode === "render" && !loading && !errorState && !oversizeBlocked && (
-        <div className="flex h-[34px] shrink-0 items-center justify-between gap-2 border-b border-border/45 bg-muted/65 px-3 sm:px-4">
+        <div className="flex h-[34px] shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-muted/65 px-3 sm:px-4">
           <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <ShieldCheckIcon className="size-3.5 shrink-0 text-info-foreground" />
             <span className="truncate">{t("安全预览中 · 可切换源码查看")}</span>

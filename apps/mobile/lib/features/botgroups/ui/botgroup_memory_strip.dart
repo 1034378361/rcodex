@@ -101,7 +101,7 @@ class BotGroupMemorySection extends StatelessWidget {
     t.textPrimary.withValues(
       alpha: brightness == Brightness.dark ? 0.84 : 0.82,
     ),
-    t.textPrimary.withValues(alpha: 0.68),
+    t.textPrimary.withValues(alpha: 0.78),
   );
 }
 

@@ -1,4 +1,5 @@
 import type { DesktopFileTarget } from "./desktop-file-actions.ts"
+import type { BotGroupHtmlPreviewTarget } from "./html-preview-protocol.ts"
 
 export interface FileActionSource {
   groupId?: string
@@ -13,6 +14,8 @@ export interface FileActionSource {
 export interface FileViewerSource extends FileActionSource {
   sourceKey: string
   accessMode?: "referenced-readonly"
+  /** 仅群内自有 workspace/deliverables 文件携带真实定位，严禁由 displayPath 猜测。 */
+  htmlPreviewTarget?: BotGroupHtmlPreviewTarget
   archiveToDeliverables?: () => Promise<FileViewerSource>
   allowWorkspaceWriteback?: boolean
   statSize?: (signal?: AbortSignal) => Promise<number | null>

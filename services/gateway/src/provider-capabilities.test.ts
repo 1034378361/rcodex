@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   providerCapabilitiesForType,
   providerCapabilitiesForSessionProvider,
+  resolveSupportedPermissionMode,
 } from "./provider-capabilities.js";
 
 test("Provider 能力矩阵明确区分四类会话运行时", () => {
@@ -107,4 +108,20 @@ test("旧会话 Provider 回退使用同一份能力矩阵", () => {
     providerCapabilitiesForSessionProvider("codex"),
     providerCapabilitiesForType("codex"),
   );
+});
+
+test("resolveSupportedPermissionMode 按能力矩阵过滤不支持的权限模式", () => {
+  for (const mode of ["ask", "auto", "full"] as const) {
+    assert.equal(resolveSupportedPermissionMode("codex", mode), mode);
+    assert.equal(resolveSupportedPermissionMode("openai-compatible", mode), mode);
+    assert.equal(resolveSupportedPermissionMode("antigravity", mode), mode);
+    assert.equal(resolveSupportedPermissionMode("deveco-code", mode), mode);
+    assert.equal(resolveSupportedPermissionMode("claude-code", mode), undefined);
+    assert.equal(resolveSupportedPermissionMode("pi-agent", mode), undefined);
+    assert.equal(resolveSupportedPermissionMode("unknown-provider", mode), undefined);
+  }
+  assert.equal(resolveSupportedPermissionMode("deepseek-harness", "ask"), "ask");
+  assert.equal(resolveSupportedPermissionMode("deepseek-harness", "full"), "full");
+  assert.equal(resolveSupportedPermissionMode("deepseek-harness", "auto"), undefined);
+  assert.equal(resolveSupportedPermissionMode("codex", undefined), undefined);
 });

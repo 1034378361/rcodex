@@ -38,7 +38,7 @@ extension _TodoSheetListSections on _TodoSheetState {
       _ => Colors.transparent,
     };
     final categoryFg = switch (category) {
-      'bug' => tokens.danger,
+      'bug' => tokens.dangerText,
       'idea' => tokens.textPrimary,
       _ => tokens.textSecondary,
     };
@@ -86,7 +86,10 @@ extension _TodoSheetListSections on _TodoSheetState {
                       borderRadius: BorderRadius.circular(999),
                       onTap: _cycleCategory,
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 40),
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
                         child: Align(
                           alignment: Alignment.center,
                           widthFactor: 1,
@@ -121,7 +124,7 @@ extension _TodoSheetListSections on _TodoSheetState {
                   const SizedBox(width: 4),
                   TextButton(
                     style: TextButton.styleFrom(
-                      minimumSize: const Size(44, 40),
+                      minimumSize: const Size(44, 44),
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       foregroundColor: tokens.textMuted,
                     ),
@@ -176,12 +179,12 @@ extension _TodoSheetListSections on _TodoSheetState {
           borderRadius: BorderRadius.circular(999),
           onTap: onTap,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 40),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             child: Align(
               alignment: Alignment.center,
               widthFactor: 1,
               child: AnimatedContainer(
-                duration: AppMotion.fast,
+                duration: AppMotion.resolve(context, AppMotion.fast),
                 curve: AppMotion.stateCurve,
                 constraints: const BoxConstraints(minHeight: 28),
                 padding: const EdgeInsets.symmetric(
@@ -378,14 +381,14 @@ extension _TodoSheetListSections on _TodoSheetState {
         : Colors.transparent;
 
     final priorityColor = switch (x.priority) {
-      'P0' => tokens.danger,
-      'P1' => tokens.warning,
+      'P0' => tokens.dangerText,
+      'P1' => tokens.warningText,
       _ => tokens.textMuted,
     };
     final checkFg = isDark ? tokens.onDarkAction : Colors.white;
     final ringColor = ready
-        ? tokens.textSecondary.withValues(alpha: 0.65)
-        : tokens.textMuted.withValues(alpha: 0.48);
+        ? tokens.textSecondary
+        : tokens.textMuted;
 
     Widget? trailingAction;
     if (rowBusy) {
@@ -409,7 +412,7 @@ extension _TodoSheetListSections on _TodoSheetState {
             borderRadius: BorderRadius.circular(10),
             onTap: jump,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 44),
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: Row(
@@ -441,7 +444,7 @@ extension _TodoSheetListSections on _TodoSheetState {
         buttonKey: ValueKey('todo-action-${x.id}'),
         label: t('重试'),
         bg: tokens.warningSoft,
-        fg: tokens.warning,
+        fg: tokens.warningText,
         fontWeight: FontWeight.w600,
         onTap: () => move('ready'),
       );
@@ -512,7 +515,7 @@ extension _TodoSheetListSections on _TodoSheetState {
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
-                color: brandDot,
+                color: tokens.textPrimary,
               ),
             ),
           ],
@@ -526,7 +529,7 @@ extension _TodoSheetListSections on _TodoSheetState {
               width: 6,
               height: 6,
               decoration: BoxDecoration(
-                color: tokens.warning,
+                color: tokens.warningText,
                 shape: BoxShape.circle,
               ),
             ),
@@ -536,7 +539,7 @@ extension _TodoSheetListSections on _TodoSheetState {
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
-                color: tokens.warning,
+                color: tokens.warningText,
               ),
             ),
           ],
@@ -546,14 +549,14 @@ extension _TodoSheetListSections on _TodoSheetState {
         t(x.queued ? '排队中' : x.status),
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
           fontSize: 11.5,
-          color: tokens.textMuted,
+          color: tokens.textSecondary,
         ),
       );
     }
 
     final metaSepStyle = Theme.of(context).textTheme.labelSmall?.copyWith(
       fontSize: 11.5,
-      color: tokens.textMuted.withValues(alpha: 0.7),
+      color: tokens.textMuted,
     );
 
     return Container(
@@ -642,9 +645,7 @@ extension _TodoSheetListSections on _TodoSheetState {
                       fontWeight: done ? FontWeight.w400 : FontWeight.w600,
                       color: done ? tokens.textMuted : tokens.textPrimary,
                       decoration: done ? TextDecoration.lineThrough : null,
-                      decorationColor: done
-                          ? tokens.textMuted.withValues(alpha: 0.65)
-                          : null,
+                      decorationColor: done ? tokens.textMuted : null,
                     ),
                   ),
                   const SizedBox(height: 3),
@@ -662,21 +663,34 @@ extension _TodoSheetListSections on _TodoSheetState {
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
-                      Text('·', style: metaSepStyle),
-                      Text(
-                        t(x.category),
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          fontSize: 11.5,
-                          fontWeight: x.category == 'bug'
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: x.category == 'bug'
-                              ? tokens.danger
-                              : tokens.textMuted,
-                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('·', style: metaSepStyle),
+                          const SizedBox(width: 5),
+                          Text(
+                            t(x.category),
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  fontSize: 11.5,
+                                  fontWeight: x.category == 'bug'
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: x.category == 'bug'
+                                      ? tokens.dangerText
+                                      : tokens.textMuted,
+                                ),
+                          ),
+                        ],
                       ),
-                      Text('·', style: metaSepStyle),
-                      buildMetaStatus(),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('·', style: metaSepStyle),
+                          const SizedBox(width: 5),
+                          Flexible(child: buildMetaStatus()),
+                        ],
+                      ),
                     ],
                   ),
                   if (x.description.isNotEmpty)
@@ -711,7 +725,7 @@ extension _TodoSheetListSections on _TodoSheetState {
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           fontSize: 11.5,
                           height: 1.32,
-                          color: paused ? tokens.warning : tokens.textMuted,
+                          color: paused ? tokens.warningText : tokens.textMuted,
                         ),
                       ),
                     ),
@@ -792,12 +806,12 @@ extension _TodoSheetListSections on _TodoSheetState {
                                               leading: Icon(
                                                 Icons.delete_outline_rounded,
                                                 size: 19,
-                                                color: tokens.danger,
+                                                color: tokens.dangerText,
                                               ),
                                               title: Text(
                                                 t('删除'),
                                                 style: TextStyle(
-                                                  color: tokens.danger,
+                                                  color: tokens.dangerText,
                                                   fontWeight: FontWeight.w600,
                                                 ),
                                               ),
@@ -814,13 +828,13 @@ extension _TodoSheetListSections on _TodoSheetState {
                               }
                             },
                       child: SizedBox(
-                        width: 32,
+                        width: 44,
                         height: 44,
                         child: Center(
                           child: Icon(
                             Icons.more_vert_rounded,
                             size: 16,
-                            color: tokens.textMuted.withValues(alpha: 0.72),
+                            color: tokens.textMuted,
                           ),
                         ),
                       ),
@@ -853,7 +867,7 @@ extension _TodoSheetListSections on _TodoSheetState {
           borderRadius: BorderRadius.circular(999),
           onTap: onTap,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             child: Align(
               alignment: Alignment.center,
               widthFactor: 1,

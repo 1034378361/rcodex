@@ -97,7 +97,7 @@ export function AccountProfileCard({
         )}
         <Card
           className={cn(
-            "tonal-form rounded-2xl border-0 shadow-none gap-4 px-4 sm:flex-row sm:items-center sm:justify-between",
+            "tonal-form rounded-[var(--radius-2xl)] gap-4 px-4 sm:flex-row sm:items-center sm:justify-between",
             cardClassName
           )}
         >
@@ -181,7 +181,7 @@ export function AccountProfileCard({
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span className="font-mono">@{username}</span>
               {!supported && (
-                <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">
+                <Badge variant="default" className="h-5 px-1.5 text-[10px]">
                   当前网关暂不支持在线修改资料
                 </Badge>
               )}

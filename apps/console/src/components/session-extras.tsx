@@ -177,15 +177,15 @@ export function SessionInputRequestCard({
   }
 
   return (
-    <Card size="sm" className="w-full">
-      <CardHeader className="border-b border-border/60">
+    <Card size="sm" className="trail-approval w-full">
+      <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2 text-xs">
           <Badge variant="warning" className="gap-1.5">
             <span className="size-1.5 animate-pulse rounded-full bg-warning" />
             <span>{badgeLabel}</span>
           </Badge>
           {contextLabel && (
-            <Badge variant="secondary" className="max-w-48 truncate text-[10px]">
+            <Badge variant="default" className="max-w-48 truncate text-[10px]">
               {contextLabel}
             </Badge>
           )}
@@ -224,7 +224,7 @@ export function SessionInputRequestCard({
           return (
             <div
               key={q.id}
-              className="flex flex-col gap-2.5 rounded-xl border border-border/60 bg-muted/25 p-3"
+              className="flex flex-col gap-2.5 rounded-xl border border-border/85 bg-muted/25 p-3"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex flex-col gap-0.5">
@@ -233,7 +233,7 @@ export function SessionInputRequestCard({
                       {idx + 1}
                     </kbd>
                     {q.header && (
-                      <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                      <Badge variant="default" className="h-4 px-1.5 text-[10px]">
                         {q.header}
                       </Badge>
                     )}
@@ -320,7 +320,7 @@ export function SessionInputRequestCard({
         })}
       </CardContent>
 
-      <CardFooter className="justify-end gap-2 bg-muted/35 py-2.5">
+      <CardFooter className="justify-end gap-2 py-2.5">
         <Button type="button" size="sm" disabled={submitting} onClick={handleSubmit}>
           {submitting && <Spinner className="size-3.5" />}
           提交回答
@@ -337,7 +337,7 @@ export function WorkspacePathField({
   value,
   onChange,
   recentWorkspaces = [],
-  placeholder = "留空为日常助手会话；选择项目目录为研发会话",
+  placeholder = "留空为咨询群，或选择项目目录",
   inputId,
 }: {
   value: string
@@ -377,9 +377,9 @@ export function WorkspacePathField({
           placeholder={placeholder}
           spellCheck={false}
           autoComplete="off"
-          className="font-mono text-xs"
+          className="min-w-0 truncate pr-1 font-mono text-xs"
         />
-        <InputGroupAddon align="inline-end" className="gap-1">
+        <InputGroupAddon align="inline-end" className="shrink-0 gap-1">
           {value.trim() && (
             <InputGroupButton
               size="icon-xs"
@@ -415,7 +415,7 @@ export function WorkspacePathField({
                 title={ws}
                 onClick={() => onChange(ws)}
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] transition-colors",
+                  "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs transition-colors",
                   active
                     ? "bg-accent font-medium text-accent-foreground"
                     : "bg-muted/60 text-muted-foreground hover:bg-accent/60 hover:text-foreground"

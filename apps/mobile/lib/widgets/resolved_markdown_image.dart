@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../features/session_detail/state/preview_access.dart';
 import '../l10n/app_text.dart';
+import '../theme/app_theme_tokens.dart';
 import '../models/auth_config.dart';
 import '../models/chat_image.dart';
 import '../models/session_file_link.dart';
@@ -242,7 +243,7 @@ class _ResolutionPlaceholder extends StatelessWidget {
           width: double.infinity,
           constraints: const BoxConstraints(maxHeight: 220),
           decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.68),
+            color: context.appThemeTokens.surfaceWell.withValues(alpha: 0.72),
             borderRadius: BorderRadius.circular(12),
           ),
           child: AspectRatio(

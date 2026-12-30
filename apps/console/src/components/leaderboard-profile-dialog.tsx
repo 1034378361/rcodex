@@ -287,7 +287,7 @@ export function LeaderboardProfileDialog({
         )}
         <DialogFooter>
           <Button
-            variant="outline"
+            variant="secondary"
             disabled={saving}
             onClick={() => close(false)}
           >

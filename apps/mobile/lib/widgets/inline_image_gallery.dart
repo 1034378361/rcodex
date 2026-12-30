@@ -9,6 +9,7 @@ import '../shared/markdown/inline_media.dart';
 import '../shared/markdown/inline_media_bridge.dart';
 import '../theme/app_theme_tokens.dart';
 import 'app_toast.dart';
+import 'pinch_image_view.dart';
 
 part 'inline_image_viewer.dart';
 
@@ -92,11 +93,13 @@ class _Tile extends StatefulWidget {
     required this.openFile,
     this.initial,
     this.viewer = false,
+    this.onLock,
   });
   final InlineImageLoader loader;
   final List<String> items;
   final int index;
   final bool auto, viewer;
+  final ValueChanged<bool>? onLock;
   final InlineBytes? initial;
   final ValueChanged<String> openFile;
   @override

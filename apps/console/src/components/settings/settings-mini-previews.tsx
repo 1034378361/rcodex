@@ -20,11 +20,11 @@ export function SettingsModeMiniPreview({
     return (
       <div
         aria-hidden="true"
-        className="flex h-[108px] w-full items-stretch overflow-hidden rounded-[11px] bg-[#ECEAE4] p-2 dark:bg-[#0B0C0E]"
+        className="flex h-[108px] w-full items-stretch overflow-hidden rounded-[11px] bg-[#ECEAE4] p-2 dark:bg-[#141311] dark:ring-1 dark:ring-inset dark:ring-white/10"
       >
         <svg
           viewBox="0 0 280 92"
-          className="h-full w-full"
+          className="h-full w-full transition-[filter] dark:brightness-[0.84] dark:contrast-[0.96]"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
         >

@@ -37,12 +37,12 @@ const actionFence = "```botgroup-action";
 
 // 截尾前消去动作正文，未闭合时保留起始标记和跨帧的结束反引号。
 // 即使 JSON 超过缓冲上限，也不会因起始围栏被挤出而露出后续参数。
-function compactActions(raw: string): string {
+export function compactActions(raw: string): string {
   return raw.replace(/```[ \t]*botgroup-action[\s\S]*?(?:```|$)/gi, block =>
     block.endsWith("```") ? "\n" : actionFence + (block.match(/`{1,2}$/)?.[0] ?? ""));
 }
 
-function hasOpenFence(text: string) {
+export function hasOpenFence(text: string) {
   return (text.match(/```/g)?.length ?? 0) % 2 === 1;
 }
 

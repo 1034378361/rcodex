@@ -279,57 +279,51 @@ class LeaderboardRankRow extends StatelessWidget {
       row.rankTierId,
       fallback: row.rankTierName,
     );
-    final crowns = row.heldCrownIds.take(2).toList(growable: false);
-    final badges = row.equippedBadges.take(3).toList(growable: false);
-    final hasExtra = crowns.isNotEmpty || badges.isNotEmpty;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
+    final extras = [
+      for (final id in row.heldCrownIds.take(1))
+        LeaderboardBadgeSculpture(id: id, size: 26, catalog: catalog),
+      for (final b in row.equippedBadges)
+        LeaderboardBadgeSculpture(
+          id: b.id,
+          name: LeaderboardText.badgeName(b.id, fallback: b.name),
+          size: 26,
+          stage: b.stage ?? 1,
+          catalog: catalog,
+        ),
+      for (final id in row.heldCrownIds.skip(1))
+        LeaderboardBadgeSculpture(id: id, size: 26, catalog: catalog),
+    ];
+    final limit = isNarrow ? 2 : 3;
+    return Wrap(
+      spacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
         LeaderboardBadgeSculpture(
           id: row.rankTierId,
           name: tierTitle,
-          size: 18,
+          size: 28,
           warning: row.rankWarning,
           catalog: catalog,
         ),
-        if (!isNarrow) ...[
-          const SizedBox(width: 4),
-          Text(
-            tierTitle,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: tokens.textSecondary,
-            ),
-          ),
-        ],
-        if (hasExtra) ...[
+        ...extras.take(limit),
+        if (extras.length > limit)
           Container(
-            width: 1,
-            height: 10,
-            margin: const EdgeInsets.symmetric(horizontal: 6),
-            color: tokens.border,
+            constraints: const BoxConstraints(minWidth: 26),
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: tokens.surfaceSoft,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '+${extras.length - limit}',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11,
+                color: tokens.textSecondary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
           ),
-          for (final crownId in crowns) ...[
-            LeaderboardBadgeSculpture(
-              id: crownId,
-              size: 16,
-              catalog: catalog,
-            ),
-            const SizedBox(width: 3),
-          ],
-          for (final badge in badges) ...[
-            LeaderboardBadgeSculpture(
-              id: badge.id,
-              name: LeaderboardText.badgeName(badge.id, fallback: badge.name),
-              stage: badge.stage ?? 1,
-              size: 18,
-              catalog: catalog,
-            ),
-            const SizedBox(width: 3),
-          ],
-        ],
       ],
     );
   }

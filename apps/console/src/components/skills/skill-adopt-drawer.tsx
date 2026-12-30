@@ -314,7 +314,7 @@ export function SkillAdoptDrawer({
         showCloseButton={!isBusy}
         className="tonal-form bg-background flex w-full flex-col gap-0 p-0 sm:max-w-[520px]"
       >
-        <SheetHeader className="flex-row items-center justify-between gap-2 border-b border-border px-5 py-3.5 pr-11">
+        <SheetHeader className="flex-row items-center justify-between gap-2 px-5 py-3 pr-14">
           <SheetTitle className="text-sm font-semibold">发现本机技能</SheetTitle>
           <Button
             type="button"
@@ -328,7 +328,7 @@ export function SkillAdoptDrawer({
           </Button>
         </SheetHeader>
 
-        <div className="space-y-3 border-b border-border/45 bg-muted/60 px-5 py-3">
+        <div className="mx-5 space-y-3 rounded-[14px] bg-[var(--trail-drawer-well)] px-4 py-3">
           <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="纳管方式">
             <button
               type="button"
@@ -508,7 +508,7 @@ export function SkillAdoptDrawer({
                               {item.name || item.id}
                             </span>
                             <Badge
-                              variant="outline"
+                              variant="default"
                               title={item.sourcePath}
                               className="h-4.5 px-1.5 font-mono text-[10px] font-normal text-muted-foreground"
                             >
@@ -516,7 +516,7 @@ export function SkillAdoptDrawer({
                             </Badge>
                             {item.isSymlink && (
                               <Badge
-                                variant="secondary"
+                                variant="default"
                                 className="h-4.5 gap-0.5 px-1.5 text-[10px] font-normal"
                               >
                                 <Link2Icon className="size-2.5" />
@@ -525,7 +525,7 @@ export function SkillAdoptDrawer({
                             )}
                             {item.duplicatePaths && item.duplicatePaths.length > 0 && (
                               <Badge
-                                variant="secondary"
+                                variant="default"
                                 title={item.duplicatePaths.join("\n")}
                                 className="h-4.5 px-1.5 text-[10px] font-normal"
                               >
@@ -537,7 +537,7 @@ export function SkillAdoptDrawer({
                           <div className="shrink-0">
                             {isAdopted ? (
                               <Badge
-                                variant="secondary"
+                                variant="default"
                                 className="h-5 gap-1 bg-success-soft px-2 text-[11px] text-success-foreground"
                               >
                                 <CheckCircle2Icon className="size-3" />
@@ -639,7 +639,7 @@ export function SkillAdoptDrawer({
           </div>
         </ScrollArea>
 
-        <SheetFooter className="flex-row items-center justify-between gap-2 border-t border-border px-5 py-3.5">
+        <SheetFooter className="flex-row items-center justify-between gap-2 px-5 py-3.5">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span>{`已选 ${selectedPaths.size} 项`}</span>
             {adoptableVisible.length > 0 && (

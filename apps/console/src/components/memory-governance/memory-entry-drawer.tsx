@@ -520,7 +520,7 @@ export function MemoryEntryDrawer({
           showCloseButton={!busy}
           className="tonal-form bg-background flex w-full flex-col gap-0 p-0 sm:max-w-[520px]"
         >
-          <SheetHeader className="shrink-0 space-y-2 border-b border-border/70 px-5 pt-5 pb-3.5 pr-12">
+          <SheetHeader className="shrink-0 space-y-2 px-5 py-3 pr-14">
             <div className="flex flex-wrap items-center gap-1.5">
               <MemoryScopeBadge scope={entry.scope} />
               <MemoryKindBadge kind={entry.kind} />
@@ -911,7 +911,7 @@ export function MemoryEntryDrawer({
                               <div className="flex flex-wrap items-center gap-1">
                                 <span className="text-muted-foreground shrink-0">任务场景：</span>
                                 {entry.applicability.taskTypes!.map((tt) => (
-                                  <Badge key={tt} variant="secondary" className="h-4 px-1.5 text-[10px] rounded-[5px]">
+                                  <Badge key={tt} variant="default" className="h-4 px-1.5 text-[10px] rounded-[5px]">
                                     {MEMORY_RULE_TASK_TYPE_LABELS[tt] ?? tt}
                                   </Badge>
                                 ))}
@@ -921,7 +921,7 @@ export function MemoryEntryDrawer({
                               <div className="flex flex-wrap items-center gap-1">
                                 <span className="text-muted-foreground shrink-0">适用端别：</span>
                                 {entry.applicability.platforms!.map((pf) => (
-                                  <Badge key={pf} variant="outline" className="h-4 px-1.5 text-[10px] rounded-[5px]">
+                                  <Badge key={pf} variant="default" className="h-4 px-1.5 text-[10px] rounded-[5px]">
                                     {MEMORY_RULE_PLATFORM_LABELS[pf] ?? pf}
                                   </Badge>
                                 ))}
@@ -1146,7 +1146,7 @@ export function MemoryEntryDrawer({
           </div>
 
           {editing ? (
-            <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border/45 bg-background/95 px-5 py-3">
+            <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 px-5 py-3.5">
               <Button
                 variant="secondary"
                 size="sm"
@@ -1172,7 +1172,7 @@ export function MemoryEntryDrawer({
             </SheetFooter>
           ) : (
             !readOnly && entry.status !== "forgotten" && (
-              <SheetFooter className="shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-t border-border/45 bg-background/95 px-5 py-3">
+              <SheetFooter className="shrink-0 flex-row flex-wrap items-center justify-between gap-2 px-5 py-3.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <Button size="sm" variant="secondary" disabled={busy} onClick={() => void handleTogglePin()}>
                     {entry.pinned ? (

@@ -119,7 +119,7 @@ class ChatMessageBubble extends StatelessWidget {
                 AssistantMessageContent(
                   message: message,
                   foregroundColor: foregroundColor,
-                  codeBackgroundColor: colorScheme.surfaceContainerHighest,
+                  codeBackgroundColor: tokens.surfaceWell,
                   quoteAccentColor: colorScheme.tertiary,
                   gatewayConfig: gatewayConfig,
                   sessionId: sessionId,
@@ -153,7 +153,7 @@ class ChatMessageBubble extends StatelessWidget {
                     completeContentBuilder: message.isComplete ? (text) => AssistantMessageContent(
                       message: message.copyWith(text: text, isTextTruncated: false, contentBlocks: const []),
                       foregroundColor: foregroundColor,
-                      codeBackgroundColor: colorScheme.surfaceContainerHighest,
+                      codeBackgroundColor: tokens.surfaceWell,
                       quoteAccentColor: colorScheme.tertiary, gatewayConfig: gatewayConfig,
                       sessionId: sessionId, namespaceId: namespaceId, gatewayApi: gatewayApi,
                     ) : null),

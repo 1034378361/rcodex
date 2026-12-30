@@ -90,7 +90,7 @@ export function SpeedNumbers({
     return (
       <>
         <Hint text={t("整包一次性返回，无分段首字与流式速率")}>
-          <Badge variant="secondary">整包</Badge>
+          <Badge variant="default">整包</Badge>
         </Hint>{" "}
         {!compact && (
           <>
@@ -147,7 +147,7 @@ export function SpeedValue({
         {index === 0 ? (
           <Timer key={model} />
         ) : (
-          <Badge variant="secondary">排队中</Badge>
+          <Badge variant="default">排队中</Badge>
         )}
       </span>
     )
@@ -490,7 +490,7 @@ export function useBatchSelection(
     </Button>
   )
   const controls = pick && (
-    <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] bg-card px-3 py-2 text-xs">
+    <div className="flex flex-wrap items-center gap-1.5 rounded-[var(--radius-lg)] bg-[var(--surface-l2)] px-3 py-2 text-xs shadow-[var(--rc-elev-l2)]">
       <span>
         {t("已选")} {count} / {limit}
       </span>

@@ -9,6 +9,7 @@ import '../features/session_detail/state/preview_access.dart';
 import '../l10n/app_text.dart';
 import '../models/chat_image.dart';
 import '../theme/app_motion.dart';
+import '../theme/app_theme_tokens.dart';
 import 'chat_image_viewer.dart';
 
 export 'chat_image_viewer.dart';
@@ -260,9 +261,7 @@ class _ChatImagePreviewState extends State<ChatImagePreview> {
                   fit: StackFit.expand,
                   children: [
                     ColoredBox(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.surfaceContainerHighest,
+                      color: context.appThemeTokens.surfaceWell,
                     ),
                     if (_loading)
                       const Center(

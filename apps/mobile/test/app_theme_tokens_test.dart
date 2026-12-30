@@ -17,7 +17,7 @@ void main() {
     expect(tokens.accentSoft, const Color(0xFFE8EEF6));
     expect(tokens.textPrimary, const Color(0xFF111827));
     expect(tokens.textSecondary, const Color(0xFF475569));
-    expect(tokens.textMuted, const Color(0xFF64748B));
+    expect(tokens.textMuted, const Color(0xFF556377));
     expect(tokens.border, const Color(0xFFD8E0EA));
     expect(tokens.commandGit, const Color(0xFF2563EB));
     expect(tokens.commandShell, const Color(0xFF334155));

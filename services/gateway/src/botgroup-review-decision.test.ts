@@ -1,8 +1,12 @@
-import {beginDelivery} from "./botgroup/botgroup-task-ledger.js";
+import { addWave, beginDelivery } from "./botgroup/botgroup-task-ledger.js";
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sealOptions, parseClick } from "./botgroup/botgroup-review-decision.js";
+import { sealOptions, parseClick, policyStamp, verifyTarget } from "./botgroup/botgroup-review-decision.js";
+import type { BotGroupConfig } from "./botgroup/botgroup-types.js";
+import type { PersistedTaskRecord } from "./botgroup/botgroup-task-ledger.js";
+import type { WorkReview } from "./botgroup/botgroup-work-review.js";
 test("T09–11 结构化单目标，禁止推断、越权、复合意图",()=>{
   const members=["a","b","c"].map(botId=>({botId,handle:botId}));
   const ctx={botId:"b",members,allowedTargetBotIds:new Set(["c"]),allowDirect:true} as never;
@@ -289,4 +293,715 @@ for(const fault of ["正常","默认启用","撤卡","发卡中断","非直达",
   const timeline=await service.getTimeline(g.id);
   assert.equal(timeline.messages.find(m=>m.meta?.decisionId)?.meta?.receiptState,"completed");
   assert.equal((await store.getMessageIndex(g.id)).pendingAsks?.length??0,0);
+});
+
+test("v2 policyStamp 仅绑定主体权限并兼容历史无前缀 stamp", () => {
+  const baseMembers: BotGroupConfig["members"] = [
+    { botId: "author", isLead: true, handle: "author", focus: "", capabilities: ["orchestrate.delegate"] },
+    { botId: "owner", isLead: false, handle: "owner", focus: "", capabilities: ["approval.request", "orchestrate.delegate"] },
+    { botId: "proof", isLead: false, handle: "proof", focus: "", capabilities: ["code.read"] },
+    { botId: "extra", isLead: false, handle: "extra", focus: "旁听", capabilities: [] },
+  ];
+  const makeGroup = (patch: Partial<BotGroupConfig> = {}): BotGroupConfig => ({
+    id: "g1",
+    name: "测试群",
+    enabled: true,
+    workspacePath: "/tmp/ws",
+    capabilityPolicyMode: "enforced",
+    members: baseMembers,
+    orchestration: { autonomousEnabled: true, maxAutonomousHops: 4, taskIsolationMode: "enforced" },
+    ...patch,
+  } as BotGroupConfig);
+
+  const g = makeGroup();
+  const v2Stamp = policyStamp(g, "owner", "proof");
+  assert.ok(v2Stamp.startsWith("v2:"));
+
+  const task: PersistedTaskRecord = {
+    identity: { groupId: "g1", taskId: "t1", origin: "human" },
+    intents: [{ intentId: "i1", targetBotId: "owner", waveKey: "w1", hop: 1, status: "dispatched" }],
+    waves: { w1: { participantBotIds: ["owner"], dispatchedTargets: [] } },
+    pendingAskSeqs: [10],
+  } as unknown as PersistedTaskRecord;
+  const option = { optionIndex: 0, optionId: "opt1", to: "proof", task: "校对" };
+  const work: WorkReview = {
+    workId: "w1",
+    author: "author",
+    owner: "owner",
+    title: "终审",
+    revision: 1,
+    sources: [{ intentId: "i1", task: "译稿" }],
+    ask: { id: "a1", seq: 10, stamp: v2Stamp, options: [option] },
+  };
+
+  // 无关成员增删/排序/配置变化不影响 v2 指纹
+  const unrelatedChanged = makeGroup({
+    members: [
+      { botId: "newbie", isLead: false, handle: "newbie", focus: "新增", capabilities: ["code.read"] },
+      baseMembers[2]!,
+      baseMembers[0]!,
+      baseMembers[1]!,
+    ],
+  });
+  assert.equal(policyStamp(unrelatedChanged, "owner", "proof"), v2Stamp);
+  assert.equal(verifyTarget(task, work, unrelatedChanged, option), 2);
+
+  // 关闭 autonomousEnabled 必须拦截 409 policy_changed
+  const disabledAuto = makeGroup({
+    orchestration: { ...g.orchestration, autonomousEnabled: false },
+  });
+  assert.throws(
+    () => verifyTarget(task, work, disabledAuto, option),
+    (err: { code?: string; statusCode?: number; details?: { reason?: string } }) =>
+      err.code === "botgroup_review_conflict" && err.statusCode === 409 && err.details?.reason === "policy_changed",
+  );
+
+  // 收回 owner 或 target 权限必须拦截 409 policy_changed
+  const revokedOwner = makeGroup({
+    members: baseMembers.map((m) => (m.botId === "owner" ? { ...m, capabilities: ["approval.request"] } : m)),
+  });
+  assert.throws(
+    () => verifyTarget(task, work, revokedOwner, option),
+    (err: { code?: string; statusCode?: number; details?: { reason?: string } }) =>
+      err.code === "botgroup_review_conflict" && err.statusCode === 409 && err.details?.reason === "policy_changed",
+  );
+  const revokedTarget = makeGroup({
+    members: baseMembers.map((m) => (m.botId === "proof" ? { ...m, resourceScopes: ["docs/"] } : m)),
+  });
+  assert.throws(
+    () => verifyTarget(task, work, revokedTarget, option),
+    (err: { code?: string; statusCode?: number; details?: { reason?: string } }) =>
+      err.code === "botgroup_review_conflict" && err.statusCode === 409 && err.details?.reason === "policy_changed",
+  );
+
+  // 历史无前缀 stamp 向后兼容：原配置通过，变更成员后拦截 policy_changed
+  const legacyStamp = createHash("sha256")
+    .update(JSON.stringify([g.members, g.capabilityPolicyMode, g.orchestration, g.workspacePath]))
+    .digest("hex");
+  const legacyWork: WorkReview = { ...work, ask: { ...work.ask!, stamp: legacyStamp } };
+  assert.equal(verifyTarget(task, legacyWork, g, option), 2);
+  assert.throws(
+    () => verifyTarget(task, legacyWork, unrelatedChanged, option),
+    (err: { code?: string; statusCode?: number; details?: { reason?: string } }) =>
+      err.code === "botgroup_review_conflict" && err.statusCode === 409 && err.details?.reason === "policy_changed",
+  );
+});
+
+test("细分错误子码透出 reason 与可读提示，并对齐服务端选项首尾空白", async (t) => {
+  const dir = await mkdtemp(resolve(".review-reasons-"));
+  const store = new BotGroupStore(dir);
+  const taskBotStore = new TaskBotStore(dir);
+  await store.ensureRoot();
+  await taskBotStore.ensureRoot();
+  const members = ["editor", "translator", "proof"].map((handle, i) => ({ handle, botId: handle, isLead: i === 0 }));
+  for (const m of members) await taskBotStore.createBot({ id: m.botId, name: m.handle, provider: "codex", workspacePath: dir });
+  const policy = new BotGroupActionToolPolicy({ internalUrl: "http://localhost" });
+  const tool = new BotGroupActionToolRouteService(policy);
+  const calls: string[] = [];
+  const sessions = new Map();
+  const service = new BotGroupService({
+    store,
+    taskBotStore,
+    botGroupActionToolPolicy: policy,
+    sessions: {
+      async startSession({ prompt }: { prompt: string }) {
+        calls.push(prompt);
+        const id = "s" + calls.length;
+        if (calls.length < 3) {
+          const turnId = prompt.match(/turnId=([a-f0-9-]+)/)?.[1];
+          const token = actionMcpServers(id).rcodex_botgroup!.env.RCODEX_BOTGROUP_ACTION_INTERNAL_TOKEN!;
+          const first = calls.length === 1;
+          const workId = prompt.match(/"workId":"([^"]+)"/)?.[1];
+          const args = first
+            ? { handoffs: [{ to: "translator", task: "译稿", review: { mode: "new", title: "终审" } }] }
+            : {
+                question: "译稿确认？",
+                options: ["交付", "修改"],
+                review: { workId, revision: 1, purpose: "final" },
+                nextActions: [{ optionIndex: 0, kind: "delegate", to: "proof", task: "仅校对译稿" }],
+              };
+          await tool.handleDurable(
+            { socket: { remoteAddress: "::1" }, headers: { authorization: "Bearer " + token } } as never,
+            { sessionId: id, operation: first ? "botgroup_delegate" : "botgroup_ask_user", arguments: { ...args, turnId } },
+          );
+        }
+        const now = new Date().toISOString();
+        const session = { id, status: "completed", provider: "codex", createdAt: now, updatedAt: now, events: [], approvals: [] };
+        sessions.set(id, session);
+        return session;
+      },
+      getSessionById: (id: string) => sessions.get(id),
+      waitForSessionTerminal: async (id: string) => sessions.get(id),
+      listRecentSessionEvents: (id: string) => [{
+        seq: 1,
+        message: { type: "session-output", sessionId: id, payload: { eventType: "item/completed", jsonPayload: { item: { type: "agentMessage", phase: "final_answer", text: "已处理" } } } },
+      }],
+      onSessionEvent: () => () => {},
+      interruptSession: async () => undefined,
+    } as never,
+  });
+  t.after(async () => {
+    service.dispose();
+    await rm(dir, { recursive: true, force: true, maxRetries: 4 });
+  });
+
+  const g = await service.createGroup({
+    name: "子码测试",
+    worktreeMode: "direct",
+    members,
+    workspacePath: dir,
+    orchestration: { taskIsolationMode: "enforced" },
+  });
+  await service.sendGroupMessage(g.id, { content: "@editor 整理" });
+  await service.waitForIdle();
+  const ask = (await store.getMessageIndex(g.id)).pendingAsks?.[0]!;
+  // 模拟历史/落盘卡片中选项自带首尾空白的场景
+  await store.patchMessageMeta(g.id, ask.messageId, { askUserOptions: [" 交付 ", "修改"] });
+  const body = {
+    content: "交付",
+    replyToAskSeq: ask.seq,
+    replyToAskId: ask.messageId,
+    reviewRevision: ask.review!.revision,
+    optionId: ask.review!.options[0]!.optionId,
+    clientRequestId: "r-reason-1",
+  };
+  const send = (patch = {}) =>
+    handleBotGroupRoute(
+      { method: "POST", pathname: "/botgroups/" + g.id + "/messages", authorized: true, searchParams: new URLSearchParams(), readBody: async () => ({ ...body, ...patch }) },
+      service,
+    );
+
+  // option_mismatch & 防附加文本拼接红线
+  const badText = await send({ content: "交付，并发布" });
+  assert.equal(badText?.status, 400);
+  assert.equal((badText?.body as { reason?: string }).reason, "option_mismatch");
+
+  // revision_mismatch
+  const badRev = await send({ reviewRevision: 99 });
+  assert.equal(badRev?.status, 400);
+  assert.equal((badRev?.body as { reason?: string }).reason, "revision_mismatch");
+
+  // target_in_flight
+  const ledger = service.ledger(g.id);
+  let injectedIntentId = "";
+  await ledger.write((f) => {
+    const task = Object.values(f.tasks)[0]!;
+    const [created] = addWave(task, ["proof"], "in-flight-test", "queue", 1);
+    created!.status = "dispatched";
+    injectedIntentId = created!.intentId;
+  });
+  const inFlight = await send();
+  assert.equal(inFlight?.status, 409);
+  assert.equal((inFlight?.body as { reason?: string }).reason, "target_in_flight");
+  assert.equal((inFlight?.body as { message?: string }).message, "目标成员正在执行当前任务，请稍候再试");
+
+  // 清除在途意图后，即使服务端选项为 " 交付 "，客户端传 "交付"（trim 后）仍可正常确认
+  await ledger.write((f) => {
+    const task = Object.values(f.tasks)[0]!;
+    const targetIntent = task.intents.find((i) => i.intentId === injectedIntentId);
+    if (targetIntent) delete task.waves[targetIntent.waveKey];
+    task.intents = task.intents.filter((i) => i.intentId !== injectedIntentId);
+  });
+  const okTrim = await send({ content: "交付" });
+  assert.equal(okTrim?.status, 200);
+  await service.waitForIdle();
+  assert.equal(calls.length, 3);
+});
+
+test("异步 deliverables 超时后直达拍板卡不回填且仍可正常确认", async (t) => {
+  const dir = await mkdtemp(resolve(".review-async-deliv-"));
+  const store = new BotGroupStore(dir);
+  const taskBotStore = new TaskBotStore(dir);
+  await store.ensureRoot();
+  await taskBotStore.ensureRoot();
+  const members = ["editor", "translator", "proof"].map((handle, i) => ({ handle, botId: handle, isLead: i === 0 }));
+  for (const m of members) await taskBotStore.createBot({ id: m.botId, name: m.handle, provider: "codex", workspacePath: dir });
+  const policy = new BotGroupActionToolPolicy({ internalUrl: "http://localhost" });
+  const tool = new BotGroupActionToolRouteService(policy);
+  const calls: string[] = [];
+  const sessions = new Map();
+  let resolveLateDeliverables!: () => void;
+  const lateDone = new Promise<void>((r) => { resolveLateDeliverables = r; });
+
+  const service = new BotGroupService({
+    store,
+    taskBotStore,
+    botGroupActionToolPolicy: policy,
+    collectTurnDeliverables: async (info) => {
+      if (info.botId !== "translator") return [];
+      await new Promise((r) => setTimeout(r, 1700));
+      resolveLateDeliverables();
+      return [{
+        id: "deliv-1",
+        fileName: "report.docx",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        sizeBytes: 128,
+        sha256: "0".repeat(64),
+        category: "document",
+        relPath: "report.docx",
+        previewable: true,
+        source: "group",
+        groupId: "g",
+        botId: "translator",
+        botName: "translator",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      } as never];
+    },
+    sessions: {
+      async startSession({ prompt }: { prompt: string }) {
+        calls.push(prompt);
+        const id = "s" + calls.length;
+        if (calls.length < 3) {
+          const turnId = prompt.match(/turnId=([a-f0-9-]+)/)?.[1];
+          const token = actionMcpServers(id).rcodex_botgroup!.env.RCODEX_BOTGROUP_ACTION_INTERNAL_TOKEN!;
+          const first = calls.length === 1;
+          const workId = prompt.match(/"workId":"([^"]+)"/)?.[1];
+          const args = first
+            ? { handoffs: [{ to: "translator", task: "译稿", review: { mode: "new", title: "终审" } }] }
+            : {
+                question: "译稿确认？",
+                options: ["交付", "修改"],
+                review: { workId, revision: 1, purpose: "final" },
+                nextActions: [{ optionIndex: 0, kind: "delegate", to: "proof", task: "仅校对译稿" }],
+              };
+          await tool.handleDurable(
+            { socket: { remoteAddress: "::1" }, headers: { authorization: "Bearer " + token } } as never,
+            { sessionId: id, operation: first ? "botgroup_delegate" : "botgroup_ask_user", arguments: { ...args, turnId } },
+          );
+        }
+        const now = new Date().toISOString();
+        const session = { id, status: "completed", provider: "codex", createdAt: now, updatedAt: now, events: [], approvals: [] };
+        sessions.set(id, session);
+        return session;
+      },
+      getSessionById: (id: string) => sessions.get(id),
+      waitForSessionTerminal: async (id: string) => sessions.get(id),
+      listRecentSessionEvents: (id: string) => [{
+        seq: 1,
+        message: { type: "session-output", sessionId: id, payload: { eventType: "item/completed", jsonPayload: { item: { type: "agentMessage", phase: "final_answer", text: "已处理" } } } },
+      }],
+      onSessionEvent: () => () => {},
+      interruptSession: async () => undefined,
+    } as never,
+  });
+  t.after(async () => {
+    service.dispose();
+    await rm(dir, { recursive: true, force: true, maxRetries: 4 });
+  });
+
+  const g = await service.createGroup({
+    name: "异步成品测试",
+    worktreeMode: "direct",
+    members,
+    workspacePath: dir,
+    orchestration: { taskIsolationMode: "enforced" },
+  });
+  await service.sendGroupMessage(g.id, { content: "@editor 整理" });
+  await service.waitForIdle();
+  await lateDone;
+  await new Promise((r) => setTimeout(r, 80));
+
+  const ask = (await store.getMessageIndex(g.id)).pendingAsks?.[0]!;
+  const askMsg = (await store.queryMessages(g.id, { aroundSeq: ask.seq, limit: 1 })).messages.find((m) => m.seq === ask.seq);
+  assert.equal(askMsg?.meta?.deliverables?.length ?? 0, 0);
+
+  const res = await handleBotGroupRoute(
+    {
+      method: "POST",
+      pathname: "/botgroups/" + g.id + "/messages",
+      authorized: true,
+      searchParams: new URLSearchParams(),
+      readBody: async () => ({
+        content: "交付",
+        replyToAskSeq: ask.seq,
+        replyToAskId: ask.messageId,
+        reviewRevision: ask.review!.revision,
+        optionId: ask.review!.options[0]!.optionId,
+        clientRequestId: "r-deliv-1",
+      }),
+    },
+    service,
+  );
+  assert.equal(res?.status, 200);
+  await service.waitForIdle();
+  assert.equal(calls.length, 3);
+});
+
+test("T03 修复验证：预检拦截 review_target_is_author（409 可重试不耗名额），动态复验失败保留 QA 正文且不置 waiting_user", async (t) => {
+  const dir = await mkdtemp(resolve(".review-p0-t03-"));
+  const store = new BotGroupStore(dir);
+  const taskBotStore = new TaskBotStore(dir);
+  await store.ensureRoot();
+  await taskBotStore.ensureRoot();
+  const members = ["author", "qa", "ui"].map((handle, i) => ({
+    handle,
+    botId: handle,
+    isLead: i === 0,
+    capabilities: ["code.review", "orchestrate.delegate", "approval.request"] as never,
+  }));
+  for (const m of members) await taskBotStore.createBot({ id: m.botId, name: m.handle, provider: "codex", workspacePath: dir });
+  const policy = new BotGroupActionToolPolicy({ internalUrl: "http://localhost" });
+  const tool = new BotGroupActionToolRouteService(policy);
+  const calls: string[] = [];
+  const toolResults: Array<{ step: string; statusCode: number; body: Record<string, unknown> }> = [];
+  const sessions = new Map();
+  let mode: "preflight_retry" | "dynamic_revoke" = "preflight_retry";
+  const makeService = () => new BotGroupService({
+    store,
+    taskBotStore,
+    botGroupActionToolPolicy: policy,
+    sessions: {
+      async startSession({ prompt }: { prompt: string }) {
+        calls.push(prompt);
+        const id = "s" + calls.length;
+        const turnId = prompt.match(/turnId=([a-f0-9-]+)/)?.[1];
+        const token = actionMcpServers(id).rcodex_botgroup!.env.RCODEX_BOTGROUP_ACTION_INTERNAL_TOKEN!;
+        if (calls.length === 1) {
+          const res = await tool.handleDurable(
+            { socket: { remoteAddress: "::1" }, headers: { authorization: "Bearer " + token } } as never,
+            {
+              sessionId: id,
+              operation: "botgroup_delegate",
+              arguments: {
+                turnId,
+                handoffs: [{ to: "qa", task: "请终审交付", review: { mode: "new", title: "第1轮终审" } }],
+              },
+            },
+          );
+          toolResults.push({ step: "author_delegate_with_review", statusCode: res.statusCode, body: res.body as Record<string, unknown> });
+        } else if (calls.length === 2) {
+          const workId = prompt.match(/"workId":"([^"]+)"/)?.[1];
+          if (mode === "preflight_retry") {
+            // 1) 上游带 review 时，普通委派仍被关闭（保留终审隔离语义）
+            const delegateRes = await tool.handleDurable(
+              { socket: { remoteAddress: "::1" }, headers: { authorization: "Bearer " + token } } as never,
+              { sessionId: id, operation: "botgroup_delegate", arguments: { turnId, handoffs: [{ to: "author", task: "退回修复" }] } },
+            );
+            toolResults.push({ step: "qa_plain_delegate_blocked", statusCode: delegateRes.statusCode, body: delegateRes.body as Record<string, unknown> });
+            // 2) final 指向原作者：预检同步拒绝，返回 review_target_is_author + retryable: true
+            const badAsk = await tool.handleDurable(
+              { socket: { remoteAddress: "::1" }, headers: { authorization: "Bearer " + token } } as never,
+              {
+                sessionId: id,
+                operation: "botgroup_ask_user",
+                arguments: {
+                  turnId,
+                  question: "发现 2 项 P1，退回作者修复？",
+                  options: ["退回作者修复", "暂缓"],
+                  review: { workId, revision: 1, purpose: "final" },
+                  nextActions: [{ optionIndex: 0, kind: "delegate", to: "author", task: "修复 2 项 P1" }],
+                },
+              },
+            );
+            toolResults.push({ step: "qa_ask_user_targets_author", statusCode: badAsk.statusCode, body: badAsk.body as Record<string, unknown> });
+            // 3) 不耗名额、无空卡，同轮可修正为指向合法第三方 ui
+            const goodAsk = await tool.handleDurable(
+              { socket: { remoteAddress: "::1" }, headers: { authorization: "Bearer " + token } } as never,
+              {
+                sessionId: id,
+                operation: "botgroup_ask_user",
+                arguments: {
+                  turnId,
+                  question: "确认后交给 UI 验收？",
+                  options: ["交给 UI", "暂缓"],
+                  review: { workId, revision: 1, purpose: "final" },
+                  nextActions: [{ optionIndex: 0, kind: "delegate", to: "ui", task: "开展视觉验收" }],
+                },
+              },
+            );
+            toolResults.push({ step: "qa_ask_user_corrected", statusCode: goodAsk.statusCode, body: goodAsk.body as Record<string, unknown> });
+          } else {
+            // dynamic_revoke: 预检通过后撤权，触发 beforeAppend 动态复验失败
+            const goodAsk = await tool.handleDurable(
+              { socket: { remoteAddress: "::1" }, headers: { authorization: "Bearer " + token } } as never,
+              {
+                sessionId: id,
+                operation: "botgroup_ask_user",
+                arguments: {
+                  turnId,
+                  question: "确认后交给 UI 验收？",
+                  options: ["交给 UI", "暂缓"],
+                  review: { workId, revision: 1, purpose: "final" },
+                  nextActions: [{ optionIndex: 0, kind: "delegate", to: "ui", task: "开展视觉验收" }],
+                },
+              },
+            );
+            toolResults.push({ step: "qa_ask_user_before_revoke", statusCode: goodAsk.statusCode, body: goodAsk.body as Record<string, unknown> });
+            // 预检通过后收回 qa 的 orchestrate.delegate 权限（模拟并发撤权）
+            const current = await store.getGroup(groupId);
+            await store.updateGroup(groupId, {
+              members: current!.members.map((m) => (m.botId === "qa" ? { ...m, capabilities: ["code.review", "approval.request"] } : m)),
+            });
+          }
+        }
+        const now = new Date().toISOString();
+        const session = { id, status: "completed", provider: "codex", createdAt: now, updatedAt: now, events: [], approvals: [] };
+        sessions.set(id, session);
+        return session;
+      },
+      getSessionById: (id: string) => sessions.get(id),
+      waitForSessionTerminal: async (id: string) => sessions.get(id),
+      listRecentSessionEvents: (id: string) => [{
+        seq: 1,
+        message: { type: "session-output", sessionId: id, payload: { eventType: "item/completed", jsonPayload: { item: { type: "agentMessage", phase: "final_answer", text: id === "s2" ? "QA 结论：发现 2 项 P1 阻塞项，需退回作者修复。" : "已提交审查" } } } },
+      }],
+      onSessionEvent: () => () => {},
+      interruptSession: async () => undefined,
+    } as never,
+  });
+
+  // 子场景 A：预检直接拒绝 review_target_is_author 且同轮修正成功
+  let service = makeService();
+  let groupId = "";
+  t.after(async () => {
+    service.dispose();
+    await rm(dir, { recursive: true, force: true, maxRetries: 4 });
+  });
+  const g1 = await service.createGroup({
+    name: "P0-T03-预检拒绝与修正",
+    worktreeMode: "direct",
+    members,
+    workspacePath: dir,
+    orchestration: { taskIsolationMode: "enforced", autonomousEnabled: true },
+  });
+  groupId = g1.id;
+  await service.sendGroupMessage(g1.id, { content: "@author 开始" });
+  await service.waitForIdle();
+
+  assert.equal(toolResults.find((r) => r.step === "qa_plain_delegate_blocked")?.body.error, "delegate_not_allowed");
+  const badPreflight = toolResults.find((r) => r.step === "qa_ask_user_targets_author")!;
+  assert.equal(badPreflight.statusCode, 409);
+  assert.equal(badPreflight.body.ok, false);
+  assert.equal(badPreflight.body.error, "review_target_is_author");
+  assert.equal(badPreflight.body.code, "botgroup_review_conflict");
+  assert.equal(badPreflight.body.reason, "review_target_is_author");
+  assert.equal(badPreflight.body.retryable, true);
+  assert.match(String(badPreflight.body.message), /最终确认不能直接退回提交人/);
+
+  const goodPreflight = toolResults.find((r) => r.step === "qa_ask_user_corrected")!;
+  assert.equal(goodPreflight.body.ok, true);
+  assert.equal(goodPreflight.body.status, "accepted");
+  const ask1 = (await store.getMessageIndex(g1.id)).pendingAsks?.[0];
+  assert.ok(ask1?.review?.enabled);
+  assert.equal(ask1.review.options[0]?.to, "ui");
+  // 未泄露 author/owner 到公屏 meta.review
+  const askMsg1 = (await store.queryMessages(g1.id, { aroundSeq: ask1.seq, limit: 1 })).messages.find((m) => m.seq === ask1.seq);
+  assert.equal("author" in (askMsg1?.meta?.review ?? {}), false);
+  assert.equal("owner" in (askMsg1?.meta?.review ?? {}), false);
+
+  // 子场景 B（T05）：预检后撤权触发 beforeAppend 动态复验拒绝，保留 QA 正文且禁止置 waiting_user
+  calls.length = 0;
+  toolResults.length = 0;
+  mode = "dynamic_revoke";
+  const g2 = await service.createGroup({
+    name: "P0-T05-动态撤权保留正文",
+    worktreeMode: "direct",
+    capabilityPolicyMode: "enforced",
+    members,
+    workspacePath: dir,
+    orchestration: { taskIsolationMode: "enforced", autonomousEnabled: true },
+  });
+  groupId = g2.id;
+  await service.sendGroupMessage(g2.id, { content: "@author 开始" });
+  await service.waitForIdle();
+
+  assert.equal(toolResults.find((r) => r.step === "qa_ask_user_before_revoke")?.body.ok, true);
+  const g2Messages = (await store.queryMessages(g2.id, { limit: 20 })).messages;
+  const qaMsg = g2Messages.find((m) => m.senderBotId === "qa");
+  assert.ok(qaMsg, "QA 审查正文必须保留");
+  assert.match(qaMsg.content, /发现 2 项 P1 阻塞项/);
+  assert.match(qaMsg.content, /终审卡片未能发出/);
+  assert.equal(qaMsg.meta?.askUser, undefined);
+  assert.equal(qaMsg.meta?.review, undefined);
+  assert.equal((qaMsg.meta?.reviewConflict as { reason?: string } | undefined)?.reason, "capability_denied");
+  const g2Task = Object.values((await service.ledger(g2.id).read()).tasks)[0]!;
+  assert.equal(g2Task.status, "needs_attention");
+  assert.notEqual(g2Task.status, "waiting_user");
+  assert.deepEqual(g2Task.pendingAskSeqs, []);
+  assert.equal(g2Task.intents.at(-1)?.status, "completed");
+});
+
+test("T01 连续 9 轮普通交接自动流转（QA 9 次、UI 9 次、内部确认卡 0 张、无第 10 轮）", async (t) => {
+  const dir = await mkdtemp(resolve(".review-t01-9rounds-"));
+  const store = new BotGroupStore(dir);
+  const taskBotStore = new TaskBotStore(dir);
+  await store.ensureRoot();
+  await taskBotStore.ensureRoot();
+  const members = ["dev", "qa", "ui"].map((handle, i) => ({
+    handle,
+    botId: handle,
+    isLead: i === 0,
+    capabilities: ["code.review", "orchestrate.delegate", "approval.request"] as never,
+  }));
+  for (const m of members) await taskBotStore.createBot({ id: m.botId, name: m.handle, provider: "codex", workspacePath: dir });
+  const policy = new BotGroupActionToolPolicy({ internalUrl: "http://localhost" });
+  const tool = new BotGroupActionToolRouteService(policy);
+  const counts = { dev: 0, qa: 0, ui: 0 };
+  const calls: string[] = [];
+  const sessions = new Map();
+  const service = new BotGroupService({
+    store,
+    taskBotStore,
+    botGroupActionToolPolicy: policy,
+    sessions: {
+      async startSession({ prompt, skillContext }: { prompt: string; skillContext?: { botId?: string } }) {
+        calls.push(prompt);
+        const id = "s" + calls.length;
+        const turnId = prompt.match(/turnId=([a-f0-9-]+)/)?.[1];
+        const token = actionMcpServers(id).rcodex_botgroup!.env.RCODEX_BOTGROUP_ACTION_INTERNAL_TOKEN!;
+        const isDev = skillContext?.botId === "dev";
+        const isQa = skillContext?.botId === "qa";
+        let handoff: { to: string; task: string } | undefined;
+        let text = "完成";
+        if (isDev) {
+          counts.dev++;
+          handoff = { to: "qa", task: `第 ${counts.dev}/9 轮提交，请审查（无 P0/P1 普通委派给 ui）` };
+          text = `第 ${counts.dev}/9 轮已提交`;
+        } else if (isQa) {
+          counts.qa++;
+          handoff = { to: "ui", task: `第 ${counts.qa}/9 轮 PASS，请开展 UI 验收` };
+          text = `第 ${counts.qa}/9 轮审查 PASS`;
+        } else {
+          counts.ui++;
+          if (counts.ui < 9) {
+            handoff = { to: "dev", task: `第 ${counts.ui}/9 轮 UI PASS，请进入第 ${counts.ui + 1}/9 轮` };
+          }
+          text = `第 ${counts.ui}/9 轮 UI PASS`;
+        }
+        if (handoff) {
+          const res = await tool.handleDurable(
+            { socket: { remoteAddress: "::1" }, headers: { authorization: "Bearer " + token } } as never,
+            { sessionId: id, operation: "botgroup_delegate", arguments: { turnId, handoffs: [handoff] } },
+          );
+          assert.equal(res.body.ok, true, JSON.stringify({ counts, res }));
+        }
+        const now = new Date().toISOString();
+        const session = { id, status: "completed", provider: "codex", createdAt: now, updatedAt: now, events: [], approvals: [] };
+        sessions.set(id, session);
+        return session;
+      },
+      getSessionById: (id: string) => sessions.get(id),
+      waitForSessionTerminal: async (id: string) => sessions.get(id),
+      listRecentSessionEvents: (id: string) => [{
+        seq: 1,
+        message: { type: "session-output", sessionId: id, payload: { eventType: "item/completed", jsonPayload: { item: { type: "agentMessage", phase: "final_answer", text: `完成 ${id}` } } } },
+      }],
+      onSessionEvent: () => () => {},
+      interruptSession: async () => undefined,
+    } as never,
+  });
+  t.after(async () => {
+    service.dispose();
+    await rm(dir, { recursive: true, force: true, maxRetries: 4 });
+  });
+
+  const g = await service.createGroup({
+    name: "T01九轮自动流转",
+    worktreeMode: "direct",
+    members,
+    workspacePath: dir,
+    orchestration: { taskIsolationMode: "enforced", autonomousEnabled: true, maxAutonomousHops: 30 },
+  });
+  await service.sendGroupMessage(g.id, { content: "@dev 启动九轮连续迭代" });
+  await service.waitForIdle();
+
+  assert.deepEqual(counts, { dev: 9, qa: 9, ui: 9 });
+  assert.equal((await store.getMessageIndex(g.id)).pendingAsks?.length ?? 0, 0);
+  const task = Object.values((await service.ledger(g.id).read()).tasks)[0]!;
+  assert.equal(task.reviews?.length ?? 0, 0);
+  assert.equal(task.status, "completed");
+});
+
+test("T02 第 2 轮 P1 普通退回原作者修复并复审通过，UI 仅收修复版且内部拍板 0 次", async (t) => {
+  const dir = await mkdtemp(resolve(".review-t02-rework-"));
+  const store = new BotGroupStore(dir);
+  const taskBotStore = new TaskBotStore(dir);
+  await store.ensureRoot();
+  await taskBotStore.ensureRoot();
+  const members = ["dev", "qa", "ui"].map((handle, i) => ({
+    handle,
+    botId: handle,
+    isLead: i === 0,
+    capabilities: ["code.review", "orchestrate.delegate", "approval.request"] as never,
+  }));
+  for (const m of members) await taskBotStore.createBot({ id: m.botId, name: m.handle, provider: "codex", workspacePath: dir });
+  const policy = new BotGroupActionToolPolicy({ internalUrl: "http://localhost" });
+  const tool = new BotGroupActionToolRouteService(policy);
+  const uiReceivedTasks: string[] = [];
+  let devRound = 0;
+  let qaRound = 0;
+  let calls = 0;
+  const sessions = new Map();
+  const service = new BotGroupService({
+    store,
+    taskBotStore,
+    botGroupActionToolPolicy: policy,
+    sessions: {
+      async startSession({ prompt, skillContext }: { prompt: string; skillContext?: { botId?: string } }) {
+        calls++;
+        const id = "s" + calls;
+        const turnId = prompt.match(/turnId=([a-f0-9-]+)/)?.[1];
+        const token = actionMcpServers(id).rcodex_botgroup!.env.RCODEX_BOTGROUP_ACTION_INTERNAL_TOKEN!;
+        const isDev = skillContext?.botId === "dev";
+        const isQa = skillContext?.botId === "qa";
+        let handoff: { to: string; task: string } | undefined;
+        if (isDev) {
+          devRound++;
+          handoff = devRound === 1
+            ? { to: "qa", task: "第2轮初版 commit-r2-bad" }
+            : { to: "qa", task: "第2轮修复版 commit-r2-fixed" };
+        } else if (isQa) {
+          qaRound++;
+          handoff = qaRound === 1
+            ? { to: "dev", task: "P1 阻塞：边界越界，普通退回作者修复" }
+            : { to: "ui", task: "第2轮修复版 commit-r2-fixed 复审 PASS" };
+        } else {
+          uiReceivedTasks.push(prompt);
+        }
+        if (handoff) {
+          const res = await tool.handleDurable(
+            { socket: { remoteAddress: "::1" }, headers: { authorization: "Bearer " + token } } as never,
+            { sessionId: id, operation: "botgroup_delegate", arguments: { turnId, handoffs: [handoff] } },
+          );
+          assert.equal(res.body.ok, true);
+        }
+        const now = new Date().toISOString();
+        const session = { id, status: "completed", provider: "codex", createdAt: now, updatedAt: now, events: [], approvals: [] };
+        sessions.set(id, session);
+        return session;
+      },
+      getSessionById: (id: string) => sessions.get(id),
+      waitForSessionTerminal: async (id: string) => sessions.get(id),
+      listRecentSessionEvents: (id: string) => [{
+        seq: 1,
+        message: { type: "session-output", sessionId: id, payload: { eventType: "item/completed", jsonPayload: { item: { type: "agentMessage", phase: "final_answer", text: "已处理" } } } },
+      }],
+      onSessionEvent: () => () => {},
+      interruptSession: async () => undefined,
+    } as never,
+  });
+  t.after(async () => {
+    service.dispose();
+    await rm(dir, { recursive: true, force: true, maxRetries: 4 });
+  });
+
+  const g = await service.createGroup({
+    name: "T02返工复审",
+    worktreeMode: "direct",
+    members,
+    workspacePath: dir,
+    orchestration: { taskIsolationMode: "enforced", autonomousEnabled: true, maxAutonomousHops: 30 },
+  });
+  await service.sendGroupMessage(g.id, { content: "@dev 开始第2轮" });
+  await service.waitForIdle();
+
+  assert.equal(devRound, 2);
+  assert.equal(qaRound, 2);
+  assert.equal(uiReceivedTasks.length, 1);
+  assert.match(uiReceivedTasks[0]!, /commit-r2-fixed/);
+  assert.doesNotMatch(uiReceivedTasks[0]!, /commit-r2-bad/);
+  assert.equal((await store.getMessageIndex(g.id)).pendingAsks?.length ?? 0, 0);
+  const task = Object.values((await service.ledger(g.id).read()).tasks)[0]!;
+  assert.equal(task.reviews?.length ?? 0, 0);
 });

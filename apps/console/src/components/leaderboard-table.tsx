@@ -27,7 +27,11 @@ export function Developer({
 }) {
   return (
     <div className="flex min-w-0 items-center gap-2.5">
-      <LeaderboardAvatar user={user} top={top} className={top ? "size-10" : "size-9"} />
+      <LeaderboardAvatar
+        user={user}
+        top={top}
+        className={top ? "size-10" : "size-9"}
+      />
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <bdi
           data-i18n-ignore="true"
@@ -48,7 +52,13 @@ export function Developer({
           <FlowingCrownIcon id={id} key={id} size={28} />
         ))}
         {user.equippedBadges.slice(0, 3).map((m) => (
-          <Sculpture size={28} stage={m.stage} key={m.id} id={m.id} name={m.name} />
+          <Sculpture
+            size={28}
+            stage={m.stage}
+            key={m.id}
+            id={m.id}
+            name={m.name}
+          />
         ))}
       </div>
     </div>
@@ -57,166 +67,106 @@ export function Developer({
 
 function TopPodiumCard({
   row,
-  maxTokens,
   totalTopCount,
   isFocused,
   myRef,
 }: {
   row: RankRow
-  maxTokens: number
   totalTopCount: number
   isFocused: boolean
   myRef?: React.Ref<HTMLElement>
 }) {
   const { t } = useI18n()
   const isFirst = row.rank === 1
-  const emblemSize = isFirst ? 56 : 48
-  const shelfBadgeSize = isFirst ? 34 : 32
-  const rate = row.cacheHitRate
-  const ratio = Math.min(1, row.totalTokens / Math.max(1, maxTokens))
-  const hasShelfHonors = row.heldCrownIds.length > 0 || row.equippedBadges.length > 0
-
-  // 3 人时桌面端采用 CSS order 实现 2-1-3 中轴排布，DOM 与键盘 Tab 保持 1 → 2 → 3
-  const orderClass =
-    totalTopCount === 3
-      ? row.rank === 1
-        ? "lg:order-2 lg:-mt-3"
-        : row.rank === 2
-          ? "lg:order-1 lg:mt-3"
-          : "lg:order-3 lg:mt-3"
-      : ""
-
+  const emblemSize = isFirst ? 72 : 56
+  const icons = [
+    ...row.heldCrownIds.map((id) => (
+      <FlowingCrownIcon key={id} id={id} size={32} />
+    )),
+    ...row.equippedBadges.map((m) => (
+      <Sculpture key={m.id} id={m.id} name={m.name} stage={m.stage} size={32} />
+    )),
+  ]
+  // 只调整视觉顺序，读屏与键盘仍按名次遍历。
   return (
     <article
       ref={row.isMe ? myRef : undefined}
       className={cn(
-        "relative flex min-w-0 flex-col justify-between gap-4 overflow-hidden rounded-2xl bg-card p-5 transition-colors",
-        orderClass,
-        row.isMe &&
-          "bg-[color-mix(in_srgb,var(--brand-dot)_6%,var(--card))] shadow-[inset_3px_0_0_var(--brand-dot)] dark:bg-[color-mix(in_srgb,var(--brand-dot)_10%,var(--card))]",
-        isFocused && "ring-2 ring-primary/45 motion-reduce:transition-none"
+        "relative min-w-0 rounded-2xl bg-card shadow-xs",
+        totalTopCount === 3 &&
+          (isFirst ? "order-2" : row.rank === 2 ? "order-1" : "order-3"),
+        !isFirst && "mt-3",
+        isFocused && "ring-2 ring-primary/45"
       )}
     >
-      {/* Top 1 极细 2px 暖金顶眉线 */}
-      {isFirst && (
-        <span
-          aria-hidden="true"
-          className="absolute inset-x-0 top-0 h-[2px] bg-[#9A6B16]/75 dark:bg-[#E8C168]/80"
-        />
-      )}
-
-      {/* 眉标：大号等宽金属序号 + 我 + 56px/48px 自由立体段位纹章 */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-2">
+      <span
+        aria-hidden
+        className={cn(
+          "absolute top-0 left-[32%] h-[2.5px] w-[36%] rounded-full bg-current",
+          RANK_METALS[row.rank - 1]
+        )}
+      />
+      <HonorInspectPopover user={row}>
+        <button
+          type="button"
+          className="flex h-full w-full flex-col items-center gap-2 rounded-2xl px-1 py-4 hover:bg-accent/45 sm:px-4"
+        >
           <span
             className={cn(
-              "font-mono text-2xl leading-none font-semibold tabular-nums",
-              RANK_METALS[row.rank - 1]
+              "grid place-items-center",
+              isFirst ? "h-[72px]" : "h-[60px]"
             )}
           >
-            {String(row.rank).padStart(2, "0")}
+            <RankEmblemIcon
+              id={row.rankTierId}
+              warning={row.rankWarning}
+              name={row.rankTierName}
+              size={emblemSize}
+            />
           </span>
-          {row.isMe && (
-            <span className="rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-medium text-foreground">
-              {t("我")}
+          <span className="flex w-full items-center justify-center gap-1 text-xs font-semibold sm:text-sm">
+            <span className={cn("tabular-nums", RANK_METALS[row.rank - 1])}>
+              #{row.rank}
             </span>
-          )}
-        </div>
-        <div className="shrink-0">
-          <RankEmblemIcon
-            id={row.rankTierId}
-            name={row.rankTierName}
-            warning={row.rankWarning}
-            size={emblemSize}
-          />
-        </div>
-      </div>
-
-      {/* 身份行：42px 头像 + <bdi> 截断昵称 */}
-      <div className="flex min-w-0 items-center gap-3">
-        <LeaderboardAvatar user={row} top className="size-[42px]" />
-        <div className="min-w-0 flex-1">
-          <bdi
-            data-i18n-ignore="true"
-            title={row.displayName}
-            className="block truncate text-[15px] font-semibold text-foreground"
-          >
-            {row.displayName}
-          </bdi>
-          <span className="text-xs text-muted-foreground">{row.rankTierName}</span>
-        </div>
-      </div>
-
-      {/* 独立荣誉展台：34px/32px 流动王冠 + 佩戴勋章，点击弹 44px 检视浮层 */}
-      {hasShelfHonors ? (
-        <HonorInspectPopover
-          displayName={row.displayName}
-          rankTierId={row.rankTierId}
-          rankTierName={row.rankTierName}
-          rankWarning={row.rankWarning}
-          heldCrownIds={row.heldCrownIds}
-          equippedBadges={row.equippedBadges}
-        >
-          <button
-            type="button"
-            className="flex min-h-[50px] w-full cursor-pointer flex-wrap items-center gap-2 rounded-xl bg-muted/60 px-3 py-2 text-left transition-colors hover:bg-accent/65"
-          >
-            {row.heldCrownIds.slice(0, 4).map((cid) => (
-              <span
-                key={cid}
-                className="inline-flex transition-transform duration-150 hover:scale-110 motion-reduce:transition-none motion-reduce:hover:scale-100"
-              >
-                <FlowingCrownIcon id={cid} size={shelfBadgeSize} />
-              </span>
-            ))}
-            {row.heldCrownIds.length > 0 && row.equippedBadges.length > 0 && (
-              <span aria-hidden="true" className="mx-0.5 size-1 rounded-full bg-border" />
+            <bdi
+              data-i18n-ignore="true"
+              title={row.displayName}
+              className="truncate"
+            >
+              {row.displayName}
+            </bdi>
+            {row.isMe && (
+              <span className="shrink-0 text-xs text-primary">{t("我")}</span>
             )}
-            {row.equippedBadges.slice(0, 3).map((badge) => (
-              <span
-                key={badge.id}
-                className="inline-flex transition-transform duration-150 hover:scale-110 motion-reduce:transition-none motion-reduce:hover:scale-100"
-              >
-                <Sculpture
-                  id={badge.id}
-                  name={badge.name}
-                  stage={badge.stage}
-                  size={shelfBadgeSize}
-                />
-              </span>
-            ))}
-          </button>
-        </HonorInspectPopover>
-      ) : (
-        <div className="min-h-[50px] rounded-xl bg-muted/35" aria-hidden="true" />
-      )}
-
-      {/* 底部指标带：22px 总 Token + 3px 相对体量对比条 + 缓存命中 / 连胜 */}
-      <div className="space-y-2 border-t border-border/50 pt-3 tabular-nums">
-        <div
-          className="font-mono text-[22px] leading-none font-semibold text-foreground"
-          title={row.totalTokens.toLocaleString()}
-        >
-          {compact(row.totalTokens)}
-        </div>
-        <div className="h-[3px] w-full overflow-hidden rounded-full bg-muted">
-          <div
-            className="h-full w-full origin-left rounded-full bg-foreground/45"
-            style={{ transform: `scaleX(${ratio})` }}
-          />
-        </div>
-        <div className="flex items-center justify-between gap-2 font-mono text-xs text-muted-foreground">
-          <span
-            className={cn(
-              rate != null && rate >= 0.7 && "text-success-foreground",
-              rate != null && rate < 0.4 && "text-warning-foreground"
-            )}
-          >
-            {t("缓存命中")} {cachePercent(rate)}
           </span>
-          <span>{row.streakDays ? `${t("连胜")} ${row.streakDays} ${t("天")}` : "--"}</span>
-        </div>
-      </div>
+          <strong
+            className="max-w-full truncate font-mono text-sm tabular-nums sm:text-lg"
+            title={row.totalTokens.toLocaleString()}
+          >
+            {compact(row.totalTokens)}
+          </strong>
+          <span className="mt-auto flex h-8 w-full items-center justify-center gap-1">
+            {icons.slice(0, 3).map((icon, i) => (
+              <span
+                key={icon.key}
+                className={cn("min-w-0", i === 2 && "hidden sm:block")}
+              >
+                {icon}
+              </span>
+            ))}
+            {icons.length > 2 && (
+              <span className="text-xs tabular-nums sm:hidden">
+                +{icons.length - 2}
+              </span>
+            )}
+            {icons.length > 3 && (
+              <span className="hidden text-xs tabular-nums sm:inline">
+                +{icons.length - 3}
+              </span>
+            )}
+          </span>
+        </button>
+      </HonorInspectPopover>
     </article>
   )
 }
@@ -238,74 +188,72 @@ function MainBoardRow({
   const crowns = row.heldCrownIds.slice(0, 4)
   const badges = row.equippedBadges.slice(0, 3)
 
-  // 组装下行荣誉列表，窄屏最多直显 4 枚，超出折叠为 +N（点击弹全量 44px 检视浮层）
+  // 组装下行荣誉列表，窄屏最多直显 2 枚，超出折叠为 +N（点击弹全量 56px 检视浮层）
   const honorItems: Array<
     | { kind: "crown"; id: RankRow["heldCrownIds"][number] }
     | { kind: "badge"; id: string; name: string; stage?: number }
   > = [
     ...crowns.map((id) => ({ kind: "crown" as const, id })),
-    ...badges.map((b) => ({ kind: "badge" as const, id: b.id, name: b.name, stage: b.stage })),
+    ...badges.map((b) => ({
+      kind: "badge" as const,
+      id: b.id,
+      name: b.name,
+      stage: b.stage,
+    })),
   ]
-  const mobileOverflow = Math.max(0, honorItems.length - 4)
+  const mobileOverflow = Math.max(0, honorItems.length - 2)
 
   return (
     <div
       ref={row.isMe ? myRef : undefined}
       className={cn(
-        "flex min-h-[74px] items-center gap-2 border-b border-border/50 px-3 py-3 transition-colors last:border-b-0 sm:gap-3 sm:px-4",
+        "relative flex min-h-[74px] items-center gap-2 border-b border-border/70 px-3 py-3 transition-colors last:border-b-0 sm:gap-3 sm:px-4",
         row.isMe
           ? "bg-[color-mix(in_srgb,var(--brand-dot)_6%,var(--card))] shadow-[inset_3px_0_0_var(--brand-dot)] dark:bg-[color-mix(in_srgb,var(--brand-dot)_10%,var(--card))]"
           : "hover:bg-accent/45",
-        isFocused && "ring-2 ring-inset ring-primary/45 motion-reduce:transition-none"
+        isFocused &&
+          "ring-2 ring-primary/45 ring-inset motion-reduce:transition-none"
       )}
     >
-      {/* 排名列：固定 54px 等宽 */}
-      <div className="w-[42px] shrink-0 text-center font-mono text-sm font-medium text-muted-foreground tabular-nums sm:w-[54px]">
+      {/* 排名列：固定 28px 等宽 */}
+      <div className="w-7 shrink-0 text-center font-mono text-sm font-medium text-muted-foreground tabular-nums">
         {String(row.rank).padStart(2, "0")}
       </div>
 
       {/* 身份与双行荣誉列 */}
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <LeaderboardAvatar user={row} top={false} className="size-9" />
-          <bdi
-            data-i18n-ignore="true"
-            title={row.displayName}
-            className="min-w-0 truncate text-sm font-medium text-foreground"
-          >
-            {row.displayName}
-          </bdi>
-          {row.isMe && (
-            <span className="shrink-0 rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-medium text-foreground">
-              {t("我")}
-            </span>
-          )}
-          <div className="shrink-0">
-            <RankEmblemIcon
-              id={row.rankTierId}
-              name={row.rankTierName}
-              warning={row.rankWarning}
-              size={32}
-            />
-          </div>
-        </div>
-
-        {/* 独立荣誉下行：28px 流动王冠 + 28px 佩戴勋章，点击弹 44px 检视浮层 */}
-        {honorItems.length > 0 && (
-          <HonorInspectPopover
-            displayName={row.displayName}
-            rankTierId={row.rankTierId}
-            rankTierName={row.rankTierName}
-            rankWarning={row.rankWarning}
-            heldCrownIds={row.heldCrownIds}
-            equippedBadges={row.equippedBadges}
-          >
-            <button
-              type="button"
-              className="ml-[46px] inline-flex w-fit max-w-[calc(100%-46px)] cursor-pointer flex-wrap items-center gap-1.5 rounded-lg py-0.5 text-left transition-colors hover:bg-accent/60"
+      <HonorInspectPopover user={row}>
+        <button
+          type="button"
+          className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-1.5 rounded-lg text-left"
+        >
+          <span className="flex w-full min-w-0 items-center gap-2.5">
+            <LeaderboardAvatar user={row} top={false} className="size-8" />
+            <bdi
+              data-i18n-ignore="true"
+              title={row.displayName}
+              className="min-w-0 truncate text-sm font-medium text-foreground"
             >
+              {row.displayName}
+            </bdi>
+            {row.isMe && (
+              <span className="shrink-0 rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-medium text-foreground">
+                {t("我")}
+              </span>
+            )}
+            <span className="shrink-0">
+              <RankEmblemIcon
+                id={row.rankTierId}
+                name={row.rankTierName}
+                warning={row.rankWarning}
+                size={32}
+              />
+            </span>
+          </span>
+
+          {honorItems.length > 0 && (
+            <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 sm:ml-[42px] sm:max-w-[calc(100%-42px)]">
               {honorItems.map((item, idx) => {
-                const hideOnMobile = idx >= 4
+                const hideOnMobile = idx >= 2
                 return (
                   <span
                     key={`${item.kind}:${item.id}`}
@@ -338,22 +286,28 @@ function MainBoardRow({
                   +{mobileOverflow}
                 </span>
               )}
-            </button>
-          </HonorInspectPopover>
-        )}
-      </div>
+            </span>
+          )}
+        </button>
+      </HonorInspectPopover>
 
+      <div aria-hidden className="absolute inset-x-4 bottom-0 h-0.5">
+        <div
+          className={cn(
+            "h-full origin-left rounded-full",
+            row.isMe ? "bg-primary/45" : "bg-foreground/10"
+          )}
+          style={{ transform: `scaleX(${ratio})` }}
+        />
+      </div>
       {/* 右对齐固定数值列 */}
       <div className="flex shrink-0 items-center gap-3 text-right tabular-nums sm:gap-5">
-        <div className="w-[86px] sm:w-[118px]" title={row.totalTokens.toLocaleString()}>
+        <div
+          className="w-[86px] sm:w-[118px]"
+          title={row.totalTokens.toLocaleString()}
+        >
           <div className="font-mono text-sm font-semibold text-foreground">
             {compact(row.totalTokens)}
-          </div>
-          <div className="mt-1.5 ml-auto h-[3px] w-4/5 overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full w-full origin-left rounded-full bg-foreground/40"
-              style={{ transform: `scaleX(${ratio})` }}
-            />
           </div>
         </div>
 
@@ -383,7 +337,9 @@ export function LeaderboardTable({
   go,
   locate,
   locateTick = 0,
+  children,
 }: {
+  children: React.ReactNode
   board: Board
   go: (page: number) => void
   locate: boolean
@@ -397,7 +353,12 @@ export function LeaderboardTable({
     if (!locate) return
     const target = myElementRef.current
     if (!target) return
-    target.scrollIntoView({ block: "center", behavior: "smooth" })
+    target.scrollIntoView({
+      block: "center",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    })
     setFocusedMe(true)
     const timer = window.setTimeout(() => setFocusedMe(false), 1200)
     return () => window.clearTimeout(timer)
@@ -406,34 +367,33 @@ export function LeaderboardTable({
   const pages = pageCount(board.publicCount)
   const isFirstPage = board.page === 1
   const topRows = isFirstPage ? board.items.filter((row) => row.rank <= 3) : []
-  const mainRows = isFirstPage ? board.items.filter((row) => row.rank > 3) : board.items
+  const mainRows = isFirstPage
+    ? board.items.filter((row) => row.rank > 3)
+    : board.items
 
-  if (!board.items.length) {
-    return (
-      <div className="rounded-2xl bg-card px-6 py-12 text-center text-sm text-muted-foreground">
-        {t("暂无公开排名")}
-      </div>
-    )
-  }
+  const empty = !board.items.length && (
+    <div className="rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] px-6 py-12 text-center text-sm text-muted-foreground shadow-[var(--rc-elev-l2)]">
+      {t("暂无公开排名")}
+    </div>
+  )
 
   return (
     <div className="flex flex-col gap-6">
-      {/* 区块 3：Top 席位焦点区（仅第 1 页显示，第 2 页起自动隐藏；1~2 人居中无空占位） */}
+      {/* 首屏领奖台，翻页后仅保留常规榜单。 */}
       {topRows.length > 0 && (
         <section
           aria-label={t("前三名席位")}
           className={cn(
-            "grid gap-4",
+            "grid gap-2 sm:gap-4",
             topRows.length === 1 && "mx-auto w-full max-w-md grid-cols-1",
-            topRows.length === 2 && "mx-auto w-full max-w-3xl grid-cols-1 md:grid-cols-2",
-            topRows.length >= 3 && "grid-cols-1 lg:grid-cols-3 lg:items-start"
+            topRows.length === 2 && "mx-auto w-full max-w-3xl grid-cols-2",
+            topRows.length >= 3 && "grid-cols-3"
           )}
         >
           {topRows.map((row) => (
             <TopPodiumCard
               key={row.rank}
               row={row}
-              maxTokens={board.maxTokensInBoard}
               totalTopCount={topRows.length}
               isFocused={focusedMe && row.isMe}
               myRef={(el) => {
@@ -444,11 +404,12 @@ export function LeaderboardTable({
         </section>
       )}
 
-      {/* 区块 4：主榜列表区 */}
+      {children}
+      {empty}
       {mainRows.length > 0 && (
-        <section className="overflow-hidden rounded-2xl bg-card">
-          <div className="flex h-10 items-center gap-2 border-b border-border/50 px-3 text-xs text-muted-foreground sm:gap-3 sm:px-4">
-            <div className="w-[42px] shrink-0 text-center sm:w-[54px]">{t("排名")}</div>
+        <section className="overflow-hidden rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]">
+          <div className="flex h-10 items-center gap-2 border-b border-border/70 px-3 text-xs text-muted-foreground sm:gap-3 sm:px-4">
+            <div className="w-7 shrink-0 text-center">{t("排名")}</div>
             <div className="min-w-0 flex-1">{t("开发者")}</div>
             <div className="flex shrink-0 items-center gap-3 text-right sm:gap-5">
               <div className="w-[86px] sm:w-[118px]">{t("总 Token")}</div>

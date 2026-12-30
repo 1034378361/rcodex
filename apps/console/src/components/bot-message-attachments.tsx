@@ -66,7 +66,7 @@ function BotFileAttachmentChip({
       type="button"
       onClick={handleDownload}
       disabled={downloading}
-      className="flex max-w-72 items-center gap-2 rounded-xl border border-border/60 bg-muted/40 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/75 disabled:opacity-60"
+      className="flex max-w-72 items-center gap-2 rounded-xl border border-border/85 bg-muted/40 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/75 disabled:opacity-60"
       title={`下载 ${attachment.originalName}`}
     >
       {downloading ? (
@@ -150,7 +150,7 @@ function BotImageThumbnail({
     <button
       type="button"
       onClick={() => onPreview(blobUrl, attachment.originalName)}
-      className="group/img relative overflow-hidden rounded-xl border border-border/60 bg-muted/30 transition-opacity hover:opacity-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      className="group/img relative overflow-hidden rounded-xl border border-border/85 bg-muted/30 transition-opacity hover:opacity-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       aria-label={`预览图片 ${attachment.originalName}`}
     >
       <img
@@ -253,7 +253,7 @@ export function BotMessageAttachments({
                   key={att.id}
                   type="button"
                   onClick={() => onOpenOfficeAttachment(att)}
-                  className="flex max-w-72 items-center gap-2 rounded-xl border border-border/60 bg-muted/40 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/75 max-sm:min-h-[44px]"
+                  className="flex max-w-72 items-center gap-2 rounded-xl border border-border/85 bg-muted/40 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/75 max-sm:min-h-[44px]"
                   title={`预览 ${att.originalName}`}
                 >
                   <FileIcon className="size-3.5 shrink-0 text-muted-foreground" />

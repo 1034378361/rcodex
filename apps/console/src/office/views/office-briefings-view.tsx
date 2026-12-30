@@ -1,3 +1,5 @@
+import { CompactFilter } from "@/components/ui/compact-filter"
+import { useI18n } from "@/lib/i18n"
 import * as React from "react"
 import {
   ArrowRightIcon,
@@ -8,8 +10,8 @@ import {
   PlayIcon,
   PlusIcon,
   SparklesIcon,
-  Trash2Icon,
 } from "lucide-react"
+import { AiShimmerStatus, AnimatedTrashIcon } from "@/components/ui/motion"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -136,6 +138,7 @@ export function OfficeBriefingsView({
   onOpenChannelSettings?: () => void
   onHandoffFollowUp?: (payload: OfficeDeliverableHandoffPayload) => void
 }) {
+  const { t } = useI18n()
   const [schedules, setSchedules] = React.useState<OfficeSchedulePublicItem[]>([])
   const [latestBriefing, setLatestBriefing] = React.useState<OfficeLatestBriefingItem | null>(null)
   const [loading, setLoading] = React.useState(true)
@@ -646,7 +649,7 @@ export function OfficeBriefingsView({
               return (
                 <article
                   key={item.id}
-                  className="office-card-surface relative flex flex-col gap-3 overflow-hidden rounded-[20px] py-4 pr-4 pl-6 sm:flex-row sm:items-center sm:justify-between"
+                  className="office-card-surface relative flex flex-col gap-3 overflow-hidden rounded-[var(--radius-2xl)] py-4 pr-4 pl-6 transition-[box-shadow,background-color,transform] duration-[160ms] ease-[var(--rc-ease-out)] hover:shadow-[var(--rc-elev-l2-hover)] motion-reduce:transition-none sm:flex-row sm:items-center sm:justify-between"
                 >
                   <span
                     aria-hidden="true"
@@ -671,7 +674,7 @@ export function OfficeBriefingsView({
                       {isRunning && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--info-foreground)]">
                           <Spinner className="size-3" />
-                          <span>运行中</span>
+                          <AiShimmerStatus running stageKey={item.id} label="运行中" />
                         </span>
                       )}
                       {isFailed && (
@@ -770,7 +773,7 @@ export function OfficeBriefingsView({
                           onClick={() => setDeleteTarget(item)}
                           className="gap-2 text-xs text-[var(--destructive-foreground)]"
                         >
-                          <Trash2Icon className="size-3.5" />
+                          <AnimatedTrashIcon className="size-3.5" />
                           <span>删除</span>
                         </DropdownMenuItem>
                       </DropdownMenuContent>
@@ -849,14 +852,14 @@ export function OfficeBriefingsView({
               {hasRunningRun && (
                 <div className="flex shrink-0 items-center gap-2 border-b border-[var(--office-hairline)] bg-[var(--info-soft)] px-5 py-2 text-xs text-[var(--info-foreground)]">
                   <Spinner className="size-3.5" />
-                  <span>正在生成最新一期汇报，不影响阅读往期内容…</span>
+                  <AiShimmerStatus running stageKey="generating-banner" label="正在生成最新一期汇报，不影响阅读往期内容…" />
                 </div>
               )}
 
               {/* 期次切换条 */}
               {runs.length > 0 && (
-                <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[var(--office-hairline)] bg-[var(--office-card-warm)] px-5 py-2.5">
-                  {runs.map((run) => {
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--office-hairline)] bg-[var(--office-card-warm)] px-5 py-2.5">
+                  {(runs.length > 5 ? runs.slice(0, 3) : runs).map((run) => {
                     const selected = run.runId === activeRun?.runId
                     const dotClass =
                       run.status === "succeeded"
@@ -881,6 +884,12 @@ export function OfficeBriefingsView({
                       </button>
                     )
                   })}
+                  {runs.length > 5 && (
+                    <CompactFilter label={t("历史期次")} placeholder={t("历史期次")}
+                      value={runs.slice(3).find(run => run.runId === activeRun?.runId)?.runId ?? null}
+                      options={runs.slice(3).map(run => ({ value: run.runId, label: formatShortMonthDayTime(run.finishedAt || run.plannedAt) }))}
+                      onChange={setActiveRunId} />
+                  )}
                   {runsHasMore && (
                     <button
                       type="button"
@@ -937,7 +946,7 @@ export function OfficeBriefingsView({
                 ) : activeRun.status === "running" || activeRun.status === "queued" ? (
                   <div className="flex items-center gap-2 rounded-2xl bg-[var(--office-muted)] p-5 text-xs text-[var(--office-fg-secondary)]">
                     <Spinner className="size-4" />
-                    <span>正在生成本期汇报内容…</span>
+                    <AiShimmerStatus running stageKey="generating-body" label="正在生成本期汇报内容…" />
                   </div>
                 ) : !activeRun.hasOutput || !activeRunText.trim() ? (
                   <div className="py-16 text-center text-xs text-[var(--office-fg-muted)]">
@@ -1078,7 +1087,7 @@ export function OfficeBriefingsView({
       {/* 新建 / 编辑抽屉（含 3 段「执行对象」选择器） */}
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent className="bg-[var(--office-card)] text-[var(--office-fg)] sm:max-w-[460px]">
-          <SheetHeader className="border-b border-[var(--office-hairline)]">
+          <SheetHeader className="px-5 py-3 pr-14">
             <SheetTitle>{editingId ? "编辑定时任务" : "新建定时任务"}</SheetTitle>
             <SheetDescription>用一句话描述需求，自动生成中文汇报周期</SheetDescription>
           </SheetHeader>
@@ -1361,7 +1370,7 @@ export function OfficeBriefingsView({
             </label>
           </div>
 
-          <SheetFooter className="flex-row justify-end gap-2 border-t border-[var(--office-hairline)]">
+          <SheetFooter className="flex-row justify-end gap-2 px-5 py-3.5">
             <button
               type="button"
               onClick={() => setSheetOpen(false)}

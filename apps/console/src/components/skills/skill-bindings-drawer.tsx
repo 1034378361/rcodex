@@ -282,7 +282,7 @@ export function SkillBindingsDrawer({
         showCloseButton={!saving}
         className="tonal-form bg-background flex w-full flex-col gap-0 p-0 sm:max-w-[440px]"
       >
-        <SheetHeader className="border-b border-border px-5 py-4">
+        <SheetHeader className="px-5 py-3 pr-14">
           <SheetTitle className="truncate text-sm font-semibold">
             {skill ? `分配「${skill.name || skill.id}」` : "分配技能"}
           </SheetTitle>
@@ -616,7 +616,7 @@ export function SkillBindingsDrawer({
           {scope === "scoped" && (
             <div
               className={cn(
-                "flex items-center gap-1.5 border-b border-border/60 px-5 py-2 text-xs",
+                "flex items-center gap-1.5 border-b border-border/70 px-5 py-2 text-xs",
                 bindingsSummary.isEmptyScoped
                   ? "bg-warning-soft text-warning-foreground"
                   : "bg-muted/35 text-muted-foreground",

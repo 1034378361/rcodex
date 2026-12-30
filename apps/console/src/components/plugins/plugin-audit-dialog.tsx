@@ -39,10 +39,10 @@ function formatAuditTime(raw?: string): string {
   })
 }
 
-function statusBadge(status?: string): { label: string; variant: "secondary" | "destructive" | "warning" } {
+function statusBadge(status?: string): { label: string; variant: "default" | "danger" | "warning" } {
   if (status === "denied") return { label: "已拒绝", variant: "warning" }
-  if (status === "error") return { label: "异常", variant: "destructive" }
-  return { label: "通过", variant: "secondary" }
+  if (status === "error") return { label: "异常", variant: "danger" }
+  return { label: "通过", variant: "default" }
 }
 
 /** 插件权限与审计抽屉：展示声明权限清单与近期敏感能力调用记录。 */
@@ -85,7 +85,7 @@ export function PluginAuditDialog({ plugin, onOpenChange }: PluginAuditDialogPro
       }}
     >
       <SheetContent className="tonal-form bg-background flex w-full flex-col sm:max-w-[440px]">
-        <SheetHeader className="border-b border-border/60 pb-3">
+        <SheetHeader className="px-5 py-3 pr-14">
           <SheetTitle className="flex items-center gap-2 text-base">
             <ShieldCheckIcon className="size-4 text-primary" />
             <span>权限与审计 · {plugin?.name || plugin?.id}</span>
@@ -104,7 +104,7 @@ export function PluginAuditDialog({ plugin, onOpenChange }: PluginAuditDialogPro
                 {caps.map((cap) => (
                   <Badge
                     key={cap}
-                    variant={isHighRiskPluginCapability(cap) ? "warning" : "secondary"}
+                    variant={isHighRiskPluginCapability(cap) ? "warning" : "default"}
                     className="h-5 px-2 text-[11px] font-normal"
                   >
                     {formatPluginCapabilityLabel(cap, allowlist)}

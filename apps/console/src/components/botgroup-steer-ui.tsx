@@ -58,7 +58,7 @@ export function BotGroupSteerPreviewBar({
   return (
     <div
       className={cn(
-        "mb-1.5 flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs transition-colors",
+        "trail-feedback mb-1.5 flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs transition-colors",
         barClass
       )}
     >
@@ -152,7 +152,7 @@ export function BotGroupMessageDeliveryBadges({
   const chipVariant = (kind: DeliveryChip["kind"]) => {
     if (kind === "steered") return "info" as const
     if (kind === "fallback") return "warning" as const
-    return "secondary" as const
+    return "default" as const
   }
 
   return (
@@ -174,7 +174,7 @@ export function BotGroupMessageDeliveryBadges({
       ))}
       {hiddenChips.length > 0 && (
         <Badge
-          variant="outline"
+          variant="default"
           title={hiddenChips.map((c) => c.fullText).join("；")}
           className="h-5 px-2 text-[11px] text-muted-foreground tabular-nums"
         >

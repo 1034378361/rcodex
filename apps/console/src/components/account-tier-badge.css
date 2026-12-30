@@ -115,3 +115,9 @@
     background: linear-gradient(90deg,transparent 24%,var(--tier-beam) 40%,transparent 53%,#fff0c275 60%,transparent 66%);
   }
 }
+:root[data-window-inactive="1"] .account-tier[data-tier=ultra],
+:root[data-window-inactive="1"] .account-tier:is([data-tier=team],[data-tier=pro],[data-tier=ultra])::after,
+:root[data-window-idle="1"] .account-tier[data-tier=ultra],
+:root[data-window-idle="1"] .account-tier:is([data-tier=team],[data-tier=pro],[data-tier=ultra])::after {
+  animation-play-state: paused !important;
+}

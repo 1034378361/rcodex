@@ -173,6 +173,15 @@ void main() {
     expect(find.text('仅看 Bug'), findsOneWidget);
     expect(find.text('已完成任务'), findsOneWidget);
     expect(find.text('中断任务'), findsNothing);
+    expect(find.text('清理已完成'), findsOneWidget);
+    final clearDoneSize = tester.getSize(
+      find.ancestor(
+        of: find.text('清理已完成'),
+        matching: find.byType(TextButton),
+      ),
+    );
+    expect(clearDoneSize.width, greaterThanOrEqualTo(44));
+    expect(clearDoneSize.height, greaterThanOrEqualTo(44));
     expect(tester.takeException(), isNull);
   });
 
@@ -193,7 +202,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.getSize(find.byKey(const ValueKey('todo-check-a'))).height, greaterThanOrEqualTo(44));
-    expect(tester.getSize(find.byKey(const ValueKey('todo-action-a'))).height, greaterThanOrEqualTo(44));
+    final actionSize = tester.getSize(find.byKey(const ValueKey('todo-action-a')));
+    expect(actionSize.width, greaterThanOrEqualTo(44));
+    expect(actionSize.height, greaterThanOrEqualTo(44));
 
     // 点击条目 a 的勾选触发局部 busyItemId，页面无整页 AbsorbPointer 阻断
     await tester.tap(find.byKey(const ValueKey('todo-check-a')));

@@ -211,8 +211,8 @@ class _SessionRuntimeReasoningSliderState
                     color: gradient != null
                         ? (isDark
                               ? Colors.white.withValues(alpha: 0.08)
-                              : tokens.surfaceRaised)
-                        : tokens.surfaceRaised,
+                              : tokens.surfaceWell)
+                        : tokens.surfaceWell,
                     borderRadius: BorderRadius.circular(_height / 2),
                     boxShadow: [
                       BoxShadow(

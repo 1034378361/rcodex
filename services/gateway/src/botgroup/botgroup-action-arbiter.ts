@@ -134,6 +134,8 @@ export interface ArbitrationDecision {
     source: ActionSourceKind;
     downgradedReason?: "interrupted" | "autonomous_disabled" | "scheduled_or_verify" | "parallel_branch_active" | "hop_limit" | "duplicate_wave_target" | "invalid_input" | "uncovered" | "stale_wave" | "invalid_target" | "recovery_only" | "plan_only";
     droppedTargets: Array<{ botId: string; reason: string }>;
+    /** B07：并行分支互派被拦截时，向前端明示后续汇总结论而非笼统报投递失败。 */
+    parallelFollowupState?: "forwarded_to_synthesis" | "no_successor" | "synthesis_failed";
   };
 }
 
@@ -257,6 +259,9 @@ export class BotGroupActionArbiter {
         d.deferredHandoffSuggestions = targets.filter(h => h.botId !== w.synthesizerBotId)
           .map(h => ({ ...h, reason: "parallel_branch_active" }));
         if (!ask) dropAll(targets, "parallel_branch_active");
+        d.audit.parallelFollowupState = w.fanInEnabled && w.synthesizerBotId
+          ? "forwarded_to_synthesis"
+          : "no_successor";
         return deny("parallel_branch_active");
       }
       if (

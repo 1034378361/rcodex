@@ -1,3 +1,8 @@
+import { TrailDirectoryToggle } from "@/components/trail-directory-toggle"
+import { Surface } from "@/components/ui/surface"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
+import { TrailDirectory } from "@/components/trail-directory"
+import { TrailEmptyScenery } from "@/components/trail-empty-scenery"
 import type { FileLinkContext } from "@/lib/session-returned-attachments"
 import {
   InitialLoadErrorCard,
@@ -5,6 +10,8 @@ import {
 } from "@/components/ui/stale-cache-banner"
 import { ConsoleErrorBoundary } from "@/components/console-error-boundary"
 import { ModelSwitchBanner } from "@/components/model-switch-banner"
+import { useSendReadyPulse } from "@/hooks/use-send-ready-pulse"
+import { ComposerShell, useComposerSendFeedback } from "@/components/composer-shell"
 import {
   deriveTaskBotModelSwitchNotice,
   formatModelSavedToastTitle,
@@ -54,7 +61,6 @@ import {
   ArrowRightIcon,
   ArrowUpIcon,
   BookmarkPlusIcon,
-  BotIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -62,7 +68,6 @@ import {
   EyeIcon,
   MessageSquareIcon,
   FolderGit2Icon,
-  FolderOpenIcon,
   LayersIcon,
   ListIcon,
   PaperclipIcon,
@@ -70,16 +75,14 @@ import {
   QuoteIcon,
   PinIcon,
   PinOffIcon,
+  BrainIcon,
   EllipsisIcon,
   PlusIcon,
   RotateCcwIcon,
-  RefreshCwIcon,
   SaveIcon,
-  SearchIcon,
   SendIcon,
   SquareIcon,
   StoreIcon,
-  Trash2Icon,
   UploadIcon,
   XIcon,
 } from "lucide-react"
@@ -204,6 +207,7 @@ function toTaskBotModelPickerValue(bot: {
     reasoningEffort: bot.reasoningEffort || "",
   }
 }
+import { TaskBotSidebarFilter } from "@/components/taskbot-sidebar-filter"
 import { TaskBotProjectPickerPopover } from "@/components/taskbot-project-picker-popover"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
@@ -251,9 +255,9 @@ import {
 } from "@/components/ui/dialog"
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
-  EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -267,7 +271,6 @@ import {
   collectTaskBotTagPool,
   formatTaskBotTagError,
   groupTaskBotsByPrimaryTag,
-  hasAnyTaskBotTags,
   matchesTaskBotSearchQuery,
   matchesTaskBotTagFilter,
   normalizeTaskBotTagsLenient,
@@ -280,7 +283,6 @@ import {
 import {
   InputGroup,
   InputGroupAddon,
-  InputGroupInput,
   InputGroupTextarea,
 } from "@/components/ui/input-group"
 import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker"
@@ -299,7 +301,6 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
@@ -307,7 +308,6 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useRequestEpoch } from "@/hooks/use-request-epoch"
 import { getConsoleDateLocale, useI18n } from "@/lib/i18n"
 import {
@@ -329,10 +329,18 @@ import {
 } from "@/lib/taskbot-chat-control"
 import { cn } from "@/lib/utils"
 import {
+  AiShimmerStatus,
+  AnimatedFolderOpenIcon,
+  AnimatedRefreshIcon,
+  AnimatedTrashIcon,
+  AttentionListItem,
+  MorphButton,
+} from "@/components/ui/motion"
+import {
   SIDEBAR_ITEM_ACTIVE_CLASS,
   SIDEBAR_ITEM_BASE_CLASS,
   SIDEBAR_ITEM_INACTIVE_CLASS,
-  SIDEBAR_RAIL_SURFACE_CLASS,
+  SIDEBAR_LIST_VIEWPORT_CLASS,
 } from "@/lib/sidebar-item-style"
 import {
   GatewayApiError,
@@ -542,6 +550,7 @@ export function TaskBotsView({
     () => catalog.some((p) => p.enabled),
     [catalog]
   )
+  const [directoryHidden, setDirectoryHidden] = React.useState(false)
   const [mobileShowDetail, setMobileShowDetail] = React.useState(false)
   const [selectedBotId, setSelectedBotId] = React.useState("")
   const [sidebarNowMs, setSidebarNowMs] = React.useState(() => Date.now())
@@ -576,6 +585,12 @@ export function TaskBotsView({
   const [composerDragActive, setComposerDragActive] = React.useState(false)
   const composerTextareaRef = React.useRef<HTMLTextAreaElement | null>(null)
   const [sending, setSending] = React.useState(false)
+  const sendReadyPulse = useSendReadyPulse({
+    contextKey: selectedBotId,
+    hasContent: draft.trim().length > 0 || pendingFiles.length > 0,
+    busySending: sending,
+  })
+  const sendFeedback = useComposerSendFeedback()
   const [sendingBotId, setSendingBotId] = React.useState("")
   const [interrupting, setInterrupting] = React.useState(false)
   const [dismissedModelNoticeByBot, setDismissedModelNoticeByBot] = React.useState<Record<string, string>>({})
@@ -802,17 +817,18 @@ export function TaskBotsView({
     [sortedBots, optimisticTagsByBotId]
   )
 
-  const hasSidebarTags = React.useMemo(() => hasAnyTaskBotTags(sidebarBots), [sidebarBots])
   const existingSidebarTagPool = React.useMemo(
     () => collectTaskBotTagPool(sidebarBots, []),
     [sidebarBots]
   )
-  const hasUngroupedBots = React.useMemo(
-    () =>
-      hasSidebarTags &&
-      sidebarBots.some((bot) => normalizeTaskBotTagsLenient(bot.tags).length === 0),
+  const hasSidebarTags = existingSidebarTagPool.length > 0
+  const ungroupedCount = React.useMemo(
+    () => hasSidebarTags
+      ? sidebarBots.reduce((n, bot) => n + Number(!normalizeTaskBotTagsLenient(bot.tags).length), 0)
+      : 0,
     [hasSidebarTags, sidebarBots]
   )
+  const hasUngroupedBots = ungroupedCount > 0
   const effectiveTagFilter = React.useMemo(() => {
     if (!hasSidebarTags || !activeTagFilter) return ""
     if (activeTagFilter === TASKBOT_UNGROUPED_KEY) {
@@ -839,8 +855,10 @@ export function TaskBotsView({
     [filteredSidebarBots]
   )
   const sidebarTagGroups = React.useMemo(
-    () => groupTaskBotsByPrimaryTag(regularBots, existingSidebarTagPool),
-    [regularBots, existingSidebarTagPool]
+    () => sidebarViewMode === "grouped" && hasSidebarTags
+      ? groupTaskBotsByPrimaryTag(regularBots, existingSidebarTagPool)
+      : [],
+    [sidebarViewMode, hasSidebarTags, regularBots, existingSidebarTagPool]
   )
 
   React.useEffect(() => {
@@ -1577,6 +1595,7 @@ export function TaskBotsView({
 
   async function handleSend(options?: { interrupt?: boolean }) {
     if (!activeBot || (!draft.trim() && pendingFiles.length === 0 && !pendingQuote) || sending || interrupting) return
+    sendFeedback.triggerSendFeedback()
     const rawDraft = draft.trim()
     const activeQuote = pendingQuote
     const text = activeQuote
@@ -2720,26 +2739,28 @@ export function TaskBotsView({
   if (workspaceMode === "model-groups") {
     return (
       <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-        <div className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-border/60 px-3">
+        <div className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-border/70 px-3">
           <div className="flex min-w-0 items-center gap-2">
-            <SidebarTrigger className="-ml-1 md:hidden" />
-            <div role="tablist" aria-label="智能体管理视图" className="inline-flex items-center gap-1 rounded-lg bg-muted/55 p-1">
-              <button
-                type="button"
-                role="tab"
-                aria-selected="false"
-                onClick={() => {
-                  setWorkspaceMode("bots")
-                  if (typeof window !== "undefined" && window.location.hash === "#taskbots/model-groups") {
-                    window.history.replaceState(null, "", "#taskbots")
-                  }
-                }}
-                className="rounded-md px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-              >
-                智能体
-              </button>
-              <button type="button" role="tab" aria-selected="true" className="rounded-md bg-background px-3 py-1.5 text-xs font-medium text-foreground shadow-xs">模型分组</button>
-            </div>
+            <TrailSegmented<"bots" | "model-groups">
+              aria-label="智能体管理视图"
+              layoutId="taskbots-workspace-mode-header"
+              size="sm"
+              value={workspaceMode}
+              onValueChange={(next) => {
+                setWorkspaceMode(next)
+                if (
+                  next === "bots" &&
+                  typeof window !== "undefined" &&
+                  window.location.hash === "#taskbots/model-groups"
+                ) {
+                  window.history.replaceState(null, "", "#taskbots")
+                }
+              }}
+              options={[
+                { value: "bots", label: officeProfileOnly ? "员工" : "智能体" },
+                { value: "model-groups", label: "模型分组" },
+              ]}
+            />
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <Button
@@ -2750,7 +2771,7 @@ export function TaskBotsView({
               title="刷新"
               disabled={!modelGroupActions}
             >
-              <RefreshCwIcon />
+              <AnimatedRefreshIcon />
             </Button>
             <Button
               size="sm"
@@ -2785,157 +2806,129 @@ export function TaskBotsView({
   return (
     <div className="relative flex h-full min-h-0 min-w-0 overflow-hidden">
       {/* 左侧小助手列表（窄屏进入详情后收起，避免横向溢出） */}
-      <aside
+      <TrailDirectory selection={selectedBotId}
         className={cn(
-          "flex w-full shrink-0 flex-col border-r border-border/60 md:w-64",
-          SIDEBAR_RAIL_SURFACE_CLASS,
-          mobileShowDetail && activeBot ? "hidden md:flex" : "flex"
+          "flex w-full shrink-0 flex-col border-r border-[var(--trail-drawer-hairline)] md:w-72",
+          "trail-directory trail-chat-list",
+          mobileShowDetail && activeBot ? "hidden md:flex" : "flex",
+          directoryHidden && activeBot && "md:hidden"
         )}
       >
-        <div className="flex h-[52px] border-b border-border/60 shrink-0 items-center justify-between px-3">
+        <div className="trail-sky flex shrink-0 items-center justify-between px-3">
           <div className="flex items-center gap-1.5">
-            <SidebarTrigger className="-ml-1 md:hidden" />
-            <h1 className="sr-only">智能体</h1>
-            <div role="tablist" aria-label="智能体管理视图" className="inline-flex items-center gap-0.5 rounded-lg bg-muted/55 p-0.5">
-              <button type="button" role="tab" aria-selected="true" className="rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs max-sm:min-h-[44px]">{officeProfileOnly ? "员工" : "智能体"}</button>
-              <button type="button" role="tab" aria-selected="false" onClick={() => setWorkspaceMode("model-groups")} className="rounded-md px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-[44px]">模型分组</button>
-            </div>
+            <h1 className="text-[15px] font-semibold leading-tight tracking-[-0.01em] text-foreground">
+              {officeProfileOnly ? "员工" : "智能体"}
+            </h1>
           </div>
-          <div className="flex items-center gap-1">
-            {hasSidebarTags && (
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                className="max-sm:size-11"
-                onClick={handleToggleSidebarViewMode}
-                aria-label={sidebarViewMode === "grouped" ? "按活跃排序" : "按分组显示"}
-                title={sidebarViewMode === "grouped" ? "切换为按活跃" : "切换为按分组"}
-              >
-                {sidebarViewMode === "grouped" ? <ListIcon /> : <LayersIcon />}
-              </Button>
-            )}
+          <div className="flex items-center gap-0.5">
             {!officeProfileOnly && onOpenTemplatesView && (
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                className="max-sm:size-11"
-                onClick={() => onOpenTemplatesView({ tab: "roles" })}
-                aria-label="人才市场"
-                title="逛人才市场"
-              >
-                <StoreIcon />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      className="text-muted-foreground hover:text-foreground max-sm:size-11"
+                      onClick={() => onOpenTemplatesView({ tab: "roles" })}
+                      aria-label="人才市场"
+                    >
+                      <StoreIcon className="size-4" />
+                    </Button>
+                  }
+                />
+                <TooltipContent side="bottom" sideOffset={6}>
+                  人才市场
+                </TooltipContent>
+              </Tooltip>
             )}
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              className="max-sm:size-11"
-              onClick={() => {
-                if (createOpen) {
-                  requestCloseCreateDrawer()
-                } else {
-                  setCreateInitialMode("ai")
-                  setCreateInitialRoleId(undefined)
-                  setCreateDiscardAction(null)
-                  setCreateOpen(true)
+            {activeBot && <TrailDirectoryToggle collapsed={false} onChange={setDirectoryHidden} />}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-foreground max-sm:size-11"
+                    onClick={() => {
+                      if (createOpen) {
+                        requestCloseCreateDrawer()
+                      } else {
+                        setCreateInitialMode("ai")
+                        setCreateInitialRoleId(undefined)
+                        setCreateDiscardAction(null)
+                        setCreateOpen(true)
+                      }
+                    }}
+                    aria-label={officeProfileOnly ? "新增员工" : "新建智能体"}
+                  >
+                    <PlusIcon className="size-4" />
+                  </Button>
                 }
-              }}
-              aria-label={officeProfileOnly ? "新增员工" : "新建智能体"}
-            >
-              <PlusIcon />
-            </Button>
+              />
+              <TooltipContent side="bottom" sideOffset={6}>
+                {officeProfileOnly ? "新增员工" : "新建智能体"}
+              </TooltipContent>
+            </Tooltip>
           </div>
         </div>
 
-        {(sidebarBots.length > 5 || hasSidebarTags) && (
-          <div className="flex shrink-0 flex-col gap-1.5 px-2 pb-2">
-            {sidebarBots.length > 5 && (
-              <InputGroup className="h-8 bg-background">
-                <InputGroupAddon align="inline-start">
-                  <SearchIcon className="size-3.5 text-muted-foreground" />
-                </InputGroupAddon>
-                <InputGroupInput
-                  value={sidebarSearchQuery}
-                  onChange={(e) => setSidebarSearchQuery(e.target.value)}
-                  placeholder="搜索名称、简介或标签"
-                  aria-label="搜索智能体"
-                  className="text-xs"
-                />
-                {sidebarSearchQuery && (
-                  <InputGroupAddon align="inline-end">
-                    <button
-                      type="button"
-                      onClick={() => setSidebarSearchQuery("")}
-                      aria-label="清空搜索"
-                      className="rounded p-0.5 text-muted-foreground hover:text-foreground"
-                    >
-                      <XIcon className="size-3" />
-                    </button>
-                  </InputGroupAddon>
-                )}
-              </InputGroup>
-            )}
-            {hasSidebarTags && (
-              <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveTagFilter("")}
-                  className={cn(
-                    "shrink-0 rounded-full px-2 py-0.5 text-[11px] transition-colors max-sm:min-h-[44px] max-sm:px-3",
-                    !effectiveTagFilter
-                      ? "bg-primary text-primary-foreground font-medium"
-                      : "bg-muted/55 text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  全部
-                </button>
-                {existingSidebarTagPool.map((item) => {
-                  const selected =
-                    effectiveTagFilter.toLowerCase() === item.tag.toLowerCase()
-                  return (
-                    <button
-                      key={item.tag.toLowerCase()}
-                      type="button"
-                      onClick={() =>
-                        setActiveTagFilter((prev) =>
-                          prev.toLowerCase() === item.tag.toLowerCase() ? "" : item.tag
-                        )
-                      }
-                      className={cn(
-                        "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] transition-colors",
-                        selected
-                          ? "bg-primary text-primary-foreground font-medium"
-                          : "bg-muted/55 text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      <span data-i18n-ignore="true">{item.tag}</span>
-                    </button>
-                  )
-                })}
-                {hasUngroupedBots && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActiveTagFilter((prev) =>
-                        prev === TASKBOT_UNGROUPED_KEY ? "" : TASKBOT_UNGROUPED_KEY
-                      )
+        {(sidebarBots.length > 5 || hasSidebarTags || sidebarSearchQuery) && (
+          <TaskBotSidebarFilter
+            query={sidebarSearchQuery}
+            onQueryChange={setSidebarSearchQuery}
+            active={effectiveTagFilter}
+            onSelect={setActiveTagFilter}
+            tags={existingSidebarTagPool}
+            total={sidebarBots.length}
+            ungrouped={ungroupedCount}
+            trailing={
+              hasSidebarTags ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        className="size-8 shrink-0 rounded-[var(--radius-lg)] bg-foreground/5 text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground max-md:size-11"
+                        onClick={handleToggleSidebarViewMode}
+                        aria-label={sidebarViewMode === "grouped" ? "按活跃排序" : "按分组显示"}
+                      >
+                        {sidebarViewMode === "grouped" ? (
+                          <ListIcon className="size-4" />
+                        ) : (
+                          <LayersIcon className="size-4" />
+                        )}
+                      </Button>
                     }
-                    className={cn(
-                      "shrink-0 rounded-full px-2 py-0.5 text-[11px] transition-colors",
-                      effectiveTagFilter === TASKBOT_UNGROUPED_KEY
-                        ? "bg-primary text-primary-foreground font-medium"
-                        : "bg-muted/55 text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    未分类
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
+                  />
+                  <TooltipContent side="bottom" sideOffset={6}>
+                    {sidebarViewMode === "grouped" ? "切换为按活跃" : "切换为按分组"}
+                  </TooltipContent>
+                </Tooltip>
+              ) : undefined
+            }
+          />
         )}
 
-        <ScrollArea className="min-h-0 flex-1 px-2 pb-3">
+        <div className="shrink-0 px-3 pb-2.5">
+          <TrailSegmented<"bots" | "model-groups">
+            aria-label="智能体管理视图"
+            layoutId="taskbots-workspace-mode-sidebar"
+            size="xs"
+            fullWidth
+            value={workspaceMode}
+            onValueChange={setWorkspaceMode}
+            options={[
+              { value: "bots", label: officeProfileOnly ? "员工" : "智能体" },
+              { value: "model-groups", label: "模型分组" },
+            ]}
+          />
+        </div>
+
+        <ScrollArea
+          viewportClassName={SIDEBAR_LIST_VIEWPORT_CLASS}
+          className="min-h-0 flex-1"
+        >
           {botsError && sidebarBots.length > 0 && (
             <div className="mb-2 px-1">
               <StaleCacheBanner
@@ -2960,27 +2953,40 @@ export function TaskBotsView({
               className="py-10"
             />
           ) : sidebarBots.length === 0 ? (
-            <Empty className="border-0 py-10">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <BotIcon />
-                </EmptyMedia>
-                <EmptyTitle className="text-sm">暂无智能体</EmptyTitle>
+            <Empty className="gap-3 border-0 px-4 py-10">
+              <EmptyHeader className="gap-2">
+                <TrailEmptyScenery route="taskbots" compact className="mb-1 md:hidden" />
+                <EmptyTitle className="text-[14px] font-medium text-foreground">暂无智能体</EmptyTitle>
+                <p className="text-[12.5px] text-muted-foreground md:hidden">创建角色开始独立或协作任务</p>
               </EmptyHeader>
+              <EmptyContent className="md:hidden">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setCreateInitialMode("ai")
+                    setCreateInitialRoleId(undefined)
+                    setCreateDiscardAction(null)
+                    setCreateOpen(true)
+                  }}
+                >
+                  <PlusIcon data-icon="inline-start" />
+                  新建智能体
+                </Button>
+              </EmptyContent>
             </Empty>
           ) : filteredSidebarBots.length === 0 ? (
             <div className="flex flex-col items-center gap-2 px-3 py-8 text-center">
-              <p className="text-xs text-muted-foreground">没有匹配的智能体</p>
+              <p className="text-xs text-muted-foreground">{t("没有匹配的智能体")}</p>
               <Button
                 type="button"
                 size="xs"
-                variant="outline"
+                variant="secondary"
                 onClick={() => {
                   setSidebarSearchQuery("")
                   setActiveTagFilter("")
                 }}
               >
-                重置筛选
+                {t("重置筛选")}
               </Button>
             </div>
           ) : (() => {
@@ -2995,7 +3001,7 @@ export function TaskBotsView({
               const PinAction = pinned ? PinOffIcon : PinIcon
               const pending = optimisticPins.has(bot.id)
               const togglePin = () => onTogglePin(bot)
-              return (
+              const rowContent = (
                 <ContextMenu key={bot.id}>
                   <ContextMenuTrigger render={<div className="group/pin relative" />}>
                     <button
@@ -3005,14 +3011,18 @@ export function TaskBotsView({
                         "flex w-full items-center gap-2.5 px-2.5 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                         SIDEBAR_ITEM_BASE_CLASS,
                         !bot.enabled && "opacity-60",
-                        !active && pinned && "bg-foreground/[0.025]",
                         active ? SIDEBAR_ITEM_ACTIVE_CLASS : SIDEBAR_ITEM_INACTIVE_CLASS
                       )}
                     >
                       <div className="relative shrink-0">
                         <BotAvatar avatar={bot.avatar} seed={bot.id} size="md" />
                         {pinned && (
-                          <span className="pointer-events-none absolute -right-0.5 -bottom-0.5 flex size-[15px] items-center justify-center rounded-full border border-border/80 bg-background text-primary shadow-xs">
+                          <span
+                            className={cn(
+                              "pointer-events-none absolute -right-0.5 -bottom-0.5 flex size-[15px] items-center justify-center rounded-full bg-background text-primary ring-2",
+                              active ? "ring-card dark:ring-secondary" : "ring-sidebar-rail"
+                            )}
+                          >
                             <PinIcon aria-hidden="true" className="size-2.5 fill-current" />
                           </span>
                         )}
@@ -3125,6 +3135,17 @@ export function TaskBotsView({
                   </ContextMenuContent>
                 </ContextMenu>
               )
+              return filteredSidebarBots.length <= 60 ? (
+                <AttentionListItem
+                  key={bot.id}
+                  active={false}
+                  className="bg-transparent p-0 shadow-none hover:bg-transparent dark:hover:bg-transparent"
+                >
+                  {rowContent}
+                </AttentionListItem>
+              ) : (
+                rowContent
+              )
             }
 
             const searching = sidebarSearchQuery.trim().length > 0
@@ -3132,9 +3153,9 @@ export function TaskBotsView({
             const showDivider = pinnedBots.length > 0 &&
               (flat ? regularBots.length > 0 : sidebarTagGroups.length > 0)
             return (
-              <div className={cn("flex flex-col", flat ? "gap-1" : "gap-2")}>
+              <div className="flex flex-col gap-1.5">
                 {pinnedBots.map(renderBotSidebarRow)}
-                {showDivider && <div className="mx-2 my-1 h-px bg-border/60" aria-hidden="true" />}
+                {showDivider && <div className="h-1.5" aria-hidden="true" />}
                 {flat ? regularBots.map(renderBotSidebarRow) : sidebarTagGroups.map((group) => {
                   const isCollapsed = !searching && collapsedGroups.has(group.key)
                   return (
@@ -3143,7 +3164,7 @@ export function TaskBotsView({
                         type="button"
                         aria-expanded={!isCollapsed}
                         onClick={() => handleToggleCollapsedGroup(group.key)}
-                        className="flex items-center justify-between gap-1.5 rounded-md px-2 py-1 text-left text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground"
+                        className="flex items-center justify-between gap-1.5 rounded-[10px] px-2 py-1 text-left text-[11px] font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
                       >
                         <span className="flex min-w-0 items-center gap-1">
                           {isCollapsed ? (
@@ -3181,7 +3202,7 @@ export function TaskBotsView({
                         )}
                       </button>
                       {!isCollapsed && (
-                        <div className="flex flex-col gap-1">
+                        <div className="flex flex-col gap-1.5">
                           {group.bots.map(renderBotSidebarRow)}
                         </div>
                       )}
@@ -3192,7 +3213,7 @@ export function TaskBotsView({
             )
           })()}
         </ScrollArea>
-      </aside>
+      </TrailDirectory>
 
       {/* 右侧主区 */}
       <section
@@ -3233,18 +3254,45 @@ export function TaskBotsView({
               />
             </div>
           ) : (
-            <Empty className="m-auto border-0">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <BotIcon />
-                </EmptyMedia>
-                <EmptyTitle>选择一个智能体</EmptyTitle>
+            <Empty className="m-auto w-full max-w-[380px] gap-3 border-0 px-6 text-center">
+              <EmptyHeader className="gap-2">
+                <TrailEmptyScenery route="taskbots" />
+                <EmptyTitle className="mt-1 text-[16px] leading-[1.4] font-semibold tracking-[-0.015em] text-foreground">
+                  选择一个智能体，或创建新角色
+                </EmptyTitle>
+                <p className="text-[13px] leading-relaxed text-muted-foreground">
+                  从左侧查看流水与对话，或直接配置新成员
+                </p>
               </EmptyHeader>
+              <EmptyContent className="mt-1 flex-row flex-wrap items-center justify-center gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setCreateInitialMode("ai")
+                    setCreateInitialRoleId(undefined)
+                    setCreateDiscardAction(null)
+                    setCreateOpen(true)
+                  }}
+                >
+                  <PlusIcon data-icon="inline-start" />
+                  新建智能体
+                </Button>
+                {onOpenTemplatesView && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => onOpenTemplatesView({ tab: "roles" })}
+                  >
+                    逛人才市场
+                  </Button>
+                )}
+              </EmptyContent>
             </Empty>
           )
         ) : (
           <>
-            <header className="flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2 md:px-6 xl:flex-nowrap xl:gap-4">
+            <header className="trail-header flex shrink-0 items-center gap-2 border-b border-border/70">
+              {directoryHidden && <TrailDirectoryToggle collapsed onChange={setDirectoryHidden} />}
               <div className="flex min-w-0 items-center gap-2 md:gap-3">
                 <Button
                   type="button"
@@ -3256,16 +3304,16 @@ export function TaskBotsView({
                 >
                   <ArrowLeftIcon />
                 </Button>
-                <BotAvatar avatar={activeBot.avatar} seed={activeBot.id} size="md" />
+                <span className="trail-identity shrink-0"><BotAvatar avatar={activeBot.avatar} seed={activeBot.id} size="md" /></span>
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <h2 className="truncate text-base font-semibold leading-[1.35] tracking-[-0.01em]">{activeBot.name}</h2>
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="truncate text-[15px] font-semibold leading-[1.25] tracking-[-0.01em]">{activeBot.name}</h2>
                     <button
                       type="button"
                       onClick={() => setSubTab("worklog")}
                       title="点击查看今日工作负荷与工作流水"
                       className={cn(
-                        "inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted/55 px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-muted tabular-nums",
+                        "trail-load inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted/55 px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-muted tabular-nums",
                         activeTodayTotal > 0 && activeLoadMeta.textClass !== "text-foreground"
                           ? activeLoadMeta.textClass
                           : "text-muted-foreground"
@@ -3305,14 +3353,28 @@ export function TaskBotsView({
                     />
                   </div>
                   {!officeProfileOnly && (
-                    <p className="truncate text-xs text-muted-foreground">
+                    <p className="truncate text-[11.5px] leading-tight text-muted-foreground">
                       {activeBot.workspacePath || activeBot.id}
                     </p>
                   )}
                 </div>
               </div>
 
-              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+              <div className="trail-tools ml-auto flex shrink-0 items-center gap-1">
+                <div className="trail-switch">
+                  {!officeProfileOnly && (
+                    <button type="button" aria-pressed={subTab === "chat"} onClick={() => setSubTab("chat")}>
+                      对话
+                      {(pendingTasks.length + waitingApprovals.length + waitingInputs.length > 0) && (
+                        <span className="trail-dot" title={String(pendingTasks.length + waitingApprovals.length + waitingInputs.length)} />
+                      )}
+                    </button>
+                  )}
+                  <button type="button" aria-pressed={subTab === "worklog"} onClick={() => setSubTab("worklog")}>
+                    流水
+                    {(activeSummary?.todayFailed ?? 0) > 0 && <span className="trail-dot" title="今日存在失败记录" />}
+                  </button>
+                </div>
                 {officeProfileOnly && onOpenExternalChat && (
                   <Button
                     type="button"
@@ -3340,43 +3402,45 @@ export function TaskBotsView({
                   }}
                 />
                 )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="shrink-0"
-                  onClick={() => {
-                    setFilesInitialTarget(null)
-                    setFilesSheetOpen(true)
-                  }}
-                  title="查看和下载该智能体的工作区或专属目录文件"
-                >
-                  <FolderOpenIcon data-icon="inline-start" />
-                  文件
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="shrink-0"
-                  onClick={() =>
-                    setSaveRoleTarget({
-                      kind: "role",
-                      botId: activeBot.id,
-                      botName: activeBot.name,
-                    })
-                  }
-                  title="存为可复用的专家角色"
-                >
-                  <BookmarkPlusIcon data-icon="inline-start" />
-                  存为专家角色
-                </Button>
+                <Tooltip>
+                  <TooltipTrigger render={
+                    <Button variant="ghost" size="icon-sm" aria-label="文件"
+                      onClick={() => { setFilesInitialTarget(null); setFilesSheetOpen(true) }} />
+                  }>
+                    <AnimatedFolderOpenIcon />
+                  </TooltipTrigger>
+                  <TooltipContent>查看和下载该智能体的工作区或专属目录文件</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger render={
+                    <Button variant="ghost" size="icon-sm" aria-label="记忆与人格"
+                      aria-pressed={subTab === "brain"} onClick={() => setSubTab("brain")} />
+                  }>
+                    <BrainIcon />
+                  </TooltipTrigger>
+                  <TooltipContent>记忆与人格</TooltipContent>
+                </Tooltip>
                 <DropdownMenu>
-                  <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t("智能体操作")} />}>
+                  <DropdownMenuTrigger render={<Button className="relative" variant="ghost" size="icon-sm" title={t("智能体操作")} aria-label={t("智能体操作")} />}>
                     <EllipsisIcon />
+                    {(automationRunning || automationBadgeCount > 0) && <span className="trail-dot" />}
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuGroup>
+                      <DropdownMenuItem onClick={() => setSubTab("automation")}>
+                        巡检与定时
+                        {automationRunning ? (
+                          <span className="size-1.5 animate-pulse rounded-full bg-success" />
+                        ) : automationBadgeCount > 0 ? (
+                          <MetaText>{automationBadgeCount}</MetaText>
+                        ) : null}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => setSubTab("settings")}>配置</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => setSaveRoleTarget({
+                        kind: "role", botId: activeBot.id, botName: activeBot.name,
+                      })}>
+                        <BookmarkPlusIcon />存为专家角色
+                      </DropdownMenuItem>
                       <DropdownMenuItem disabled={optimisticPins.has(activeBot.id)} onClick={() => onTogglePin(activeBot)}>
                         {isBotPinned(activeBot) ? <PinOffIcon /> : <PinIcon />}
                         {isBotPinned(activeBot) ? t("取消置顶") : t("置顶智能体")}
@@ -3384,44 +3448,6 @@ export function TaskBotsView({
                     </DropdownMenuGroup>
                   </DropdownMenuContent>
                 </DropdownMenu>
-                <Tabs
-                  value={subTab}
-                  onValueChange={(v) => setSubTab(v as SubTab)}
-                  className="min-w-0 max-w-full"
-                >
-                  <TabsList className="max-w-full justify-start overflow-x-auto overflow-y-hidden no-scrollbar">
-                    {!officeProfileOnly && (
-                    <TabsTrigger value="chat" className="shrink-0">
-                      对话
-                      {(pendingTasks.length > 0 ||
-                        waitingApprovals.length > 0 ||
-                        waitingInputs.length > 0) && (
-                        waitingApprovals.length > 0 || waitingInputs.length > 0 ? (
-                          <Badge variant="warning">{pendingTasks.length + waitingApprovals.length + waitingInputs.length}</Badge>
-                        ) : (
-                          <MetaText>{pendingTasks.length}</MetaText>
-                        )
-                      )}
-                    </TabsTrigger>
-                    )}
-                    <TabsTrigger value="worklog" className="shrink-0 gap-1">
-                      工作流水
-                      {(activeSummary?.todayFailed ?? 0) > 0 && (
-                        <span className="size-1.5 rounded-full bg-destructive" title="今日存在失败记录" />
-                      )}
-                    </TabsTrigger>
-                    <TabsTrigger value="automation" className="shrink-0 gap-1">
-                      巡检与定时
-                      {automationRunning ? (
-                        <span className="size-1.5 animate-pulse rounded-full bg-success" />
-                      ) : automationBadgeCount > 0 ? (
-                        <MetaText>{automationBadgeCount}</MetaText>
-                      ) : null}
-                    </TabsTrigger>
-                    <TabsTrigger value="brain" className="shrink-0">记忆与人格</TabsTrigger>
-                    <TabsTrigger value="settings" className="shrink-0">配置</TabsTrigger>
-                  </TabsList>
-                </Tabs>
               </div>
             </header>
 
@@ -3484,9 +3510,9 @@ export function TaskBotsView({
                       <MessageScrollerViewport
                         ref={chatViewportRef}
                         preserveScrollOnPrepend={false}
-                        className="px-5 py-4 [overflow-anchor:none]"
+                        className="trail-feed pt-4 pb-8 [overflow-anchor:none]"
                       >
-                        <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-5">
+                        <MessageScrollerContent className="mx-auto w-full max-w-[720px] gap-5">
                           {messages.length > 0 && (
                             <div
                               ref={chatOlderSentinelRef}
@@ -3535,7 +3561,7 @@ export function TaskBotsView({
                                   knownProjectsCount !== 0 && (
                                     <Button
                                       type="button"
-                                      variant="outline"
+                                      variant="secondary"
                                       size="sm"
                                       className="mt-2"
                                       onClick={() => setProjectPickerOpen(true)}
@@ -3621,13 +3647,13 @@ export function TaskBotsView({
                                               >
                                                 <span>{compactTok} tok</span>
                                                 {hasSpeed && (
-                                                  <span className="text-muted-foreground/70">
+                                                  <span className="text-muted-meta">
                                                     · {msgUsage.tokensPerSecond!.toFixed(1)} tok/s
                                                   </span>
                                                 )}
                                               </span>
                                             )}
-                                            <span className="text-muted-foreground/70 tabular-nums">
+                                            <span className="text-muted-meta tabular-nums">
                                               {formatTime(msg.createdAt)}
                                             </span>
                                           </MessageHeader>
@@ -3656,7 +3682,7 @@ export function TaskBotsView({
                                               return (
                                                 <MessageQuoteBubbleBlock
                                                   quote={parsedQuote}
-                                                  onPrimaryBubble={isUser}
+                                                  variant={isUser ? "user-bubble" : "surface"}
                                                   onClick={handleJumpToTaskBotQuote}
                                                 />
                                               )
@@ -3786,7 +3812,7 @@ export function TaskBotsView({
                                             type="button"
                                             size="xs"
                                             variant="ghost"
-                                            className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                                            title="引用" aria-label="引用"
                                             onClick={() => {
                                               const hasImage = Array.isArray(msg.attachments)
                                                 ? msg.attachments.some(
@@ -3821,7 +3847,6 @@ export function TaskBotsView({
                                             }}
                                           >
                                             <QuoteIcon className="size-3" />
-                                            引用
                                           </Button>
                                           <CopyMessageAction text={msg.content} />
                                           {isUser && <EditMessageAction text={msg.content} />}
@@ -3830,7 +3855,7 @@ export function TaskBotsView({
                                               type="button"
                                               size="xs"
                                               variant="ghost"
-                                              className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                                              title="记住此结论" aria-label="记住此结论"
                                               onClick={() =>
                                                 setRememberTarget({
                                                   rawText: msg.content,
@@ -3839,14 +3864,13 @@ export function TaskBotsView({
                                               }
                                             >
                                               <BookmarkPlusIcon className="size-3" />
-                                              记住此结论
                                             </Button>
                                           )}
                                           <Button
                                             type="button"
                                             size="xs"
                                             variant="ghost"
-                                            className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                                            title="转发到协作群" aria-label="转发到协作群"
                                             onClick={(e) =>
                                               setDispatchTarget({
                                                 draftKey: `msg:${msg.id}`,
@@ -3861,7 +3885,6 @@ export function TaskBotsView({
                                             }
                                           >
                                             <SendIcon className="size-3" />
-                                            转发到协作群
                                           </Button>
                                         </div>
                                       )}
@@ -3913,7 +3936,7 @@ export function TaskBotsView({
                                   {canReplayTaskWebhook(activeBot, task) && (
                                     <Button
                                       size="xs"
-                                      variant="outline"
+                                      variant="secondary"
                                       disabled={replayingTaskId === task.id}
                                       onClick={() => void handleReplayPendingTaskWebhook(task.id)}
                                     >
@@ -3932,13 +3955,16 @@ export function TaskBotsView({
 
                           {/* 实时执行 Trace */}
                           {live && (
-                            <MessageScrollerItem messageId="taskbot-live">
+                            <MessageScrollerItem messageId="taskbot-live" className="rc-stream-arrive">
                               <div className="flex flex-col gap-2 rounded-xl bg-muted/50 px-4 py-3">
                                 <div className="flex items-start gap-2 text-sm font-medium text-foreground">
                                   <Spinner className="mt-0.5 size-3.5 shrink-0" />
-                                  <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                                    {live.processTurnId || live.steps?.length ? activeBot.name : live.label || (isEnglish ? "Working…" : "正在处理中…")}
-                                  </span>
+                                  <AiShimmerStatus
+                                    running
+                                    stageKey={live.label || live.processTurnId || "working"}
+                                    label={live.processTurnId || live.steps?.length ? activeBot.name : live.label || (isEnglish ? "Working…" : "正在处理中…")}
+                                    className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]"
+                                  />
                                 </div>
                                 {live.processTurnId ? (
                                   <TaskBotProcessView book={processes} live turnId={live.processTurnId} />
@@ -3972,7 +3998,7 @@ export function TaskBotsView({
               </EditMessageContext.Provider>
                 </div>
 
-                <div className="mx-auto w-full max-w-3xl shrink-0 px-5 pt-1 pb-4 space-y-2">
+                <div className="trail-composer mx-auto w-[calc(100%-40px)] max-w-[720px] shrink-0 pt-1 pb-[18px] space-y-2">
                   {forgetQuery && activeBot && (
                     <ChatForgetCandidatesCapsule
                       query={forgetQuery}
@@ -4106,7 +4132,7 @@ export function TaskBotsView({
                         <Button
                           type="button"
                           size="xs"
-                          variant="outline"
+                          variant="secondary"
                           disabled={switchingProject}
                           className="border-warning-border bg-card text-foreground"
                           onClick={() => {
@@ -4178,8 +4204,10 @@ export function TaskBotsView({
                     resetKeys={[activeBot.id]}
                     getDraftText={getDraftText}
                   >
-                  <InputGroup
-                    ref={composerAnchorRef}
+                  <ComposerShell
+                    busy={isCurrentlyBusy}
+                    dragActive={composerDragActive}
+                    recoil={sendFeedback.recoiling}
                     onDragOver={(e) => {
                       if (!Array.from(e.dataTransfer?.types || []).includes("Files")) return
                       e.preventDefault()
@@ -4206,10 +4234,10 @@ export function TaskBotsView({
                       }
                       if (attachmentFiles.length > 0) appendFiles(attachmentFiles)
                     }}
-                    className={cn(
-                      "h-auto flex-col items-stretch rounded-2xl bg-card shadow-xs transition-colors focus-within:border-foreground/30",
-                      composerDragActive && "border-primary/60 bg-primary/[0.03] ring-2 ring-primary/20"
-                    )}
+                  >
+                  <InputGroup
+                    ref={composerAnchorRef}
+                    className="h-auto flex-col items-stretch border-0 bg-transparent shadow-none ring-0 focus-within:border-transparent focus-within:ring-0 has-[[data-slot=input-group-control]:focus-visible]:shadow-none dark:bg-transparent"
                   >
                     {reedit.bar}
                     {activeBotQuote && (
@@ -4229,6 +4257,12 @@ export function TaskBotsView({
                       rows={1}
                       value={draft}
                       onChange={(e) => setDraft(e.target.value)}
+                      onCompositionStart={sendReadyPulse.onCompositionStart}
+                      onCompositionEnd={(e) =>
+                        sendReadyPulse.onCompositionEnd(
+                          e.currentTarget.value.trim().length > 0 || pendingFiles.length > 0
+                        )
+                      }
                       onPaste={handlePaste}
                       onKeyDown={(e) => {
                         if (e.key === "Escape" && activeBotQuote) {
@@ -4252,7 +4286,7 @@ export function TaskBotsView({
                               ? `${activeBot.name} 正在执行中，可随时插话或排队，支持粘贴图片或附件`
                               : `给 ${activeBot.name} 发送消息，支持粘贴图片或附件，Enter 发送`
                       }
-                      className="max-h-36 min-h-11 resize-none px-4 pt-3 pb-1 text-sm"
+                      className="max-h-36 min-h-11 resize-none px-4 pt-3 pb-1 text-[14px] leading-[22px] tracking-normal md:min-h-14 md:pt-[18px]"
                     />
                     <ComposerUrlStrip text={draft} />
                     <InputGroupAddon align="block-end" className="justify-between gap-1.5 px-3 pb-2.5">
@@ -4296,69 +4330,92 @@ export function TaskBotsView({
                           onClearProject={() => handleRequestProjectSwitch({ kind: "clear" })}
                         />
                       </div>
-                      {isCurrentlyBusy && !draft.trim() && pendingFiles.length === 0 ? (
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                size="icon-sm"
-                                variant="destructive"
-                                disabled={interrupting}
-                                onClick={handleInterrupt}
-                                aria-label={t("停止当前执行")}
-                              />
-                            }
-                          >
-                            {interrupting ? <Spinner /> : <SquareIcon />}
-                          </TooltipTrigger>
-                          <TooltipContent side="top">停止当前执行</TooltipContent>
-                        </Tooltip>
-                      ) : (
-                        <div className="flex items-center gap-1.5">
-                          {isCurrentlyBusy && (
+                      {(() => {
+                        const hasDraftOrFiles = Boolean(draft.trim()) || pendingFiles.length > 0
+                        const showStopOnly = isCurrentlyBusy && !hasDraftOrFiles
+                        return (
+                          <div className="flex items-center gap-1.5">
+                            {!showStopOnly && isCurrentlyBusy && (
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={
+                                    <Button
+                                      type="button"
+                                      size="xs"
+                                      variant="secondary"
+                                      disabled={!hasDraftOrFiles || sending || interrupting}
+                                      onClick={() => void handleSend({ interrupt: true })}
+                                      className="rc-composer-aux-enter h-7 border-destructive/35 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    />
+                                  }
+                                >
+                                  <SquareIcon className="mr-1 size-3 fill-current" />
+                                  打断并发送
+                                </TooltipTrigger>
+                                <TooltipContent side="top">
+                                  强制中断当前执行，并立即发送本条消息
+                                </TooltipContent>
+                              </Tooltip>
+                            )}
                             <Tooltip>
                               <TooltipTrigger
                                 render={
-                                  <Button
+                                  <MorphButton
                                     type="button"
-                                    size="xs"
-                                    variant="outline"
-                                    disabled={
-                                      (!draft.trim() && pendingFiles.length === 0) ||
-                                      sending ||
-                                      interrupting
+                                    size="icon-sm"
+                                    variant={showStopOnly ? "destructive" : "default"}
+                                    stateKey={
+                                      showStopOnly
+                                        ? interrupting
+                                          ? "stopping"
+                                          : "stop"
+                                        : sending
+                                          ? "sending"
+                                          : "send"
                                     }
-                                    onClick={() => void handleSend({ interrupt: true })}
-                                    className="h-7 border-destructive/35 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                  />
+                                    disabled={
+                                      showStopOnly
+                                        ? interrupting
+                                        : !hasDraftOrFiles || sending || interrupting
+                                    }
+                                    onClick={showStopOnly ? handleInterrupt : () => void handleSend()}
+                                    className={!showStopOnly ? sendReadyPulse.pulseClassName || undefined : undefined}
+                                    aria-label={
+                                      showStopOnly
+                                        ? t("停止当前执行")
+                                        : isCurrentlyBusy
+                                          ? t("插话发送")
+                                          : t("发送")
+                                    }
+                                  >
+                                    {showStopOnly ? (
+                                      interrupting ? (
+                                        <Spinner />
+                                      ) : (
+                                        <SquareIcon />
+                                      )
+                                    ) : sending ? (
+                                      <Spinner />
+                                    ) : (
+                                      <ArrowUpIcon className={sendFeedback.launchClassName || undefined} />
+                                    )}
+                                  </MorphButton>
                                 }
-                              >
-                                <SquareIcon className="mr-1 size-3 fill-current" />
-                                打断并发送
-                              </TooltipTrigger>
+                              />
                               <TooltipContent side="top">
-                                强制中断当前执行，并立即发送本条消息
+                                {showStopOnly
+                                  ? "停止当前执行"
+                                  : isCurrentlyBusy
+                                    ? t("插话发送")
+                                    : t("发送")}
                               </TooltipContent>
                             </Tooltip>
-                          )}
-                          <Button
-                            size="icon-sm"
-                            disabled={
-                              (!draft.trim() && pendingFiles.length === 0) ||
-                              sending ||
-                              interrupting
-                            }
-                            onClick={() => void handleSend()}
-                            aria-label={isCurrentlyBusy ? t("插话发送") : t("发送")}
-                            title={isCurrentlyBusy ? t("插话发送") : t("发送")}
-                          >
-                            {sending ? <Spinner /> : <ArrowUpIcon />}
-                          </Button>
-                        </div>
-                      )}
+                          </div>
+                        )
+                      })()}
                     </InputGroupAddon>
                   </InputGroup>
+                  </ComposerShell>
                   </ConsoleErrorBoundary>
                 </div>
               </>
@@ -4377,7 +4434,7 @@ export function TaskBotsView({
                       await Promise.all([onRefreshBots(), loadChat(activeBot.id, true), loadFiles(activeBot.id)])
                     }}
                   />
-                  <div className="border-t border-border/60 pt-5">
+                  <div className="border-t border-border/70 pt-5">
                     <TargetSchedulesListSection
                       targetKind="taskbot"
                       targetId={activeBot.id}
@@ -4412,22 +4469,16 @@ export function TaskBotsView({
 
                   {activeBrainTab !== "skills" && (
                     <div className="flex items-center gap-2">
-                      <ToggleGroup
-                        value={[brainViewMode]}
-                        onValueChange={(vals) => {
-                          const next = vals[0]
-                          if (next === "preview" || next === "edit") setBrainViewMode(next)
-                        }}
-                      >
-                        <ToggleGroupItem value="preview" aria-label="阅读预览">
-                          <EyeIcon />
-                          预览
-                        </ToggleGroupItem>
-                        <ToggleGroupItem value="edit" aria-label="源码编辑">
-                          <PencilIcon />
-                          编辑
-                        </ToggleGroupItem>
-                      </ToggleGroup>
+                      <TrailSegmented<"preview" | "edit">
+                        aria-label="文档视图模式"
+                        layoutId="taskbot-brain-view-mode"
+                        value={brainViewMode}
+                        onValueChange={setBrainViewMode}
+                        options={[
+                          { value: "preview", label: "预览", icon: <EyeIcon className="size-3.5" /> },
+                          { value: "edit", label: "编辑", icon: <PencilIcon className="size-3.5" /> },
+                        ]}
+                      />
                       <Button size="sm" onClick={handleSaveBrain} disabled={savingBrain}>
                         {savingBrain ? <Spinner data-icon="inline-start" /> : <SaveIcon data-icon="inline-start" />}
                         保存
@@ -4451,7 +4502,7 @@ export function TaskBotsView({
                   <ScrollArea className="min-h-0 flex-1 rounded-xl bg-muted/35 p-5">
                     <div className="mx-auto flex max-w-3xl flex-col gap-4">
                       {activeBrainFile === "identity" && (activeBot.skills?.length ?? 0) > 0 && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-0 bg-card px-3.5 py-2.5 shadow-none">
+                        <Surface elevation="l2" radius="2xl" className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
                           <TaskBotSkillPills
                             skills={activeBot.skills}
                             maxVisible={8}
@@ -4465,7 +4516,7 @@ export function TaskBotsView({
                           >
                             管理技能
                           </Button>
-                        </div>
+                        </Surface>
                       )}
                       <MarkdownContent
                         content={brainFiles[activeBrainFile] || "_当前档案为空_"}
@@ -4512,7 +4563,7 @@ export function TaskBotsView({
                         className="flex flex-col gap-4.5"
                       >
                       {/* 1. 首屏紧凑身份概览条：头像 + 运行态 + 启用开关 */}
-                      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border-0 bg-card px-5 py-4 shadow-none">
+                      <section className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] px-5 py-4 shadow-[var(--rc-elev-l2)]">
                         <div className="flex min-w-0 items-center gap-3.5">
                           <BotAvatar
                             avatar={activeBot.avatar}
@@ -4558,7 +4609,7 @@ export function TaskBotsView({
 
                       <DispatchPolicyEditor key={activeBot.id} groups={groups} value={policy} onChange={setPolicy} />
                       {/* 2. 首屏核心配置区：模型与推理强度 + 名称/工作区/职责 */}
-                      <section className="overflow-hidden rounded-2xl border-0 bg-card shadow-none">
+                      <section className="overflow-hidden rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]">
                         <div className="border-b border-border px-5 py-3.5">
                           <h2 className="text-sm font-semibold text-foreground">核心配置</h2>
                           {!officeProfileOnly && (
@@ -4689,7 +4740,7 @@ export function TaskBotsView({
                       {/* 3. 可折叠「形象与动作头像」区（默认收起，不挤占首屏） */}
                       <section
                         ref={appearanceSectionRef}
-                        className="overflow-hidden rounded-2xl border-0 bg-card shadow-none"
+                        className="overflow-hidden rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]"
                       >
                         <button
                           type="button"
@@ -4814,7 +4865,7 @@ export function TaskBotsView({
                       />
 
                       {/* 5. 独立危险操作区：与保存按钮彻底分离防误触 */}
-                      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-0 bg-card px-5 py-3.5 shadow-none">
+                      <section className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] px-5 py-3.5 shadow-[var(--rc-elev-l2)]">
                         <div className="flex flex-col gap-0.5">
                           <span className="text-sm font-medium text-foreground">删除智能体</span>
                           <span className="text-xs text-muted-foreground">
@@ -4828,7 +4879,7 @@ export function TaskBotsView({
                           className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                           onClick={handleDeleteBot}
                         >
-                          <Trash2Icon data-icon="inline-start" />
+                          <AnimatedTrashIcon data-icon="inline-start" />
                           删除智能体
                         </Button>
                       </section>
@@ -5117,6 +5168,7 @@ export function TaskBotsView({
             : ""
         }
         confirmLabel="确认删除"
+        requireHold
         pending={deletingBot}
         onConfirm={confirmDeleteBot}
       />

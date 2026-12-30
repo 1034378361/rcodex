@@ -17,8 +17,8 @@ _HandoffSurfaceTokens _resolveHandoffSurfaceTokens(
   if (hasWaitingApproval) {
     final tintAlpha = isDark ? (hasWallpaper ? 0.16 : 0.15) : 0.10;
     final bgAlpha = isDark
-        ? (hasWallpaper ? 0.76 : 0.84)
-        : (hasWallpaper ? 0.88 : 0.94);
+        ? (hasWallpaper ? 0.86 : 0.84)
+        : (hasWallpaper ? 0.92 : 0.94);
     final borderAlpha = isDark
         ? (hasWallpaper ? 0.50 : 0.45)
         : (hasWallpaper ? 0.42 : 0.36);
@@ -33,7 +33,7 @@ _HandoffSurfaceTokens _resolveHandoffSurfaceTokens(
   }
   if (isDark && hasWallpaper) {
     return _HandoffSurfaceTokens(
-      background: tokens.pageBackground.withValues(alpha: 0.34),
+      background: tokens.surface.withValues(alpha: 0.82),
       borderColor: Colors.white.withValues(alpha: 0.11),
       dividerColor: Colors.white.withValues(alpha: 0.08),
     );
@@ -47,7 +47,7 @@ _HandoffSurfaceTokens _resolveHandoffSurfaceTokens(
   }
   if (!isDark && hasWallpaper) {
     return _HandoffSurfaceTokens(
-      background: Colors.white.withValues(alpha: 0.56),
+      background: tokens.surface.withValues(alpha: 0.88),
       borderColor: tokens.shadow.withValues(alpha: 0.09),
       dividerColor: tokens.shadow.withValues(alpha: 0.07),
     );

@@ -8,6 +8,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { SidebarProvider } from "@/components/ui/sidebar"
+import { NumberFlowMetric } from "@/components/ui/motion/number-flow-metric"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { lazyWithRecovery } from "@/lib/console-recovery"
@@ -311,13 +312,18 @@ export function OfficeTeamView({
               aria-selected={active}
               onClick={() => setTab(item.id)}
               className={cn(
-                "relative shrink-0 py-2.5 text-[13px] whitespace-nowrap transition-colors max-sm:min-h-[44px]",
+                "relative inline-flex shrink-0 items-center gap-1.5 py-2.5 text-[13px] whitespace-nowrap transition-colors max-sm:min-h-[44px]",
                 active
                   ? "font-semibold text-[var(--office-fg)]"
                   : "font-medium text-[var(--office-fg-muted)] hover:text-[var(--office-fg)]"
               )}
             >
-              {item.label}
+              <span>{item.label}</span>
+              {item.id === "mine" && bots.length > 0 && (
+                <span className="rounded-full bg-[var(--office-muted)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--office-fg-secondary)] tabular-nums">
+                  <NumberFlowMetric value={bots.length} />
+                </span>
+              )}
               {active && (
                 <span
                   aria-hidden="true"

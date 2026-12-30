@@ -2522,3 +2522,66 @@ test("sendChatMessage 拦截组内成员异值模型覆盖并返回 409", async 
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 });
+
+test("claude-code 启动对话跳过 permissionMode，deepseek-harness 跳过 auto，不影响 codex", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-tb-perm-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const store = new TaskBotStore(dir);
+  const sessions = new FakeSessionManager();
+  sessions.onStart = (_session, _input, helpers) => helpers.complete("ok");
+  const service = new TaskBotService({ store, sessions });
+  t.after(() => service.close());
+
+  await store.createBot({
+    id: "claude-bot",
+    name: "Claude 助手",
+    provider: "claude-code",
+    permissionMode: "auto",
+    workspacePath: dir,
+  });
+  await store.createBot({
+    id: "harness-bot",
+    name: "Harness 助手",
+    provider: "deepseek-harness",
+    permissionMode: "auto",
+    workspacePath: dir,
+  });
+  await store.createBot({
+    id: "codex-bot",
+    name: "Codex 助手",
+    provider: "codex",
+    permissionMode: "auto",
+    workspacePath: dir,
+  });
+
+  await service.sendChatMessage("claude-bot", { content: "检查日志" });
+  for (let i = 0; i < 40 && sessions.started.length < 1; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(sessions.started[0]?.provider, "claude-code");
+  assert.equal(sessions.started[0]?.runtimeConfig?.permissionMode, undefined);
+  assert.equal(Object.hasOwn(sessions.started[0]?.runtimeConfig ?? {}, "permissionMode"), false);
+
+  await service.sendChatMessage("harness-bot", { content: "检查日志" });
+  for (let i = 0; i < 40 && sessions.started.length < 2; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(sessions.started[1]?.provider, "deepseek-harness");
+  assert.equal(sessions.started[1]?.runtimeConfig?.permissionMode, undefined);
+  assert.equal(Object.hasOwn(sessions.started[1]?.runtimeConfig ?? {}, "permissionMode"), false);
+
+  await service.sendChatMessage("codex-bot", { content: "检查日志" });
+  for (let i = 0; i < 40 && sessions.started.length < 3; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(sessions.started[2]?.provider, "codex");
+  assert.equal(sessions.started[2]?.runtimeConfig?.permissionMode, "auto");
+
+  for (const botId of ["claude-bot", "harness-bot", "codex-bot"]) {
+    for (let i = 0; i < 40; i++) {
+      const primary = await service.getPrimaryChat(botId);
+      if (primary.status !== "running") break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+});

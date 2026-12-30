@@ -1,6 +1,7 @@
 import * as React from "react"
-import { Inbox as Tray } from "lucide-react"
 import { useI18n } from "@/lib/i18n"
+import { cn } from "@/lib/utils"
+import { AnimatedBellIcon, NumberFlowMetric } from "@/components/ui/motion"
 import type { Need } from "@/lib/needs-input"
 export const Context = React.createContext({
   count: 0,
@@ -14,46 +15,53 @@ export function useNeedsInbox() {
 export function NeedsEntry({
   compact = false,
   icon = false,
+  flush = false,
 }: {
   compact?: boolean
   icon?: boolean
+  flush?: boolean
 }) {
   const { count, running, show, open } = React.useContext(Context),
     { t } = useI18n()
+  const label = t(compact ? "待处理" : "待我处理")
+  const description = [label, count > 0 && count, t("运行中") + " " + running, "Alt+I"]
+    .filter(Boolean)
+    .join(" · ")
   return (
     <button
       type="button"
-      title={t("待我处理") + " · Alt+I"}
+      title={description}
+      aria-label={description}
       aria-expanded={open}
       onClick={show}
-      className={
-        "relative flex shrink-0 items-center justify-center gap-2 px-2 text-sm font-medium tabular-nums hover:bg-muted " +
-        (compact
-          ? "min-h-11 rounded-full text-xs bg-muted/60"
-          : "mx-1 min-h-10 rounded-xl ") +
-        (open ? " bg-card" : "")
-      }
+      className={cn(
+        "relative flex min-w-0 shrink-0 items-center justify-center gap-2 px-2 font-medium whitespace-nowrap hover:bg-muted",
+        compact
+          ? "min-h-11 max-w-full rounded-full bg-muted/60 text-xs"
+          : "min-h-10 rounded-[var(--rc-radius-shell-item)] text-sm",
+        !compact && !flush && !icon && "mx-2.5 group-data-[collapsible=icon]:mx-auto",
+        icon ? "w-10" : "group-data-[collapsible=icon]:w-10",
+        count > 0 && (icon ? "pt-4" : "group-data-[collapsible=icon]:pt-4"),
+        open && "bg-card"
+      )}
     >
-      <Tray className="size-4" />
+      <AnimatedBellIcon animateKey={count} className="size-4 shrink-0" />
       {!icon && (
-        <span className="group-data-[collapsible=icon]:hidden">
-          {t(compact ? "待处理" : "待我处理")}
+        <span className="min-w-0 flex-1 truncate text-left whitespace-nowrap group-data-[collapsible=icon]:hidden">
+          {label}
         </span>
       )}
       {count > 0 && (
         <span
-          className={
-            "rounded-full bg-warning-soft px-1.5 text-xs text-warning-foreground group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:top-0 group-data-[collapsible=icon]:right-0 " +
-            (icon ? "absolute top-0 -right-1" : "")
-          }
+          className={cn(
+            "ml-auto shrink-0 rounded-full bg-warning-soft px-1.5 text-xs whitespace-nowrap text-warning-foreground tabular-nums",
+            icon
+              ? "absolute top-0 right-0"
+              : "group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:top-0 group-data-[collapsible=icon]:right-0"
+          )}
         >
-          {count > 99 ? "99+" : count}
+          <NumberFlowMetric value={count > 99 ? "99+" : count} />
         </span>
-      )}
-      {!compact && !icon && (
-        <small className="ml-auto text-muted-foreground group-data-[collapsible=icon]:hidden">
-          <span className="text-success">●</span> {t("运行中")} {running}
-        </small>
       )}
     </button>
   )

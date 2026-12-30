@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../routing/app_router.dart';
 import '../features/session_detail/state/preview_access.dart';
 import '../l10n/app_text.dart';
+import '../theme/app_theme_tokens.dart';
 import '../models/assistant_content_block.dart';
 import '../models/auth_config.dart';
 import '../screens/inline_visualization_screen.dart';
@@ -63,7 +64,7 @@ class InlineVisualizationCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
+        color: context.appThemeTokens.surfaceSoft,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: colorScheme.outlineVariant),
       ),

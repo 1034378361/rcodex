@@ -1,3 +1,5 @@
+import { matchesIfNoneMatch } from "../console-asset-encoding.js";
+import { previewHeaders } from "../file-preview-cache.js";
 import { serveImageVariant } from "../image-thumbnail-service.js";
 import { createWriteStream, type Stats } from "node:fs";
 import fs from "node:fs/promises";
@@ -16,12 +18,18 @@ export const MAX_REFERENCED_COPY_BYTES = 50 * 1024 * 1024;
 const MAX_ARCHIVE_NAME_ATTEMPTS = 128;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-export async function sendReferencedFileContent(res: http.ServerResponse, file: OpenedGroupFile): Promise<void> {
+export async function sendReferencedFileContent(req: http.IncomingMessage, res: http.ServerResponse, file: OpenedGroupFile): Promise<void> {
   if (file.stats.size > MAX_SESSION_FILE_PREVIEW_BYTES) {
     throw new BotGroupValidationError("文件超出在线预览体积上限（10 MB）", "botgroup_file_preview_too_large", 413);
   }
   if (classifyBotGroupFile(path.basename(file.realPath)).previewKind !== "text") {
     throw new BotGroupValidationError("该文件不能作为文本预览，请直接下载", "botgroup_file_binary", 415);
+  }
+  const headers = { ...previewHeaders(file.etag, file.stats.mtime), "X-RCodex-File-Readonly": "1" };
+  if (matchesIfNoneMatch(req.headers["if-none-match"], file.etag)) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
   }
   const bytes = await readVerifiedFileBytes(file.handle, file.stats.size, file.etag);
   if (!bytes) throw groupFileChanged();
@@ -29,10 +37,7 @@ export async function sendReferencedFileContent(res: http.ServerResponse, file: 
   res.writeHead(200, {
     "Content-Type": "text/plain; charset=utf-8",
     "Content-Length": bytes.length,
-    "Cache-Control": "private, no-store",
-    "X-RCodex-File-Readonly": "1",
-    "X-Content-Type-Options": "nosniff",
-    "Last-Modified": file.stats.mtime.toUTCString(),
+    ...headers,
   });
   res.end(content);
 }
@@ -58,6 +63,7 @@ export async function sendReferencedFileDownload(
 ): Promise<void> {
   const displayName = path.basename(file.realPath);
   const inlineMimeType = params.get("inline") === "1" ? await safeInlineMime(file, displayName) : undefined;
+  res.setHeader("Vary", "Authorization");
   res.setHeader("X-RCodex-File-Readonly", "1");
   if (params.get("variant") === "thumb" && !inlineMimeType) {
     throw new BotGroupValidationError("不支持该缩略图格式", "image_variant_unsupported", 415);

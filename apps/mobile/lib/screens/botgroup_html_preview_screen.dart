@@ -1,4 +1,8 @@
 import '../features/workspace/state/botgroup_html_preview_controller.dart';
+import '../features/botgroups/data/botgroup_html_preview_repository.dart';
+import '../features/botgroups/data/html_preview_shell.dart';
+import '../features/botgroups/state/botgroup_html_preview_loader.dart';
+import '../models/auth_config.dart';
 import '../widgets/target_controller_state.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -67,9 +71,13 @@ class BotGroupHtmlPreviewScreen extends StatefulWidget {
     required this.title,
     required this.pathLabel,
     required this.htmlContent,
+    this.gatewayConfig,
+    this.previewTarget,
+    this.previewRepository,
     this.onDownload,
     this.externalLinkOpener,
     this.webViewBuilder,
+    this.embedded = false,
     this.wrapFragment = false,
     this.allowStaticSandboxToggle = true,
     this.initialStaticSandbox = false,
@@ -78,9 +86,13 @@ class BotGroupHtmlPreviewScreen extends StatefulWidget {
   final String title;
   final String pathLabel;
   final String htmlContent;
+  final AuthConfig? gatewayConfig;
+  final BotGroupHtmlPreviewTarget? previewTarget;
+  final BotGroupHtmlPreviewRepository? previewRepository;
   final BotGroupHtmlDownloadCallback? onDownload;
   final BotGroupHtmlExternalLinkOpener? externalLinkOpener;
   final BotGroupHtmlWebViewBuilder? webViewBuilder;
+  final bool embedded;
   final bool wrapFragment;
   final bool allowStaticSandboxToggle;
   final bool initialStaticSandbox;
@@ -101,6 +113,8 @@ class _BotGroupHtmlPreviewScreenState extends State<BotGroupHtmlPreviewScreen>
   Object identityOf(BotGroupHtmlPreviewScreen page) => (
     page.pathLabel,
     page.htmlContent,
+    page.previewTarget,
+    page.gatewayConfig,
     page.initialStaticSandbox,
     page.wrapFragment,
     page.webViewBuilder == null,
@@ -109,9 +123,26 @@ class _BotGroupHtmlPreviewScreenState extends State<BotGroupHtmlPreviewScreen>
   @override
   BotGroupHtmlPreviewController createController() =>
       BotGroupHtmlPreviewController(staticSandbox: widget.initialStaticSandbox);
+  BotGroupHtmlPreviewLoader? _assetLoader;
+  HtmlPreviewBundle? _enhancedBundle;
+  bool _enhancedPartial = false;
+
   Future<void> _handleDownload() async {
     final callback = widget.onDownload;
     if (callback != null) await c.download(() => callback(context));
+  }
+
+  bool get _canUseEnhanced =>
+      widget.gatewayConfig != null &&
+      widget.previewTarget != null &&
+      widget.previewTarget!.isEligible;
+
+  @override
+  void dispose() {
+    _assetLoader?.dispose();
+    _assetLoader = null;
+    _enhancedBundle = null;
+    super.dispose();
   }
 
   final ExternalLaunchDeduplicator _externalLaunchDedup =
@@ -123,11 +154,14 @@ class _BotGroupHtmlPreviewScreenState extends State<BotGroupHtmlPreviewScreen>
   bool get _canUseStaticSandbox =>
       widget.allowStaticSandboxToggle && withinHtmlBudget(widget.htmlContent);
 
-  String _resolvedHtmlPayload(BuildContext context) {
+  String _resolvedHtmlPayload(BuildContext context, {bool enhanced = false}) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final wrapped = widget.wrapFragment
-        ? wrapHtmlFragmentForPreview(widget.htmlContent, dark: dark)
+    final raw = enhanced && _enhancedBundle != null
+        ? _enhancedBundle!.html
         : widget.htmlContent;
+    final wrapped = widget.wrapFragment
+        ? wrapHtmlFragmentForPreview(raw, dark: dark)
+        : raw;
     if (c.staticSandbox && withinHtmlBudget(wrapped)) {
       return buildReplyPreviewHtml(
         wrapped,
@@ -135,7 +169,9 @@ class _BotGroupHtmlPreviewScreenState extends State<BotGroupHtmlPreviewScreen>
         english: AppText.isCurrentEnglish,
       );
     }
-    return wrapped;
+    return enhanced
+        ? prepareMobileEnhancedPreviewHtml(wrapped)
+        : wrapped;
   }
 
   @override
@@ -166,11 +202,60 @@ class _BotGroupHtmlPreviewScreenState extends State<BotGroupHtmlPreviewScreen>
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
+  Future<void> _feedEnhancedAssets(
+    WebViewController controller,
+    int revision,
+    List<HtmlPreviewLoadedAsset> assets,
+  ) async {
+    for (final asset in assets) {
+      if (!mounted || !c.accepts(revision)) return;
+      for (final script in buildAssetFeedScripts(
+        id: asset.id,
+        path: asset.path,
+        mime: asset.mime,
+        bytes: asset.bytes,
+      )) {
+        if (!mounted || !c.accepts(revision)) return;
+        await controller.runJavaScript(script);
+      }
+    }
+    if (!mounted || !c.accepts(revision)) return;
+    await controller.runJavaScript('window.__rcxFlushAssets&&window.__rcxFlushAssets();');
+  }
+
   Future<void> _initWebView() async {
     final c = this.c;
     _controller = null;
+    _assetLoader?.cancel();
+    _enhancedBundle = null;
+    _enhancedPartial = false;
     final revision = c.startPage();
     try {
+      var useEnhanced = false;
+      if (!c.staticSandbox && _canUseEnhanced) {
+        final loader = _assetLoader ??= BotGroupHtmlPreviewLoader(
+          repository:
+              widget.previewRepository ?? const BotGroupHtmlPreviewRepository(),
+        );
+        final loaded = await loader.load(
+          config: widget.gatewayConfig!,
+          target: widget.previewTarget!,
+        );
+        if (!mounted || !c.accepts(revision)) return;
+        if (loader.accessDenied) {
+          c.finish(revision, error: true);
+          return;
+        }
+        if (loaded != null) {
+          _enhancedBundle = loaded;
+          _enhancedPartial = loaded.partial;
+          useEnhanced = true;
+        }
+      }
+
+      final assetsToFeed = useEnhanced
+          ? _enhancedBundle!.assets
+          : const <HtmlPreviewLoadedAsset>[];
       final controller = WebViewController();
       await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
       await controller.setBackgroundColor(Colors.white);
@@ -198,14 +283,23 @@ class _BotGroupHtmlPreviewScreenState extends State<BotGroupHtmlPreviewScreen>
           },
 
           onProgress: (value) => c.updateProgress(revision, value),
-          onPageFinished: (_) => c.finish(revision),
+          onPageFinished: (_) {
+            if (useEnhanced) {
+              unawaited(
+                _feedEnhancedAssets(controller, revision, assetsToFeed)
+                    .whenComplete(() => c.finish(revision)),
+              );
+            } else {
+              c.finish(revision);
+            }
+          },
           onWebResourceError: (error) {
             if (error.isForMainFrame != false) c.finish(revision, error: true);
           },
         ),
       );
       if (!mounted || !c.accepts(revision)) return;
-      final payload = _resolvedHtmlPayload(context);
+      final payload = _resolvedHtmlPayload(context, enhanced: useEnhanced);
       await controller.loadHtmlString(payload);
       if (!mounted || !c.accepts(revision)) return;
       c.change(() => _controller = controller);
@@ -216,6 +310,7 @@ class _BotGroupHtmlPreviewScreenState extends State<BotGroupHtmlPreviewScreen>
 
   @override
   Widget buildPage(BuildContext context, BotGroupHtmlPreviewController c) {
+    if (widget.embedded) return _buildBody(context);
     final displayTitle = widget.title.trim().isNotEmpty
         ? widget.title.trim()
         : widget.pathLabel.replaceAll('\\', '/').split('/').last;
@@ -311,6 +406,16 @@ class _BotGroupHtmlPreviewScreenState extends State<BotGroupHtmlPreviewScreen>
           LinearProgressIndicator(
             value: c.progress > 0 && c.progress < 100 ? c.progress / 100 : null,
             minHeight: 2,
+          ),
+        if (_enhancedPartial)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            child: Text(
+              context.tr('部分依赖资源缺失或超出限制，已自动跳过，可下载查看完整内容。'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
         Expanded(
           child: controller == null

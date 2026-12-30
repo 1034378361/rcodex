@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../di/app_scope.dart';
 import '../features/workspace/state/directory_upload_controller.dart';
 import '../l10n/app_text.dart';
+import '../theme/app_theme_tokens.dart';
 import 'media_picker_actions.dart';
 import 'app_toast.dart';
 
@@ -117,7 +118,7 @@ class DirectoryUploadController extends DirectoryUploadQueue {
       final target = directory;
       if (items.isEmpty || target == null) return const SizedBox.shrink();
       return Material(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        color: context.appThemeTokens.surfaceSoft,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

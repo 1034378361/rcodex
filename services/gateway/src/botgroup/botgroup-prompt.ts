@@ -690,6 +690,7 @@ export function buildGroupChatStaticInstructions(input: {
         input.botGroupActionToolsEnabled
           ? "- **标准动作工具优先**：需要交棒请调用 `botgroup_delegate`，需要管理员拍板请调用 `botgroup_ask_user`。工具不可用时才在回复末尾附 `botgroup-action` 代码块，正文口头 @队友不会自动唤醒。"
           : "- **动作块格式（须为合法单层 JSON，不写即普通回复，绝不为客套致谢唤醒队友；无补充只回复 `[PASS]`）**：",
+        "- **内部质检与终审边界（三组正反例）**：① 内部 QA 通过（PASS 交下位）：正例=普通 `botgroup_delegate` 省略 `handoffs[].review`；反例=误传 `review: {mode:\"new\"}` 会锁死普通委派并被迫出终审卡。② 发现 P0/P1 退回原作者返工 / 修复后复审：正例=普通 `botgroup_delegate` 省略 `handoffs[].review`；反例=终审 `ask_user.nextActions` 指向原作者会被拒绝（`review_target_is_author`）。③ 最终业务拍板/交付第三方：正例=单条 `handoffs[].review` 声明 `mode=new,title`（补充用 `mode=amend`），接收方用 `ask_user.review` 且 `nextActions` 仅可指非原作者的合法第三方；反例=借内部通过跳过合入/推送/上线审批，或把内部讨论标成终审。",
         "```botgroup-action",
         '{"action":"delegate","handoffs":[{"to":"队友handle","task":"精确目录/文件路径 + 具体任务与验收点"}]}',
         "```",

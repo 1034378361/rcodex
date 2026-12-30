@@ -38,7 +38,7 @@ function SourceRow({ source, changed }: { source: MarketSource; changed: () => v
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
           <span title={source.name} className="truncate text-sm font-medium">{source.name}</span>
-          <Badge variant="secondary">{source.builtin ? "内置" : source.kind === "git_repo" ? "Git" : "JSON"}</Badge>
+          <Badge variant="default">{source.builtin ? "内置" : source.kind === "git_repo" ? "Git" : "JSON"}</Badge>
         </div>
         <div className="truncate text-xs text-muted-foreground" title={source.url}>{source.url}</div>
         {source.enabled && <div className="text-xs text-muted-foreground tabular-nums">
@@ -58,7 +58,7 @@ function SourceRow({ source, changed }: { source: MarketSource; changed: () => v
     </div>
     {problem && <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
       <span className="min-w-0 flex-1 break-all">{sourceProblem(problem)}</span>
-      {source.enabled && <Button variant="outline" size="xs" disabled={busy || source.syncing}
+      {source.enabled && <Button variant="secondary" size="xs" disabled={busy || source.syncing}
         onClick={() => void run(() => api.refresh(source.id))}>重试</Button>}
     </div>}
     <ConfirmAlertDialog open={removing} onOpenChange={setRemoving} pending={busy}
@@ -148,7 +148,7 @@ export function MarketSourcesDialog({ open, onOpenChange, sources, changed, erro
           </FieldGroup>
           <div className="flex items-center justify-end gap-2">
             {sources.length >= limit && <span className="text-xs">市场源数量已达上限</span>}
-            {adding && <Button type="button" size="sm" variant="outline" onClick={cancel}>取消</Button>}
+            {adding && <Button type="button" size="sm" variant="secondary" onClick={cancel}>取消</Button>}
             <Button type="submit" size="sm" disabled={adding || sources.length >= limit}>{adding ? "校验中…" : "添加市场源"}</Button>
           </div>
         </form>

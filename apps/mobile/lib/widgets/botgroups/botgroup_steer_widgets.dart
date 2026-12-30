@@ -159,10 +159,12 @@ class BotGroupSteerPreviewBar extends StatelessWidget {
 class BotGroupMessageDeliveryBadges extends StatelessWidget {
   const BotGroupMessageDeliveryBadges({
     super.key,
+    this.compact = false,
     required this.message,
     required this.members,
   });
 
+  final bool compact;
   final BotGroupMessageModel message;
   final List<BotGroupMemberModel> members;
 
@@ -211,6 +213,7 @@ class BotGroupMessageDeliveryBadges extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MessageDeliveryBadges(
+    compact: compact,
     keyPrefix: 'botgroup',
     chips: _buildChips(),
   );

@@ -118,3 +118,39 @@ test("助手通用文件：常规和分片均提取 Word、Excel，伪装 PNG �
     }
   }
 });
+
+test("多附件并发写盘乱序完成时仍严格保持原始上传顺序", async (t) => {
+  const { req, result, directory } = await fixture(t);
+  const firstLarge = Buffer.alloc(1024 * 1024, 0x41);
+  const secondMedium = Buffer.alloc(128 * 1024, 0x42);
+  const thirdTiny = Buffer.from("tiny-third");
+
+  req.write(Buffer.concat([Buffer.from(header("01-first-large.bin")), firstLarge, Buffer.from("\r\n")]));
+  await new Promise((resolve) => setImmediate(resolve));
+  req.write(Buffer.concat([Buffer.from(header("02-second-medium.bin")), secondMedium, Buffer.from("\r\n")]));
+  await new Promise((resolve) => setImmediate(resolve));
+  req.end(Buffer.concat([Buffer.from(header("03-third-tiny.txt")), thirdTiny, Buffer.from("\r\n--upload--\r\n")]));
+
+  const attachments = await result;
+  assert.deepEqual(
+    attachments.map((item) => item.originalName),
+    ["01-first-large.bin", "02-second-medium.bin", "03-third-tiny.txt"],
+  );
+  assert.equal(attachments.every(Boolean), true);
+  assert.deepEqual(await readFile(attachments[0]!.absolutePath), firstLarge);
+  assert.deepEqual(await readFile(attachments[1]!.absolutePath), secondMedium);
+  assert.deepEqual(await readFile(attachments[2]!.absolutePath), thirdTiny);
+  assert.equal((await readdir(directory)).length, 3);
+});
+
+test("多附件并发写盘中途单个附件失败时短路 reject 且清理全部残片无稀疏数组泄漏", async (t) => {
+  const { req, result, directory } = await fixture(t);
+  const rejected = assert.rejects(result, /simulated_upload_failure/);
+  req.write(Buffer.concat([Buffer.from(header("01-ok.txt")), Buffer.from("good"), Buffer.from("\r\n")]));
+  req.write(Buffer.concat([Buffer.from(header("02-partial.bin")), Buffer.alloc(64 * 1024, 0x55)]));
+  await new Promise((resolve) => setImmediate(resolve));
+  req.emit("error", new Error("simulated_upload_failure"));
+  await rejected;
+  assert.deepEqual(await readdir(directory), []);
+  req.destroy();
+});

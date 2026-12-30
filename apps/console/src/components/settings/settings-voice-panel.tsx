@@ -221,7 +221,7 @@ export function SettingsVoicePanel({
             <div className="flex min-w-0 items-center gap-3.5">
               <span
                 className={cn(
-                  "flex size-10 shrink-0 items-center justify-center rounded-xl",
+                  "flex size-10 shrink-0 items-center justify-center rounded-[var(--radius-lg)]",
                   isOffice ? "bg-[var(--office-muted)]" : "bg-muted"
                 )}
               >

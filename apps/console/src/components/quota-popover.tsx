@@ -46,7 +46,7 @@ export function QuotaPopover({
         sideOffset={sideOffset}
         className={cn(quotaPopoverClass, contentClassName)}
       >
-        <div className="flex items-center justify-between border-b border-border/60 px-3.5 py-2.5">
+        <div className="flex items-center justify-between border-b border-border/70 px-3.5 py-2.5">
           <span className="text-xs font-semibold">模型额度</span>
           <Button
             size="xs"

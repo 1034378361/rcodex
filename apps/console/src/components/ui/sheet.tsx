@@ -25,17 +25,14 @@ function SheetPortal({ ...props }: SheetPrimitive.Portal.Props) {
 
 function SheetOverlay({
   className,
-  disableBlur = false,
+  disableBlur: _disableBlur = true,
   ...props
 }: SheetPrimitive.Backdrop.Props & { disableBlur?: boolean }) {
   return (
     <SheetPrimitive.Backdrop
       data-slot="sheet-overlay"
       className={cn(
-        "fixed inset-0 z-50 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0",
-        disableBlur
-          ? "bg-black/35 dark:bg-black/62"
-          : "bg-black/10 supports-backdrop-filter:backdrop-blur-xs",
+        "fixed inset-0 z-50 bg-[var(--scrim)] transition-opacity duration-[var(--rc-motion-fast)] ease-[var(--rc-ease-out)] data-ending-style:pointer-events-none data-ending-style:opacity-0 data-ending-style:duration-[var(--rc-motion-fast)] data-ending-style:ease-[var(--rc-ease-exit)] data-starting-style:opacity-0 motion-reduce:transition-none",
         className
       )}
       {...props}
@@ -48,7 +45,7 @@ function SheetContent({
   children,
   side = "right",
   showCloseButton = true,
-  disableBlur = false,
+  disableBlur = true,
   ...props
 }: SheetPrimitive.Popup.Props & {
   side?: "top" | "right" | "bottom" | "left"
@@ -63,8 +60,11 @@ function SheetContent({
         data-slot="sheet-content"
         data-side={side}
         className={cn(
-          "fixed z-50 flex min-h-0 flex-col gap-4 overflow-hidden bg-popover bg-clip-padding text-sm text-popover-foreground shadow-lg transition duration-200 ease-in-out data-ending-style:opacity-0 data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem] data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem] data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-3/4 data-[side=right]:border-l data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem] data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=top]:data-ending-style:translate-y-[-2.5rem] data-[side=top]:data-starting-style:translate-y-[-2.5rem]",
-          (side === "left" || side === "right") && "sm:max-w-sm",
+          "fixed z-50 flex min-h-0 flex-col gap-4 overflow-hidden border-0 bg-[var(--surface-l4)] text-sm text-popover-foreground shadow-[var(--rc-elev-l4)] transition-[translate,opacity] duration-[var(--rc-motion-spatial)] ease-[var(--rc-ease-out)] data-ending-style:pointer-events-none data-ending-style:duration-[var(--rc-motion-fast)] data-ending-style:ease-[var(--rc-ease-exit)] data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:rounded-t-[var(--radius-2xl)] md:data-[side=bottom]:inset-x-3 md:data-[side=bottom]:bottom-3 md:data-[side=bottom]:rounded-[var(--radius-2xl)] data-[side=bottom]:data-ending-style:translate-y-[var(--rc-motion-shift-drawer)] data-[side=bottom]:data-starting-style:translate-y-[var(--rc-motion-shift-drawer)] data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:data-ending-style:translate-x-[calc(var(--rc-motion-shift-drawer)*-1)] data-[side=left]:data-starting-style:translate-x-[calc(var(--rc-motion-shift-drawer)*-1)] data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-full data-[side=right]:text-foreground data-[side=right]:data-ending-style:translate-x-[var(--rc-motion-shift-drawer)] data-[side=right]:data-starting-style:translate-x-[var(--rc-motion-shift-drawer)] data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:rounded-b-[var(--radius-2xl)] md:data-[side=top]:inset-x-3 md:data-[side=top]:top-3 md:data-[side=top]:rounded-[var(--radius-2xl)] data-[side=top]:data-ending-style:translate-y-[calc(var(--rc-motion-shift-drawer)*-1)] data-[side=top]:data-starting-style:translate-y-[calc(var(--rc-motion-shift-drawer)*-1)]",
+          side === "left" &&
+            "sm:max-w-sm md:data-[side=left]:inset-y-3 md:data-[side=left]:left-3 md:data-[side=left]:h-auto md:data-[side=left]:rounded-[var(--radius-2xl)]",
+          side === "right" &&
+            "sm:max-w-sm max-md:max-w-full max-md:data-[side=right]:w-full md:data-[side=right]:inset-y-3 md:data-[side=right]:right-3 md:data-[side=right]:h-auto md:data-[side=right]:rounded-[var(--radius-2xl)]",
           className
         )}
         {...props}
@@ -76,13 +76,12 @@ function SheetContent({
             render={
               <Button
                 variant="ghost"
-                className="absolute top-3 right-3"
-                size="icon-sm"
+                className="absolute top-4 right-4 size-8 rounded-[var(--radius-lg)] text-muted-foreground hover:text-foreground"
+                size="icon"
               />
             }
           >
-            <XIcon
-            />
+            <XIcon />
             <span className="sr-only">Close</span>
           </SheetPrimitive.Close>
         )}
@@ -95,7 +94,7 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-header"
-      className={cn("flex flex-col gap-0.5 p-4", className)}
+      className={cn("flex min-h-16 shrink-0 flex-col justify-center gap-0.5 px-5 py-3 pr-14", className)}
       {...props}
     />
   )
@@ -105,7 +104,7 @@ function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-footer"
-      className={cn("mt-auto flex flex-col gap-2 p-4", className)}
+      className={cn("mt-auto flex flex-col gap-2 bg-transparent px-5 py-3.5", className)}
       {...props}
     />
   )
@@ -116,7 +115,7 @@ function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
     <SheetPrimitive.Title
       data-slot="sheet-title"
       className={cn(
-        "font-heading text-base font-medium text-foreground",
+        "font-heading text-base font-semibold tracking-tight text-foreground",
         className
       )}
       {...props}

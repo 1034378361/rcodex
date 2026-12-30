@@ -1,9 +1,10 @@
+import { hasQualityCheckConflictWithReview } from "./botgroup-quality-check.js";
 import {sealOptions} from "./botgroup-review-decision.js";
 import type {ReviewOption} from "./botgroup-work-review.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { BOTGROUP_MAX_DELEGATES_PER_TURN, type BotGroupMemberBinding, type BotGroupTaskOrigin } from "./botgroup-types.js";
+import { BotGroupValidationError, BOTGROUP_MAX_DELEGATES_PER_TURN, type BotGroupCapabilityPolicyMode, type BotGroupMemberBinding, type BotGroupTaskOrigin } from "./botgroup-types.js";
 import {
   computeAllowedDelegateTargetBotIds,
   getDelegateTargetBlockReason,
@@ -22,7 +23,9 @@ export const RCODEX_BOTGROUP_MCP_SERVER_NAME = "rcodex_botgroup";
 export interface BotGroupActionContext {
   allowDirect?:boolean;
   reviewReminder?:string;
-  reviewInput?:{workId:string;revision:number};
+  /** 由可信台账（ledger.getTask）透传，禁止采信模型自报身份。 */
+  reviewInput?:{workId:string;revision:number;author:string;owner:string};
+  capabilityPolicyMode?: BotGroupCapabilityPolicyMode;
   reserve?: (turnId:string,targets:string[],args:Record<string,unknown>)=>Promise<string>;
   groupId: string;
   botId: string;
@@ -57,6 +60,10 @@ export type BotGroupActionToolRejection =
   | "ask_user_not_allowed"
   | "invalid_handoffs"
   | "invalid_ask_user"
+  | "review_target_is_author"
+  | "quality_check_review_conflict"
+  | "invalid_quality_check"
+  | "quality_check_disabled"
   | "unknown_operation"
   | "parallel_branch_active"
   | "duplicate_wave_target"
@@ -66,6 +73,9 @@ export type BotGroupActionToolRejection =
 const REPAIRABLE_REJECTION_CODES = new Set<BotGroupActionToolRejection>([
   "invalid_handoffs",
   "invalid_ask_user",
+  "review_target_is_author",
+  "quality_check_review_conflict",
+  "invalid_quality_check",
 ]);
 
 type Turn = BotGroupActionContext & {
@@ -383,6 +393,26 @@ export class BotGroupActionToolPolicy {
       delete turn.rejection;
       delete turn.rejectedOperation;
       delete turn.rejectedTargets;
+      if (hasQualityCheckConflictWithReview(args.handoffs)) {
+        this.recordRejection(turn, "quality_check_review_conflict", { operation: "botgroup_delegate" });
+        return {
+          ok: false as const,
+          error: "quality_check_review_conflict" as const,
+          code: "botgroup_quality_check_conflict" as const,
+          reason: "quality_check_review_conflict" as const,
+          retryable: true,
+          message: "handoffs[].qualityCheck 与 handoffs[].review 严格互斥；内部质检请仅传 qualityCheck（省略 review），最终确认请仅传 review（省略 qualityCheck）",
+        };
+      }
+      if (!turn.reserve && args.handoffs.some(h=>h?.qualityCheck!==undefined)) {
+        this.recordRejection(turn, "quality_check_disabled", { operation: "botgroup_delegate" });
+        return {
+          ok: false as const,
+          error: "quality_check_disabled" as const,
+          retryable: false,
+          message: "当前运行模式不支持结构化 qualityCheck 协议，已拒绝执行以避免丢弃校验条件",
+        };
+      }
       if (!turn.reserve && args.handoffs.some(h=>h?.review!==undefined)) return {ok:false,error:"review_disabled"};
       if (turn.reserve) {
         const key = JSON.stringify(args);
@@ -458,9 +488,40 @@ export class BotGroupActionToolPolicy {
     if(turn.reviewInput) {
       if(JSON.stringify(args.options)!==JSON.stringify(options)) return {ok:false,error:"invalid_options"};
       try { sealed=sealOptions(turn,options,args.nextActions); }
-      catch { return {ok:false,error:"invalid_next_action"}; }
+      catch (error) {
+        if (error instanceof BotGroupValidationError && error.details?.reason === "review_target_is_author") {
+          this.recordRejection(turn, "review_target_is_author", { operation: "botgroup_ask_user" });
+          return {
+            ok: false as const,
+            error: "review_target_is_author" as const,
+            code: error.code,
+            reason: "review_target_is_author" as const,
+            retryable: true,
+            message: error.message,
+          };
+        }
+        if (error instanceof BotGroupValidationError) {
+          const reason = typeof error.details?.reason === "string" ? error.details.reason : undefined;
+          return {
+            ok: false as const,
+            error: "invalid_next_action" as const,
+            code: error.code,
+            ...(reason ? { reason } : {}),
+            retryable: error.statusCode < 500,
+            message: error.message,
+          };
+        }
+        return {ok:false,error:"invalid_next_action",retryable:true};
+      }
     }
-    turn.action = { action: "ask_user", ...(turn.reviewInput?{review:turn.reviewInput,sealed}:{}), question: args.question.trim(), options };
+    turn.action = {
+      action: "ask_user",
+      ...(turn.reviewInput
+        ? { review: { workId: turn.reviewInput.workId, revision: turn.reviewInput.revision }, sealed }
+        : {}),
+      question: args.question.trim(),
+      options,
+    };
     return { ok: true as const, status: "accepted" as const };
   }
 }

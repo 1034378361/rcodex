@@ -18,24 +18,24 @@ const STATUS_META: Record<
   {
     label: string
     dotClass: string
-    variant: "secondary" | "warning" | "destructive" | "outline"
+    variant: "default" | "warning" | "danger"
     extraClass?: string
   }
 > = {
   created: {
     label: "准备中",
     dotClass: "bg-primary motion-safe:animate-pulse",
-    variant: "secondary",
+    variant: "default",
   },
   starting: {
     label: "准备中",
     dotClass: "bg-primary motion-safe:animate-pulse",
-    variant: "secondary",
+    variant: "default",
   },
   agent_running: {
     label: "智能体操作中",
     dotClass: "bg-primary motion-safe:animate-pulse",
-    variant: "secondary",
+    variant: "default",
   },
   waiting_user: {
     label: "待接管",
@@ -45,33 +45,33 @@ const STATUS_META: Record<
   user_control: {
     label: "接管中",
     dotClass: "bg-primary",
-    variant: "secondary",
+    variant: "default",
     extraClass: "border border-primary/30 bg-primary/12 text-foreground",
   },
   handoff_back: {
     label: "交还中",
     dotClass: "bg-primary motion-safe:animate-pulse",
-    variant: "secondary",
+    variant: "default",
   },
   failed: {
     label: "异常中断",
     dotClass: "bg-destructive",
-    variant: "destructive",
+    variant: "danger",
   },
   stopped: {
     label: "已结束",
     dotClass: "bg-muted-foreground/50",
-    variant: "outline",
+    variant: "default",
   },
   completed: {
     label: "已结束",
     dotClass: "bg-muted-foreground/50",
-    variant: "outline",
+    variant: "default",
   },
   expired: {
     label: "已结束",
     dotClass: "bg-muted-foreground/50",
-    variant: "outline",
+    variant: "default",
   },
 }
 
@@ -380,7 +380,7 @@ export function ComputerUseActionButtons({
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="secondary"
             className="h-7"
             disabled={disabled}
             onClick={() => onCommand("renew")}
@@ -425,7 +425,7 @@ export function ComputerUseControlBar({
 }) {
   return (
     <div
-      className="flex h-11 shrink-0 items-center justify-between gap-2 border-t border-border/60 bg-background/95 px-3"
+      className="flex h-11 shrink-0 items-center justify-between gap-2 border-t border-border/70 bg-background/95 px-3"
       aria-busy={pending !== null}
     >
       <ComputerUseConnectionIndicator connection={connection} />

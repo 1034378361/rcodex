@@ -14,11 +14,11 @@ import {
   ImageIcon,
   LockIcon,
   PlusIcon,
-  RefreshCwIcon,
   SearchIcon,
   SparklesIcon,
   XIcon,
 } from "lucide-react"
+import { AnimatedRefreshIcon } from "@/components/ui/motion/animated-icons"
 import { LazyFileTree } from "@/components/lazy-file-tree"
 import {
   AddLocalFolderDialog,
@@ -30,7 +30,6 @@ import {
 } from "@/components/local-files/local-file-preview"
 import type { QuoteTargetSelection } from "@/components/local-files/quote-to-chat-popover"
 import { Button } from "@/components/ui/button"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
@@ -66,7 +65,7 @@ type SearchHit = { name: string; path: string; size?: number; modifiedAt?: strin
 
 function renderTreeFileIcon(name: string) {
   if (isLikelySensitiveFileName(name)) {
-    return <LockIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
+    return <LockIcon className="size-3.5 shrink-0 text-muted-meta" />
   }
   const kind = classifyLocalFile(name)
   if (kind === "markdown") return <FileTextIcon className="size-3.5 shrink-0 text-info-foreground/85" />
@@ -455,7 +454,7 @@ export function LocalFilesView({
             || item.kind === "builtin_agy"
             || item.kind === "builtin_codex"
             || item.kind === "builtin_claude") && (
-            <span className="shrink-0 font-mono text-[11px] text-muted-foreground/75">
+            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
               {item.kind === "builtin_tmp"
                 ? "/tmp"
                 : item.kind === "builtin_agy"
@@ -494,13 +493,12 @@ export function LocalFilesView({
       <aside
         className={cn(
           SIDEBAR_RAIL_SURFACE_CLASS,
-          "flex h-full min-h-0 w-full shrink-0 flex-col md:w-[292px] md:border-r md:border-border/60",
+          "flex h-full min-h-0 w-full shrink-0 flex-col md:w-[292px] md:border-r md:border-border/85",
           mobileShowPreview && "hidden md:flex"
         )}
       >
-        <div className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-border/55 px-3">
+        <div className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3">
           <div className="flex min-w-0 items-center gap-1.5">
-            <SidebarTrigger className="-ml-1 md:hidden" />
             <h1 className="truncate text-sm font-semibold text-foreground">{t("本地文件")}</h1>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -527,7 +525,7 @@ export function LocalFilesView({
                   />
                 }
               >
-                <RefreshCwIcon className="size-3.5" />
+                <AnimatedRefreshIcon className="size-3.5" />
               </TooltipTrigger>
               <TooltipContent side="bottom">{t("刷新")}</TooltipContent>
             </Tooltip>
@@ -536,7 +534,7 @@ export function LocalFilesView({
 
         {/* 从对话目录链接跳转进入时显示的轻量返回原对话条 */}
         {returnBanner && (
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/45 bg-muted/45 px-2.5 py-1.5">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-muted/45 px-2.5 py-1.5">
             <Button
               type="button"
               size="xs"
@@ -564,7 +562,7 @@ export function LocalFilesView({
         )}
 
         {/* 目录切换区（限高独立滚动，保障下方文件树 ≥ 60% 视野） */}
-        <div className="max-h-44 shrink-0 overflow-y-auto border-b border-border/45 px-2 py-2">
+        <div className="max-h-44 shrink-0 overflow-y-auto border-b border-border/70 px-2.5 pt-2.5 pb-4">
           {loadingRoots ? (
             <div className="flex flex-col gap-1.5 px-1 py-1">
               <Skeleton className="h-7 w-full rounded-lg" />
@@ -632,7 +630,7 @@ export function LocalFilesView({
             variant="ghost"
             disabled={!activeRootPath || isSearching}
             onClick={() => setSortMode((prev) => (prev === "mtime" ? "name" : "mtime"))}
-            className="h-8 shrink-0 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+            className="h-8 shrink-0 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
             {sortMode === "mtime" ? t("最新") : t("名称")}
           </Button>
@@ -657,7 +655,7 @@ export function LocalFilesView({
         </div>
 
         {/* 文件树 / 搜索结果区 */}
-        <div ref={leftScrollRef} className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        <div ref={leftScrollRef} className="min-h-0 flex-1 overflow-y-auto px-2.5 pt-2.5 pb-4">
           {!activeRootPath ? (
             <div className="flex flex-col items-center justify-center gap-2 px-4 py-12 text-center text-xs text-muted-foreground">
               <span>{t("点击上方目录以浏览文件")}</span>

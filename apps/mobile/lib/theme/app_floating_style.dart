@@ -34,6 +34,7 @@ abstract final class AppFloatingStyle {
     bool focused = false,
     bool reserveFocusBorder = false,
     bool? wallpaperActive,
+    bool showShadow = true,
   }) {
     final isDark = _isDark(tokens);
     final hasWallpaper = wallpaperActive ?? _hasWallpaper(isDark);
@@ -122,7 +123,7 @@ abstract final class AppFloatingStyle {
       shape: circular ? BoxShape.circle : BoxShape.rectangle,
       borderRadius: circular ? null : radius,
       border: Border.all(width: 1.0, color: borderColor),
-      boxShadow: shadows,
+      boxShadow: showShadow ? shadows : null,
     );
   }
 
@@ -332,19 +333,27 @@ abstract final class AppFloatingStyle {
   static BoxDecoration edgeFade(
     AppThemeTokens tokens, {
     bool fromBottom = false,
-  }) => BoxDecoration(
-    gradient: LinearGradient(
-      begin: fromBottom ? Alignment.bottomCenter : Alignment.topCenter,
-      end: fromBottom ? Alignment.topCenter : Alignment.bottomCenter,
-      stops: const [0, 0.28, 0.84, 1],
-      colors: [
-        tokens.surfaceRaised.withValues(alpha: 0.78),
-        tokens.surfaceRaised.withValues(alpha: 0.62),
-        tokens.surfaceRaised.withValues(alpha: 0),
-        tokens.surfaceRaised.withValues(alpha: 0),
-      ],
-    ),
-  );
+    bool? wallpaperActive,
+  }) {
+    final isDark = _isDark(tokens);
+    final hasWallpaper = wallpaperActive ?? _hasWallpaper(isDark);
+    // 有壁纸时 wallpaper_layer 已自带顶/底保护带，此处降为轻量缓释避免叠加成死实双折痕。
+    final double topAlpha = hasWallpaper ? 0.36 : 0.82;
+    final double midAlpha = hasWallpaper ? 0.16 : 0.62;
+    return BoxDecoration(
+      gradient: LinearGradient(
+        begin: fromBottom ? Alignment.bottomCenter : Alignment.topCenter,
+        end: fromBottom ? Alignment.topCenter : Alignment.bottomCenter,
+        stops: const [0, 0.28, 0.84, 1],
+        colors: [
+          tokens.pageBackground.withValues(alpha: topAlpha),
+          tokens.pageBackground.withValues(alpha: midAlpha),
+          tokens.pageBackground.withValues(alpha: 0),
+          tokens.pageBackground.withValues(alpha: 0),
+        ],
+      ),
+    );
+  }
 
   static BoxDecoration panel(AppThemeTokens tokens) =>
       surface(tokens, radius: AppLayoutTokens.panelRadius);

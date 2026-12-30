@@ -1,6 +1,23 @@
 part of 'gateway_api.dart';
 
+typedef FileSnapshot = ({List<int> bytes, String etag, String contentType});
+
+abstract interface class GatewayFileCache {
+  Future<FileSnapshot?> read();
+  Future<void> write(List<int> bytes, String etag, String contentType);
+  Future<void> store(File file, String etag, String contentType);
+}
+
 abstract class _GatewayApiBase {
+  GatewayFileCache? fileCache(
+    AuthConfig config,
+    String? namespaceId,
+    bool group,
+    String target,
+    String? scope,
+    String path,
+  ) => null;
+
   const _GatewayApiBase({
     this.providerId,
     this.resolver = const DirectGatewayTransportResolver(),
@@ -387,26 +404,46 @@ abstract class _GatewayApiBase {
   Future<DownloadedSessionFile> _downloadGatewayBinary(
     AuthConfig config, {
     required String path,
+    GatewayFileCache? cache,
     Map<String, String>? queryParameters,
     required String fileName,
     SessionFileDownloadCancellation? cancellation,
     void Function(int received, int? total)? onProgress,
   }) async {
+    final previous = await cache?.read();
     final effective = await resolver.resolve(config);
-    Future<DownloadedSessionFile> perform(AuthConfig connection) =>
-        environment.fileDownloads.download(
-          uri: GatewayEndpoint.buildHttpUri(
-            connection,
-            path,
-            queryParameters: queryParameters,
-          ),
-          headers: _authHeaders(connection),
-          fileName: fileName,
-          errorMessage: (response) =>
-              ProtocolText.current(_friendlyErrorMessage(response, '下载文件失败')),
-          cancellation: cancellation,
-          onProgress: onProgress,
-        );
+    Future<DownloadedSessionFile> perform(AuthConfig connection) async {
+      final result = await environment.fileDownloads.download(
+        uri: GatewayEndpoint.buildHttpUri(
+          connection,
+          path,
+          queryParameters: queryParameters,
+        ),
+        headers: {
+          ..._authHeaders(connection),
+          if (previous != null) 'If-None-Match': previous.etag,
+        },
+        fileName: fileName,
+        errorMessage: (response) =>
+            ProtocolText.current(_friendlyErrorMessage(response, '下载文件失败')),
+        cancellation: cancellation,
+        onProgress: onProgress,
+      );
+      try {
+        if (result.notModified) {
+          await result.file.writeAsBytes(previous!.bytes);
+        } else if (result.etag.isNotEmpty) {
+          await cache?.store(result.file, result.etag, result.contentType);
+        }
+        if (cancellation?.isCancelled == true)
+          throw SessionFileDownloadCancelled();
+        return result;
+      } catch (_) {
+        await result.dispose();
+        rethrow;
+      }
+    }
+
     // 下载只限制每段无进展时间；不套普通接口的 12 秒总超时。
     try {
       final artifact = await perform(effective);

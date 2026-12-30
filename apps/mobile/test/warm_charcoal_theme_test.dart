@@ -9,9 +9,11 @@ void main() {
     const tokens = AppThemeTokens.warmCharcoal;
     final theme = AppThemeFactory.warmCharcoal();
 
-    expect(tokens.pageBackground, const Color(0xFF141413));
-    expect(tokens.surface, const Color(0xFF1F1F1D));
-    expect(tokens.surfaceRaised, const Color(0xFF262624));
+    expect(tokens.pageBackground, const Color(0xFF121211));
+    expect(tokens.surfaceWell, const Color(0xFF171716));
+    expect(tokens.surface, const Color(0xFF20201E));
+    expect(tokens.surfaceSoft, const Color(0xFF242422));
+    expect(tokens.surfaceRaised, const Color(0xFF282826));
     expect(tokens.surface, isNot(tokens.surfaceRaised));
     expect(theme.scaffoldBackgroundColor, tokens.pageBackground);
     expect(theme.colorScheme.onPrimary, tokens.onDarkAction);

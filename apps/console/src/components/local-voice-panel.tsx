@@ -315,7 +315,7 @@ export function LocalVoicePanel({
               <label>
                 {t("服务地址")}
                 <Input
-                  className="mt-2 bg-muted/60"
+                  className="mt-2"
                   placeholder={defaultAddress}
                   value={form.baseUrl}
                   aria-invalid={invalid}
@@ -338,7 +338,7 @@ export function LocalVoicePanel({
             {t(invalid ? "请填写有效的服务地址" : error)}
           </Alert>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
           <Button
             size="sm"
             variant="secondary"

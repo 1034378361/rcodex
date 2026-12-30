@@ -439,7 +439,7 @@ export function SaveTemplateDialog({
           showCloseButton={!submitting}
           className="tonal-form bg-background flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
         >
-          <DialogHeader className="shrink-0 border-b border-border/60 px-5 pt-4 pb-3">
+          <DialogHeader className="shrink-0 px-5 pt-4 pb-3">
             <div className="flex items-center gap-2.5 pr-8">
               <span className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <BookmarkPlusIcon className="size-4" />
@@ -509,7 +509,7 @@ export function SaveTemplateDialog({
                           className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-card/85 px-2.5 py-1.5 text-foreground"
                         >
                           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                            <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+                            <Badge variant="default" className="h-4 px-1.5 text-[10px]">
                               {formatSanitizationFieldLabel(item.field)}
                             </Badge>
                             <code className="max-w-[260px] truncate rounded bg-warning-soft px-1.5 py-0.5 font-mono text-[11px] text-warning-foreground">
@@ -651,7 +651,7 @@ export function SaveTemplateDialog({
                     <span className="text-xs font-medium text-foreground">
                       可选附带公开参考资料
                     </span>
-                    <div className="flex flex-col gap-1.5 rounded-xl bg-card p-2.5">
+                    <div className="flex flex-col gap-1.5 rounded-[var(--radius-xl)] bg-[var(--surface-l2)] p-2.5 shadow-[var(--rc-elev-l2)]">
                       {availableKnowledgeFiles.map((file) => {
                         const checked = selectedKnowledgePaths.includes(file.path)
                         return (
@@ -684,7 +684,7 @@ export function SaveTemplateDialog({
                             <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
                               {formatFileSize(file.sizeBytes)}
                               {!file.selectable && (
-                                <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                                <Badge variant="default" className="h-4 px-1 text-[10px]">
                                   {file.reason || "超限"}
                                 </Badge>
                               )}
@@ -697,7 +697,7 @@ export function SaveTemplateDialog({
                 )}
 
                 {target?.kind === "blueprint" && (
-                  <div className="flex items-center justify-between gap-3 rounded-xl bg-card px-3.5 py-2.5">
+                  <div className="flex items-center justify-between gap-3 rounded-[var(--radius-xl)] bg-[var(--surface-l2)] px-3.5 py-2.5 shadow-[var(--rc-elev-l2)]">
                     <div className="min-w-0">
                       <div className="text-xs font-medium text-foreground">
                         包含群内公开参考资料
@@ -719,7 +719,7 @@ export function SaveTemplateDialog({
             )}
           </ScrollArea>
 
-          <DialogFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border/60 bg-card px-5 py-3">
+          <DialogFooter className="shrink-0 flex-row items-center justify-end gap-2 bg-[var(--surface-l4)] px-5 py-3">
             <Button
               type="button"
               size="sm"

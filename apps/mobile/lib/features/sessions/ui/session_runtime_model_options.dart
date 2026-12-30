@@ -175,7 +175,7 @@ class _ModelLoadingTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.12),
+        color: context.appThemeTokens.surfaceSoft.withValues(alpha: 0.55),
         borderRadius: AppSettingsStyle.controlRadius,
       ),
       child: Row(

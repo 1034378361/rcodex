@@ -1,549 +1,265 @@
 import * as React from "react"
-import {
-  CornerUpLeftIcon,
-  DownloadIcon,
-  FileIcon,
-  FileTextIcon,
-  FolderOpenIcon,
-  GlobeIcon,
-  ImageIcon,
-  ImageOffIcon,
-  PresentationIcon,
-  SearchIcon,
-  TableIcon,
-  XIcon,
-} from "lucide-react"
-import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { gatewayApi } from "@/lib/gateway-api"
-import { fetchOfficePreviewImageBlob } from "@/office/office-sprint2-api"
+import { CornerUpLeftIcon, DownloadIcon, SearchIcon, XIcon } from "lucide-react"
+import { useI18n } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
-import type {
-  CuratedGroupFileCategory,
-  CuratedGroupFileCounts,
-  CuratedGroupFileItem,
-} from "@/lib/botgroup-curated-files-api"
+import type { CuratedGroupFileItem as Item } from "@/lib/botgroup-curated-files-api"
 import {
-  buildCuratedFileMetaParts,
+  SIDEBAR_ITEM_BASE_CLASS,
+  SIDEBAR_ITEM_ACTIVE_CLASS,
+  SIDEBAR_ITEM_INACTIVE_CLASS,
+  SIDEBAR_LIST_SCROLL_CLASS,
+} from "@/lib/sidebar-item-style"
+import {
   CURATED_CATEGORY_OPTIONS,
+  formatCuratedFileSource,
   formatCuratedFileSize,
   formatCuratedFileTime,
   groupCuratedFilesByTime,
-} from "@/components/plugins/botgroup-curated-files-helpers"
+} from "./botgroup-curated-files-helpers"
+import { CuratedFileThumbnail } from "./curated-file-thumbnail"
+import { CuratedThumbQueue } from "./curated-thumb-queue"
+import { initialFilters, type FileFilters, type useCuratedFiles } from "./use-curated-files"
 
-/** 统一无框软底文件类型图标（遵循 UI 规范 1.2 Token 映射）。 */
-export function CuratedFileTypeIcon({
-  category,
-  size = "md",
-}: {
-  category: CuratedGroupFileItem["category"]
-  size?: "sm" | "md"
-}) {
-  const iconCls = size === "sm" ? "size-3.5" : "size-[17px]"
-  const boxCls = size === "sm" ? "size-6 rounded-[6px]" : "size-9 rounded-[10px]"
-
-  switch (category) {
-    case "image":
-      return (
-        <span
-          className={cn(
-            "grid shrink-0 place-items-center bg-[var(--office-badge-visual-bg,var(--warning-soft))] text-[var(--office-badge-visual-ink,var(--warning-foreground))]",
-            boxCls
-          )}
-        >
-          <ImageIcon className={iconCls} />
-        </span>
-      )
-    case "ppt":
-      return (
-        <span
-          className={cn(
-            "grid shrink-0 place-items-center bg-[var(--office-badge-slides-bg,var(--destructive-soft))] text-[var(--office-badge-slides-ink,var(--destructive-foreground))]",
-            boxCls
-          )}
-        >
-          <PresentationIcon className={iconCls} />
-        </span>
-      )
-    case "doc":
-      return (
-        <span
-          className={cn(
-            "grid shrink-0 place-items-center bg-[var(--office-badge-legal-bg,var(--info-soft))] text-[var(--office-badge-legal-ink,var(--info-foreground))]",
-            boxCls
-          )}
-        >
-          <FileTextIcon className={iconCls} />
-        </span>
-      )
-    case "sheet":
-      return (
-        <span
-          className={cn(
-            "grid shrink-0 place-items-center bg-[var(--office-badge-finance-bg,var(--success-soft))] text-[var(--office-badge-finance-ink,var(--success-foreground))]",
-            boxCls
-          )}
-        >
-          <TableIcon className={iconCls} />
-        </span>
-      )
-    case "web":
-      return (
-        <span
-          className={cn(
-            "grid shrink-0 place-items-center bg-[var(--office-badge-briefing-bg,var(--office-muted,var(--muted)))] text-[var(--office-badge-briefing-ink,var(--office-fg-secondary,var(--muted-foreground)))]",
-            boxCls
-          )}
-        >
-          <GlobeIcon className={iconCls} />
-        </span>
-      )
-    default:
-      return (
-        <span
-          className={cn(
-            "grid shrink-0 place-items-center bg-[var(--office-muted,var(--muted))] text-[var(--office-fg-secondary,var(--muted-foreground))]",
-            boxCls
-          )}
-        >
-          <FileIcon className={iconCls} />
-        </span>
-      )
-  }
+const sources = { all: "全部来源", deliverables: "交付物", attachments: "群附件" }
+type Props = {
+  files: ReturnType<typeof useCuratedFiles>
+  groupId: string
+  selected?: string
+  search: React.RefObject<HTMLInputElement | null>
+  onFilter: (filters: FileFilters) => void
+  onSelect: (item: Item) => void
+  onDownload: (item: Item) => void
+  onQuote: (item: Item) => void
+  onTree: () => void
 }
 
-/** 图片相册流式鉴权缩略图卡片（直走 GET 流式拉取，绝不触发 ensure-deliverable，卸载即释放 URL）。 */
-function CuratedImageGridCard({
+export function BotGroupCuratedFileList({
+  files,
   groupId,
-  item,
+  selected,
+  search,
+  onFilter,
   onSelect,
-}: {
-  groupId: string
-  item: CuratedGroupFileItem
-  onSelect: (item: CuratedGroupFileItem) => void
-}) {
-  const [thumbUrl, setThumbUrl] = React.useState("")
-  const [loading, setLoading] = React.useState(true)
-  const [failed, setFailed] = React.useState(false)
-
+  onDownload,
+  onQuote,
+  onTree,
+}: Props) {
+  const { t, isEnglish } = useI18n()
+  const { filters, page, status, more, reload } = files
+  const { source, category, query } = filters
+  const root = React.useRef<HTMLDivElement>(null)
+  const end = React.useRef<HTMLDivElement>(null)
+  const [queue] = React.useState(() => new CuratedThumbQueue())
+  React.useEffect(() => () => queue.dispose(), [queue])
+  const buckets = React.useMemo(() => groupCuratedFilesByTime(page?.items ?? []), [page?.items])
   React.useEffect(() => {
-    const controller = new AbortController()
-    let objectUrl = ""
-    setLoading(true)
-    setFailed(false)
-
-    const loadBlob = async (): Promise<Blob> => {
-      if (item.scope && item.relativePath) {
-        return gatewayApi.downloadBotGroupFile(groupId, item.scope, item.relativePath, {
-          inline: true,
-          signal: controller.signal,
-        })
-      }
-      if (item.artifactId) {
-        return fetchOfficePreviewImageBlob(item.artifactId, "thumb", controller.signal)
-      }
-      throw new Error("missing source")
-    }
-
-    void loadBlob()
-      .then((blob) => {
-        if (controller.signal.aborted) return
-        objectUrl = URL.createObjectURL(blob)
-        setThumbUrl(objectUrl)
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true)
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
-      })
-
+    const node = end.current
+    if (!node || status !== "ready" || !page?.nextCursor || !window.IntersectionObserver) return
+    let active = true
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (active && entry?.isIntersecting) more()
+      },
+      { root: root.current, rootMargin: "160px 0px" }
+    )
+    observer.observe(node)
     return () => {
-      controller.abort()
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      active = false
+      observer.disconnect()
     }
-  }, [groupId, item.artifactId, item.relativePath, item.scope])
-
-  const meta = [formatCuratedFileSize(item.sizeBytes), formatCuratedFileTime(item.updatedAt)]
+  }, [page, status, more])
+  React.useLayoutEffect(() => {
+    if (status === "loading" && root.current) root.current.scrollTop = 0
+  }, [status])
+  const condition = [
+    source !== "all" && t(sources[source]),
+    category !== "all" && t(CURATED_CATEGORY_OPTIONS.find((opt) => opt.id === category)!.label),
+    query.trim(),
+  ]
     .filter(Boolean)
     .join(" · ")
 
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(item)}
-      className="group/img flex flex-col overflow-hidden rounded-xl bg-[var(--office-card,var(--card))] text-left shadow-[var(--office-shadow-card,var(--surface-shadow))] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-    >
-      <div className="relative aspect-[4/3] w-full overflow-hidden bg-[var(--office-stage-well,var(--muted))]">
-        {loading ? (
-          <div className="rc-office-skel size-full bg-[var(--office-muted,var(--muted))]" />
-        ) : failed || !thumbUrl ? (
-          <div className="grid size-full place-items-center text-[var(--office-fg-muted,var(--muted-foreground))]">
-            <ImageOffIcon className="size-5" />
-          </div>
-        ) : (
-          <img
-            src={thumbUrl}
-            alt={item.fileName}
-            loading="lazy"
-            className="size-full object-cover transition-transform duration-200 group-hover/img:scale-[1.02] motion-reduce:transform-none"
-          />
-        )}
-
-        {item.versionLabel && (
-          <span className="pointer-events-none absolute top-1.5 left-1.5 rounded-md bg-[var(--office-card,var(--card))] px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-[var(--office-fg,var(--foreground))] shadow-xs">
-            {item.versionLabel}
-          </span>
-        )}
-
-        <span className="pointer-events-none absolute top-1.5 right-1.5 rounded-full bg-[var(--office-card,var(--card))] px-2.5 py-1 text-[11px] font-semibold text-[var(--office-fg,var(--foreground))] opacity-0 shadow-sm transition-opacity group-hover/img:opacity-100 group-focus-visible/img:opacity-100">
-          预览与修改
-        </span>
-      </div>
-
-      <div className="flex flex-col gap-0.5 px-2.5 py-2">
-        <span className="truncate text-[12.5px] font-medium text-[var(--office-fg,var(--foreground))]">
-          {item.fileName}
-        </span>
-        {meta && (
-          <span className="truncate font-mono text-[11px] text-[var(--office-fg-muted,var(--muted-foreground))] tabular-nums">
-            {meta}
-          </span>
-        )}
-      </div>
-    </button>
-  )
-}
-
-export interface BotGroupCuratedFileListProps {
-  groupId: string
-  items: CuratedGroupFileItem[]
-  counts: CuratedGroupFileCounts
-  loading: boolean
-  error: string | null
-  category: CuratedGroupFileCategory
-  query: string
-  hasMore: boolean
-  loadingMore: boolean
-  hasWorkspace: boolean
-  onCategoryChange: (next: CuratedGroupFileCategory) => void
-  onQueryChange: (next: string) => void
-  onClearFilters: () => void
-  onRefresh: () => void
-  onLoadMore: () => void
-  onOpenTree: () => void
-  onSelectFile: (item: CuratedGroupFileItem) => void
-  onQuoteFile: (item: CuratedGroupFileItem) => void
-  onDownloadFile: (item: CuratedGroupFileItem) => void
-}
-
-/**
- * 群文件「自动整理」列表与图片相册网格视图。
- * 遵循 Console V3 无边线色阶分层、零废话文案与 375px ≥44px 热区红线。
- */
-export function BotGroupCuratedFileList({
-  groupId,
-  items,
-  counts,
-  loading,
-  error,
-  category,
-  query,
-  hasMore,
-  loadingMore,
-  hasWorkspace,
-  onCategoryChange,
-  onQueryChange,
-  onClearFilters,
-  onRefresh,
-  onLoadMore,
-  onOpenTree,
-  onSelectFile,
-  onQuoteFile,
-  onDownloadFile,
-}: BotGroupCuratedFileListProps) {
-  const buckets = React.useMemo(() => groupCuratedFilesByTime(items), [items])
-  const isImageGrid = category === "image"
-  const hasFilter = category !== "all" || query.trim().length > 0
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {/* 顶部检索与分类筛选栏 */}
-      <div className="flex shrink-0 flex-col gap-2.5 border-b border-[var(--office-hairline,var(--border))] bg-[var(--office-bg,var(--background))] px-4 py-3 max-sm:px-3">
-        <div className="flex h-9 items-center gap-2 rounded-[10px] bg-[var(--office-card,var(--card))] px-3 shadow-[var(--surface-shadow)] focus-within:ring-2 focus-within:ring-[var(--ring)] dark:bg-[var(--office-muted,var(--muted))] max-sm:min-h-[44px]">
-          <SearchIcon className="size-3.5 shrink-0 text-[var(--office-fg-muted,var(--muted-foreground))]" />
+    <>
+      <div className="flex max-h-[58%] shrink-0 flex-col gap-2 overflow-x-hidden overflow-y-auto border-b border-border/70 px-3 pt-3 pb-2.5">
+        <div className="flex min-h-[34px] items-center gap-2 rounded-[var(--rc-radius-shell-item)] bg-muted/75 px-2.5 focus-within:ring-2 focus-within:ring-ring max-sm:min-h-11">
+          <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
           <input
-            type="text"
+            ref={search}
             value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
-            placeholder="搜索群内文件名或产出成员…"
-            aria-label="搜索群文件"
-            className="min-w-0 flex-1 bg-transparent text-xs text-[var(--office-fg,var(--foreground))] outline-none placeholder:text-[var(--office-fg-secondary,var(--muted-foreground))] max-sm:text-[13px]"
+            maxLength={120}
+            onChange={(e) => onFilter({ ...filters, query: e.target.value })}
+            placeholder={t("搜索文件名或成员…")}
+            aria-label={t("搜索群文件")}
+            className="h-full min-w-0 flex-1 bg-transparent text-xs outline-none"
           />
           {query && (
             <button
-              type="button"
-              aria-label="清空搜索"
-              onClick={() => onQueryChange("")}
-              className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[var(--office-fg-secondary,var(--muted-foreground))] hover:bg-[var(--office-muted,var(--muted))]"
+              aria-label={t("清空搜索")}
+              className="grid size-7 place-items-center max-sm:size-11"
+              onClick={() => onFilter({ ...filters, query: "" })}
             >
-              <XIcon className="size-3.5" />
+              <XIcon className="size-4" />
             </button>
           )}
         </div>
-
-        <div
-          role="tablist"
-          aria-label="群文件分类筛选"
-          className="office-no-scrollbar office-scroll-fade-x flex items-center gap-1.5 overflow-x-auto"
-        >
-          {CURATED_CATEGORY_OPTIONS.map((opt) => {
-            const count = counts[opt.id] ?? 0
-            const active = category === opt.id
-            const dimmed = !active && opt.id !== "all" && count === 0
+        {page?.sourceCounts && (
+          <div className="grid shrink-0 grid-cols-3 gap-0.5 rounded-[var(--rc-radius-shell-item)] bg-muted/80 p-0.5">
+            {(Object.keys(sources) as (keyof typeof sources)[]).map((key) => (
+              <button
+                key={key}
+                aria-pressed={source === key}
+                title={t(sources[key]) + " " + page.sourceCounts![key]}
+                onClick={() => onFilter({ ...filters, source: key, category: "all" })}
+                className="flex h-7 min-w-0 items-center justify-center gap-1 rounded-[calc(var(--rc-radius-shell-item)-2px)] px-1 text-xs whitespace-nowrap aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:shadow-sm max-sm:min-h-11 dark:aria-pressed:bg-secondary/95"
+              >
+                <span className="truncate">{t(sources[key])}</span>
+                {!isEnglish && page.sourceCounts![key] < 1000 && (
+                  <span className="hidden shrink-0 text-[10px] text-muted-foreground tabular-nums sm:inline">
+                    {page.sourceCounts![key]}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 overflow-x-hidden">
+          {CURATED_CATEGORY_OPTIONS.map(({ id, label }) => {
+            const count = page?.counts[id] ?? 0
+            if (!count && (id !== category || id === "all")) return null
             return (
               <button
-                key={opt.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => onCategoryChange(opt.id)}
-                className={cn(
-                  "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors max-sm:min-h-[44px] max-sm:px-3.5",
-                  active
-                    ? "bg-[var(--office-primary,var(--primary))] font-semibold text-[var(--office-primary-fg,var(--primary-foreground))]"
-                    : "bg-[var(--office-muted,var(--muted))] text-[var(--office-fg-secondary,var(--muted-foreground))] hover:bg-[var(--office-hover,var(--accent))] hover:text-[var(--office-fg,var(--foreground))]",
-                  dimmed && "opacity-50"
-                )}
+                key={id}
+                aria-pressed={id === category}
+                className="inline-flex h-7 items-center gap-1 rounded-full bg-muted/80 px-2.5 text-[11.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-pressed:bg-primary aria-pressed:font-semibold aria-pressed:text-primary-foreground max-sm:min-h-11"
+                onClick={() => onFilter({ ...filters, category: id === category ? "all" : id })}
               >
-                <span>{opt.label}</span>
-                {count > 0 && (
-                  <span className="font-mono text-[11px] tabular-nums opacity-80">{count}</span>
-                )}
+                {t(label)}
+                <span className="font-mono text-[10.5px] tabular-nums opacity-75">{count}</span>
               </button>
             )
           })}
         </div>
       </div>
-
-      {/* 列表 / 相册滚动区 */}
-      <div className="office-thin-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 max-sm:px-3">
-        {error && (
-          <div
-            role="alert"
-            className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--warning-soft)] px-3.5 py-2.5 text-xs text-[var(--warning-foreground)]"
-          >
-            <span>{error}</span>
+      <div
+        ref={root}
+        data-file-scroll=""
+        className={cn(SIDEBAR_LIST_SCROLL_CLASS, "overflow-x-hidden overflow-y-auto overscroll-contain")}
+      >
+        {status === "loading" ? (
+          Array.from({ length: 6 }, (_, index) => (
+            <div key={index} className="mb-2 h-14 rounded-lg bg-muted motion-safe:animate-pulse" />
+          ))
+        ) : status === "error" ? (
+          <button className="w-full p-4 text-sm" onClick={reload}>
+            {t("加载失败，点击重试")}
+          </button>
+        ) : !buckets.length ? (
+          <div className="grid justify-items-center gap-3 px-3 py-10 text-center text-sm">
+            <span>{t(condition ? "没有匹配的文件" : "暂无群文件")}</span>
+            {condition && (
+              <span className="max-w-full truncate text-xs text-muted-foreground">{condition}</span>
+            )}
             <button
-              type="button"
-              onClick={onRefresh}
-              className="font-semibold underline underline-offset-2 max-sm:min-h-[44px]"
+              className="min-h-11 rounded-lg bg-secondary px-3"
+              onClick={() => (condition ? onFilter(initialFilters) : onTree())}
             >
-              重试
+              {t(condition ? "清除全部筛选" : "目录树")}
             </button>
           </div>
-        )}
-
-        {loading ? (
-          <div className="flex flex-col gap-2.5">
-            {Array.from({ length: 5 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="rc-office-skel flex h-[60px] items-center gap-3 rounded-2xl bg-[var(--office-card,var(--card))] px-4"
-              >
-                <div className="size-9 shrink-0 rounded-[10px] bg-[var(--office-muted,var(--muted))]" />
-                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <div className="h-3.5 w-48 max-w-[70%] rounded bg-[var(--office-muted,var(--muted))]" />
-                  <div className="h-2.5 w-32 rounded bg-[var(--office-muted,var(--muted))]" />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : items.length === 0 ? (
-          hasFilter ? (
-            <Empty className="border-0 py-14">
-              <EmptyHeader>
-                <EmptyMedia className="size-11 rounded-full bg-[var(--office-muted,var(--muted))]">
-                  <SearchIcon className="size-5 text-[var(--office-fg-muted,var(--muted-foreground))]" />
-                </EmptyMedia>
-                <EmptyTitle className="text-sm">没有找到匹配的文件</EmptyTitle>
-              </EmptyHeader>
-              <EmptyContent>
-                <button
-                  type="button"
-                  onClick={onClearFilters}
-                  className="inline-flex h-8 items-center rounded-[10px] bg-[var(--office-secondary,var(--secondary))] px-3.5 text-xs font-medium text-[var(--office-fg,var(--foreground))] hover:bg-[var(--office-hover,var(--accent))] max-sm:min-h-[44px]"
-                >
-                  清除筛选
-                </button>
-              </EmptyContent>
-            </Empty>
-          ) : (
-            <Empty className="border-0 py-14">
-              <EmptyHeader>
-                <EmptyMedia className="size-11 rounded-full bg-[var(--office-muted,var(--muted))]">
-                  <FolderOpenIcon className="size-5 text-[var(--office-fg-muted,var(--muted-foreground))]" />
-                </EmptyMedia>
-                <EmptyTitle className="text-sm">当前群还没有整理到文件</EmptyTitle>
-                <p className="mt-1 max-w-xs text-xs leading-relaxed text-[var(--office-fg-muted,var(--muted-foreground))]">
-                  在群聊中上传图片、文档，或由成员交付方案后会自动出现在这里
-                </p>
-              </EmptyHeader>
-              {hasWorkspace && (
-                <EmptyContent>
-                  <button
-                    type="button"
-                    onClick={onOpenTree}
-                    className="inline-flex h-8 items-center rounded-[10px] bg-[var(--office-secondary,var(--secondary))] px-3.5 text-xs font-medium text-[var(--office-fg,var(--foreground))] hover:bg-[var(--office-hover,var(--accent))] max-sm:min-h-[44px]"
-                  >
-                    查看目录树
-                  </button>
-                </EmptyContent>
-              )}
-            </Empty>
-          )
         ) : (
-          <div className="flex flex-col gap-4 pb-6">
-            {buckets.map((bucket) => (
-              <div key={bucket.key} className="flex flex-col">
-                <h3 className="mb-1.5 px-1 pt-1 text-[11.5px] font-medium text-[var(--office-fg-muted,var(--muted-foreground))]">
-                  {bucket.label}
-                </h3>
-
-                {isImageGrid ? (
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                    {bucket.items.map((item) => (
-                      <CuratedImageGridCard
-                        key={item.id}
-                        groupId={groupId}
-                        item={item}
-                        onSelect={onSelectFile}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <div className="overflow-hidden rounded-2xl bg-[var(--office-card,var(--card))] shadow-[var(--office-shadow-card,var(--surface-shadow))]">
-                    {bucket.items.map((item) => {
-                      const meta = buildCuratedFileMetaParts(item)
-                      return (
-                        <div
-                          key={item.id}
-                          onClick={() => onSelectFile(item)}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault()
-                              onSelectFile(item)
-                            }
-                          }}
-                          className="group/row relative flex min-h-[60px] cursor-pointer items-center gap-3 px-4 py-2.5 text-left transition-colors after:absolute after:right-4 after:bottom-0 after:left-[62px] after:h-px after:bg-[var(--office-hairline,var(--border))] last:after:hidden hover:bg-[var(--office-muted,var(--muted))]/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] max-sm:px-3"
-                        >
-                          <CuratedFileTypeIcon category={item.category} />
-
-                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                            <span className="truncate text-[13.5px] font-semibold leading-snug text-[var(--office-fg,var(--foreground))] max-sm:line-clamp-2 max-sm:whitespace-normal">
-                              {item.fileName}
-                            </span>
-                            <span className="truncate font-mono text-[11.5px] leading-tight text-[var(--office-fg-secondary,var(--muted-foreground))] tabular-nums">
-                              {meta.parts.join(" · ")}
-                              {meta.sizeText && (
-                                <>
-                                  {meta.parts.length > 0 ? " · " : ""}
-                                  <span
-                                    className={
-                                      meta.isTooLarge
-                                        ? "text-[var(--warning-foreground)]"
-                                        : undefined
-                                    }
-                                  >
-                                    {meta.sizeText}
-                                  </span>
-                                </>
-                              )}
-                            </span>
-                          </div>
-
-                          {/* 桌面端悬停快捷动作 */}
-                          <div
-                            className="hidden shrink-0 items-center gap-1 opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 sm:flex"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {item.canPrecisionEdit ? (
-                              <button
-                                type="button"
-                                onClick={() => onSelectFile(item)}
-                                className="inline-flex h-7 items-center rounded-full bg-[var(--office-secondary,var(--secondary))] px-2.5 text-[11.5px] font-medium text-[var(--office-fg,var(--foreground))] hover:bg-[var(--office-hover,var(--accent))]"
-                              >
-                                预览与修改
-                              </button>
-                            ) : (
-                              <>
-                                {item.previewable && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onSelectFile(item)}
-                                    className="inline-flex h-7 items-center rounded-full bg-[var(--office-secondary,var(--secondary))] px-2.5 text-[11.5px] font-medium text-[var(--office-fg,var(--foreground))] hover:bg-[var(--office-hover,var(--accent))]"
-                                  >
-                                    预览
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  aria-label={`引用 ${item.fileName}`}
-                                  title="引用到群聊"
-                                  onClick={() => onQuoteFile(item)}
-                                  className="inline-flex size-7 items-center justify-center rounded-[8px] text-[var(--office-fg-secondary,var(--muted-foreground))] hover:bg-[var(--office-muted,var(--muted))] hover:text-[var(--office-fg,var(--foreground))]"
-                                >
-                                  <CornerUpLeftIcon className="size-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`下载 ${item.fileName}`}
-                                  title="下载原件"
-                                  onClick={() => onDownloadFile(item)}
-                                  className="inline-flex size-7 items-center justify-center rounded-[8px] text-[var(--office-fg-secondary,var(--muted-foreground))] hover:bg-[var(--office-muted,var(--muted))] hover:text-[var(--office-fg,var(--foreground))]"
-                                >
-                                  <DownloadIcon className="size-3.5" />
-                                </button>
-                              </>
-                            )}
-                          </div>
-
-                          {/* 移动端独立 44×44 下载按钮 */}
-                          <button
-                            type="button"
-                            aria-label={`下载 ${item.fileName}`}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              onDownloadFile(item)
-                            }}
-                            className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-[var(--office-fg-secondary,var(--muted-foreground))] hover:bg-[var(--office-muted,var(--muted))] sm:hidden"
-                          >
-                            <DownloadIcon className="size-4" />
-                          </button>
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            ))}
-
-            {hasMore && (
-              <div className="flex justify-center pt-1">
-                <button
-                  type="button"
-                  disabled={loadingMore}
-                  onClick={onLoadMore}
-                  className="inline-flex h-8 items-center rounded-[10px] bg-[var(--office-secondary,var(--secondary))] px-4 text-xs font-medium text-[var(--office-fg,var(--foreground))] hover:bg-[var(--office-hover,var(--accent))] disabled:opacity-45 max-sm:min-h-[44px]"
+          buckets.map((bucket) => (
+            <section key={bucket.key} className="pt-3 first:pt-0.5">
+              <h3 className="px-2.5 pb-1 text-[11px] font-medium text-muted-foreground">
+                {isEnglish && bucket.key.includes("-") ? bucket.key : t(bucket.label)}
+              </h3>
+              {bucket.items.map((item) => (
+                <div
+                  key={item.id}
+                  className={cn(
+                    "group/row relative flex min-h-[58px] items-center gap-1 px-2.5",
+                    SIDEBAR_ITEM_BASE_CLASS,
+                    selected === item.id ? SIDEBAR_ITEM_ACTIVE_CLASS : SIDEBAR_ITEM_INACTIVE_CLASS
+                  )}
                 >
-                  {loadingMore ? "加载中…" : "加载更多"}
-                </button>
-              </div>
+                  <button
+                    data-file-row={item.id}
+                    aria-current={selected === item.id}
+                    title={item.fileName}
+                    onClick={() => onSelect(item)}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-2 text-left focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <CuratedFileThumbnail groupId={groupId} item={item} queue={queue} />
+                    <span className="flex min-w-0 flex-1 flex-col gap-1">
+                      <span
+                        data-i18n-ignore="true"
+                        className="truncate text-[13px] leading-snug font-semibold text-foreground"
+                      >
+                        {item.fileName}
+                      </span>
+                      <span className="flex items-center gap-1.5 overflow-hidden text-[11px] whitespace-nowrap text-muted-foreground">
+                        <span
+                          className={cn(
+                            "shrink-0 rounded px-1 py-px text-[10px] text-foreground",
+                            item.source.includes("deliverable") ? "bg-[var(--brand-dot)]/12" : "bg-muted"
+                          )}
+                        >
+                          {t(formatCuratedFileSource(item.source))}
+                        </span>
+                        {item.ownerName && (
+                          <span data-i18n-ignore="true" className="truncate">
+                            {item.ownerName}
+                          </span>
+                        )}
+                        <span className="truncate tabular-nums">
+                          {[formatCuratedFileTime(item.updatedAt), formatCuratedFileSize(item.sizeBytes)]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    className="grid size-7 shrink-0 place-items-center rounded-[7px] hover:bg-muted max-sm:size-11"
+                    aria-label={t("引用到群聊")}
+                    title={t("引用到群聊")}
+                    onClick={() => onQuote(item)}
+                  >
+                    <CornerUpLeftIcon className="size-4" />
+                  </button>
+                  <button
+                    className="grid size-7 shrink-0 place-items-center rounded-[7px] hover:bg-muted max-sm:size-11"
+                    aria-label={t("下载原件")}
+                    title={t("下载原件")}
+                    onClick={() => onDownload(item)}
+                  >
+                    <DownloadIcon className="size-4" />
+                  </button>
+                </div>
+              ))}
+            </section>
+          ))
+        )}
+        {page && status !== "loading" && status !== "error" && (
+          <div ref={end} className="py-3 text-center text-[11px] text-muted-foreground">
+            {page.truncated && <p>{t("文件较多，仅显示部分结果")}</p>}
+            {page.items.length > 0 && (
+              <span className="tabular-nums">
+                {t("已加载")} {page.items.length} / {page.total}
+              </span>
+            )}
+            {page.nextCursor && (
+              <button
+                className="ml-2 min-h-8 underline max-sm:min-h-11"
+                disabled={status === "more"}
+                onClick={more}
+              >
+                {t(status === "retry" ? "重试" : status === "more" ? "加载中…" : "加载更多")}
+              </button>
             )}
           </div>
         )}
       </div>
-    </div>
+    </>
   )
 }

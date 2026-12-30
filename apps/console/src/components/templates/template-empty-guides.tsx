@@ -10,6 +10,7 @@ import {
   XIcon,
 } from "lucide-react"
 import { SessionColdStartGuide } from "@/components/session-cold-start-guide"
+import { TrailEmptyScenery, TrailEmptyWatermark } from "@/components/trail-empty-scenery"
 import { OrgBlueprintCard, RoleTemplateCard } from "@/components/templates/template-cards"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -224,7 +225,7 @@ export function MissingSkillsNoticeBanner({
       className={
         failedTrackedEntries.length > 0 && runningTrackedCount === 0
           ? "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-destructive-border bg-destructive-soft px-4 py-2 text-xs text-destructive-foreground"
-          : "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/35 px-4 py-2 text-xs text-muted-foreground"
+          : "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/35 px-4 py-2 text-xs text-muted-foreground"
       }
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -244,7 +245,7 @@ export function MissingSkillsNoticeBanner({
           {visibleEntries.slice(0, 4).map((entry) => (
             <Badge
               key={entry.label}
-              variant="outline"
+              variant="default"
               className="h-5 border-dashed bg-card px-1.5 font-mono text-[10px] font-normal text-foreground"
             >
               {entry.label}
@@ -267,7 +268,7 @@ export function MissingSkillsNoticeBanner({
           <Button
             type="button"
             size="xs"
-            variant="outline"
+            variant="secondary"
             disabled={isBrowserOffline}
             onClick={() => handleInstallAll(failedTrackedEntries)}
           >
@@ -342,13 +343,18 @@ export function BotGroupEmptyTemplateGuide({
   }, [nonce])
 
   return (
-    <div className="m-auto flex w-full max-w-4xl flex-col gap-5 px-5 py-8">
-      <div className="flex flex-col items-center gap-2 text-center">
-        <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-          <UsersIcon className="size-5" />
-        </span>
-        <h2 className="text-lg font-semibold text-foreground">快速组建协作团队</h2>
-      </div>
+    <div className="relative flex min-h-full w-full flex-col overflow-hidden bg-[var(--surface-l0)]">
+      <TrailEmptyWatermark />
+      <div className="relative z-10 m-auto flex w-full max-w-4xl flex-col gap-5 px-5 py-6">
+        <div className="flex flex-col items-center gap-2 text-center">
+          <TrailEmptyScenery route="groups" compact />
+          <h2 className="text-[18px] leading-[1.35] font-semibold tracking-[-0.018em] text-foreground">
+            快速组建协作团队
+          </h2>
+          <p className="text-[13px] text-muted-foreground">
+            一键套用预置协作蓝图，或从空白创建新群
+          </p>
+        </div>
 
       {!hasEnabledProvider && onOpenProviders && (
         <SessionColdStartGuide compact onGoProviders={onOpenProviders} />
@@ -361,9 +367,9 @@ export function BotGroupEmptyTemplateGuide({
           <Skeleton className="h-[178px] rounded-xl" />
         </div>
       ) : loadFailed ? (
-        <div className="flex items-center justify-center gap-2 rounded-xl border border-border/70 bg-card py-8 text-xs text-muted-foreground">
+        <div className="flex items-center justify-center gap-2 rounded-[var(--radius-xl)] bg-[var(--surface-l2)] py-8 text-xs text-muted-foreground shadow-[var(--rc-elev-l2)]">
           <span>推荐团队暂未就绪</span>
-          <Button size="xs" variant="outline" onClick={() => setNonce((n) => n + 1)}>
+          <Button size="xs" variant="secondary" onClick={() => setNonce((n) => n + 1)}>
             <RefreshCwIcon data-icon="inline-start" />
             重新加载
           </Button>
@@ -381,7 +387,7 @@ export function BotGroupEmptyTemplateGuide({
       ) : null}
 
       <div className="flex flex-wrap items-center justify-center gap-2.5">
-        <Button type="button" size="sm" variant="outline" onClick={onOpenTemplateLibrary}>
+        <Button type="button" size="sm" variant="secondary" onClick={onOpenTemplateLibrary}>
           <StoreIcon data-icon="inline-start" />
           逛逛人才市场
         </Button>
@@ -389,6 +395,7 @@ export function BotGroupEmptyTemplateGuide({
           <PlusIcon data-icon="inline-start" />
           空白新建协作群
         </Button>
+      </div>
       </div>
     </div>
   )
@@ -441,7 +448,18 @@ export function TaskBotEmptyTemplateGuide({
   }, [nonce])
 
   return (
-    <div className="m-auto flex w-full max-w-4xl flex-col gap-6 px-5 py-8">
+    <div className="relative flex min-h-full w-full flex-col overflow-hidden bg-[var(--surface-l0)]">
+      <TrailEmptyWatermark />
+      <div className="relative z-10 m-auto flex w-full max-w-4xl flex-col gap-5 px-5 py-6">
+        <div className="flex flex-col items-center gap-2 text-center">
+          <TrailEmptyScenery route="taskbots" compact />
+          <h2 className="text-[18px] leading-[1.35] font-semibold tracking-[-0.018em] text-foreground">
+            快速创建智能体
+          </h2>
+          <p className="text-[13px] text-muted-foreground">
+            直接组建完整团队，或从单个角色开始
+          </p>
+        </div>
       {!hasEnabledProvider && onOpenProviders && (
         <SessionColdStartGuide compact onGoProviders={onOpenProviders} />
       )}
@@ -459,9 +477,9 @@ export function TaskBotEmptyTemplateGuide({
           </div>
         </div>
       ) : loadFailed ? (
-        <div className="flex items-center justify-center gap-2 rounded-xl border border-border/70 bg-card py-8 text-xs text-muted-foreground">
+        <div className="flex items-center justify-center gap-2 rounded-[var(--radius-xl)] bg-[var(--surface-l2)] py-8 text-xs text-muted-foreground shadow-[var(--rc-elev-l2)]">
           <span>推荐方案加载失败</span>
-          <Button size="xs" variant="outline" onClick={() => setNonce((n) => n + 1)}>
+          <Button size="xs" variant="secondary" onClick={() => setNonce((n) => n + 1)}>
             <RefreshCwIcon data-icon="inline-start" />
             重试
           </Button>
@@ -510,7 +528,7 @@ export function TaskBotEmptyTemplateGuide({
       )}
 
       <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-        <Button type="button" size="sm" variant="outline" onClick={onOpenTemplateLibrary}>
+        <Button type="button" size="sm" variant="secondary" onClick={onOpenTemplateLibrary}>
           <StoreIcon data-icon="inline-start" />
           逛逛人才市场
         </Button>
@@ -518,6 +536,7 @@ export function TaskBotEmptyTemplateGuide({
           <PlusIcon data-icon="inline-start" />
           AI / 手动新建
         </Button>
+      </div>
       </div>
     </div>
   )

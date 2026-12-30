@@ -319,7 +319,7 @@ int _parseIsoMillis(String? raw) {
   return DateTime.tryParse(raw.trim())?.millisecondsSinceEpoch ?? 0;
 }
 
-/// 群聊、巡检和配置写入均不能改变私聊顺序。
+/// 私聊时间仅用于列表时间文案。
 int taskBotConsoleSortScoreMs(TaskBotModel bot) {
   final ms = _parseIsoMillis(bot.lastMessageAt);
   return ms > 0 ? ms : 0;
@@ -383,31 +383,43 @@ class TaskBotInteractionSnapshot {
   final bool clearActiveSummary;
 }
 
-/// 置顶、启用、私聊时间、创建时间依次倒序，完全相同保留原序。
+/// 与 Console 共用时间口径。标签更新也写 updatedAt，仅在旧数据缺少动作和创建时间时兜底。
+int taskBotActivityMs(TaskBotModel bot) {
+  var latest = 0;
+  for (final raw in [
+    bot.lastMessageAt,
+    bot.lastActiveAt,
+    bot.heartbeatState?.lastRunAt,
+  ]) {
+    final value = _parseIsoMillis(raw);
+    if (value > latest) latest = value;
+  }
+  if (latest == 0 && _parseIsoMillis(bot.createdAt) <= 0) {
+    final updated = _parseIsoMillis(bot.updatedAt);
+    return updated > 0 ? updated : 0;
+  }
+  return latest;
+}
+
+/// 置顶区和普通区各自按最新动作排序。预计算时间，完全相同保留原序。
 List<TaskBotModel> sortTaskBotsLikeConsole(List<TaskBotModel> bots) {
   if (bots.length <= 1) return List.unmodifiable(bots);
-  final indexed = bots.asMap().entries.toList(growable: false)
-    ..sort((left, right) {
-      if (left.value.isPinned != right.value.isPinned) {
-        return left.value.isPinned ? -1 : 1;
-      }
-      if (left.value.isPinned) {
-        final order = _parseIsoMillis(
-          right.value.pinnedAt,
-        ).compareTo(_parseIsoMillis(left.value.pinnedAt));
-        if (order != 0) return order;
-      }
-      if (left.value.enabled != right.value.enabled) {
-        return left.value.enabled ? -1 : 1;
-      }
-      final scoreCompare = taskBotConsoleSortScoreMs(
-        right.value,
-      ).compareTo(taskBotConsoleSortScoreMs(left.value));
-      if (scoreCompare != 0) return scoreCompare;
-      final created = _parseIsoMillis(
-        right.value.createdAt,
-      ).compareTo(_parseIsoMillis(left.value.createdAt));
-      return created != 0 ? created : left.key.compareTo(right.key);
-    });
-  return List.unmodifiable(indexed.map((entry) => entry.value));
+  final ranked =
+      [
+        for (final (index, bot) in bots.indexed)
+          (
+            bot: bot,
+            index: index,
+            activity: taskBotActivityMs(bot),
+            pin: _parseIsoMillis(bot.pinnedAt),
+            created: _parseIsoMillis(bot.createdAt),
+          ),
+      ]..sort((a, b) {
+        if (a.bot.isPinned != b.bot.isPinned) return a.bot.isPinned ? -1 : 1;
+        if (a.activity != b.activity) return b.activity.compareTo(a.activity);
+        if (a.pin != b.pin) return b.pin.compareTo(a.pin);
+        if (a.created != b.created) return b.created.compareTo(a.created);
+        return a.index.compareTo(b.index);
+      });
+  return List.unmodifiable(ranked.map((entry) => entry.bot));
 }

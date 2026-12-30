@@ -50,8 +50,9 @@ test("index.html 与 index.css 根治 Windows 字体排印并保持零额外字�
     assert.ok(!val.includes("Songti SC"), `标题族已收敛为现代人文黑体: ${val}`)
   }
 
-  assert.ok(css.toUpperCase().includes("#F7F6F2"), "浅色主画布需采用暖宣纸底色 #F7F6F2")
-  assert.ok(css.toUpperCase().includes("#101113"), "深色主画布需采用暖炭底色 #101113")
+  assert.ok(css.toUpperCase().includes("#F7F6F2"), "浅色 L3 微渐变需保留暖宣纸色 #F7F6F2")
+  assert.ok(css.toUpperCase().includes("#F5F4F0"), "浅色主画布需采用晨光宣纸底色 #F5F4F0")
+  assert.ok(css.toUpperCase().includes("#111113"), "深色主画布需采用暮色山径暖炭底色 #111113")
 })
 
 test("办公模式清朗词表零残留且满足性能与安全红线", () => {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../widgets/app_floating_app_bar.dart';
 import '../widgets/settings_scaffold.dart';
 import '../l10n/app_text.dart';
+import '../theme/app_theme_tokens.dart';
 import '../models/auth_config.dart';
 import '../models/remote_document.dart';
 import '../features/workspace/state/workspace_text_file_viewer_controller.dart';
@@ -87,7 +88,7 @@ class DocumentViewerScreen extends StatelessWidget {
           MarkdownMessageContent(
             text: bodyMarkdown,
             foregroundColor: colorScheme.onSurface,
-            codeBackgroundColor: colorScheme.surfaceContainerHigh.withValues(
+            codeBackgroundColor: context.appThemeTokens.surfaceWell.withValues(
               alpha: 0.68,
             ),
             quoteAccentColor: colorScheme.primary,

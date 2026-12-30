@@ -1,10 +1,11 @@
+import { taskBotActivityMs } from "./taskbot-pin.ts"
 import type { TaskBot } from "./gateway-api"
 
 export const TASKBOT_MAX_TAGS = 5
 export const TASKBOT_TAG_MAX_CHARS = 16
 export const TASKBOT_UNGROUPED_KEY = "__ungrouped__"
 export const TASKBOT_SIDEBAR_VIEW_MODE_STORAGE_KEY =
-  "rcodex.console.taskbots.sidebarViewMode"
+  "rcodex.console.taskbots.sidebarViewMode.v2"
 export const TASKBOT_COLLAPSED_GROUPS_STORAGE_KEY =
   "rcodex.console.taskbots.collapsedGroups"
 export const TASKBOT_PRESET_TAGS = [
@@ -28,6 +29,7 @@ export interface TaskBotTagGroup<T extends TaskBot = TaskBot> {
   label: string
   isUngrouped: boolean
   bots: T[]
+  latestActivityMs: number
   waitingCount: number
   runningCount: number
 }
@@ -259,6 +261,7 @@ export function isTaskBotWaitingAttention(
   bot: Pick<TaskBot, "stats">
 ): boolean {
   return (
+    (bot.stats?.awaitingConfirmation ?? 0) > 0 ||
     (bot.stats?.pendingInputCount ?? 0) > 0 ||
     (bot.stats?.pendingApprovalCount ?? 0) > 0
   )
@@ -268,6 +271,7 @@ export function isTaskBotRunning(
   bot: Pick<TaskBot, "stats" | "scheduleSummary" | "heartbeatState">
 ): boolean {
   return (
+    (bot.stats?.activeTasks ?? 0) > 0 ||
     (bot.stats?.runningChatCount ?? 0) > 0 ||
     (bot.stats?.runningScheduleCount ?? 0) > 0 ||
     (bot.scheduleSummary?.runningCount ?? 0) > 0 ||
@@ -278,7 +282,7 @@ export function isTaskBotRunning(
 /**
  * 按主标签 `tags[0]` 对智能体进行无重复分组：
  * - 每个智能体严格仅出现在 1 个分组中；
- * - 无标签智能体归入末尾「未分类」分组；
+ * - 无标签智能体归入参与活跃排序的「未分类」分组；
  * - 实时聚合每组待回答/待审批与运行中数量，便于折叠态提醒。
  */
 export function groupTaskBotsByPrimaryTag<T extends TaskBot>(
@@ -298,12 +302,14 @@ export function groupTaskBotsByPrimaryTag<T extends TaskBot>(
         label: primary ?? "未分类",
         isUngrouped: !primary,
         bots: [],
+        latestActivityMs: 0,
         waitingCount: 0,
         runningCount: 0,
       }
       buckets.set(key, group)
     }
     group.bots.push(bot)
+    group.latestActivityMs = Math.max(group.latestActivityMs, taskBotActivityMs(bot))
     if (isTaskBotWaitingAttention(bot)) {
       group.waitingCount += 1
     }
@@ -321,6 +327,10 @@ export function groupTaskBotsByPrimaryTag<T extends TaskBot>(
   }
 
   return Array.from(buckets.values()).sort((a, b) => {
+    const priority = Number(b.waitingCount > 0) - Number(a.waitingCount > 0)
+      || Number(b.runningCount > 0) - Number(a.runningCount > 0)
+      || b.latestActivityMs - a.latestActivityMs
+    if (priority) return priority
     if (a.isUngrouped !== b.isUngrouped) return a.isUngrouped ? 1 : -1
     const orderA = poolOrder.get(a.key)
     const orderB = poolOrder.get(b.key)
@@ -336,9 +346,9 @@ export function groupTaskBotsByPrimaryTag<T extends TaskBot>(
 export function readTaskBotSidebarViewMode(): TaskBotSidebarViewMode {
   try {
     const raw = globalThis.localStorage?.getItem(TASKBOT_SIDEBAR_VIEW_MODE_STORAGE_KEY)
-    return raw === "flat" ? "flat" : "grouped"
+    return raw === "grouped" ? "grouped" : "flat"
   } catch {
-    return "grouped"
+    return "flat"
   }
 }
 

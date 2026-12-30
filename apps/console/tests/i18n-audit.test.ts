@@ -4,7 +4,17 @@ import path from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
 import { usageProviderLabel } from "../src/lib/usage-labels.ts"
-import { EN_EXACT_MESSAGES, EN_PATTERN_RULES, translateConsoleText } from "../src/lib/i18n-en.ts"
+import {
+  EN_EXACT_MESSAGES,
+  EN_PATTERN_RULES,
+  loadEnglishExtensions,
+  translateConsoleText,
+} from "../src/lib/i18n-en.ts"
+import {
+  extractFileItems,
+  isTranslated as isAstItemTranslated,
+  listSourceFiles as listAuditSourceFiles,
+} from "../scripts/check-i18n-coverage.mjs"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const SRC_ROOT = path.resolve(__dirname, "../src")
@@ -636,20 +646,22 @@ test("i18n-en pattern rules translate key dynamic templates cleanly", () => {
   }
 })
 
-test("Console V2 UI source has zero untranslated Chinese strings (>= 98% coverage)", () => {
-  const files = listSourceFiles(SRC_ROOT).filter(
-    (f) => !f.endsWith("/i18n-en.ts") && !f.endsWith("/i18n.tsx")
-  )
+test("Console V2 UI source has zero untranslated Chinese strings (>= 98% coverage)", async () => {
+  // 复用 TypeScript AST 扫描口径（对齐 check:i18n，避免旧词法器把 JSX aria-label="..." 误报为未翻译文本）。
+  await loadEnglishExtensions()
+  void listSourceFiles
+  void scanSourceFile
+  void isTranslatedItem
+  const files = listAuditSourceFiles(SRC_ROOT)
   let total = 0
   const missed: Array<{ file: string; line: number; kind: string; text: string }> = []
 
   for (const file of files) {
-    const rel = path.relative(SRC_ROOT, file)
-    const code = fs.readFileSync(file, "utf8")
-    const extracted = scanSourceFile(code, file.endsWith(".tsx"))
+    const rel = path.relative(SRC_ROOT, file).replace(/\\/g, "/")
+    const extracted = extractFileItems(file)
     for (const item of extracted) {
       total += 1
-      if (!isTranslatedItem(rel, item)) {
+      if (!isAstItemTranslated(rel, item)) {
         missed.push({ file: rel, line: item.line, kind: item.kind, text: item.text })
       }
     }

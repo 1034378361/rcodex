@@ -79,7 +79,7 @@ export function TaskBotModelGroupDialogs({
           showCloseButton={!saving}
           className="flex h-[min(680px,88dvh)] max-w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(56rem,calc(100%-1.5rem))]"
         >
-          <DialogHeader className="h-13 shrink-0 justify-center border-b border-border/60 px-5">
+          <DialogHeader className="h-13 shrink-0 justify-center px-5">
             <DialogTitle>{t("新建模型分组")}</DialogTitle>
           </DialogHeader>
           <MemberError
@@ -104,7 +104,7 @@ export function TaskBotModelGroupDialogs({
           <div className="flex min-h-0 flex-1">
             <ScrollArea
               className={cn(
-                "min-w-0 flex-1 md:flex md:flex-[42] md:border-r md:border-border/50",
+                "min-w-0 flex-1 md:flex md:flex-[42] md:border-r md:border-border/85",
                 step !== "base" && "hidden"
               )}
             >

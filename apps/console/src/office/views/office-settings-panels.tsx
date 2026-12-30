@@ -31,6 +31,7 @@ import {
 } from "@/lib/provider-catalog-store"
 import { skillCenterApi, type SkillCenterSkillView } from "@/lib/skill-center-api"
 import { cn } from "@/lib/utils"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import type { SettingsModelsSubTab } from "@/components/settings/settings-registry"
 
 // 懒加载复用成熟模型服务管理视图，不增加 /office 首屏入口包体积
@@ -60,37 +61,18 @@ export function OfficeModelsUsagePanel({
 
   return (
     <div className="flex flex-col gap-4">
-      <div
-        role="tablist"
+      <TrailSegmented<SettingsModelsSubTab>
+        value={subTab}
+        onValueChange={onSubTabChange}
         aria-label="模型与用量分段"
-        className="inline-flex w-fit items-center gap-1 rounded-[10px] bg-[var(--office-muted)] p-1"
-      >
-        {(
-          [
-            { id: "providers", label: "模型服务" },
-            { id: "usage", label: "用量与预算" },
-          ] as Array<{ id: SettingsModelsSubTab; label: string }>
-        ).map((tab) => {
-          const active = subTab === tab.id
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => onSubTabChange(tab.id)}
-              className={cn(
-                "inline-flex h-8 items-center justify-center rounded-lg px-3.5 text-xs font-medium transition-colors max-sm:min-h-[44px]",
-                active
-                  ? "bg-[var(--office-seg-active)] font-semibold text-[var(--office-fg)] shadow-2xs"
-                  : "text-[var(--office-fg-secondary)] hover:text-[var(--office-fg)]"
-              )}
-            >
-              {tab.label}
-            </button>
-          )
-        })}
-      </div>
+        layoutId="office-settings-models-subtab"
+        options={[
+          { value: "providers", label: "模型服务" },
+          { value: "usage", label: "用量与预算" },
+        ]}
+        className="w-fit"
+        itemClassName="px-3.5 max-sm:min-h-[44px]"
+      />
 
       {subTab === "providers" ? (
         <div
@@ -584,7 +566,7 @@ export function OfficeUsagePanel() {
               onKeyDown={(e) => {
                 if (e.key === "Enter") commitBudget()
               }}
-              className="h-8 w-24 rounded-lg bg-[var(--office-muted)] px-2.5 text-right text-xs tabular-nums outline-none max-sm:min-h-[44px]"
+              className="h-8 w-24 rounded-[var(--radius-lg)] bg-[var(--input-bg)] px-2.5 text-right text-xs shadow-[var(--rc-elev-input)] tabular-nums outline-none transition-[background-color,box-shadow] duration-[var(--rc-motion-micro)] motion-reduce:transition-none focus-visible:shadow-[var(--rc-elev-input-focus)] max-sm:min-h-[44px]"
             />
           </label>
         </div>

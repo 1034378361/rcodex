@@ -3,9 +3,10 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { catalogHeader, catalogBody } from "@/components/catalog-controls"
 import * as React from "react"
 import { PuzzleIcon, StoreIcon } from "lucide-react"
+import { AnimatedRefreshIcon, NumberFlowMetric } from "@/components/ui/motion"
+import { Button } from "@/components/ui/button"
 import { PluginMarketplacePanel } from "@/components/plugins/plugin-marketplace-panel"
 import { SystemPluginsPanel } from "@/components/system-plugins-panel"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { PluginView } from "@/lib/plugins-api"
 
@@ -47,8 +48,21 @@ export function PluginsView({
     <BundleProvider active={active} kind="plugin"><div className="flex h-full min-h-0 flex-col bg-background tonal-form">
       <header className={catalogHeader}>
         <div className="flex items-center gap-3">
-          <SidebarTrigger className="md:hidden" />
           <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">插件</h1>
+          {installedPlugins.length > 0 && (
+            <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground tabular-nums">
+              <NumberFlowMetric value={installedPlugins.length} />
+            </span>
+          )}
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label="刷新插件列表"
+            onClick={() => setRefreshSignal((n) => n + 1)}
+          >
+            <AnimatedRefreshIcon animateKey={refreshSignal} />
+          </Button>
         </div>
 
         <Tabs

@@ -69,7 +69,7 @@ export function PluginPermissionAlertDialog({
                 : `启用「${plugin?.name || plugin?.id}」前请确认权限`}
             </span>
             {isCommunity && (
-              <Badge variant="outline" className="h-5 border-transparent bg-warning-soft px-1.5 text-[11px] font-normal text-warning-foreground">
+              <Badge variant="default" className="h-5 border-transparent bg-warning-soft px-1.5 text-[11px] font-normal text-warning-foreground">
                 社区来源
               </Badge>
             )}
@@ -102,13 +102,13 @@ export function PluginPermissionAlertDialog({
                 </div>
               </div>
               {approvedCaps.length > 0 && (
-                <div className="border-t border-border/60 pt-2">
+                <div className="border-t border-border/70 pt-2">
                   <div className="mb-1 text-[11px] font-medium text-muted-foreground">
                     原有已授权权限
                   </div>
                   <div className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
                     {approvedCaps.map((cap) => (
-                      <Badge key={cap} variant="secondary" className="h-5 px-1.5 font-normal">
+                      <Badge key={cap} variant="default" className="h-5 px-1.5 font-normal">
                         {formatPluginCapabilityLabel(cap, allowlist)}
                       </Badge>
                     ))}
@@ -167,7 +167,7 @@ export function PluginPermissionAlertDialog({
               )}
             </>
           )}
-          <p className="border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+          <p className="border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
             安全边界：扩展代码仅限声明的最小权限范围，运行异常或超时将自动暂停，不影响主对话。
           </p>
         </div>
@@ -301,7 +301,7 @@ export function PluginMigrateAlertDialog({
             </div>
           )}
 
-          <div className="border-t border-border/60 pt-2">
+          <div className="border-t border-border/70 pt-2">
             <div className="mb-1.5 font-medium text-foreground">
               {hasConflict ? "检测到同名技能或 MCP，请选择处理方式：" : "遇到同名配置时的处理方式"}
             </div>

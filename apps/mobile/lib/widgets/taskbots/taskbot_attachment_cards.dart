@@ -141,6 +141,7 @@ class TaskBotMessageAttachments extends StatelessWidget {
         htmlWebViewBuilder: htmlWebViewBuilder,
         fetchDocument: () => gatewayApi.fetchTaskBotAttachmentText(
           config,
+          namespaceId: namespaceId,
           botId: botId,
           attachmentId: a.id,
           fileName: name,

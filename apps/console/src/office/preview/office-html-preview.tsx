@@ -12,10 +12,14 @@ import {
 } from "@/lib/office-html-preview"
 import { triggerOfficeBlobDownload } from "@/office/office-attachments"
 
+import type { HtmlPreviewLoadedAsset } from "@/lib/html-preview-protocol"
+
 type Result = {
   source: OfficeHtmlSource
   html: string | null
   blob?: Blob
+  previewAssets?: HtmlPreviewLoadedAsset[]
+  previewPartial?: boolean
   error: string
 }
 
@@ -54,6 +58,8 @@ export function OfficeHtmlPreview({
     fileName: source.name,
     loading: !current,
     htmlContent: current?.html ?? null,
+    previewAssets: current?.previewAssets ?? null,
+    previewPartial: current?.previewPartial ?? false,
     error: current?.error ? t(current.error) : "",
   }
   const blob = current?.blob

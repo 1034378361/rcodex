@@ -877,7 +877,7 @@ export const PluginFileViewerSurface = React.forwardRef<
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
+                variant="secondary"
                 onClick={() => onViewModeChange("source")}
               >
                 <Code2Icon data-icon="inline-start" />
@@ -1005,7 +1005,7 @@ export const PluginFileViewerSurface = React.forwardRef<
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
+                variant="secondary"
                 onClick={() => onViewModeChange("source")}
               >
                 <Code2Icon data-icon="inline-start" />
@@ -1075,7 +1075,7 @@ export const PluginFileViewerSurface = React.forwardRef<
 
       {/* 左下角：多页签切换器 */}
       {renderPhase === "rendered" && isOffline && pages.length >= 2 && (
-        <div className="absolute bottom-3 left-3 z-20 flex max-w-[60%] items-center gap-1 overflow-x-auto rounded-full border border-border/70 bg-popover/96 p-1 shadow-md">
+        <div className="absolute bottom-3 left-3 z-20 flex max-w-[60%] items-center gap-1 overflow-x-auto rounded-full bg-[var(--surface-l4)] p-1 shadow-[var(--rc-elev-l4)]">
           {pages.map((pg, idx) => (
             <button
               key={pg.id}
@@ -1101,7 +1101,7 @@ export const PluginFileViewerSurface = React.forwardRef<
       {renderPhase === "rendered" && isOffline && (
         <div className="absolute right-3 bottom-3 z-20 flex flex-wrap items-center gap-1.5">
           {viewer.capabilities.paperThemes && (
-            <div className="flex items-center gap-0.5 rounded-full border border-border/70 bg-popover/96 p-1 shadow-md">
+            <div className="flex items-center gap-0.5 rounded-full bg-[var(--surface-l4)] p-1 shadow-[var(--rc-elev-l4)]">
               {(
                 [
                   { id: "paper", label: "净白图纸" },
@@ -1126,7 +1126,7 @@ export const PluginFileViewerSurface = React.forwardRef<
             </div>
           )}
 
-          <div className="flex items-center gap-0.5 rounded-full border border-border/70 bg-popover/96 p-1 shadow-md">
+          <div className="flex items-center gap-0.5 rounded-full bg-[var(--surface-l4)] p-1 shadow-[var(--rc-elev-l4)]">
             <Button
               type="button"
               size="icon-xs"

@@ -233,7 +233,7 @@ export function OfficeTagEditorPopover({
                 aria-label={`移除标签 ${tag}`}
                 disabled={busy}
                 onClick={() => void handleRemove(tag)}
-                className="inline-flex size-4 items-center justify-center rounded-full hover:bg-black/10 max-sm:min-h-[44px] max-sm:min-w-[44px]"
+                className="inline-flex size-4 items-center justify-center rounded-full hover:bg-foreground/[0.06] dark:hover:bg-white/[0.08] max-sm:min-h-[44px] max-sm:min-w-[44px]"
               >
                 <XIcon className="size-3" />
               </button>
@@ -339,7 +339,7 @@ export function OfficeTagEditorPopover({
       <Sheet open={open && isMobile} onOpenChange={setOpen}>
         <SheetContent
           side="bottom"
-          className="rounded-t-[20px] bg-[var(--office-card)] px-4 pt-4 pb-6 text-[var(--office-fg)]"
+          className="rounded-t-[var(--radius-2xl)] bg-[var(--office-card)] px-4 pt-4 pb-6 text-[var(--office-fg)]"
         >
           <SheetHeader className="pb-2 text-left">
             <SheetTitle className="text-sm font-semibold">项目标签</SheetTitle>
@@ -468,7 +468,7 @@ export function OfficeSaveDeliverableDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="rounded-[20px] bg-[var(--office-card)] p-5 text-[var(--office-fg)] sm:max-w-[468px]">
+      <DialogContent className="rounded-[var(--radius-2xl)] bg-[var(--office-card)] p-5 text-[var(--office-fg)] sm:max-w-[468px]">
         <DialogHeader>
           <DialogTitle>存为文件</DialogTitle>
           <DialogDescription className="sr-only">
@@ -592,7 +592,7 @@ export function OfficeSaveDeliverableDialog({
                       aria-label={`移除标签 ${tag}`}
                       disabled={saving}
                       onClick={() => setSelectedTags((prev) => prev.filter((t) => t !== tag))}
-                      className="inline-flex size-4 items-center justify-center rounded-full hover:bg-black/10 max-sm:min-h-[44px] max-sm:min-w-[44px]"
+                      className="inline-flex size-4 items-center justify-center rounded-full hover:bg-foreground/[0.06] dark:hover:bg-white/[0.08] max-sm:min-h-[44px] max-sm:min-w-[44px]"
                     >
                       <XIcon className="size-3" />
                     </button>
@@ -1093,7 +1093,7 @@ export function OfficeDeliverableFlowMenu({
       <Sheet open={open && isMobile} onOpenChange={setOpen}>
         <SheetContent
           side="bottom"
-          className="rounded-t-[20px] bg-[var(--office-card)] px-4 pt-4 pb-6 text-[var(--office-fg)]"
+          className="rounded-t-[var(--radius-2xl)] bg-[var(--office-card)] px-4 pt-4 pb-6 text-[var(--office-fg)]"
         >
           <SheetHeader className="pb-2 text-left">
             <SheetTitle className="text-sm font-semibold">转发</SheetTitle>

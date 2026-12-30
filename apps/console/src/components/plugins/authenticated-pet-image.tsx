@@ -99,7 +99,7 @@ export function AuthenticatedPetImage({
         aria-label={alt}
         data-pet-image-state="error"
         className={cn(
-          "flex size-10 items-center justify-center rounded-lg bg-muted-foreground/10 text-muted-foreground/70",
+          "flex size-10 items-center justify-center rounded-lg bg-muted-foreground/10 text-muted-meta",
           placeholderClassName
         )}
       >

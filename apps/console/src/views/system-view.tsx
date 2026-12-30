@@ -283,7 +283,7 @@ export function SystemView({
         onSearchSelect={handleSearchSelect}
         hasGatewayUpdate={updatePresentation.hasUpdateIndicator}
         sectionSummaries={sectionSummaries}
-        showMobileSidebarTrigger
+        showMobileSidebarTrigger={false}
         initialMobileDetailOpen={initialMobileDetail}
         highlightTarget={highlightTarget}
       >
@@ -393,7 +393,7 @@ export function SystemView({
         <DialogContent
           disableBlur
           showCloseButton={false}
-          className="w-[min(380px,calc(100vw-2rem))] rounded-2xl border-0 bg-card p-5 text-foreground shadow-xl ring-1 ring-border/70"
+          className="w-[min(380px,calc(100vw-2rem))] rounded-[var(--radius-2xl)] border-0 p-5 text-foreground"
         >
           <DialogHeader className="gap-0">
             <DialogTitle className="text-[15px] font-semibold">放弃未保存的更改？</DialogTitle>

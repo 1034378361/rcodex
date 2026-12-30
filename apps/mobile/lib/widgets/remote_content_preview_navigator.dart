@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../routing/app_router.dart';
+import '../features/botgroups/data/botgroup_html_preview_repository.dart';
 import '../features/session_detail/state/preview_access.dart';
 import '../models/auth_config.dart';
 import '../models/content_preview_kind.dart';
@@ -26,6 +27,8 @@ Future<bool> openResolvedTextContentPreview(
   AuthConfig? gatewayConfig,
   String? sessionId,
   String? botGroupId,
+  String? botGroupFileScope,
+  String? botGroupFilePath,
   String? taskBotId,
   String? namespaceId,
   GatewayApi gatewayApi = const GatewayApi(),
@@ -49,6 +52,18 @@ Future<bool> openResolvedTextContentPreview(
 
   switch (kind) {
     case ContentPreviewKind.html:
+      final previewTarget =
+          botGroupId != null &&
+              botGroupId.trim().isNotEmpty &&
+              isAllowedHtmlPreviewScope(botGroupFileScope) &&
+              botGroupFilePath != null &&
+              botGroupFilePath.trim().isNotEmpty
+          ? BotGroupHtmlPreviewTarget(
+              groupId: botGroupId,
+              scope: botGroupFileScope!,
+              path: botGroupFilePath,
+            )
+          : null;
       if (!isWithinBotGroupHtmlPreviewBudget(document.markdown)) {
         if (onOversizeFallbackDownload != null) {
           await onOversizeFallbackDownload();
@@ -62,6 +77,8 @@ Future<bool> openResolvedTextContentPreview(
             title: effectiveTitle,
             pathLabel: path,
             htmlContent: document.markdown,
+            gatewayConfig: gatewayConfig,
+            previewTarget: previewTarget,
             onDownload: onDownload,
             externalLinkOpener: externalLinkOpener,
             webViewBuilder: htmlWebViewBuilder,

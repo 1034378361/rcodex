@@ -343,6 +343,7 @@ class _GatewayConnectionQrScanScreenState
                       const SizedBox(height: 12),
                     ],
                     AppFloatingSurface(
+                      showShadow: true,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 4),
                         child: Row(

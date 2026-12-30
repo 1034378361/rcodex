@@ -11,7 +11,7 @@ import { Button } from "../ui/button"
 import { MetaText } from "../ui/tag-meta"
 import { TrustIcon } from "../plugins/plugin-meta"
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip"
-import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group"
+import { TrailSegmented } from "../ui/trail-segmented"
 import {
   Select,
   SelectContent,
@@ -131,18 +131,17 @@ export function Community({ children, ...props }: Props) {
   if (!ctx) return children
   return (
     <div className="space-y-3">
-      <ToggleGroup
-        className="flex-wrap rounded-lg bg-muted p-1"
-        size="sm"
-        value={[tab]}
-        onValueChange={(v) => {
-          if (v[0]) setTab(v[0])
-        }}
-      >
-        <ToggleGroupItem value="sources">{t("市场源")}</ToggleGroupItem>
-        <ToggleGroupItem value="community">{t("社区")}</ToggleGroupItem>
-        <ToggleGroupItem value="mine">{t("我的发布")}</ToggleGroupItem>
-      </ToggleGroup>
+      <TrailSegmented<string>
+        aria-label={t("市场分栏")}
+        layoutId="market-community-tab"
+        value={tab}
+        onValueChange={setTab}
+        options={[
+          { value: "sources", label: t("市场源") },
+          { value: "community", label: t("社区") },
+          { value: "mine", label: t("我的发布") },
+        ]}
+      />
       {tab === "sources" ? (
         children
       ) : tab === "mine" && !ctx.mine ? (

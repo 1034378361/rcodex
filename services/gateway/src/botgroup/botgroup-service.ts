@@ -1,6 +1,8 @@
+import type { DemandQuery } from "./botgroup-demand-anchors.js";
 import {buildMemoryQueryHint, needsDecisionContextForMemoryQuery} from "./botgroup-memory-query.js";
 export {buildMemoryQueryHint, needsDecisionContextForMemoryQuery};
 import {canStartApprovedWork, projectReviewMessages, restoreReviewQueue, policyStamp, submitReview, verifyTarget, type Click} from "./botgroup-review-decision.js";
+import { qualityCheckContext, stageQualityCheck } from "./botgroup-quality-check.js";
 import {retainOwnerReply, stageWork, reviewContext, checkReview, currentWork} from "./botgroup-work-review.js";
 import { reserveReceipt, recordSession, closeReceipts } from "./botgroup-handoff-receipt.js";
 import { countStage } from "./botgroup-routing-trace.js";
@@ -17,7 +19,13 @@ import {
   type MessageQuoteRef,
 } from "../message-quote.js";
 import { BotGroupTodoService } from "./botgroup-todo-service.js";
+import { BotGroupInterruptCoordinator } from "./botgroup-interrupt-coordinator.js";
 import { groupPetActivity } from "./botgroup-pet-activity.js";
+import {
+  buildLedgerSnapshotsSignature,
+  extractLedgerTaskBoardSnapshots,
+  type LedgerTaskBoardSnapshot,
+} from "./botgroup-task-board-projector.js";
 import {
   BotGroupTaskLedger,
   canContinue,
@@ -67,7 +75,10 @@ import {
   toPlanSnapshot,
 } from "../session/session-plan-snapshot.js";
 import { DEFAULT_DEPLOY_VERIFICATION_MAX_HOPS, readDeployPending, type DeployPendingRecord } from "../deploy-handoff.js";
-import { providerCapabilitiesForSessionProvider } from "../provider-capabilities.js";
+import {
+  providerCapabilitiesForSessionProvider,
+  resolveSupportedPermissionMode,
+} from "../provider-capabilities.js";
 import type { ScheduleDefinition, ScheduleRun } from "../schedule.js";
 import type { ScheduleExternalTargetResult } from "../schedule-executor.js";
 import type { ScheduleStore } from "../schedule-store.js";
@@ -156,6 +167,8 @@ import {
   createBotGroupSchedulingMetrics,
   type BotGroupSchedulingMetrics,
 } from "./botgroup-scheduling-coalesce.js";
+import { detectStandaloneUpstreamErrorText } from "../session/session-upstream-error.js";
+import { BotGroupLiveStreamStore } from "./botgroup-live-stream.js";
 import {
   applyServerMessageToLiveActivity,
   buildInitialLiveLabel,
@@ -362,6 +375,12 @@ function formatActionDropReasonZh(reason: string): string {
     empty_task: "缺少交接任务说明",
     invalid_input: "交接参数不完整",
     invalid_handoffs: "交接参数无效",
+    capability_denied: "缺少执行该操作或交接的权限",
+    review_target_is_author: "最终确认不能直接退回提交人，请改用普通委派",
+    quality_check_review_conflict: "qualityCheck 与 review 严格互斥",
+    invalid_quality_check: "qualityCheck 参数无效或包含自报来源字段",
+    quality_check_disabled: "当前运行模式不支持 qualityCheck 协议",
+    quality_check_verdict_required: "存在未核销的 qualityCheck 待审意图，请补齐结论",
     delegate_not_allowed: "当前回合不允许派单",
     ask_user_not_allowed: "当前回合不允许发起拍板",
     invalid_scope: "请求作用域不合法",
@@ -396,6 +415,8 @@ export interface BotGroupServiceOptions {
   maxGlobalConcurrency?: number;
   /** 仅用于自动化测试或宿主策略覆盖；未传入时协作群单轮执行不设默认墙钟/空闲硬顶，仅响应显式中断或取消。 */
   maxTurnWallClockMs?: number;
+  /** 可选中断单会话超时上限（毫秒），默认 7000ms。 */
+  interruptSessionTimeoutMs?: number;
   memoryBridge?: MemoryBridge;
   claimMemoryToolCalls?: (input: {
     groupId: string;
@@ -450,6 +471,9 @@ interface RunBotTurnInput {
   synthesisProgressLabel?: string;
   actionContext?: BotGroupActionContext;
   actionToolsEnabled?: boolean;
+  /** 为 true 时由调用方在 message 广播后原子收口 live/live_delta，避免先清流再发消息。 */
+  deferLiveCleanup?: boolean;
+  onActivityKey?: (activityKey: string) => void;
   group: BotGroupConfig;
   resolved: ResolvedGroupBot;
   stage: "chat";
@@ -588,6 +612,63 @@ function taskHasUncertainIntent(task: PersistedTaskRecord | undefined): boolean 
  * - 自由群聊三层路由（显式 @ -> 轻量路由 -> Lead 兜底）与成员自主接力调度；
  * - 群附件上传下载、成员实时执行状态流广播、新话题重置与全局并发限流。
  */
+export interface RestartReminderTaskItem {
+  taskId: string;
+  rootSeq: number;
+  status: string;
+  waitingSynthesis?: boolean;
+  stateVersion: string;
+  label: string;
+}
+
+/**
+ * 按 (taskId, stateVersion) 去重生成重启回执提醒（B04-B）：
+ * - 新增或状态变化的待核对任务逐条显式提醒；
+ * - 未变化的历史项折叠为单条汇总计数（含超过 20 项的总数提示）；
+ * - 已结案任务不再出现在 nextWatermark 中，重新打开后因 stateVersion 变更再次提醒。
+ */
+export function formatDeduplicatedRestartReminder(input: {
+  tasks: readonly RestartReminderTaskItem[];
+  totalCount: number;
+  previousWatermark: ReadonlyMap<string, string>;
+}): {
+  text: string;
+  nextWatermark: Map<string, string>;
+  changedCount: number;
+  unchangedCount: number;
+  omittedCount: number;
+} {
+  const nextWatermark = new Map<string, string>();
+  const changed: RestartReminderTaskItem[] = [];
+  let unchangedCount = 0;
+  for (const t of input.tasks) {
+    nextWatermark.set(t.taskId, t.stateVersion);
+    if (input.previousWatermark.get(t.taskId) === t.stateVersion) {
+      unchangedCount += 1;
+    } else {
+      changed.push(t);
+    }
+  }
+  const omittedCount = Math.max(0, input.totalCount - input.tasks.length);
+  const parts: string[] = [];
+  if (changed.length > 0) {
+    parts.push("新增或变更未完成任务：" + changed.map((t) => `#${t.rootSeq} ${t.label}`).join("、"));
+  }
+  if (unchangedCount > 0 || omittedCount > 0) {
+    parts.push(
+      `另有未变化历史待核对项 ${unchangedCount} 项`
+        + (omittedCount > 0 ? `（总计 ${input.totalCount} 项，超出 20 项已折叠）` : "（已折叠汇总）"),
+    );
+  }
+  return {
+    text: parts.length > 0 ? `\n⚠ ${parts.join("；")}` : "",
+    nextWatermark,
+    changedCount: changed.length,
+    unchangedCount,
+    omittedCount,
+  };
+}
+
 export class BotGroupService {
   readonly store: BotGroupStore;
   private readonly taskBotStore: TaskBotStore;
@@ -605,6 +686,7 @@ export class BotGroupService {
   private readonly getDeployVerificationMaxHops: () => number;
   private readonly claimMemoryToolCalls?: BotGroupServiceOptions["claimMemoryToolCalls"];
   private readonly onPushStatus?: BotGroupServiceOptions["onPushStatus"];
+  private readonly notifyPushRaw?: BotGroupServiceOptions["onPushStatus"];
   private readonly onRouterUsage?: (record: LightweightLlmUsageRecord) => void;
   private readonly onBotTurnCompleted?: BotGroupServiceOptions["onBotTurnCompleted"];
   private readonly collectTurnDeliverables?: BotGroupServiceOptions["collectTurnDeliverables"];
@@ -627,8 +709,15 @@ export class BotGroupService {
   private readonly activeBindingsBySessionId = new Map<string, ActiveSessionBinding>();
   private readonly recentWorkMemory = new BotGroupRecentWorkMemory(() => this.now().getTime());
   private readonly liveActivitiesByGroup = new Map<string, Map<string, BotGroupLiveMemberActivity>>();
+  private readonly restartReminderWatermarkByGroup = new Map<string, Map<string, string>>();
   private readonly liveThrottleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly interrupts: BotGroupInterruptCoordinator;
   private readonly streamListeners = new Map<string, Set<(event: BotGroupStreamEvent) => void>>();
+  private readonly liveStreamStore = new BotGroupLiveStreamStore({
+    hasListeners: (groupId) => (this.streamListeners.get(groupId)?.size ?? 0) > 0,
+    emit: (groupId, event) => this.broadcast(groupId, event),
+    nowIso: () => this.nowIso(),
+  });
   private readonly groupUpdateListeners = new Set<(notice: {
     groupId: string;
     latestSeq: number;
@@ -653,10 +742,21 @@ export class BotGroupService {
   readonly schedulingMetrics: BotGroupSchedulingMetrics = createBotGroupSchedulingMetrics();
 
   private readonly petResults = new Map<string, ReturnType<typeof groupPetActivity>>();
+  private readonly ledgerBoardSnapshotsByGroup = new Map<string, Map<number, LedgerTaskBoardSnapshot>>();
+  private readonly ledgerBoardSignaturesByGroup = new Map<string, string>();
 
   ledger(id: string) {
     return new BotGroupTaskLedger(this.store.groupDir(id), id, {
       onCommitted: (file) => {
+        const nextSnapshots = extractLedgerTaskBoardSnapshots(file);
+        const nextSig = buildLedgerSnapshotsSignature(nextSnapshots);
+        const prevSig = this.ledgerBoardSignaturesByGroup.get(id);
+        this.ledgerBoardSnapshotsByGroup.set(id, nextSnapshots);
+        if (prevSig !== nextSig) {
+          this.ledgerBoardSignaturesByGroup.set(id, nextSig);
+          this.taskBoardStore.scheduleGroupSync(id);
+        }
+
         const next = groupPetActivity(file);
         const prev = this.petResults.get(id);
         if (prev?.status === next.status && prev.at === next.at) return;
@@ -751,17 +851,63 @@ export class BotGroupService {
     finally { if (this.humanRoutes.get(groupId)===barrier) this.humanRoutes.delete(groupId); }
   }
 
+  private restartReminderWatermarkPath(groupId: string): string {
+    return path.join(this.store.groupDir(groupId), "restart-reminder-watermark.json");
+  }
+
+  /** 启动/重启时从磁盘按群读取 (taskId -> stateVersion) 去重水印，防跨进程重启丢失。 */
+  private async loadRestartReminderWatermark(groupId: string): Promise<Map<string, string>> {
+    const cached = this.restartReminderWatermarkByGroup.get(groupId);
+    if (cached) return cached;
+    const loaded = new Map<string, string>();
+    try {
+      const raw = await fs.readFile(this.restartReminderWatermarkPath(groupId), "utf8");
+      const parsed = JSON.parse(raw) as { version?: unknown; entries?: unknown };
+      if (parsed?.version === 1 && parsed.entries && typeof parsed.entries === "object" && !Array.isArray(parsed.entries)) {
+        for (const [key, value] of Object.entries(parsed.entries as Record<string, unknown>)) {
+          if (loaded.size >= 200) break;
+          if (typeof key === "string" && typeof value === "string") {
+            loaded.set(key, value);
+          }
+        }
+      }
+    } catch {
+      // 文件不存在或损坏时安全回退为空水印。
+    }
+    this.restartReminderWatermarkByGroup.set(groupId, loaded);
+    return loaded;
+  }
+
+  /** 原子持久化重启提醒去重水印（有界 ≤200 条，先写 .tmp 再 rename）。 */
+  private async saveRestartReminderWatermark(groupId: string, watermark: Map<string, string>): Promise<void> {
+    const bounded = new Map<string, string>([...watermark.entries()].slice(-200));
+    this.restartReminderWatermarkByGroup.set(groupId, bounded);
+    const filePath = this.restartReminderWatermarkPath(groupId);
+    const tmpPath = `${filePath}.${process.pid}.tmp`;
+    try {
+      await fs.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
+      await fs.writeFile(
+        tmpPath,
+        `${JSON.stringify({ version: 1, updatedAt: this.nowIso(), entries: Object.fromEntries(bounded) }, null, 2)}\n`,
+        { encoding: "utf8", mode: 0o600 },
+      );
+      await fs.rename(tmpPath, filePath);
+    } catch {
+      await fs.rm(tmpPath, { force: true }).catch(() => undefined);
+    }
+  }
+
   async getUnsettledTasksSummary(groupId: string, excludeHandoff?: string) {
     const group = await this.store.getGroup(assertValidGroupId(groupId));
     if (!group) throw new BotGroupValidationError("群不存在", "botgroup_not_found", 404);
     const taskIsolationMode = resolveTaskIsolationMode(group);
     const ledger = this.ledger(groupId);
     const records = await ledger.exists() ? Object.values((await ledger.read()).tasks) : [];
-    const tasks = records.filter(t => (canContinue(t) || t.status === "needs_attention") &&
+    const matched = records.filter(t => (canContinue(t) || t.status === "needs_attention") &&
       (!excludeHandoff || t.identity.deployHandoffId !== excludeHandoff))
-      .sort((a,b) => b.updatedAt.localeCompare(a.updatedAt) || b.identity.rootSeq - a.identity.rootSeq)
-      .slice(0,20).map(summarizeTask);
-    return {ok:true, groupId, taskIsolationMode, tasks};
+      .sort((a,b) => b.updatedAt.localeCompare(a.updatedAt) || b.identity.rootSeq - a.identity.rootSeq);
+    const tasks = matched.slice(0,20).map(summarizeTask);
+    return {ok:true, groupId, taskIsolationMode, totalCount: matched.length, tasks};
   }
 
   /** 管理员手动清理/结案历史重启中断任务（单条/批量上限 50），落盘后立即同步任务看板防回弹。 */
@@ -980,7 +1126,31 @@ export class BotGroupService {
     this.actionSampler = options.botGroupActionRepairEnabled === false ? undefined : options.actionSampler;
     this.botGroupActionToolsEnabled = options.botGroupActionToolsEnabled !== false;
     this.claimMemoryToolCalls = options.claimMemoryToolCalls;
-    this.onPushStatus = options.onPushStatus;
+    this.notifyPushRaw = options.onPushStatus;
+    const notify = options.onPushStatus;
+    if (notify) {
+      this.onPushStatus = (id, status, detail) => {
+        // 失败是本轮终态，其他成员的节流广播不能将它改回运行中或完成。
+        if (this.lastPush.get(id) === "failed") {
+          if (status === "waiting_decision" || status === "waiting_approval") {
+            notify(id, status, detail);
+          }
+          return;
+        }
+        if (status === "completed") {
+          // 延迟广播可能重复到达，只结束已通知过的轮次。
+          if (this.deferredFailedPush.has(id) || !this.lastPush.delete(id)) return;
+        } else {
+          this.lastPush.set(id, status);
+        }
+        // 待拍板/待审批期间发生失败时记下补发标记，避免覆盖仍需用户处理的卡片。
+        if (status === "failed" && (this.pendingPushAsks.has(id) || this.hasPendingPushApproval(id))) {
+          this.deferredFailedPush.add(id);
+          return;
+        }
+        notify(id, status, detail);
+      };
+    }
     this.onRouterUsage = options.onRouterUsage;
     this.onBotTurnCompleted = options.onBotTurnCompleted;
     this.collectTurnDeliverables = options.collectTurnDeliverables;
@@ -1009,6 +1179,19 @@ export class BotGroupService {
       this.now,
       (groupId) => {
         this.todos.scheduler.activity(groupId);
+        // 成员先退场、投递稍后结束时，首个节流窗口仍忙；空闲后补发待决失败或唯一完成通知。
+        const last = this.lastPush.get(groupId);
+        if (this.deferredFailedPush.has(groupId)) {
+          if (!this.pendingPushAsks.has(groupId) && !this.hasPendingPushApproval(groupId)) {
+            this.deferredFailedPush.delete(groupId);
+            this.lastPush.delete(groupId);
+            this.notifyPushRaw?.(groupId, "failed");
+          }
+        } else if (last === "failed") {
+          this.lastPush.delete(groupId);
+        } else if (last && !this.pendingPushAsks.has(groupId)) {
+          this.scheduleLiveBroadcast(groupId);
+        }
         this.taskCallbacks.schedule(groupId);
         void this.memoryBridge?.flushBatchGroup?.(groupId);
       },
@@ -1025,10 +1208,34 @@ export class BotGroupService {
       this.handleSessionEvent(msg);
     });
 
+    this.interrupts = new BotGroupInterruptCoordinator({
+      bindings: this.activeBindingsBySessionId,
+      controllers: this.memberAbortControllers,
+      live: this.liveActivitiesByGroup,
+      delivery: this.deliveryCoordinator,
+      interruptSession: (sessionId) => this.sessions.interruptSession(sessionId),
+      clearLiveStreams: (groupId, botId) => {
+        if (botId) {
+          this.liveStreamStore.clearBotTurns(groupId, botId, this.nowIso());
+        } else {
+          this.liveStreamStore.clearGroup(groupId, this.nowIso());
+        }
+      },
+      flushNow: (groupId) => this.broadcastLiveSnapshotNow(groupId),
+      timeoutMs: options.interruptSessionTimeoutMs,
+    });
+
     this.taskBoardStore = new BotGroupTaskBoardStore({
       groupStore: this.store,
       taskBotStore: this.taskBotStore,
       getLiveActivities: (gid, members) => this.getEffectiveLiveActivities(gid, members),
+      getLedgerTaskSnapshots: (gid) => this.ledgerBoardSnapshotsByGroup.get(gid),
+      onLedgerSnapshotsLoaded: (gid, snapshots) => {
+        if (!this.ledgerBoardSnapshotsByGroup.has(gid)) {
+          this.ledgerBoardSnapshotsByGroup.set(gid, snapshots);
+          this.ledgerBoardSignaturesByGroup.set(gid, buildLedgerSnapshotsSignature(snapshots));
+        }
+      },
       onBoardChanged: (gid) => {
         this.taskCallbacks.schedule(gid);
         this.broadcast(gid, {
@@ -1310,11 +1517,16 @@ export class BotGroupService {
     this.todos.scheduler.dispose();
     this.unsubscribeSessionEvents();
     this.taskBoardStore.dispose();
+    this.interrupts.dispose();
     this.beginShutdown();
     for (const timer of this.liveThrottleTimers.values()) {
       clearTimeout(timer);
     }
     this.liveThrottleTimers.clear();
+    this.lastPush.clear();
+    this.deferredFailedPush.clear();
+    this.pendingPushAsks.clear();
+    this.liveStreamStore.dispose();
   }
 
   /** 判断当前底层 gateway_restart 中断是否精确属于尚未过期的计划内自重启任务。 */
@@ -1417,7 +1629,12 @@ export class BotGroupService {
    */
   async handleDeployPendingCompleted(
     record: DeployPendingRecord,
-    runtimeInfo: { commitMatched: boolean; runningCommit?: string; newPid: number },
+    runtimeInfo: {
+      commitMatched: boolean;
+      runningCommit?: string;
+      newPid: number;
+      buildVerification?: "verified" | "mismatch" | "missing";
+    },
     options?: { autoVerifyTurn?: boolean },
   ): Promise<void> {
     if (!record.groupId) return;
@@ -1448,9 +1665,10 @@ export class BotGroupService {
 
     const expectedShort = record.targetCommit.slice(0, 8);
     const actualShort = runtimeInfo.runningCommit ? runtimeInfo.runningCommit.slice(0, 8) : "unknown";
+    const verifyTag = runtimeInfo.buildVerification ? `，buildVerification=${runtimeInfo.buildVerification}` : "";
     const notice = runtimeInfo.commitMatched
-      ? `计划内重启完成：目标提交 ${expectedShort} 已在新进程 PID ${runtimeInfo.newPid} 运行（runningCommit=${actualShort}）。`
-      : `重启已完成但加载提交与目标不一致（期望 ${expectedShort}，实际 ${actualShort}，PID ${runtimeInfo.newPid}），已终止自动重试，请运维只读诊断。`;
+      ? `计划内重启完成：目标提交 ${expectedShort} 已在新进程 PID ${runtimeInfo.newPid} 运行（runningCommit=${actualShort}${verifyTag}）。`
+      : `重启已完成但运行版本核验未通过（期望 ${expectedShort}，读取 ${actualShort}${verifyTag}，PID ${runtimeInfo.newPid}），已终止自动重试，请运维只读诊断。`;
 
     let reminder = "";
     if (resolveTaskIsolationMode(group) === "enforced") {
@@ -1479,11 +1697,24 @@ export class BotGroupService {
         }
       }
       await this.initializeLedger(group.id);
-      const { tasks } = await this.getUnsettledTasksSummary(group.id, record.handoffId);
+      const { tasks, totalCount } = await this.getUnsettledTasksSummary(group.id, record.handoffId);
       const labels: Record<string,string> = {running:"执行中", waiting_user:"待拍板",
         interrupted_by_restart:"重启中断", needs_attention:"待核对"};
-      if (tasks.length) reminder = "\n⚠ 其他未完成任务：" + tasks.map(t =>
-        "#" + t.rootSeq + " " + (t.waitingSynthesis ? "待汇总" : labels[t.status])).join("、");
+      const prevWatermark = await this.loadRestartReminderWatermark(group.id);
+      const deduped = formatDeduplicatedRestartReminder({
+        tasks: tasks.map((t) => ({
+          taskId: t.taskId,
+          rootSeq: t.rootSeq,
+          status: t.status,
+          waitingSynthesis: t.waitingSynthesis,
+          stateVersion: `${t.status}:${t.revision ?? 0}`,
+          label: t.waitingSynthesis ? "待汇总" : (labels[t.status] ?? t.status),
+        })),
+        totalCount,
+        previousWatermark: prevWatermark,
+      });
+      await this.saveRestartReminderWatermark(group.id, deduped.nextWatermark);
+      reminder = deduped.text;
     }
     const noticeMsg = await this.appendAndBroadcastMessage(group.id, {
       senderType: "system",
@@ -1497,6 +1728,7 @@ export class BotGroupService {
           ...(runtimeInfo.runningCommit ? { runningCommit: runtimeInfo.runningCommit } : {}),
           newPid: runtimeInfo.newPid,
           commitMatched: runtimeInfo.commitMatched,
+          ...(runtimeInfo.buildVerification ? { buildVerification: runtimeInfo.buildVerification } : {}),
         },
       },
     });
@@ -1601,7 +1833,7 @@ export class BotGroupService {
         }
       }
     }
-    if (event.type !== "ping") {
+    if (event.type !== "ping" && event.type !== "live_delta") {
       const latestSeq = typeof event.seq === "number"
         ? event.seq
         : (this.latestSeqByGroup.get(groupId) ?? 0);
@@ -1612,6 +1844,23 @@ export class BotGroupService {
         reason: event.type,
       });
     }
+  }
+
+  /** SSE 建连/重连补发当前活跃流式气泡的首帧 replace 快照。 */
+  getLiveStreamSnapshots(groupId: string): BotGroupStreamEvent[] {
+    return this.liveStreamStore.getSnapshotEvents(groupId, this.nowIso());
+  }
+
+  /** 正式 message 广播后原子收口：先取消挂起 live_delta 定时器并清流，再清理 live。 */
+  private finishLiveTurnAfterMessage(groupId: string, turnId: string): void {
+    this.liveStreamStore.settleAfterMessage(groupId, turnId);
+    this.setLiveActivity(groupId, turnId, undefined);
+  }
+
+  /** 无消息落盘路径（失败 / 取消 / 纯 [PASS]）先广播 clear，再清理 live。 */
+  private clearLiveTurn(groupId: string, turnId: string): void {
+    this.liveStreamStore.clearTurn(groupId, turnId, this.nowIso());
+    this.setLiveActivity(groupId, turnId, undefined);
   }
 
   private readonly worktreeCleanups = new Map<string, Promise<void>>();
@@ -1650,6 +1899,52 @@ export class BotGroupService {
     };
   }
 
+  private readonly lastPush = new Map<string, "running" | "waiting_approval" | "waiting_decision" | "failed">();
+  private readonly deferredFailedPush = new Set<string>();
+
+  private hasPendingPushApproval(groupId: string): boolean {
+    return this.getEffectiveLiveActivities(groupId).some((activity) => activity.status === "waiting_approval");
+  }
+
+  /** 在待拍板/待审批全部解除且无活跃运行成员时补发 1 次失败通知；有并行成员时延至 onGroupIdle。 */
+  private flushDeferredFailedPush(groupId: string, clearLastPushWhenIdle: boolean): boolean {
+    if (!this.deferredFailedPush.has(groupId)) return false;
+    if (this.pendingPushAsks.has(groupId) || this.hasPendingPushApproval(groupId)) return false;
+    if (this.getEffectiveLiveActivities(groupId).length > 0) return false;
+    this.deferredFailedPush.delete(groupId);
+    if (clearLastPushWhenIdle) {
+      this.lastPush.delete(groupId);
+    }
+    this.notifyPushRaw?.(groupId, "failed");
+    return true;
+  }
+
+  /** 取消挂起节流定时器并立即广播当前群 live 快照（用于中断即时收敛）。 */
+  private broadcastLiveSnapshotNow(groupId: string): void {
+    const timer = this.liveThrottleTimers.get(groupId);
+    if (timer) {
+      clearTimeout(timer);
+      this.liveThrottleTimers.delete(groupId);
+    }
+    const activities = this.getEffectiveLiveActivities(groupId);
+    if (!this.pendingPushAsks.has(groupId)) {
+      const waiting = activities.some((a) => a.status === "waiting_approval");
+      if (activities.length || !this.deliveryCoordinator.isGroupBusy(groupId)) {
+        this.onPushStatus?.(
+          groupId,
+          waiting ? "waiting_approval" : activities.length ? "running" : "completed",
+          this.pushGroupDetail(activities),
+        );
+      }
+    }
+    this.broadcast(groupId, {
+      type: "live",
+      groupId,
+      payload: { liveActivities: activities },
+      at: this.nowIso(),
+    });
+  }
+
   private scheduleLiveBroadcast(groupId: string): void {
     if (this.liveThrottleTimers.has(groupId)) return;
     const timer = setTimeout(() => {
@@ -1679,6 +1974,7 @@ export class BotGroupService {
     if (!activity) {
       map?.delete(key);
       if (map && map.size === 0) this.liveActivitiesByGroup.delete(groupId);
+      this.flushDeferredFailedPush(groupId, !this.deliveryCoordinator.isGroupBusy(groupId));
       this.scheduleLiveBroadcast(groupId);
       return;
     }
@@ -1686,8 +1982,12 @@ export class BotGroupService {
       map = new Map();
       this.liveActivitiesByGroup.set(groupId, map);
     }
-    const starting = activity.status === "running" && map.get(key)?.status !== "running";
+    const previousStatus = map.get(key)?.status;
+    const starting = activity.status === "running" && previousStatus !== "running";
     map.set(key, activity);
+    if (previousStatus === "waiting_approval" && activity.status !== "waiting_approval") {
+      this.flushDeferredFailedPush(groupId, !this.deliveryCoordinator.isGroupBusy(groupId));
+    }
     if (starting && !this.pendingPushAsks.has(groupId)) {
       // 短任务可能在首次节流广播前已结束，开始事件立即通知。
       const detail = this.pushGroupDetail(this.getEffectiveLiveActivities(groupId), groupName);
@@ -1737,6 +2037,9 @@ export class BotGroupService {
       hashes.add(fp);
       binding.progressCount = count + 1;
 
+      // 在异步落盘入队前同步捕获当前流式缓冲边界，防止 await 窗口内新到达的增量/final_answer 被误清。
+      const progressBoundary = this.liveStreamStore.captureProgressBoundary(binding.groupId, binding.activityKey);
+
       // 通过每会话串行 Promise 链保证异步 NDJSON 落盘严格有序，并在回合结束发送最终答复前排空。
       const prevQueue = binding.progressPublishQueue ?? Promise.resolve();
       binding.progressPublishQueue = prevQueue
@@ -1762,6 +2065,15 @@ export class BotGroupService {
                 : {}),
             },
           });
+          // 广播 bot_progress 后按入队边界精准重置/剥离旧前缀，保留 await 期间的新增量并保持 turnId 与递增 seq。
+          if (!binding.isCancelled?.() && !this.interruptedChatGroups.has(binding.groupId)) {
+            this.liveStreamStore.resetAfterProgress(
+              binding.groupId,
+              binding.activityKey,
+              this.nowIso(),
+              progressBoundary,
+            );
+          }
         })
         .catch(() => undefined);
     };
@@ -1920,6 +2232,7 @@ export class BotGroupService {
     if (applyServerMessageToLiveActivity(current, message, this.nowIso())) {
       this.scheduleLiveBroadcast(binding.groupId);
     }
+    this.liveStreamStore.applyServerMessage(binding.groupId, binding.activityKey, message, this.nowIso());
   }
 
   private async resolveMemberBot(group: BotGroupConfig, botId: string): Promise<ResolvedGroupBot | undefined> {
@@ -2484,8 +2797,18 @@ export class BotGroupService {
       if (owned.size) await this.flushSessions?.();
       this.initialized.delete(id);
       this.petResults.delete(id);
+      clearTimeout(this.liveThrottleTimers.get(id));
+      this.liveThrottleTimers.delete(id);
+      this.lastPush.delete(id);
+      this.deferredFailedPush.delete(id);
+      this.pendingPushAsks.delete(id);
+      this.ledgerBoardSnapshotsByGroup.delete(id);
+      this.ledgerBoardSignaturesByGroup.delete(id);
       this.taskBoardStore.evictGroupCache(id);
       this.latestSeqByGroup.delete(id);
+      this.restartReminderWatermarkByGroup.delete(id);
+      await fs.rm(this.restartReminderWatermarkPath(id), { force: true }).catch(() => undefined);
+      this.liveStreamStore.clearGroup(id, this.nowIso());
       this.emitGroupUpdate({
         groupId: id,
         latestSeq: 0,
@@ -2513,6 +2836,12 @@ export class BotGroupService {
     return inspected.active ? inspected.workspacePath : undefined;
   }
 
+  async listDemandAnchors(groupId: string, query: DemandQuery = {}) {
+    const group = await this.store.getGroup(groupId);
+    if (!group) throw new BotGroupValidationError("研发群不存在", "botgroup_not_found", 404);
+    return this.store.queryDemandAnchors(group.id, query);
+  }
+
   async getTimeline(
     groupId: string,
     query: { beforeSeq?: number; afterSeq?: number; aroundSeq?: number; limit?: number } = {},
@@ -2527,11 +2856,9 @@ export class BotGroupService {
     ]);
     this.latestSeqByGroup.set(group.id, page.latestSeq);
     return {
+      ...page,
       group: view,
       messages: await projectReviewMessages(this.ledger(group.id),page.messages),
-      latestSeq: page.latestSeq,
-      hasMore: page.hasMore,
-      ...(page.targetFound !== undefined ? { targetFound: page.targetFound } : {}),
       liveActivities: this.getEffectiveLiveActivities(group.id, view.members),
     };
   }
@@ -3238,7 +3565,9 @@ export class BotGroupService {
         pendingCount: ask?.options?.length, optionCount: ask?.options?.length,
       });
     } else if (!pendingAsks.length && this.pendingPushAsks.delete(groupId)) {
-      this.scheduleLiveBroadcast(groupId);
+      if (!this.flushDeferredFailedPush(groupId, !this.deliveryCoordinator.isGroupBusy(groupId))) {
+        this.scheduleLiveBroadcast(groupId);
+      }
     }
     const pendingAskQuestion = pendingAsks.at(-1)?.question;
     const payload: BotGroupAskUpdatedPayload = {
@@ -3283,9 +3612,12 @@ export class BotGroupService {
         msg.seq,
       );
     }
-    if (msg.senderType === "system" && msg.meta?.handoffTerminal === "failed"
-      && !this.pendingPushAsks.has(groupId) && this.getEffectiveLiveActivities(groupId).length <= 1) {
-      this.onPushStatus?.(groupId,"failed");
+    // 有正文的失败回合以成员消息落盘，和无正文的调度失败共用本轮终态。
+    if (
+      (msg.senderType === "system" && msg.meta?.handoffTerminal === "failed")
+      || (msg.senderType === "bot" && msg.meta?.interrupted === true && msg.meta.failureReason)
+    ) {
+      this.onPushStatus?.(groupId, "failed");
     }
     if (!isBotGroupProgressMessage(msg)) {
       this.taskBoardStore.scheduleGroupSync(groupId);
@@ -3899,13 +4231,19 @@ export class BotGroupService {
         }
         if(input.click){
           const ask=inspected.ask,click=input.click;
-          checkReview(ask.id===replyToAskId && ask.seq===replyToAskSeq && input.content===content &&
-            !input.sourceMeta && !attachments.length && !resolvedQuote && !input.interrupt && !input.forceInterrupt,400);
+          const clickedOption=ask.meta?.review?.options?.find(o=>o.optionId===click.optionId);
+          const rawOption=clickedOption && Array.isArray(ask.meta?.askUserOptions)
+            ? ask.meta.askUserOptions[clickedOption.optionIndex]
+            : undefined;
+          const contentMatchesOption=input.content===content || (typeof rawOption==="string" && input.content===rawOption);
+          checkReview(ask.id===replyToAskId && ask.seq===replyToAskSeq && contentMatchesOption &&
+            !input.sourceMeta && !attachments.length && !resolvedQuote && !input.interrupt && !input.forceInterrupt,"invalid_click_payload",400,undefined,{groupId:group.id,askSeq:ask.seq});
           return this.enqueueGroupSend(group.id,async()=>{
             const current=await this.store.getGroup(group.id);
-            checkReview(current?.enabled && !hasSubstantiveGroupSchedulingChange(group,current));
+            checkReview(current?.enabled,"member_disabled",409,undefined,{groupId:group.id,askSeq:ask.seq});
+            checkReview(!hasSubstantiveGroupSchedulingChange(group,current),"policy_changed",409,undefined,{groupId:group.id,askSeq:ask.seq});
             const ledger=await this.admission(current);
-            checkReview(ledger);
+            checkReview(ledger,"task_uncertain",409,undefined,{groupId:group.id,askSeq:ask.seq});
             return submitReview({group:current,ledger,store:this.store,click,ask,content,
               senderName:this.resolveDefaultSenderName?.()?.trim()||"管理员",
               enabled:new Set(availableMembers.map(m=>m.botId)),delivery:this.deliveryCoordinator,
@@ -3919,8 +4257,8 @@ export class BotGroupService {
           });
         }
         if (inspected.ask.meta?.review) {
-          checkReview(inspected.status!=="dismissed");
-          if(inspected.status==="pending") checkReview(availableMembers.some(m=>m.botId===inspected.ask!.senderBotId));
+          checkReview(inspected.status!=="dismissed","ask_not_pending",409,undefined,{groupId:group.id,askSeq:inspected.ask.seq});
+          if(inspected.status==="pending") checkReview(availableMembers.some(m=>m.botId===inspected.ask!.senderBotId),"member_disabled",409,undefined,{groupId:group.id,askSeq:inspected.ask.seq});
         }
         if (inspected.status !== "pending") {
           let latestPendingAsks = currentIndex.pendingAsks ?? [];
@@ -4083,7 +4421,9 @@ export class BotGroupService {
       }
       const parent = resolvedTargetSeq !== undefined ? matchedParent : undefined;
       if (resolvedTargetSeq && matchedPendingItem && !parent &&
-          (await this.store.inspectAskMessage(group.id,{seq:resolvedTargetSeq})).ask?.meta?.review) checkReview(false);
+          (await this.store.inspectAskMessage(group.id,{seq:resolvedTargetSeq})).ask?.meta?.review) {
+        checkReview(false,"ask_not_pending",409,undefined,{groupId:group.id,askSeq:resolvedTargetSeq});
+      }
       if (!forceInterrupt && taskHasUncertainIntent(parent)) {
         throw new BotGroupValidationError(
           "该任务存在待核对交付，请核对后强制打断或发起新任务",
@@ -5019,6 +5359,8 @@ export class BotGroupService {
     };
 
     let currentTurnId: string | undefined;
+    let activeLiveTurnId: string | undefined;
+    let liveTurnSettled = false;
     const turnStartedAtMs = this.now().getTime();
     const recentWorkRunId = `${resolved.bot.id}:${turnStartedAtMs}:${item.id}`;
     const recentWorkTaskSummary = ctx.batch.map((b) => b.task).join(" / ");
@@ -5131,15 +5473,28 @@ export class BotGroupService {
         group.capabilityPolicyMode,
       );
       const controlled = ledger && scope && delivery && group.enabled;
-      const review = controlled ? reviewContext((await ledger.getTask(scope.taskId))!,
-        activeDeliveries.map(e=>e.delivery.intentId),resolved.bot.id) : undefined;
+      const taskForContext = controlled ? await ledger.getTask(scope.taskId) : undefined;
+      const activeIntentIds = activeDeliveries.map(e=>e.delivery.intentId);
+      const review = taskForContext ? reviewContext(taskForContext, activeIntentIds, resolved.bot.id) : undefined;
+      const qcReminder = taskForContext ? qualityCheckContext(taskForContext, activeIntentIds, availableMembers) : "";
       const actionContext: BotGroupActionContext = {
         allowDirect: !!controlled && delegateCapGate.allowed && !item.recoveryOnly &&
           !item.todo?.planOnly && !parallel && remainingHopsAtStart>0 && group.orchestration.autonomousEnabled!==false,
-        reviewReminder: review?.reminder,
-        reviewInput: review?.work && {workId:review.work.workId,revision:review.work.revision},
+        reviewReminder: (review?.reminder ?? "") + qcReminder,
+        reviewInput: review?.work && {
+          workId: review.work.workId,
+          revision: review.work.revision,
+          author: review.work.author,
+          owner: review.work.owner,
+        },
+        capabilityPolicyMode: group.capabilityPolicyMode,
         reserve: controlled ? (turnId,targets,args) => ledger.update(scope.taskId,undefined,
-          t=>reserveReceipt(t,delivery.intentId,turnId,targets,stageWork(t,resolved.bot.id,targets,args)),true) : undefined,
+          t=>{
+            // 先校验结构化质检互斥与授权，严禁在冲突场景提前创建 workId。
+            const qcChange=stageQualityCheck(t,delivery.intentId,resolved.bot.id,targets,availableMembers,args);
+            const workChange=stageWork(t,resolved.bot.id,targets,args);
+            return reserveReceipt(t,delivery.intentId,turnId,targets,workChange,qcChange);
+          },true) : undefined,
         groupId: group.id,
         botId: resolved.bot.id,
         members: availableMembers,
@@ -5605,6 +5960,13 @@ export class BotGroupService {
       try {
         const invoke = (attempt:number) => this.runBotTurn({
           synthesisProgressLabel: segmented || attempt ? synthesisProgress : undefined,
+          deferLiveCleanup: true,
+          onActivityKey: (key: string) => {
+            if (activeLiveTurnId && activeLiveTurnId !== key) {
+              this.clearLiveTurn(group.id, activeLiveTurnId);
+            }
+            activeLiveTurnId = key;
+          },
           group,
           resolved,
           stage: "chat",
@@ -6253,6 +6615,7 @@ export class BotGroupService {
             : "text_block";
       const droppedTargets: Array<{ botId: string; reason: string }> = [];
       let downgradedReason: string | undefined;
+      let parallelFollowupState: "forwarded_to_synthesis" | "no_successor" | "synthesis_failed" | undefined;
       const hadToolDelegateAction = turn.toolAction?.action === "delegate";
       const hadRejectedToolDelegate = Boolean(
         turn.toolRejected
@@ -6315,6 +6678,11 @@ export class BotGroupService {
         });
         if (scope) {
           if (decision.audit.downgradedReason) downgradedReason = decision.audit.downgradedReason;
+          if (decision.audit.parallelFollowupState) {
+            parallelFollowupState = delivery?.w.synthesisState === "attention"
+              ? "synthesis_failed"
+              : decision.audit.parallelFollowupState;
+          }
           if (decision.audit.droppedTargets.length > 0) droppedTargets.push(...decision.audit.droppedTargets);
           if (isSynthesisTurn && ["uncovered", "stale_wave"].includes(decision.audit.downgradedReason ?? "")) {
             throw new Error("汇总证据不完整，请核对");
@@ -6554,6 +6922,7 @@ export class BotGroupService {
               : downgradedReason
                 ? { downgradedReason }
                 : {}),
+            ...(parallelFollowupState ? { parallelFollowupState } : {}),
             ...(droppedTargets.length > 0 ? { droppedTargets } : {}),
             ...(validHandoffs.length > 0 ? { approvedBotIds: validHandoffs.map((h) => h.botId) } : {}),
           }
@@ -6779,18 +7148,23 @@ export class BotGroupService {
       }
 
       let botMessage: BotGroupMessage;
+      let reviewCardConflict: { reason: string; message: string } | undefined;
       try {
         botMessage = await this.appendAndBroadcastMessage(group.id, {
           beforeAppend: finalReview && meta.askUser && controlled ? async msg=>{
+            // 发卡前重读最新群配置，防止预检到落盘之间发生撤权、停用成员或关闭自主协作。
+            const freshGroup = await this.store.getGroup(group.id);
+            checkReview(freshGroup && freshGroup.enabled, "policy_changed", 409, undefined, { groupId: group.id, askSeq: msg.seq });
             await ledger.update(scope.taskId,undefined,t=>{
               const work=currentWork(t,review!.latest!);
-              checkReview(work && t.status==="running");
+              checkReview(work && t.status==="running","revision_mismatch",409,undefined,{groupId:group.id,askSeq:msg.seq});
               retainOwnerReply(work);
-              checkReview(!work.ask);
-              work.ask={id:msg.id,seq:msg.seq,stamp:policyStamp(group),options:sealed??[]};
+              checkReview(!work.ask,"ask_superseded",409,undefined,{groupId:group.id,askSeq:msg.seq});
+              const directTarget=sealed?.find(o=>o.to)?.to;
+              work.ask={id:msg.id,seq:msg.seq,stamp:policyStamp(freshGroup,work.owner,directTarget),options:sealed??[]};
               for(const option of sealed??[]) if(option.to) {
-                checkReview(!msg.meta?.deliverables?.length);
-                verifyTarget(t,work,group,option);
+                checkReview(!msg.meta?.deliverables?.length,"deliverables_conflict",409,undefined,{groupId:group.id,askSeq:msg.seq});
+                verifyTarget(t,work,freshGroup,option);
               }
               t.resultMessageSeqs.push(msg.seq);
               t.pendingAskSeqs.push(msg.seq);
@@ -6809,14 +7183,63 @@ export class BotGroupService {
           meta,
         });
       } catch (appendError) {
-        if (handoffReservation) {
-          this.deliveryCoordinator.rollbackPreparedHandoffs(handoffReservation);
+        if (
+          finalReview
+          && appendError instanceof BotGroupValidationError
+          && appendError.code === "botgroup_review_conflict"
+          && appendError.statusCode < 500
+        ) {
+          // 动态复验冲突（如撤权、停用、版本变化或原作者限制）时，保留本轮审查结论正文与恢复入口，禁止落盘为 waiting_user 或丢正文。
+          // 防御性清理可能遗留的 handoffReservation 与 handoffs 元数据，杜绝后续误提交。
+          if (handoffReservation) {
+            this.deliveryCoordinator.rollbackPreparedHandoffs(handoffReservation);
+            handoffReservation = undefined;
+          }
+          validHandoffs.length = 0;
+          const reason = typeof appendError.details?.reason === "string"
+            ? appendError.details.reason
+            : "policy_changed";
+          reviewCardConflict = { reason, message: appendError.message };
+          delete meta.askUser;
+          delete meta.askUserStatus;
+          delete meta.askUserQuestion;
+          delete meta.askUserOptions;
+          delete meta.review;
+          delete meta.handoffs;
+          meta.reviewConflict = reviewCardConflict;
+          effectiveAction = "reply";
+          messageContent = `${messageContent}\n\n> 终审卡片未能发出：${reviewCardConflict.message}。本轮结论已保留，请核对权限或使用普通 botgroup_delegate（省略 handoffs[].review）继续流转。`;
+          botMessage = await this.appendAndBroadcastMessage(group.id, {
+            senderType: "bot",
+            senderBotId: resolved.bot.id,
+            senderName: resolved.bot.name,
+            ...(resolved.member.isLead ? { senderIsLead: true } : {}),
+            senderModel: resolvedSenderModel,
+            ...(resolvedSenderReasoningEffort ? { senderReasoningEffort: resolvedSenderReasoningEffort } : {}),
+            senderAvatar: resolved.bot.avatar,
+            kind: "chat",
+            mentions: [],
+            content: messageContent,
+            meta,
+          });
+        } else {
+          if (handoffReservation) {
+            this.deliveryCoordinator.rollbackPreparedHandoffs(handoffReservation);
+          }
+          await cancelPreparedDispatchIntents(false);
+          throw appendError;
         }
-        await cancelPreparedDispatchIntents(false);
-        throw appendError;
       }
 
-      if (boundedGroupDeliverables?.timedOut && boundedGroupDeliverables.pendingPromise) {
+      // 严格原子时序：正式 message 已广播后，再取消挂起 live_delta timer、清流并清 live。
+      if (turn.turnId) {
+        this.finishLiveTurnAfterMessage(group.id, turn.turnId);
+        liveTurnSettled = true;
+      }
+
+      // 含直达交棒选项的拍板卡跳过异步 deliverables 回填，防止超时回填触发点击 409。
+      const hasDirectReviewOption = Boolean(finalReview && sealed?.some((o) => o.to));
+      if (!hasDirectReviewOption && boundedGroupDeliverables?.timedOut && boundedGroupDeliverables.pendingPromise) {
         void boundedGroupDeliverables.pendingPromise
           .then(async (asyncResult) => {
             if (asyncResult.deliverables.length === 0) return;
@@ -6928,7 +7351,31 @@ export class BotGroupService {
               t.attentionReason = downgradedReason ?? "delegate_dropped";
               if (!t.resultMessageSeqs.includes(botMessage.seq)) t.resultMessageSeqs.push(botMessage.seq);
             }
-            if (ledgerFullDispatchPaused && !turn.resourceScopeDenied && !synthesisDelegateUnapproved) {
+            if (reviewCardConflict) {
+              // 保留本轮已完成的审查意图与正文结果，显式置 needs_attention（禁止标为 waiting_user）。
+              const finishedIntent = t.intents.find((i) => i.intentId === delivery.intentId);
+              if (finishedIntent && inFlight(finishedIntent)) {
+                finishedIntent.status = "completed";
+                finishedIntent.resultMessageSeq = botMessage.seq;
+                finishedIntent.updatedAt = new Date().toISOString();
+                if (finishedIntent.delivery === "synthesis") {
+                  w.synthesisResultSeq = botMessage.seq;
+                  w.synthesisState = "attention";
+                } else {
+                  w.branchResults[ctx.targetBotId] = {
+                    botId: ctx.targetBotId,
+                    intentId: delivery.intentId,
+                    status: "completed",
+                    resultSeq: botMessage.seq,
+                  };
+                  w.revision++;
+                }
+              }
+              t.status = "needs_attention";
+              t.attentionReason = reviewCardConflict.message;
+              if (!t.resultMessageSeqs.includes(botMessage.seq)) t.resultMessageSeqs.push(botMessage.seq);
+            }
+            if (ledgerFullDispatchPaused && !turn.resourceScopeDenied && !synthesisDelegateUnapproved && !reviewCardConflict) {
               // 公屏正文已广播，但下一跳自动派单因台账容量已满暂停：
               // 显式结案当前意图为 completed、汇总波次为 settled（保留正文结果不重跑汇总），
               // 并置任务 needs_attention（attentionReason="botgroup_ledger_full"），
@@ -6956,7 +7403,7 @@ export class BotGroupService {
               if (!t.resultMessageSeqs.includes(botMessage.seq)) t.resultMessageSeqs.push(botMessage.seq);
             }
           });
-          if (!synthesisDelegateUnapproved && !turn.resourceScopeDenied && !ledgerFullDispatchPaused) {
+          if (!synthesisDelegateUnapproved && !turn.resourceScopeDenied && !ledgerFullDispatchPaused && !reviewCardConflict) {
             await outcome(
               turnInterrupted ? "failed" : "completed",
               botMessage.seq,
@@ -7258,6 +7705,9 @@ export class BotGroupService {
       });
       await outcome("failed",failureMessage.seq);
     } finally {
+      if (!liveTurnSettled && activeLiveTurnId) {
+        this.clearLiveTurn(group.id, activeLiveTurnId);
+      }
       this.recentWorkMemory.endRun(group.id, recentWorkRunId);
       if (this.owners.get(ownerKey)?.signal===abortSignal) this.owners.delete(ownerKey);
       if (scope?.origin==="dispatch") void this.taskCallbacks.notifyTask(group.id,scope.taskId)
@@ -7525,72 +7975,89 @@ export class BotGroupService {
     return next.signal;
   }
 
-  private async abortActiveBotSession(groupId: string, botId: string): Promise<number> {
-    const key = this.memberAbortKey(groupId, botId);
-    const controller = this.memberAbortControllers.get(key);
-    if (controller && !controller.signal.aborted) {
-      controller.abort();
-    }
-    this.memberAbortControllers.delete(key);
-    this.deliveryCoordinator.interruptBot(groupId, botId);
-    let interrupted = 0;
-    for (const [sessionId, binding] of this.activeBindingsBySessionId.entries()) {
-      if (binding.groupId === groupId && binding.botId === botId) {
-        await this.sessions.interruptSession(sessionId).catch(() => undefined);
-        interrupted += 1;
-      }
-    }
-    const liveMap = this.liveActivitiesByGroup.get(groupId);
-    if (liveMap) {
-      let removed = false;
-      for (const [activityKey, act] of liveMap.entries()) {
-        if (act.botId === botId) {
-          liveMap.delete(activityKey);
-          removed = true;
-        }
-      }
-      if (liveMap.size === 0) this.liveActivitiesByGroup.delete(groupId);
-      if (removed) this.scheduleLiveBroadcast(groupId);
-    }
-    return interrupted;
-  }
-
   private async abortActiveGroupSessionsWithBots(
     groupId: string,
     reason: "interrupt" | "reset_context" | "delete_group" | "forced_interrupt" | "service_destroy" = "interrupt",
   ): Promise<Set<string>> {
-    const prefix = `${groupId}:`;
-    const interruptedBots = new Set<string>();
-    for (const [key, controller] of this.memberAbortControllers.entries()) {
-      if (key.startsWith(prefix)) {
-        if (!controller.signal.aborted) controller.abort(reason);
-        this.memberAbortControllers.delete(key);
-        interruptedBots.add(key.slice(prefix.length));
-      }
-    }
-    for (const botId of this.deliveryCoordinator.getActiveBotIds(groupId)) {
-      interruptedBots.add(botId);
-    }
-    this.deliveryCoordinator.interruptGroup(groupId);
-    // 中止等待后，回合可能在第一个中断请求返回前清理绑定，先取快照避免漏掉其他会话。
-    for (const [sessionId, binding] of [...this.activeBindingsBySessionId]) {
-      if (binding.groupId === groupId) {
-        interruptedBots.add(binding.botId);
-        await this.sessions.interruptSession(sessionId).catch(() => undefined);
-      }
-    }
-    if (this.liveActivitiesByGroup.delete(groupId)) {
-      this.scheduleLiveBroadcast(groupId);
-    }
-    return interruptedBots;
+    const result = await this.interrupts.interrupt(groupId, { reason });
+    return result.bots;
   }
 
   private async abortActiveGroupSessions(
     groupId: string,
     reason: "interrupt" | "reset_context" | "delete_group" | "forced_interrupt" | "service_destroy" = "interrupt",
   ): Promise<number> {
-    const bots = await this.abortActiveGroupSessionsWithBots(groupId, reason);
-    return bots.size;
+    const result = await this.interrupts.interrupt(groupId, { reason });
+    return result.interrupted;
+  }
+
+  /**
+   * 强制打断群协作并返回完整统计（向后兼容 interruptGroup 的数字返回值）：
+   * - `ok` 严格等于 `timedOutCount === 0`；
+   * - 超时会话不计入 `interrupted`，并在 `timedOutBotIds` 中显式列出。
+   */
+  async interruptGroupWithStats(
+    groupId: string,
+    options?: {
+      botId?: string;
+      resetSession?: boolean;
+      reason?: "interrupt" | "reset_context" | "delete_group" | "forced_interrupt" | "service_destroy";
+    },
+  ): Promise<{ ok: boolean; interrupted: number; timedOutCount: number; timedOutBotIds: string[] }> {
+    const id = assertValidGroupId(groupId);
+    const targetBotId = options?.botId?.trim();
+    if (!targetBotId) {
+      this.interruptedChatGroups.add(id);
+      this.pauseExtensionCountByGroup.delete(id);
+    }
+    // 立即同步断开绑定、清理 liveStreams/live 并启动有界会话中断，不被磁盘台账/pauseState I/O 阻塞。
+    const interruptPromise = this.interrupts.interrupt(id, {
+      botId: targetBotId,
+      reason: options?.reason ?? "interrupt",
+    });
+    if (this.initialized.has(id) && options?.reason !== "service_destroy") {
+      await this.ledger(id).write((f) => {
+        for (const t of Object.values(f.tasks)) {
+          if (!targetBotId) {
+            if (cancelRecord(t)) t.revision++;
+          } else if (t.intents.some((i) => i.targetBotId === targetBotId && inFlight(i))) {
+            t.status = "needs_attention";
+            t.revision++;
+            for (const i of t.intents) {
+              if (i.targetBotId === targetBotId && inFlight(i)) {
+                closeReceipts(t, "cancelled", i.intentId);
+                i.status = "cancelled";
+              }
+            }
+          }
+        }
+      });
+    }
+    if (!targetBotId) {
+      await this.clearGroupPauseState(id).catch(() => undefined);
+    }
+    const result = await interruptPromise;
+    if (targetBotId) {
+      if (options?.resetSession !== false) {
+        await this.store.clearMemberSessions(id, targetBotId).catch(() => undefined);
+      }
+    } else if (options?.resetSession) {
+      // 即使成员当前处于空闲可续聊态，resetSession=true 也一并解绑全部成员会话，确保新模型立即生效。
+      const boundMemberSessions = await this.store.getMemberSessions(id).catch(() => ({}));
+      const allToReset = new Set<string>([
+        ...result.bots,
+        ...Object.keys(boundMemberSessions),
+      ]);
+      await Promise.all(
+        [...allToReset].map((botId) => this.store.clearMemberSessions(id, botId).catch(() => undefined)),
+      );
+    }
+    return {
+      ok: result.ok,
+      interrupted: result.interrupted,
+      timedOutCount: result.timedOutCount,
+      timedOutBotIds: result.timedOutBotIds,
+    };
   }
 
   /**
@@ -7606,45 +8073,8 @@ export class BotGroupService {
       reason?: "interrupt" | "reset_context" | "delete_group" | "forced_interrupt" | "service_destroy";
     },
   ): Promise<number> {
-    const id = assertValidGroupId(groupId);
-    const targetBotId = options?.botId?.trim();
-    if (this.initialized.has(id) && options?.reason !== "service_destroy") {
-      await this.ledger(id).write(f=>{
-        for(const t of Object.values(f.tasks)) {
-          if (!targetBotId) { if(cancelRecord(t)) t.revision++; }
-          else if (t.intents.some(i=>i.targetBotId===targetBotId && inFlight(i))) {
-            t.status="needs_attention"; t.revision++;
-            for(const i of t.intents) if(i.targetBotId===targetBotId && inFlight(i)) {
-              closeReceipts(t,"cancelled",i.intentId);
-              i.status="cancelled";
-            }
-          }
-        }
-      });
-    }
-    if (targetBotId) {
-      const count = await this.abortActiveBotSession(id, targetBotId);
-      if (options?.resetSession !== false) {
-        await this.store.clearMemberSessions(id, targetBotId).catch(() => undefined);
-      }
-      return count;
-    }
-    this.interruptedChatGroups.add(id);
-    this.pauseExtensionCountByGroup.delete(id);
-    await this.clearGroupPauseState(id).catch(() => undefined);
-    const interruptedBots = await this.abortActiveGroupSessionsWithBots(id, options?.reason ?? "interrupt");
-    if (options?.resetSession) {
-      // 即使成员当前处于空闲可续聊态，resetSession=true 也一并解绑全部成员会话，确保新模型立即生效。
-      const boundMemberSessions = await this.store.getMemberSessions(id).catch(() => ({}));
-      const allToReset = new Set<string>([
-        ...interruptedBots,
-        ...Object.keys(boundMemberSessions),
-      ]);
-      await Promise.all(
-        [...allToReset].map((botId) => this.store.clearMemberSessions(id, botId).catch(() => undefined)),
-      );
-    }
-    return interruptedBots.size;
+    const stats = await this.interruptGroupWithStats(groupId, options);
+    return stats.interrupted;
   }
 
   /** 同一个群的消息路由与发车按到达顺序串行化，防止并发发消息导致旧路由覆盖新代次。 */
@@ -7774,6 +8204,7 @@ export class BotGroupService {
     }
     const { group, resolved, stage } = input;
     const activityKey = `chat:${resolved.bot.id}:${randomUUID()}`;
+    input.onActivityKey?.(activityKey);
 
     const queuedAt = this.nowIso();
     this.setLiveActivity(group.id, activityKey, {
@@ -7989,9 +8420,30 @@ export class BotGroupService {
                 }
               }
               if (implementerSnapshotBefore) {
+                const concurrentWriters =
+                  hadOtherImplementerAtStart
+                  || (this.activeImplementerCountByGroup.get(group.id) ?? 0) > 1
+                  || (this.implementerEpochByGroup.get(group.id) ?? 0) !== implementerEpochAtStart;
+                const readOnlyOrInterrupted = Boolean(
+                  turn.cancelled || ("terminalStatus" in turn && turn.terminalStatus && turn.terminalStatus !== "completed"),
+                );
+                const expectedRoot = group.workspacePath?.trim();
+                const normalizedWorkspace = path.resolve(input.workspacePath);
+                const isGroupIsolatedWorktree = normalizedWorkspace.startsWith(
+                  `${path.resolve(this.store.worktreesDirForGroup(group.id))}${path.sep}`,
+                );
+                const crossWorktree = Boolean(
+                  expectedRoot
+                    && normalizedWorkspace !== path.resolve(expectedRoot)
+                    && !isGroupIsolatedWorktree,
+                );
                 gitChanges = (await collectImplementerGitChanges({
                   workspacePath: input.workspacePath,
                   before: implementerSnapshotBefore,
+                  concurrentWriters,
+                  crossWorktree,
+                  worktreeLabel: path.basename(input.workspacePath),
+                  readOnlyOrInterrupted,
                 }).catch(() => null)) ?? undefined;
               }
             }
@@ -8043,7 +8495,10 @@ export class BotGroupService {
         }
       });
     } finally {
-      this.setLiveActivity(group.id, activityKey, undefined);
+      if (!input.deferLiveCleanup) {
+        this.liveStreamStore.clearTurn(group.id, activityKey, this.nowIso());
+        this.setLiveActivity(group.id, activityKey, undefined);
+      }
     }
   }
 
@@ -8064,6 +8519,15 @@ export class BotGroupService {
       }
 
       const startedAt = this.nowIso();
+      this.liveStreamStore.begin(group.id, {
+        turnId: activityKey,
+        botId: resolved.bot.id,
+        botName: resolved.bot.name,
+        ...(resolved.bot.avatar ? { botAvatar: resolved.bot.avatar } : {}),
+        ...(resolved.member.isLead ? { isLead: true } : {}),
+        model: resolved.bot.model || resolved.bot.provider,
+        startedAt,
+      });
       this.setLiveActivity(group.id, activityKey, {
         turnId: activityKey,
         groupId: group.id,
@@ -8132,6 +8596,9 @@ export class BotGroupService {
           }
           if (isCancelled()) return { sessionId: "", text: "", cancelled: true };
         }
+        const startGuard = this.interrupts.beginStart(group.id, resolved.bot.id);
+        const isAttemptCancelled = () => isCancelled() || startGuard.signal.aborted;
+        try {
         if (!forceFreshSession && input.reuseSessionId && this.sessions.continueSession) {
           const priorEvents = this.sessions.listRecentSessionEvents(input.reuseSessionId, 500);
           priorEventsSnapshot = priorEvents;
@@ -8152,19 +8619,22 @@ export class BotGroupService {
                 ...(resolved.bot.reasoningEffort !== undefined
                   ? { reasoningEffort: resolved.bot.reasoningEffort }
                   : {}),
-                ...(resolved.bot.provider !== "pi-agent" ? { permissionMode: input.permissionMode } : {}),
+                ...(() => {
+                  const mode = resolveSupportedPermissionMode(resolved.bot.provider, input.permissionMode);
+                  return mode ? { permissionMode: mode } : {};
+                })(),
               },
             });
             if (session) {
               reusedSession = true;
             } else {
               continueFailDetail = "原底层会话续聊返回空（可能已过期），回落重建";
-              this.activeBindingsBySessionId.delete(input.reuseSessionId);
+              this.interrupts.unbind(input.reuseSessionId, activityKey);
               priorTailEntry = undefined;
               priorEventCount = 0;
             }
           } catch (err) {
-            this.activeBindingsBySessionId.delete(input.reuseSessionId);
+            this.interrupts.unbind(input.reuseSessionId, activityKey);
             const failoverDecision = await evaluateBotTurnRateLimitFailover({
               bridge: this.accountFailover,
               provider: resolved.bot.provider,
@@ -8205,7 +8675,7 @@ export class BotGroupService {
           }
           if (checkpoint) startPrompt += "\n\n" + checkpoint;
           actualPromptUsed = startPrompt;
-          if (isCancelled()) {
+          if (isAttemptCancelled()) {
             return { sessionId: "", text: "", cancelled: true };
           }
           try {
@@ -8219,7 +8689,10 @@ export class BotGroupService {
               runtimeConfig: {
                 model: resolved.bot.model,
                 reasoningEffort: resolved.bot.reasoningEffort,
-                ...(resolved.bot.provider !== "pi-agent" ? { permissionMode: input.permissionMode } : {}),
+                ...(() => {
+                  const mode = resolveSupportedPermissionMode(resolved.bot.provider, input.permissionMode);
+                  return mode ? { permissionMode: mode } : {};
+                })(),
               },
               memoryMode: "disabled",
               scheduleToolsEnabled: false,
@@ -8258,11 +8731,19 @@ export class BotGroupService {
             throw startErr;
           }
         }
-        sessionId = session.id;
-        if (isCancelled()) {
-          await this.sessions.interruptSession(session.id).catch(() => undefined);
+        } finally {
+          startGuard.end();
+        }
+        if (isAttemptCancelled()) {
+          // 建连期被中断后迟到返回：走有界超时回收且不重新绑定 activeBindingsBySessionId。
+          await this.interrupts.interruptSession(session.id, {
+            groupId: group.id,
+            botId: resolved.bot.id,
+            activityKey,
+          });
           return { sessionId: session.id, text: "", cancelled: true };
         }
+        sessionId = session.id;
         // 若为 continueSession 且已在异步建连期间捕获到早期事件，合并保留已捕获状态，防止覆盖丢失。
         const existingActiveBinding = this.activeBindingsBySessionId.get(session.id);
         this.activeBindingsBySessionId.set(session.id, {
@@ -8396,7 +8877,10 @@ export class BotGroupService {
           || finalAnswerFromSessionEvents(turnEvents, { allowLegacyFallback: true })
           || "";
 
-        const terminalStatus = terminal.status;
+        const standaloneUpstreamErr = terminal.status === "completed"
+          ? detectStandaloneUpstreamErrorText(text)
+          : { matched: false as const };
+        const terminalStatus = standaloneUpstreamErr.matched ? "failed" : terminal.status;
         if (
           terminal.interruptionReason === "gateway_restart"
           && (terminal.status === "failed" || terminal.status === "cancelled")
@@ -8410,12 +8894,14 @@ export class BotGroupService {
         ) {
           return { sessionId: session.id, text: "", cancelled: true, plannedRestart: true };
         }
-        const failureReason = (terminal.status === "failed" || terminal.status === "cancelled")
-          ? (resolveSessionFailureReason(terminal, turnEvents)
-            || (terminal.status === "cancelled"
-              ? `${resolved.bot.name} 本轮执行被中断且未产出回复`
-              : `${resolved.bot.name} 执行失败（status=${terminal.status}）`))
-          : undefined;
+        const failureReason = standaloneUpstreamErr.matched
+          ? (standaloneUpstreamErr.summary || `${resolved.bot.name} 上游模型返回错误，本轮未正常完成`)
+          : (terminal.status === "failed" || terminal.status === "cancelled")
+            ? (resolveSessionFailureReason(terminal, turnEvents)
+              || (terminal.status === "cancelled"
+                ? `${resolved.bot.name} 本轮执行被中断且未产出回复`
+                : `${resolved.bot.name} 执行失败（status=${terminal.status}）`))
+            : undefined;
         if (terminal.status === "failed") {
           const failoverDecision = await evaluateBotTurnRateLimitFailover({
             bridge: this.accountFailover,
@@ -8439,7 +8925,7 @@ export class BotGroupService {
             });
             if (failoverDecision.action === "abort") throw new GroupFailoverAbort(failoverDecision);
             checkpoint = failoverDecision.checkpoint ?? checkpoint;
-            this.activeBindingsBySessionId.delete(session.id);
+            this.interrupts.unbind(session.id, activityKey);
             sessionId = undefined;
             forceFreshSession = true;
             continueFailDetail = "账号额度受限，已自动切号新建会话";
@@ -8558,12 +9044,12 @@ export class BotGroupService {
     } finally {
       if (sessionId) {
         const finalBinding = this.activeBindingsBySessionId.get(sessionId);
-        if (finalBinding) {
+        if (finalBinding && finalBinding.activityKey === activityKey) {
           finalBinding.pendingProgressText = undefined;
           finalBinding.pendingProgressItemId = undefined;
           await finalBinding.progressPublishQueue?.catch(() => undefined);
         }
-        this.activeBindingsBySessionId.delete(sessionId);
+        this.interrupts.unbind(sessionId, activityKey);
       }
       this.concurrencyGate.release(resolved.bot.id);
     }

@@ -39,7 +39,8 @@ export async function streamSessionFileDownload(
     const effectiveInlineMimeType = isActiveContent ? undefined : options?.inlineMimeType;
     const common: Record<string, string> = {
       "Accept-Ranges": "bytes",
-      "Cache-Control": "private, no-store",
+      "Cache-Control": "private, no-cache",
+      Vary: "Authorization",
       "ETag": etag,
       "Last-Modified": stats.mtime.toUTCString(),
       "X-Content-Type-Options": "nosniff",

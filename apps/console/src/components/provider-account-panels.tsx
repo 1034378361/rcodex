@@ -1111,7 +1111,7 @@ function CodexQuotaRowGrid({
               </div>
               <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
                 <div
-                  className={cn("h-full rounded-full transition-all", barColor)}
+                  className={cn("h-full rounded-full transition-[width,background-color] duration-[var(--rc-motion-fast)] motion-reduce:transition-none", barColor)}
                   style={{ width: `${rem}%` }}
                 />
               </div>
@@ -1256,7 +1256,7 @@ function AntigravityQuotaRowGrid({
                   </div>
                   <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
                     <div
-                      className={cn("h-full rounded-full transition-all", barColor)}
+                      className={cn("h-full rounded-full transition-[width,background-color] duration-[var(--rc-motion-fast)] motion-reduce:transition-none", barColor)}
                       style={{ width: `${rem}%` }}
                     />
                   </div>

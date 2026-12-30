@@ -36,7 +36,7 @@ export function WelcomeGate({ onSelectOffice, onSelectDev }: WelcomeGateProps) {
           <button
             type="button"
             onClick={onSelectOffice}
-            className="office-world-card-office group relative flex min-h-[256px] flex-col justify-between overflow-hidden rounded-[20px] p-6 text-left transition-transform duration-200 ease-out hover:-translate-y-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] sm:min-h-[312px] sm:p-7"
+            className="office-world-card-office group relative flex min-h-[256px] flex-col justify-between overflow-hidden rounded-[var(--radius-2xl)] p-6 text-left transition-transform duration-200 ease-out hover:-translate-y-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] sm:min-h-[312px] sm:p-7"
           >
             <OfficeWorldArt className="pointer-events-none absolute top-3 right-3 h-[150px] w-[150px] opacity-55 sm:h-[216px] sm:w-[216px] sm:opacity-100" />
             <span className="relative z-10 inline-flex self-start rounded-full bg-[var(--office-vermilion-soft)] px-2.5 py-1 text-[11px] font-semibold tracking-[0.04em] text-[var(--office-vermilion)]">
@@ -60,7 +60,7 @@ export function WelcomeGate({ onSelectOffice, onSelectDev }: WelcomeGateProps) {
           <button
             type="button"
             onClick={onSelectDev}
-            className="office-world-card-dev group relative flex min-h-[256px] flex-col justify-between overflow-hidden rounded-[20px] p-6 text-left transition-transform duration-200 ease-out hover:-translate-y-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] sm:min-h-[312px] sm:p-7"
+            className="office-world-card-dev group relative flex min-h-[256px] flex-col justify-between overflow-hidden rounded-[var(--radius-2xl)] p-6 text-left transition-transform duration-200 ease-out hover:-translate-y-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] sm:min-h-[312px] sm:p-7"
           >
             <DevWorldArt className="pointer-events-none absolute top-3 right-3 h-[150px] w-[150px] opacity-55 sm:h-[216px] sm:w-[216px] sm:opacity-100" />
             <span className="relative z-10 inline-flex self-start rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold tracking-[0.04em] text-[var(--office-fg-muted)]">

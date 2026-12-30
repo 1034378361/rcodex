@@ -149,7 +149,7 @@ export function SkillCompanionFilesTab({
     const lines = contentData ? contentData.content.split(/\r?\n/) : []
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-3">
-        <div className="flex h-[42px] shrink-0 items-center justify-between gap-2 border-b border-border/60 pb-2">
+        <div className="flex h-[42px] shrink-0 items-center justify-between gap-2 border-b border-border/70 pb-2">
           <div className="flex min-w-0 items-center gap-1.5">
             <Button
               type="button"
@@ -264,7 +264,7 @@ export function SkillCompanionFilesTab({
               <tbody>
                 {lines.map((line, idx) => (
                   <tr key={idx}>
-                    <td className="w-9 pr-3 text-right align-top text-[11px] text-muted-foreground/65 select-none tabular-nums">
+                    <td className="w-9 pr-3 text-right align-top text-[11px] text-muted-meta select-none tabular-nums">
                       {idx + 1}
                     </td>
                     <td
@@ -324,7 +324,7 @@ export function SkillCompanionFilesTab({
           key={file.path}
           type="button"
           onClick={() => void openFilePreview(file)}
-          className="flex h-10 w-full cursor-pointer items-center gap-2 border-b border-border/50 px-3 text-left text-xs transition-colors last:border-b-0 hover:bg-accent/55"
+          className="flex h-10 w-full cursor-pointer items-center gap-2 border-b border-border/70 px-3 text-left text-xs transition-colors last:border-b-0 hover:bg-accent/55"
         >
           {file.isScript ? (
             <FileCodeIcon className="size-3.5 shrink-0 text-warning-foreground" />
@@ -345,7 +345,7 @@ export function SkillCompanionFilesTab({
           <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
             {formatBundleBytes(file.bytes)}
           </span>
-          <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
+          <ChevronRightIcon className="size-3.5 shrink-0 text-muted-meta" />
         </button>
       ))}
     </div>

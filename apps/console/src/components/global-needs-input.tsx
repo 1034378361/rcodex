@@ -1,5 +1,6 @@
 import { AlwaysApproval } from "./always-approval"
-import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group"
+import { Button } from "./ui/button"
+import { cn } from "@/lib/utils"
 import * as React from "react"
 import { LoaderCircle, Check, ChevronDown } from "lucide-react"
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet"
@@ -229,7 +230,7 @@ export function GlobalNeedsInputDrawer({
       >
         <SheetContent
           side="right"
-          className="data-[side=right]:w-[min(460px,92vw)] gap-0 bg-[var(--office-bg,var(--background))] p-0 sm:max-w-[460px]"
+          className="gap-0 bg-[var(--office-bg,var(--background))] p-0 sm:max-w-[460px]"
           initialFocus={false}
         >
           <div className="flex items-center gap-3 px-5 py-4 pr-12 tabular-nums">
@@ -241,37 +242,43 @@ export function GlobalNeedsInputDrawer({
             </small>
           </div>
           {total >= 4 && (
-            <ToggleGroup
-              value={[active]}
-              onValueChange={(v) => {
-                if (v.length) select(String(v[0]))
-              }}
-              className="max-w-full shrink-0 gap-2 overflow-x-auto px-4 py-2"
+            <div
+              role="radiogroup"
+              aria-label={t("待处理筛选")}
+              className="flex max-w-full shrink-0 flex-wrap gap-1.5 px-4 py-2"
             >
               {Object.entries({ "": "全部", ...kinds }).map(([key, label]) => {
                 const size = key
                   ? items.filter((i) => i.kind === key).length
                   : total
+                const isSelected = key === active
                 return (
                   size > 0 && (
-                    <ToggleGroupItem
-                      value={key}
+                    <button
+                      type="button"
+                      role="radio"
                       key={key}
                       disabled={!!busy}
-                      aria-pressed={key === active}
-                      className="shrink-0 rounded-full bg-muted/60 px-3 py-2 text-xs tabular-nums aria-pressed:bg-secondary aria-pressed:font-bold"
+                      aria-checked={isSelected}
+                      onClick={() => select(key)}
+                      className={cn(
+                        "shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium tabular-nums transition-[background-color,color,box-shadow,transform] duration-[var(--rc-motion-micro)] active:scale-[0.975] motion-reduce:transition-none motion-reduce:active:scale-100 max-md:min-h-11",
+                        isSelected
+                          ? "bg-[var(--surface-l3)] bg-[image:var(--surface-l3-bg)] font-semibold text-foreground shadow-[var(--rc-elev-l3)]"
+                          : "bg-[var(--surface-well)] text-muted-foreground hover:text-foreground"
+                      )}
                     >
                       {t(label)} {size}
-                    </ToggleGroupItem>
+                    </button>
                   )
                 )
               })}
-            </ToggleGroup>
+            </div>
           )}
           {(offline || error || info || data?.truncated) && (
             <button
               role="status"
-              className="bg-muted p-3 text-xs"
+              className="mx-4 mb-2 rounded-[var(--rc-radius-card-inner)] bg-muted px-3.5 py-2.5 text-xs"
               onClick={() => {
                 notice("")
                 void refresh()
@@ -286,13 +293,30 @@ export function GlobalNeedsInputDrawer({
               )}
             </button>
           )}
-          <div className="min-h-0 flex-1 overflow-y-auto bg-muted/40 p-3 dark:bg-sidebar/55">
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-muted/40 px-4 pt-3 pb-5 dark:bg-sidebar/55">
             {!data && !error ? (
-              <LoaderCircle className="mx-auto animate-spin" />
+              <div className="flex flex-1 items-center justify-center">
+                <LoaderCircle className="animate-spin text-muted-foreground" />
+              </div>
             ) : data && !items.length ? (
-              <div className="py-20 text-center">
-                <Check className="mx-auto mb-3" />
-                {t("全部处理完毕")}
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-12 text-center">
+                <Check className="size-7 text-muted-meta" />
+                <span className="text-sm font-medium text-foreground">{t("全部处理完毕")}</span>
+                {!office && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      show(false)
+                      window.location.hash = "#/dev/task-board"
+                    }}
+                  >
+                    {(counts?.runningSummary.total ?? 0) > 0
+                      ? `${t("查看运行中任务")}（${counts?.runningSummary.total}）`
+                      : t("查看任务看板")}
+                  </Button>
+                )}
               </div>
             ) : null}
             {list.map((n) => {
@@ -306,7 +330,7 @@ export function GlobalNeedsInputDrawer({
                 <article
                   key={n.id}
                   className={
-                    "mb-2 rounded-2xl bg-card px-4 text-sm transition-opacity motion-reduce:transition-none " +
+                    "mb-2 rounded-[var(--rc-radius-card)] bg-card px-4 text-sm transition-opacity motion-reduce:transition-none " +
                     (busy === n.id && done ? "opacity-60" : "")
                   }
                 >
@@ -354,7 +378,7 @@ export function GlobalNeedsInputDrawer({
                       className="min-w-0 space-y-3 pb-4"
                     >
                       {n.summary && (
-                        <div className="rounded-xl bg-muted/70 p-3">
+                        <div className="rounded-[var(--rc-radius-card-inner)] bg-muted/70 p-3">
                           <pre
                             className={
                               "text-xs break-all whitespace-pre-wrap " +

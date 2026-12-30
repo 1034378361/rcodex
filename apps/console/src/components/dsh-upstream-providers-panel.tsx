@@ -429,7 +429,7 @@ export function DshUpstreamProvidersPanel({
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2">
           <h3 className="text-xs font-medium text-muted-foreground">上游提供商</h3>
-          <Badge variant="secondary" className="h-5 px-1.5 text-[11px] tabular-nums">
+          <Badge variant="default" className="h-5 px-1.5 text-[11px] tabular-nums">
             {providers.length}
           </Badge>
         </div>
@@ -554,7 +554,7 @@ export function DshUpstreamProvidersPanel({
                         {item.displayName || item.id}
                       </span>
                       {apiBadge && (
-                        <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+                        <Badge variant="default" className="h-4 px-1.5 text-[10px]">
                           {apiBadge}
                         </Badge>
                       )}

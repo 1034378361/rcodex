@@ -157,7 +157,7 @@ export class BotGroupTaskCallbacks {
               artifacts:callbackArtifacts(msg),
               truncated:Boolean(msg.truncated)||raw.length>4000,
               callbackDepth:1,
-              status:t.status==="failed"?"failed":"completed",
+              status:t.status==="completed"?"completed":"failed",
               mode,
             },
           });
@@ -197,7 +197,7 @@ export class BotGroupTaskCallbacks {
               protection:{key:lock,resolvedThreadId,receiverEpoch},
               meta:{groupId,groupName:group.name,dispatchId:c.dispatchId,rootMessageSeq:rootSeq,finalMessageSeq:seq,
                 finalSenderName:msg.senderName,taskTitle:root.content.slice(0,100),artifacts:callbackArtifacts(msg),truncated:Boolean(msg.truncated)||raw.length>4000,
-                callbackDepth:1,status:t.status==="failed"?"failed":"completed",mode}});
+                callbackDepth:1,status:t.status==="completed"?"completed":"failed",mode}});
           } catch(e) {
             await update(r=>{r.status="failed";r.lastErrorCode="delivery_failed";delete r.claimId});
             throw e;

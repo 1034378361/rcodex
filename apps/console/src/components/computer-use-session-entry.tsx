@@ -95,7 +95,7 @@ function resolveTriggerMeta(
 ): {
   badgeLabel?: string
   dotClass?: string
-  badgeVariant?: "warning" | "secondary" | "destructive"
+  badgeVariant?: "warning" | "default" | "danger"
   highlightClass?: string
   tooltip: string
 } {
@@ -112,7 +112,7 @@ function resolveTriggerMeta(
       return {
         badgeLabel: "接管中",
         dotClass: "bg-primary",
-        badgeVariant: "secondary",
+        badgeVariant: "default",
         tooltip: "正在人工接管，点击返回操作",
       }
     case "agent_running":
@@ -120,7 +120,7 @@ function resolveTriggerMeta(
       return {
         badgeLabel: "运行中",
         dotClass: "bg-primary motion-safe:animate-pulse",
-        badgeVariant: "secondary",
+        badgeVariant: "default",
         tooltip: "浏览器运行中，点击查看",
       }
     case "created":
@@ -131,7 +131,7 @@ function resolveTriggerMeta(
       }
     case "failed":
       return {
-        ...(unreadFailed ? { badgeLabel: "失败", badgeVariant: "destructive" as const } : {}),
+        ...(unreadFailed ? { badgeLabel: "失败", badgeVariant: "danger" as const } : {}),
         dotClass: "bg-destructive",
         tooltip: "浏览器任务失败，点击查看原因",
       }
@@ -162,7 +162,7 @@ export function ComputerUseTriggerButton({
             variant={open ? "secondary" : "ghost"}
             aria-pressed={open}
             onClick={onToggle}
-            className={cn("shrink-0 gap-1.5", meta.highlightClass)}
+            className={cn("trail-browser shrink-0 gap-1.5", meta.highlightClass)}
           />
         }
       >
@@ -176,7 +176,7 @@ export function ComputerUseTriggerButton({
         )}
         {meta.badgeLabel && (
           <Badge
-            variant={meta.badgeVariant ?? "secondary"}
+            variant={meta.badgeVariant ?? "default"}
             className="h-4 px-1.5 py-0 text-[10px] leading-none"
           >
             {meta.badgeLabel}

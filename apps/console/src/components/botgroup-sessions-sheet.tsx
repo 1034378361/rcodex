@@ -1,3 +1,4 @@
+import { CompactFilter, FilterSearch } from "@/components/ui/compact-filter"
 import { ConsoleErrorBoundary } from "@/components/console-error-boundary"
 import { copyTextToClipboard } from "@/lib/clipboard-files"
 import { MetaText, StatusDot } from "@/components/ui/tag-meta"
@@ -32,12 +33,11 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import {
   areSessionEventStreamsEquivalent,
   buildPromptAuditKey,
@@ -132,6 +132,8 @@ function TurnCacheTrendStrip({
   points?: BotGroupSessionAuditSummary["turnCacheTrend"]
   formatTime?: (iso?: string) => string
 }) {
+  const { t } = useI18n()
+  const [expanded, setExpanded] = React.useState(false)
   if (!Array.isArray(points) || points.length === 0) return null
   const validPoints = points.filter(
     (point) =>
@@ -144,8 +146,13 @@ function TurnCacheTrendStrip({
   return (
     <div className="flex items-center gap-1.5 text-[10px]">
       <span className="shrink-0 text-muted-foreground">逐轮缓存</span>
-      <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto pb-0.5">
-        {validPoints.map((point) => {
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 max-h-32 overflow-y-auto pb-0.5">
+        {validPoints.length > 8 && (
+          <button className="rounded bg-muted px-2 py-1 max-md:min-h-11" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? t("收起") : "+" + (validPoints.length - 8)}
+          </button>
+        )}
+        {(expanded ? validPoints : validPoints.slice(-8)).map((point) => {
           const clamped = Math.max(0, Math.min(100, point.hitRate))
           const formattedTime = point.at && formatTime ? formatTime(point.at) : point.at ?? ""
           const timeSuffix = formattedTime ? ` · ${formattedTime}` : ""
@@ -323,13 +330,13 @@ function PromptAuditCard({
     <div
       data-timeline-item-id={item.id}
       data-prompt-expanded={hasAnyManualExpand ? "true" : undefined}
-      className="rounded-xl border border-border/70 bg-muted/25 p-3 text-xs"
+      className="rounded-xl bg-card p-3 text-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <MetaText>
             <MessageSquareTextIcon aria-hidden />
-            Prompt #{index + 1}
+            {t("提问")} #{index + 1}
           </MetaText>
           <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
             {formatCompactChars(parsed.totalChars)} {isEnglish ? "chars" : "字"} · ~
@@ -380,7 +387,7 @@ function PromptAuditCard({
             ) : (
               <>
                 <ChevronRightIcon className="size-3" />
-                展开完整 Prompt
+                {t("展开完整提问")}
               </>
             )}
           </Button>
@@ -388,7 +395,7 @@ function PromptAuditCard({
       </div>
 
       {parsed.handoverCapsuleText && (
-        <div className="mt-2 rounded-lg border border-primary/30 bg-primary/5 p-2">
+        <div className="mt-2 rounded-lg bg-muted p-2">
           <button
             type="button"
             onClick={() => toggleField("capsuleExpanded", capsuleExpanded)}
@@ -403,7 +410,7 @@ function PromptAuditCard({
             </span>
           </button>
           {capsuleExpanded && (
-            <pre className="mt-1.5 max-h-60 overflow-auto rounded bg-background/80 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-foreground/85">
+            <pre className="mt-1.5 max-h-60 overflow-auto  font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-foreground/85">
               {parsed.handoverCapsuleText}
             </pre>
           )}
@@ -411,7 +418,7 @@ function PromptAuditCard({
       )}
 
       {parsed.memoryText && (
-        <div className="mt-2 rounded-lg border border-border/50 bg-background/60 p-2">
+        <div className="mt-2 rounded-lg bg-muted p-2">
           <button
             type="button"
             onClick={() => toggleField("memoryExpanded", memoryExpanded)}
@@ -426,7 +433,7 @@ function PromptAuditCard({
             </span>
           </button>
           {memoryExpanded && (
-            <pre className="mt-1.5 max-h-60 overflow-auto rounded bg-muted/40 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-foreground/85">
+            <pre className="mt-1.5 max-h-60 overflow-auto  font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-foreground/85">
               {parsed.memoryText}
             </pre>
           )}
@@ -438,7 +445,7 @@ function PromptAuditCard({
           {parsed.taskText || item.content}
         </p>
       ) : (
-        <pre className="mt-2 max-h-96 overflow-auto rounded-lg border border-border/50 bg-background/70 p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-foreground/90">
+        <pre className="mt-2 max-h-96 overflow-auto rounded-lg bg-muted p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-foreground/90">
           {item.content}
         </pre>
       )}
@@ -468,6 +475,7 @@ export function BotGroupSessionsSheet({
   const [sessions, setSessions] = React.useState<BotGroupSessionItem[]>([])
   const [loadingSessions, setLoadingSessions] = React.useState(false)
   const [sessionsError, setSessionsError] = React.useState("")
+  const [keyword, setKeyword] = React.useState("")
   const [selectedBotFilter, setSelectedBotFilter] = React.useState<string>("all")
   const [selectedSessionId, setSelectedSessionId] = React.useState<string>("")
   const [mobileShowDetail, setMobileShowDetail] = React.useState(false)
@@ -634,6 +642,7 @@ export function BotGroupSessionsSheet({
       userScrolledUpRef.current = false
       return
     }
+    setKeyword("")
     setSelectedBotFilter("all")
     setAuditFilter("all")
     setPromptExpandByKey({})
@@ -696,10 +705,19 @@ export function BotGroupSessionsSheet({
     return () => window.clearInterval(timer)
   }, [open, shouldPoll, hasRunningTrace, eventSessionId, fetchSessions, fetchSessionEvents])
 
+  const memberCounts = React.useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const session of sessions) counts.set(session.botId, (counts.get(session.botId) ?? 0) + 1)
+    return counts
+  }, [sessions])
+  const availableMembers = members.filter(member => memberCounts.has(member.botId))
   const filteredSessions = React.useMemo(() => {
-    if (selectedBotFilter === "all") return sessions
-    return sessions.filter((s) => s.botId === selectedBotFilter)
-  }, [sessions, selectedBotFilter])
+    const term = keyword.trim().toLowerCase()
+    return sessions.filter(s => (selectedBotFilter === "all" || selectedBotFilter === s.botId) &&
+      (!term || [("title" in s && typeof s.title === "string") ? s.title : "", s.botName, s.botHandle,
+        memberByBotId.get(s.botId)?.name, s.model, s.activeSessionModel, s.sessionId]
+        .some(value => value?.toLowerCase().includes(term))))
+  }, [sessions, selectedBotFilter, keyword, memberByBotId])
 
   const filteredTimelineItems = React.useMemo(() => {
     const all = timelineResult.items
@@ -773,7 +791,7 @@ export function BotGroupSessionsSheet({
         showCloseButton
         className="flex w-full flex-col gap-0 p-0 sm:max-w-[min(94vw,76rem)]"
       >
-        <SheetHeader className="shrink-0 gap-1.5 border-b border-border/60 px-4 py-3 pr-12">
+        <SheetHeader className="shrink-0 gap-1.5 px-5 py-3 pr-14">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               {mobileShowDetail && (
@@ -818,9 +836,6 @@ export function BotGroupSessionsSheet({
               刷新
             </Button>
           </div>
-          <SheetDescription className="text-xs">
-            查看本群关联底层会话的完整 Prompt、记忆召回注入、思考过程与工具调用明细
-          </SheetDescription>
         </SheetHeader>
 
         <ConsoleErrorBoundary
@@ -834,12 +849,21 @@ export function BotGroupSessionsSheet({
           {/* 左侧会话列表 */}
           <aside
             className={cn(
-              "flex w-full shrink-0 flex-col border-r border-border/60 bg-muted/15 md:w-80",
+              "flex w-full shrink-0 flex-col bg-[var(--trail-drawer-rail-bg)] md:w-80",
               mobileShowDetail ? "hidden md:flex" : "flex"
             )}
           >
             {/* 按成员过滤 */}
-            <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border/50 px-2.5 py-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-1 px-2.5 py-2">
+              <FilterSearch label={t("搜索会话")} value={keyword} onChange={setKeyword}
+                className={availableMembers.length > 4 ? "order-last flex-1" : "w-full"} />
+              {availableMembers.length > 4 ? (
+                <CompactFilter label={t("全部成员")} className="max-w-[52%]" value={selectedBotFilter}
+                  options={[
+                    { value: "all", label: t("全部成员") + " (" + availableMembers.length + ")" },
+                    ...availableMembers.map(m => ({ value: m.botId, label: m.name + " (" + memberCounts.get(m.botId) + ")" })),
+                  ]} onChange={setSelectedBotFilter} />
+              ) : <>
               <button
                 type="button"
                 onClick={() => setSelectedBotFilter("all")}
@@ -852,8 +876,8 @@ export function BotGroupSessionsSheet({
               >
                 全部 ({sessions.length})
               </button>
-              {members.map((member) => {
-                const count = sessions.filter((s) => s.botId === member.botId).length
+              {availableMembers.map((member) => {
+                const count = memberCounts.get(member.botId)
                 if (count === 0) return null
                 const activeFilter = selectedBotFilter === member.botId
                 return (
@@ -879,6 +903,7 @@ export function BotGroupSessionsSheet({
                   </button>
                 )
               })}
+              </>}
             </div>
 
             <ScrollArea className="min-h-0 flex-1">
@@ -892,7 +917,9 @@ export function BotGroupSessionsSheet({
               ) : filteredSessions.length === 0 ? (
                 <div className="px-4 py-10 text-center text-xs text-muted-foreground">
                   <HistoryIcon className="mx-auto mb-2 size-6 opacity-40" />
-                  当前暂无可审计的底层会话记录。
+                  {keyword || selectedBotFilter !== "all" ? (
+                    <Button variant="ghost" onClick={() => { setKeyword(""); setSelectedBotFilter("all") }}>{t("重置筛选")}</Button>
+                  ) : t("暂无会话")}
                 </div>
               ) : (
                 <div className="flex flex-col gap-1 p-2">
@@ -909,10 +936,10 @@ export function BotGroupSessionsSheet({
                           setMobileShowDetail(true)
                         }}
                         className={cn(
-                          "flex flex-col gap-1.5 rounded-lg border px-2.5 py-2 text-left transition-colors",
+                          "flex flex-col gap-1.5 rounded-lg px-2.5 py-2 text-left transition-colors",
                           selected
-                            ? "border-primary/40 bg-primary/8"
-                            : "border-transparent hover:bg-muted/50"
+                            ? "bg-primary/8"
+                            : "hover:bg-muted/50"
                         )}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -997,7 +1024,7 @@ export function BotGroupSessionsSheet({
             ) : (
               <>
                 {/* 顶部审计指标条 */}
-                <div className="flex shrink-0 flex-col gap-2 border-b border-border/60 bg-muted/15 px-4 py-2.5">
+                <div className="flex shrink-0 flex-col gap-2 bg-[var(--trail-drawer-surface)] px-4 py-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
                       <span className="font-semibold text-foreground">
@@ -1017,29 +1044,19 @@ export function BotGroupSessionsSheet({
                       )}
                     </div>
 
-                    <ToggleGroup
-                      variant="outline"
-                      size="sm"
-                      spacing={0}
-                      value={[auditFilter]}
-                      onValueChange={(values) => {
-                        const next = values[0] as TimelineAuditFilter | undefined
-                        if (next) setAuditFilter(next)
-                      }}
-                    >
-                      <ToggleGroupItem value="all" className="h-6 px-2 text-[11px]">
-                        全部
-                      </ToggleGroupItem>
-                      <ToggleGroupItem value="prompts" className="h-6 px-2 text-[11px]">
-                        Prompt/记忆
-                      </ToggleGroupItem>
-                      <ToggleGroupItem value="traces" className="h-6 px-2 text-[11px]">
-                        思考/工具
-                      </ToggleGroupItem>
-                      <ToggleGroupItem value="replies" className="h-6 px-2 text-[11px]">
-                        输出
-                      </ToggleGroupItem>
-                    </ToggleGroup>
+                    <TrailSegmented<TimelineAuditFilter>
+                      aria-label="时间线筛选"
+                      layoutId="botgroup-session-audit-filter"
+                      size="xs"
+                      value={auditFilter}
+                      onValueChange={setAuditFilter}
+                      options={[
+                        { value: "all", label: "全部" },
+                        { value: "prompts", label: t("提问与记忆") },
+                        { value: "traces", label: "思考/工具" },
+                        { value: "replies", label: "输出" },
+                      ]}
+                    />
                   </div>
 
                   {auditSummary && (
@@ -1066,7 +1083,7 @@ export function BotGroupSessionsSheet({
                           <MetaText>仅展示最近 200 条事件</MetaText>
                         )}
                       </div>
-                      <TurnCacheTrendStrip
+                      <TurnCacheTrendStrip key={selectedSessionId}
                         points={auditSummary.turnCacheTrend}
                         formatTime={formatShortTime}
                       />
@@ -1163,7 +1180,7 @@ export function BotGroupSessionsSheet({
                             <div
                               key={item.id}
                               data-timeline-item-id={item.id}
-                              className="flex flex-col gap-1.5 rounded-xl border border-border/50 bg-background p-3 text-xs"
+                              className="flex flex-col gap-1.5 rounded-xl bg-card p-3 text-xs"
                             >
                               <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                                 <span className="font-medium text-foreground/85">模型输出</span>

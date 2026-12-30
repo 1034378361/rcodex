@@ -29,7 +29,7 @@ class DrawerTabSkeletonList extends StatelessWidget {
                   width: 26,
                   height: 26,
                   decoration: BoxDecoration(
-                    color: tokens.surfaceRaised.withValues(alpha: 0.8),
+                    color: tokens.surfaceWell.withValues(alpha: 0.8),
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -43,7 +43,7 @@ class DrawerTabSkeletonList extends StatelessWidget {
                         width: 112.0 + (i % 2) * 38.0,
                         height: 11,
                         decoration: BoxDecoration(
-                          color: tokens.surfaceRaised.withValues(alpha: 0.85),
+                          color: tokens.surfaceWell.withValues(alpha: 0.85),
                           borderRadius: BorderRadius.circular(4),
                         ),
                       ),
@@ -52,7 +52,7 @@ class DrawerTabSkeletonList extends StatelessWidget {
                         width: 72.0 + (i % 3) * 24.0,
                         height: 9,
                         decoration: BoxDecoration(
-                          color: tokens.surfaceRaised.withValues(alpha: 0.55),
+                          color: tokens.surfaceWell.withValues(alpha: 0.55),
                           borderRadius: BorderRadius.circular(4),
                         ),
                       ),

@@ -78,9 +78,9 @@ export function SessionColdStartGuide({
             return (
               <Item
                 key={step.num}
-                variant="outline"
+                variant="muted"
                 size="sm"
-                className="flex-col items-start bg-background/85"
+                className="flex-col items-start bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]"
               >
                 <div className="flex w-full items-center justify-between gap-2">
                   <Badge variant="default" className="tabular-nums">

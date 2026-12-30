@@ -58,7 +58,7 @@ export function useMarketInstall(tasks: SkillInstallTaskItem[]) {
         <code className="text-xs">{pending.conflict.suggestedSkillId}</code>
       </div>
       <div className="flex flex-wrap justify-end gap-2">
-        <Button size="sm" variant="outline" onClick={() => setPending(null)}>取消</Button>
+        <Button size="sm" variant="secondary" onClick={() => setPending(null)}>取消</Button>
         <Button size="sm" variant="destructive" onClick={() => confirm({ conflictStrategy: "overwrite" })}>覆盖安装</Button>
         <Button size="sm" onClick={() => confirm({ conflictStrategy: "rename", targetSkillId: pending.conflict.suggestedSkillId })}>改名安装</Button>
       </div>

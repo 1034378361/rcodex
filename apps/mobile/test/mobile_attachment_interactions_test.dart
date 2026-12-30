@@ -88,6 +88,8 @@ class _AttachmentApi extends GatewayApi {
   @override
   Future<RemoteDocumentModel> fetchTaskBotAttachmentText(
     AuthConfig config, {
+    String? namespaceId,
+    bool group = false,
     required String botId,
     required String attachmentId,
     required String fileName,

@@ -240,19 +240,18 @@ extension _ComposerLayout on _UnifiedChatComposerShellState {
                                             hintText: widget.hintText,
                                             hintMaxLines: 1,
                                             hintStyle: TextStyle(
-                                              color: composerTheme == null
-                                                  ? tokens.textMuted.withValues(
-                                                      alpha: 0.68,
-                                                    )
-                                                  : tokens.textMuted,
+                                              color: tokens.textMuted,
                                             ),
+                                            // 外层胶囊容器统一绘制底色与聚焦描边，输入控件本身保持完全透明无框，避免继承主题内框线。
                                             border: InputBorder.none,
-                                            focusedBorder: composerTheme == null
-                                                ? null
-                                                : InputBorder.none,
-                                            fillColor: composerTheme == null
-                                                ? null
-                                                : Colors.transparent,
+                                            enabledBorder: InputBorder.none,
+                                            disabledBorder: InputBorder.none,
+                                            focusedBorder: InputBorder.none,
+                                            errorBorder: InputBorder.none,
+                                            focusedErrorBorder:
+                                                InputBorder.none,
+                                            filled: false,
+                                            fillColor: Colors.transparent,
                                             contentPadding: EdgeInsets.fromLTRB(
                                               widget.showAttachButton ? 0 : 16,
                                               compact

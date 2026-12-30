@@ -21,7 +21,11 @@
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-rail: var(--sidebar-rail);
   --color-sidebar: var(--sidebar);
+  --color-muted-meta: var(--muted-meta);
+  --color-user-bubble: var(--user-bubble);
+  --color-user-bubble-border: var(--user-bubble-border);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
@@ -85,74 +89,133 @@
 }
 
 :root {
-  /* 标题、正文与辅助信息共用七阶字号，字距同时供原生 CSS 和 Tailwind 使用。 */
-  --rc-type-display: 1.5rem;
+  /* 标题、正文与辅助信息共用五阶中文工作台标尺（保留 title/callout/caption 兼容别名），全站下限 12px。 */
+  --rc-type-display: 1.625rem;
   --rc-type-title: 1.125rem;
-  --rc-type-page-title: 1rem;
-  --rc-type-section: 0.875rem;
-  --rc-type-body: 0.8125rem;
+  --rc-type-page-title: 1.0625rem;
+  --rc-type-section: 0.90625rem;
+  --rc-type-body: 0.84375rem;
+  --rc-type-meta: 0.75rem;
   --rc-type-callout: 0.75rem;
-  --rc-type-caption: 0.6875rem;
+  --rc-type-caption: 0.75rem;
   --rc-tracking-ui: -0.01em;
   --tracking-ui: var(--rc-tracking-ui);
   --rc-font-sans: "Geist Variable", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --rc-font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", monospace;
   color-scheme: light;
-  --background: #f2f1ec;
-  --foreground: oklch(0.18 0.004 90);
-  --card: #ffffff;
-  --surface-shadow: 0 1px 2px rgb(20 20 19 / 3%);
-  --card-foreground: oklch(0.18 0.004 90);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0.004 90);
-  --primary: oklch(0.22 0.004 90);
-  --primary-foreground: oklch(0.985 0 0);
+  /* ===== rCodex 统一光学海拔体系（SSOT · 晨光山径 Light） ===== */
+  --surface-l0: #F5F4F0;
+  --surface-l1: #ECEBE5;
+  --surface-l1-rail: #F0EFEA;
+  --surface-l2: #FFFFFF;
+  --surface-l3: #FFFFFF;
+  --surface-l3-bg: linear-gradient(180deg, #FFFFFF 0%, #F7F6F2 100%);
+  --surface-l4: #FFFFFF;
+  --surface-well: #E8E6DF;
+  /* 明暗不对称输入底：浅色清亮白底 + 轻内顶影 + 利落 0.135 外微边（杜绝灰底显脏） */
+  --input-bg: #FFFFFF;
+  --scrim: rgba(20, 19, 17, 0.22);
+  --rc-elev-l1: none;
+  --rc-elev-l2: 0 0 0 1px rgba(20, 19, 17, 0.075), 0 1px 2px rgba(20, 19, 17, 0.05), 0 6px 16px -4px rgba(20, 19, 17, 0.055), inset 0 1px 0 #FFFFFF;
+  --rc-elev-l2-hover: 0 0 0 1px rgba(20, 19, 17, 0.11), 0 2px 5px rgba(20, 19, 17, 0.06), 0 10px 22px -6px rgba(20, 19, 17, 0.08), inset 0 1px 0 #FFFFFF;
+  --rc-elev-l3: 0 0 0 1px rgba(20, 19, 17, 0.125), 0 1px 2px rgba(20, 19, 17, 0.06), 0 4px 12px -4px rgba(20, 19, 17, 0.07), inset 0 1px 0 #FFFFFF, inset 0 -1px 0 rgba(20, 19, 17, 0.05);
+  --rc-elev-l4: 0 0 0 1px rgba(20, 19, 17, 0.095), 0 4px 10px rgba(20, 19, 17, 0.07), 0 20px 44px -10px rgba(20, 19, 17, 0.16), inset 0 1px 0 #FFFFFF;
+  --rc-elev-well: inset 0 1px 2px rgba(20, 19, 17, 0.085), inset 0 0 0 1px rgba(20, 19, 17, 0.04);
+  --rc-elev-input: 0 0 0 1px rgba(20, 19, 17, 0.135), inset 0 1px 2px rgba(20, 19, 17, 0.055);
+  --rc-elev-input-hover: 0 0 0 1px rgba(20, 19, 17, 0.22), inset 0 1px 2px rgba(20, 19, 17, 0.045);
+  --rc-elev-input-focus: 0 0 0 1px color-mix(in srgb, var(--brand-dot) 60%, transparent), 0 0 0 3.5px color-mix(in srgb, var(--brand-dot) 18%, transparent);
+  --rc-elev-btn-primary: 0 1px 2px rgba(20, 19, 17, 0.18), 0 3px 8px -2px rgba(20, 19, 17, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --rc-elev-btn-secondary: var(--rc-elev-l3);
+  --rc-elev-btn-secondary-hover: 0 0 0 1px rgba(20, 19, 17, 0.16), 0 2px 5px rgba(20, 19, 17, 0.07), 0 6px 14px -4px rgba(20, 19, 17, 0.08), inset 0 1px 0 #FFFFFF, inset 0 -1px 0 rgba(20, 19, 17, 0.04);
+  --rc-elev-btn-active: 0 0 0 1px rgba(20, 19, 17, 0.14), inset 0 1px 2px rgba(20, 19, 17, 0.08);
+
+  --background: var(--surface-l0);
+  --foreground: #1B1917;
+  --card: var(--surface-l2);
+  --shadow-surface: var(--rc-elev-l2);
+  --shadow-floating: var(--rc-elev-l4);
+  --shadow-drawer: var(--rc-elev-l4);
+  --surface-shadow: var(--rc-elev-l2);
+  --card-foreground: #1B1917;
+  --popover: var(--surface-l4);
+  --popover-foreground: #1B1917;
+  --primary: #201F1C;
+  --primary-foreground: #FFFDF6;
   --brand-dot: #D94E2A;
-  --secondary: #ecebe5;
-  --secondary-foreground: oklch(0.22 0.004 90);
-  --muted: #f3f2ed;
-  --muted-foreground: oklch(0.5 0.004 90);
-  --accent: oklch(0.94 0.003 90);
-  --accent-foreground: oklch(0.2 0.004 90);
+  --secondary: #E3DFD6;
+  --secondary-foreground: #1B1917;
+  --muted: #E3DFD6;
+  --muted-foreground: #514C45;
+  --muted-meta: #5E5950;
+  --accent: #DFDBD1;
+  --accent-foreground: #1B1917;
+  --user-bubble: #E8E4DB;
+  --user-bubble-border: rgba(27, 25, 23, 0.075);
   /* 四态语义色（Info / Success / Warning / Danger，含 soft 与 border 配套） */
   --info: #1D4ED8;
   --info-foreground: #1D4ED8;
   --info-soft: #EFF6FF;
   --info-border: #BFDBFE;
-  --destructive: #C23B32;
+  --destructive: #B12132;
   --destructive-foreground: #C23B32;
   --destructive-soft: #FEF2F2;
   --destructive-border: #FECACA;
   --danger-solid: #C23B32;
   --danger-solid-fg: #FFFFFF;
-  --warning: oklch(0.73 0.15 72);
+  --warning: #9E4B0D;
   --warning-foreground: #974508;
   --warning-soft: #FFFBEB;
   --warning-border: #FDE68A;
-  --success: #1F7A4D;
+  --success: #217358;
   --success-foreground: #1F7A4D;
   --success-soft: #ECFDF3;
   --success-border: #BBF7D0;
-  --border: oklch(0.91 0.003 90);
-  --input: oklch(0.9 0.003 90);
-  --ring: oklch(0.65 0.006 90);
+  --border: #DCD7CD;
+  --input: #CFC9BC;
+  --ring: #857F74;
   --chart-1: oklch(0.62 0.14 250);
   --chart-2: oklch(0.64 0.14 155);
   --chart-3: oklch(0.72 0.14 75);
   --chart-4: oklch(0.62 0.15 305);
   --chart-5: oklch(0.62 0.16 20);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.962 0.002 90);
-  --sidebar-foreground: oklch(0.22 0.004 90);
+  /* 轻动态圆角单一真源：窄屏 9px、标准桌面 10px、宽屏 10.5px */
+  --radius: clamp(0.5625rem, 0.65vw, 0.65625rem);
+  /* 旧动态别名统一派生自 --radius-*，杜绝多套 clamp 互相覆盖漂移 */
+  --rc-radius-shell: var(--radius-2xl);
+  --rc-radius-card: var(--radius-xl);
+  --rc-radius-popover: var(--radius-xl);
+  --rc-radius-shell-item: var(--radius-xl);
+  --rc-radius-card-inner: var(--radius-lg);
+  --rc-radius-popover-item: var(--radius-lg);
+  --sidebar: var(--surface-l1);
+  --sidebar-rail: var(--surface-l1-rail);
+  --sidebar-foreground: #1B1917;
   --sidebar-primary: oklch(0.22 0.004 90);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.928 0.003 90);
-  --sidebar-accent-foreground: oklch(0.18 0.004 90);
-  --sidebar-border: oklch(0.915 0.003 90);
-  --sidebar-ring: oklch(0.65 0.006 90);
+  --sidebar-accent: #DFDDD5;
+  --sidebar-accent-foreground: #1B1917;
+  --sidebar-border: #D9D6CD;
+  --sidebar-ring: #857F74;
+  /* ===== Console 统一动效时长阶梯（成熟 / 克制 / 柔和） ===== */
+  --rc-motion-micro: 110ms;
+  --rc-motion-fast: 160ms;
+  --rc-motion-standard: 220ms;
+  --rc-motion-spatial: 260ms;
+
+  /* ===== Console 统一缓动曲线（零弹跳过冲） ===== */
+  --rc-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --rc-ease-exit: cubic-bezier(0.32, 0, 0.67, 0);
+  --rc-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* ===== 克制位移标尺（全站统一） ===== */
+  --rc-motion-shift-xs: 4px;
+  --rc-motion-shift-sm: 8px;
+  --rc-motion-shift-drawer: 24px;
+  --rc-motion-press-y: 1px;
+
   /* 协作指派流动与弹簧动效 Token */
   --handoff-spring: cubic-bezier(0.22, 1.36, 0.36, 1);
-  --handoff-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --handoff-ease-out: var(--rc-ease-out);
   /* 记忆共治专属语义 Token（Diff / 四域 / 置顶记忆） */
   --memory-diff-add-bg: #ECFDF3;
   --memory-diff-add-fg: #14532D;
@@ -175,23 +238,23 @@
   --memory-pin-bg: var(--warning-soft);
   --memory-pin-fg: var(--warning-foreground);
   --memory-pin-border: var(--warning-border);
-  /* 办公视角「静谧编辑室」语义与定制 SVG Token（清透美术纸浅色 · 彻底清除 Windows SimSun 衬线回退） */
+  /* 办公视角「静谧编辑室」表面变量统一派生自 L0–L4 SSOT（杜绝三套色阶各自为政） */
   --office-font-display: var(--rc-font-sans);
   --office-font-serif: var(--office-font-display);
-  --office-bg: #F7F6F2;
-  --office-bg-radial: #FCFBF8;
-  --office-stage-well: #ECEAE4;
-  --office-sidebar: #F2F0EB;
-  --office-card: #FFFFFF;
+  --office-bg: var(--surface-l0);
+  --office-bg-radial: #FAF9F5;
+  --office-stage-well: var(--surface-well);
+  --office-sidebar: var(--surface-l1);
+  --office-card: var(--surface-l2);
   --office-card-warm: #FCFBF8;
-  --office-muted: #EFEDE7;
-  --office-secondary: #E7E4DC;
-  --office-hover: #DFDCD2;
-  --office-fg: #181715;
-  --office-fg-secondary: #52504A;
-  --office-fg-muted: #716E66;
-  --office-primary: #1A1917;
-  --office-primary-fg: #FAF9F6;
+  --office-muted: var(--surface-well);
+  --office-secondary: #DFDBD1;
+  --office-hover: #D8D3C8;
+  --office-fg: #1B1917;
+  --office-fg-secondary: #514C45;
+  --office-fg-muted: #5E5950;
+  --office-primary: var(--primary);
+  --office-primary-fg: var(--primary-foreground);
   --office-vermilion: #D94E2A;
   --office-vermilion-text: #C03E1E;
   --office-vermilion-solid: #C03E1E;
@@ -199,8 +262,8 @@
   --office-vermilion-soft: rgba(217, 78, 42, 0.10);
   --office-vermilion-tint: rgba(217, 78, 42, 0.05);
   --office-vermilion-border: rgba(217, 78, 42, 0.22);
-  --office-seg-active: #FFFFFF;
-  --office-scrim: rgba(24, 23, 21, 0.34);
+  --office-seg-active: var(--surface-l3);
+  --office-scrim: var(--scrim);
   --office-hotspot-fill: rgba(217, 78, 42, 0.08);
   --office-hotspot-stroke: rgba(217, 78, 42, 0.65);
   --office-brush-stroke: rgba(217, 78, 42, 0.44);
@@ -208,10 +271,10 @@
   --office-hairline-strong: rgba(24, 23, 21, 0.14);
   --office-ring-line: rgba(24, 23, 21, 0.10);
   --office-ring-faint: rgba(24, 23, 21, 0.045);
-  --office-shadow-desk: 0 1px 2px rgba(24, 22, 18, 0.04), 0 12px 32px -6px rgba(24, 22, 18, 0.065), 0 0 0 1px rgba(24, 23, 21, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-  --office-shadow-desk-focus: 0 0 0 1px rgba(217, 78, 42, 0.28), 0 16px 40px -8px rgba(24, 22, 18, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-  --office-shadow-card: 0 1px 2px rgba(24, 22, 18, 0.035), 0 4px 14px -2px rgba(24, 22, 18, 0.025), inset 0 1px 0 rgba(255, 255, 255, 0.75);
-  --office-shadow-lift: 0 16px 36px rgba(24, 22, 18, 0.09), 0 2px 6px rgba(24, 22, 18, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --office-shadow-desk: var(--rc-elev-l3);
+  --office-shadow-desk-focus: 0 0 0 1px rgba(217, 78, 42, 0.34), 0 0 0 3.5px rgba(217, 78, 42, 0.14), 0 16px 40px -8px rgba(24, 22, 18, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --office-shadow-card: var(--rc-elev-l2);
+  --office-shadow-lift: var(--rc-elev-l4);
   --office-svg-paper: #FDFCF9;
   --office-svg-paper-solid: #FFFFFF;
   --office-svg-paper-stroke: #DDD7CB;
@@ -237,62 +300,103 @@
   --office-badge-visual-ink: #8C5411;
   --office-badge-briefing-bg: #ECE7F4;
   --office-badge-briefing-ink: #53397C;
+  /* 右侧抽屉默认语义兜底（自动兼容风格包 [data-ui-style-pack]） */
+  --trail-drawer-bg: var(--surface-l4);
+  --trail-drawer-rail-bg: var(--surface-l1);
+  --trail-drawer-surface: var(--surface-l2);
+  --trail-drawer-well: var(--surface-well);
+  --trail-drawer-hairline: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --trail-drawer-shadow: var(--rc-elev-l4);
+  --trail-drawer-scrim: var(--scrim);
 }
 
 .dark {
   color-scheme: dark;
-  --background: #0e0f12;
-  --foreground: oklch(0.96 0.004 256);
-  --card: #181a1f;
-  --surface-shadow: 0 0 transparent;
-  --card-foreground: oklch(0.96 0.004 256);
-  --popover: oklch(0.296 0.01 256);
-  --popover-foreground: oklch(0.96 0.004 256);
-  --primary: oklch(0.948 0.005 256);
-  --primary-foreground: oklch(0.156 0.006 256);
+  /* ===== rCodex 统一光学海拔体系（SSOT · 暮色山径 Dark） ===== */
+  --surface-l0: #111113;
+  --surface-l1: #161619;
+  --surface-l1-rail: #1A1A1E;
+  --surface-l2: #212126;
+  --surface-l3: #27272D;
+  /* 暗色 L3 为纯色表面（由 --surface-l3 提供），background-image 设 none 避免非法 CSS 值被丢弃 */
+  --surface-l3-bg: none;
+  --surface-l4: #2A2A31;
+  --surface-well: #141417;
+  --input-bg: #141417;
+  --scrim: rgba(0, 0, 0, 0.54);
+  --rc-elev-l1: none;
+  --rc-elev-l2: 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.065), inset 0 1px 0 rgba(255, 255, 255, 0.085);
+  --rc-elev-l2-hover: 0 2px 6px rgba(0, 0, 0, 0.36), inset 0 0 0 1px rgba(255, 255, 255, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --rc-elev-l3: 0 8px 24px -8px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  --rc-elev-l4: 0 20px 48px -12px rgba(0, 0, 0, 0.62), inset 0 0 0 1px rgba(255, 255, 255, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --rc-elev-well: inset 0 1px 3px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --rc-elev-input: inset 0 1px 3px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.055);
+  --rc-elev-input-hover: inset 0 1px 3px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  --rc-elev-input-focus: 0 0 0 1px color-mix(in srgb, var(--brand-dot) 68%, transparent), 0 0 0 3.5px color-mix(in srgb, var(--brand-dot) 22%, transparent);
+  --rc-elev-btn-primary: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  --rc-elev-btn-secondary: 0 1px 2px rgba(0, 0, 0, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  --rc-elev-btn-secondary-hover: 0 2px 6px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(255, 255, 255, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --rc-elev-btn-active: inset 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+
+  --background: var(--surface-l0);
+  --foreground: #F3F2EE;
+  --card: var(--surface-l2);
+  --shadow-surface: var(--rc-elev-l2);
+  --shadow-floating: var(--rc-elev-l4);
+  --shadow-drawer: var(--rc-elev-l4);
+  --surface-shadow: var(--rc-elev-l2);
+  --card-foreground: #F3F2EE;
+  --popover: var(--surface-l4);
+  --popover-foreground: #F3F2EE;
+  --primary: #F1EFEA;
+  --primary-foreground: #141311;
   --brand-dot: #F06440;
-  --secondary: #22252c;
-  --secondary-foreground: oklch(0.945 0.004 256);
-  --muted: #22252c;
-  --muted-foreground: oklch(0.745 0.01 256);
-  --accent: oklch(0.348 0.011 256);
-  --accent-foreground: oklch(0.96 0.004 256);
+  --secondary: #2B2926;
+  --secondary-foreground: #F3F2EE;
+  --muted: #242320;
+  --muted-foreground: #B2AEA6;
+  --muted-meta: #938F86;
+  --accent: #2E2C28;
+  --accent-foreground: #F3F2EE;
+  --user-bubble: #262420;
+  --user-bubble-border: #3B3832;
   /* 暗色四态语义色（Info / Success / Warning / Danger，含 soft 与 border 配套） */
   --info: #60ADFF;
   --info-foreground: #A8D4FF;
   --info-soft: rgba(96, 173, 255, 0.19);
   --info-border: rgba(96, 173, 255, 0.44);
-  --destructive: #FB7474;
+  --destructive: #FF9494;
   --destructive-foreground: #FFB3B3;
   --destructive-soft: rgba(251, 116, 116, 0.20);
   --destructive-border: rgba(251, 116, 116, 0.46);
   /* 暗色实底危险按钮 calibrated WCAG AA (4.83:1 >= 4.5:1) */
   --danger-solid: #DC2626;
   --danger-solid-fg: #FFFFFF;
-  --warning: oklch(0.8 0.155 78);
+  --warning: #FFB861;
   --warning-foreground: #FCD34D;
   --warning-soft: rgba(251, 191, 36, 0.20);
   --warning-border: rgba(251, 191, 36, 0.48);
-  --success: #40DD8E;
+  --success: #70D6A2;
   --success-foreground: #7AEFB5;
   --success-soft: rgba(64, 221, 142, 0.18);
   --success-border: rgba(64, 221, 142, 0.40);
-  --border: oklch(0.95 0.01 256 / 17%);
-  --input: oklch(0.96 0.01 256 / 28%);
-  --ring: oklch(0.81 0.014 256);
+  --border: #2F2D29;
+  --input: #3D3B36;
+  --ring: #858077;
   --chart-1: oklch(0.73 0.155 250);
   --chart-2: oklch(0.75 0.155 155);
   --chart-3: oklch(0.82 0.145 78);
   --chart-4: oklch(0.75 0.155 302);
   --chart-5: oklch(0.73 0.165 22);
-  --sidebar: oklch(0.192 0.007 256);
-  --sidebar-foreground: oklch(0.936 0.005 256);
-  --sidebar-primary: oklch(0.948 0.005 256);
-  --sidebar-primary-foreground: oklch(0.156 0.006 256);
-  --sidebar-accent: oklch(0.302 0.01 256);
-  --sidebar-accent-foreground: oklch(0.975 0.003 256);
-  --sidebar-border: oklch(0.95 0.01 256 / 15%);
-  --sidebar-ring: oklch(0.81 0.014 256);
+  --sidebar: var(--surface-l1);
+  --sidebar-rail: var(--surface-l1-rail);
+  --sidebar-foreground: #F3F2EE;
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: #252429;
+  --sidebar-accent-foreground: #F3F2EE;
+  --sidebar-border: rgba(255, 255, 255, 0.06);
+  --sidebar-ring: #858077;
   --memory-diff-add-bg: rgba(34, 197, 94, 0.16);
   --memory-diff-add-fg: #86EFAC;
   --memory-diff-add-gutter: rgba(34, 197, 94, 0.24);
@@ -308,21 +412,21 @@
   --memory-domain-user-bg: rgba(232, 237, 245, 0.12);
   --memory-domain-user-fg: #E2E6EC;
   --memory-domain-user-border: rgba(232, 237, 245, 0.24);
-  /* 办公视角「静谧编辑室」暗色 Token（温润深炭与低饱和深调几何徽章） */
-  --office-bg: #101113;
-  --office-bg-radial: #18191C;
-  --office-stage-well: #0B0C0E;
-  --office-sidebar: #141518;
-  --office-card: #191B1F;
-  --office-card-warm: #1D1F24;
-  --office-muted: #22242A;
-  --office-secondary: #272A32;
-  --office-hover: #2E323B;
+  /* 办公视角「静谧编辑室」暗色表面变量统一派生自 L0–L4 SSOT */
+  --office-bg: var(--surface-l0);
+  --office-bg-radial: #18171B;
+  --office-stage-well: var(--surface-well);
+  --office-sidebar: var(--surface-l1);
+  --office-card: var(--surface-l2);
+  --office-card-warm: var(--surface-l3);
+  --office-muted: #242328;
+  --office-secondary: var(--surface-l3);
+  --office-hover: #323139;
   --office-fg: #F3F2EE;
   --office-fg-secondary: #C4C1B8;
-  --office-fg-muted: #949188;
-  --office-primary: #F3F2EE;
-  --office-primary-fg: #141413;
+  --office-fg-muted: #938F86;
+  --office-primary: var(--primary);
+  --office-primary-fg: var(--primary-foreground);
   --office-vermilion: #F06440;
   --office-vermilion-text: #FFB39B;
   --office-vermilion-solid: #B83D1D;
@@ -330,8 +434,8 @@
   --office-vermilion-soft: rgba(240, 100, 64, 0.16);
   --office-vermilion-tint: rgba(240, 100, 64, 0.07);
   --office-vermilion-border: rgba(240, 100, 64, 0.28);
-  --office-seg-active: #2D313B;
-  --office-scrim: rgba(0, 0, 0, 0.62);
+  --office-seg-active: var(--surface-l3);
+  --office-scrim: var(--scrim);
   --office-hotspot-fill: rgba(240, 100, 64, 0.14);
   --office-hotspot-stroke: rgba(240, 100, 64, 0.78);
   --office-brush-stroke: rgba(240, 100, 64, 0.48);
@@ -339,10 +443,10 @@
   --office-hairline-strong: rgba(243, 242, 238, 0.15);
   --office-ring-line: rgba(243, 242, 238, 0.12);
   --office-ring-faint: rgba(243, 242, 238, 0.055);
-  --office-shadow-desk: 0 24px 56px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(243, 242, 238, 0.085), inset 0 1px 0 rgba(255, 255, 255, 0.055);
-  --office-shadow-desk-focus: 0 0 0 1px rgba(240, 100, 64, 0.36), 0 24px 60px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.065);
-  --office-shadow-card: 0 0 0 1px rgba(243, 242, 238, 0.065), inset 0 1px 0 rgba(255, 255, 255, 0.045);
-  --office-shadow-lift: 0 20px 48px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(243, 242, 238, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --office-shadow-desk: var(--rc-elev-l3);
+  --office-shadow-desk-focus: 0 0 0 1px rgba(240, 100, 64, 0.42), 0 0 0 3.5px rgba(240, 100, 64, 0.16), 0 24px 60px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  --office-shadow-card: var(--rc-elev-l2);
+  --office-shadow-lift: var(--rc-elev-l4);
   --office-svg-paper: #2A2824;
   --office-svg-paper-solid: #2A2824;
   --office-svg-paper-stroke: rgba(244, 242, 236, 0.16);
@@ -368,16 +472,34 @@
   --office-badge-visual-ink: #FDE07A;
   --office-badge-briefing-bg: rgba(183, 148, 244, 0.18);
   --office-badge-briefing-ink: #D5C0FF;
+  /* 右侧抽屉暗色阴影与遮罩 */
+  --trail-drawer-hairline: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --trail-drawer-shadow: var(--rc-elev-l4);
+  --trail-drawer-scrim: var(--scrim);
+}
+
+/* 晨光/暮色山径专属抽屉表面阶梯（派生自 L0–L4 SSOT，不劫持风格包） */
+:root:not([data-ui-style-pack]) {
+  --trail-drawer-bg: var(--surface-l4);
+  --trail-drawer-rail-bg: var(--surface-l1);
+  --trail-drawer-surface: var(--surface-l2);
+  --trail-drawer-well: var(--surface-well);
+}
+.dark:not([data-ui-style-pack]) {
+  --trail-drawer-bg: var(--surface-l4);
+  --trail-drawer-rail-bg: var(--surface-l1);
+  --trail-drawer-surface: var(--surface-l2);
+  --trail-drawer-well: var(--surface-well);
 }
 
 /* 可选主题强调色（支持浅色/暗色双态平滑联动 --primary / --ring / --sidebar-primary） */
 :root[data-accent="blue"] {
-  --primary: oklch(0.546 0.215 262.88);
+  --primary: oklch(0.495 0.175 262);
   --primary-foreground: oklch(0.985 0 0);
-  --ring: oklch(0.62 0.19 262.88);
-  --sidebar-primary: oklch(0.546 0.215 262.88);
+  --ring: oklch(0.58 0.155 262);
+  --sidebar-primary: oklch(0.495 0.175 262);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-ring: oklch(0.62 0.19 262.88);
+  --sidebar-ring: oklch(0.58 0.155 262);
 }
 .dark[data-accent="blue"] {
   --primary: oklch(0.685 0.169 258.3);
@@ -569,11 +691,12 @@
 }
 
 /* 对话与文档 Markdown 排版 */
-.rc-prose {
-  font-size: 0.875rem;
-  line-height: 1.65;
-  word-break: break-word;
-}
+@layer components {
+  .rc-prose {
+    font-size: 0.875rem;
+    line-height: 1.62;
+    word-break: break-word;
+  }
 .rc-prose > :first-child {
   margin-top: 0;
 }
@@ -597,11 +720,11 @@
   letter-spacing: -0.015em;
 }
 .rc-prose h2 {
-  font-size: var(--rc-type-page-title);
+  font-size: 1.03125rem;
   letter-spacing: var(--tracking-ui);
 }
 .rc-prose h3 {
-  font-size: 0.90625rem;
+  font-size: 0.9375rem;
   letter-spacing: -0.005em;
 }
 .rc-prose ul,
@@ -620,7 +743,7 @@
 }
 .rc-prose code {
   font-family: var(--font-mono);
-  font-size: 0.8125rem;
+  font-size: 0.78125rem;
   background: var(--muted);
   padding: 0.1rem 0.35rem;
   border-radius: 0.35rem;
@@ -658,9 +781,10 @@
   font-weight: 600;
   color: var(--muted-foreground);
 }
-.rc-prose a {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  .rc-prose a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 
 /* 蓝紫星光粒子流推理强度胶囊滑轨（Fast 模式粒子加速至 1.5s，xhigh/max 切极光紫红） */
@@ -787,6 +911,36 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --rc-motion-micro: 0ms;
+    --rc-motion-fast: 0ms;
+    --rc-motion-standard: 0ms;
+    --rc-motion-spatial: 0ms;
+    --rc-motion-shift-xs: 0px;
+    --rc-motion-shift-sm: 0px;
+    --rc-motion-shift-drawer: 0px;
+    --rc-motion-press-y: 0px;
+  }
+
+  [data-slot="sheet-overlay"],
+  [data-slot="sheet-content"],
+  [data-slot="trace-collapsible-content"],
+  [data-slot="collapsible-content"],
+  [data-slot="accordion-content"],
+  .rc-motion-drawer,
+  .rc-motion-scrim,
+  .rc-motion-capsule-panel,
+  .rc-ask-collapse-body,
+  .rc-ask-collapse-inner,
+  .rc-ask-settled-enter,
+  .rc-send-ready-pulse,
+  .rc-composer-aux-enter,
+  .rc-composer-beam-ring,
+  .rc-composer-top-shimmer,
+  .rc-composer-pointer-glow,
+  .rc-send-arrow-launch,
+  .rc-attachment-chip-pop,
+  .rc-mention-popover-enter,
   .rc-effort-fill,
   .rc-effort-fill::after,
   .rc-effort-thumb,
@@ -819,6 +973,11 @@
   }
   .rc-bg-branch-beam {
     opacity: 0 !important;
+  }
+  [data-slot="sheet-content"][data-starting-style],
+  [data-slot="sheet-content"][data-ending-style] {
+    translate: 0 0 !important;
+    transform: none !important;
   }
   .rc-bg-shimmer {
     background-image: none;
@@ -902,7 +1061,7 @@
 }
 
 .rc-bg-spotlight {
-  animation: rc-bg-spotlight 1.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: rc-bg-spotlight 1.8s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .rc-bg-collapse {
@@ -910,18 +1069,96 @@
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 180ms ease-out;
+    grid-template-rows var(--rc-motion-fast) var(--rc-ease-exit),
+    opacity 120ms var(--rc-ease-exit);
 }
 
 .rc-bg-collapse[data-open="true"] {
   grid-template-rows: 1fr;
   opacity: 1;
+  transition:
+    grid-template-rows var(--rc-motion-standard) var(--rc-ease-out),
+    opacity var(--rc-motion-fast) var(--rc-ease-out);
 }
 
 .rc-bg-collapse-inner {
   min-height: 0;
   overflow: hidden;
+}
+
+/* 三工作区发送按钮「不可发 → 可发」单次边沿轻确认与忙碌态辅助按钮入场 */
+@keyframes rc-send-ready-pulse {
+  0% {
+    transform: scale(0.94);
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 28%, transparent);
+  }
+  48% {
+    transform: scale(1.03);
+    box-shadow: 0 0 0 4px color-mix(in oklch, var(--primary) 12%, transparent);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.rc-send-ready-pulse {
+  animation: rc-send-ready-pulse 200ms var(--rc-ease-out) 1;
+}
+
+@keyframes rc-composer-aux-enter {
+  from {
+    opacity: 0;
+    transform: translateX(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.rc-composer-aux-enter {
+  animation: rc-composer-aux-enter var(--rc-motion-fast) var(--rc-ease-out) both;
+}
+
+/* 拍板卡原位收拢与摘要落位 */
+.rc-ask-collapse-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 210ms var(--rc-ease-standard) 30ms,
+    opacity 100ms var(--rc-ease-exit);
+}
+
+.rc-ask-collapse-body[data-collapsed="true"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.rc-ask-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+  transition: transform 100ms var(--rc-ease-exit);
+}
+
+.rc-ask-collapse-body[data-collapsed="true"] .rc-ask-collapse-inner {
+  transform: translateY(calc(var(--rc-motion-shift-xs) * -1));
+}
+
+@keyframes rc-ask-settled-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--rc-motion-shift-xs));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rc-ask-settled-enter {
+  animation: rc-ask-settled-enter var(--rc-motion-fast) var(--rc-ease-out) both;
 }
 
 @keyframes rc-bg-shimmer {
@@ -1975,7 +2212,162 @@
   animation: rc-dream-pulse 2.2s ease-in-out infinite;
 }
 
-/* 窗口失焦或后台不可见时统一暂停无限装饰性 CSS 动画，降低无效 GPU 合成开销 */
+/* AI 思考扫光（1.9s 暖光掠过，仅真实运行态挂载） */
+@keyframes rc-ai-shimmer-sweep {
+  from {
+    background-position: 180% 0;
+  }
+  to {
+    background-position: -80% 0;
+  }
+}
+
+.rc-ai-shimmer-text {
+  background-image: linear-gradient(
+    100deg,
+    color-mix(in oklch, var(--foreground) 78%, transparent) 0%,
+    color-mix(in oklch, var(--foreground) 78%, transparent) 36%,
+    var(--brand-dot) 50%,
+    color-mix(in oklch, var(--foreground) 78%, transparent) 64%,
+    color-mix(in oklch, var(--foreground) 78%, transparent) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: rc-ai-shimmer-sweep 1.9s linear infinite;
+}
+
+.dark .rc-ai-shimmer-text {
+  background-image: linear-gradient(
+    100deg,
+    color-mix(in oklch, var(--foreground) 80%, transparent) 0%,
+    color-mix(in oklch, var(--foreground) 80%, transparent) 36%,
+    color-mix(in srgb, var(--brand-dot) 55%, #fff6e8) 50%,
+    color-mix(in oklch, var(--foreground) 80%, transparent) 64%,
+    color-mix(in oklch, var(--foreground) 80%, transparent) 100%
+  );
+}
+
+/* 纯合成层轻量入场：移除 filter: blur() 离屏重绘，彻底根治长文消息闪烁与字体粗细跳变 */
+@keyframes rc-stream-arrive {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.rc-stream-arrive {
+  animation: rc-stream-arrive 180ms var(--rc-ease-out) both;
+}
+
+@keyframes rc-stream-actions-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.rc-stream-actions-reveal {
+  animation: rc-stream-actions-reveal 180ms var(--rc-ease-out) both;
+}
+
+@keyframes rc-stream-block-reveal {
+  from {
+    opacity: 0.32;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.rc-stream-block-reveal {
+  animation: rc-stream-block-reveal 140ms var(--rc-ease-out) both;
+}
+
+@keyframes rc-stream-cursor-blink {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 0.26;
+  }
+}
+
+.rc-stream-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 14px;
+  margin-left: 3px;
+  vertical-align: -2px;
+  border-radius: 999px;
+  background-color: var(--brand-dot);
+  animation: rc-stream-cursor-blink 1.35s ease-in-out infinite;
+}
+
+@keyframes rc-stream-dot-pulse {
+  0%, 100% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.rc-stream-dot-pulse {
+  animation: rc-stream-dot-pulse 2.2s ease-in-out infinite;
+}
+
+[data-stream-dense="true"] .rc-stream-block-reveal,
+[data-stream-dense="true"] .rc-stream-cursor,
+[data-stream-dense="true"] .rc-stream-dot-pulse {
+  animation: none;
+}
+
+[data-stream-dense="true"] .rc-stream-block-reveal {
+  opacity: 1;
+}
+
+[data-stream-dense="true"] .rc-stream-cursor,
+[data-stream-dense="true"] .rc-stream-dot-pulse {
+  opacity: 0.7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rc-ai-shimmer-text {
+    background: none;
+    color: inherit;
+    -webkit-text-fill-color: currentColor;
+    animation: none;
+  }
+  .rc-stream-arrive,
+  .rc-stream-actions-reveal,
+  .rc-stream-block-reveal,
+  .rc-stream-cursor,
+  .rc-stream-dot-pulse {
+    animation: none;
+  }
+  .rc-stream-block-reveal {
+    opacity: 1;
+  }
+  .rc-stream-cursor {
+    opacity: 0.65;
+  }
+}
+
+/* 后台不可见或 Desktop 低功耗态时统一暂停全部无限装饰性与状态 CSS 动画（失焦但活跃可见时保持运行） */
+:root[data-window-inactive="1"] .rc-ai-shimmer-text,
+:root[data-window-inactive="1"] .rc-stream-arrive,
+:root[data-window-inactive="1"] .rc-stream-block-reveal,
+:root[data-window-inactive="1"] .rc-stream-cursor,
+:root[data-window-inactive="1"] .rc-stream-dot-pulse,
 :root[data-window-inactive="1"] .rc-effort-fill::after,
 :root[data-window-inactive="1"] .rc-bot-motion-idle,
 :root[data-window-inactive="1"] .rc-bot-motion-warming,
@@ -1994,7 +2386,22 @@
 :root[data-window-inactive="1"] .rc-dream-hero[data-running="true"]::after,
 :root[data-window-inactive="1"] .rc-dream-hero[data-running="true"] .rc-dream-emblem,
 :root[data-window-inactive="1"] .rc-office-pulse,
-:root[data-window-inactive="1"] .rc-office-skel {
+:root[data-window-inactive="1"] .rc-office-skel,
+:root[data-window-inactive="1"] .rc-composer-beam-ring,
+:root[data-window-inactive="1"] .rc-composer-top-shimmer,
+:root[data-window-inactive="1"] .animate-pulse,
+:root[data-window-inactive="1"] .animate-ping,
+:root[data-window-inactive="1"] .animate-bounce {
+  animation-play-state: paused !important;
+}
+
+/* 前台可见但连续 5 分钟无交互时，仅暂停纯待机/静态装饰类无限动画；运行中/流式/状态指示类动效保持流畅 */
+:root[data-window-idle="1"] .rc-bot-motion-idle,
+:root[data-window-idle="1"] .rc-bot-motion-resting,
+:root[data-window-idle="1"] .rc-login-orbit-spin-cw,
+:root[data-window-idle="1"] .rc-login-radar-ring-pulse,
+:root[data-window-idle="1"] .rc-effort-fill::after,
+:root[data-window-idle="1"] .rc-office-skel {
   animation-play-state: paused !important;
 }
 
@@ -2051,7 +2458,7 @@
 @layer components {
   .office-card-surface {
     background: var(--office-card);
-    border: 1px solid var(--office-hairline);
+    border: 0;
     box-shadow: var(--office-shadow-card);
   }
 }
@@ -2130,11 +2537,6 @@
   display: none;
 }
 
-.office-scroll-fade-x {
-  mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 24px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 24px), transparent 100%);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .rc-office-pulse,
   .rc-office-skel {
@@ -2170,17 +2572,25 @@
 }
 
 @utility tonal-surface {
-  background-color: var(--card);
-  @apply shadow-(shadow:--surface-shadow);
+  background-color: var(--surface-l2);
+  @apply shadow-(shadow:--rc-elev-l2);
 }
 
-/* 仅在分组表单内弱化静态轮廓，保留焦点与校验反馈。 */
-.tonal-form [data-slot="input-group"]:not(:focus-within):not(:has([aria-invalid="true"])),
-.tonal-form [data-slot="model-field"]:not(:focus-within),
-.tonal-form :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):not(:disabled):not([aria-invalid="true"]):not(:focus-visible) {
+/* 分组表单内输入控件统一消费明暗不对称光学底 Token（浅色清亮白底，暗色深凹槽）。 */
+:root:not(.dark) .tonal-form [data-slot="input-group"]:not(:focus-within):not(:has([aria-invalid="true"])),
+:root:not(.dark) .tonal-form [data-slot="model-field"]:not(:focus-within),
+:root:not(.dark) .tonal-form :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):not(:disabled):not([aria-invalid="true"]):not(:focus-visible) {
   border-color: transparent;
-  background-color: var(--muted);
-  box-shadow: none;
+  background-color: var(--input-bg);
+  box-shadow: var(--rc-elev-input);
+}
+
+.dark .tonal-form [data-slot="input-group"]:not(:focus-within):not(:has([aria-invalid="true"])),
+.dark .tonal-form [data-slot="model-field"]:not(:focus-within),
+.dark .tonal-form :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):not(:disabled):not([aria-invalid="true"]):not(:focus-visible) {
+  border-color: transparent;
+  background-color: var(--input-bg);
+  box-shadow: var(--rc-elev-input);
 }
 
 .tonal-form [data-slot="alert"] {
@@ -2191,7 +2601,299 @@
   background: var(--card);
 }
 
+/* 短菜单水银跟随高亮激活时，让非危险高亮项自身底色透明，避免与共享浮底双倍叠加。 */
+[data-mercury-active="true"] [data-highlighted]:not([data-variant="destructive"]) {
+  background-color: transparent;
+}
+
 .tonal-form [data-slot="toggle-group-item"][aria-pressed="true"] {
   background: var(--secondary);
   color: var(--foreground);
+}
+
+@layer components {
+  .trail-directory {
+    isolation: isolate;
+    position: relative;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .trail-settled { animation: trail-arrive 335ms ease-out; }
+    .trail-feedback { animation: trail-arrive 245ms ease-out; }
+  }
+  @keyframes trail-arrive {
+    from { opacity: .65; transform: translateY(3px); }
+  }
+}
+
+/* 移动选中底色时让行内容与键盘焦点保持静止。 */
+@media (prefers-reduced-motion: no-preference) {
+  .trail-directory .trail-item { transition-property: color; }
+  .trail-directory .trail-current {
+    isolation: isolate;
+    background-color: transparent;
+    box-shadow: none;
+  }
+  .trail-directory .trail-current::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    background: var(--surface-l2);
+    box-shadow: var(--rc-elev-l2);
+  }
+  .dark .trail-directory .trail-current::before {
+    background: var(--surface-l2);
+    box-shadow: var(--rc-elev-l2);
+  }
+}
+
+/* ===== Console 主输入框精工浮台丝光（方案 A · CSS @property 渐进增强） ===== */
+@property --rc-composer-beam-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+:root {
+  --rc-composer-accent: var(--brand-dot);
+  --rc-composer-accent-2: color-mix(in oklch, var(--brand-dot) 72%, #ffd7c2);
+  --rc-composer-surface-highlight: inset 0 1px 0 rgb(255 255 255 / 96%);
+  --rc-composer-shadow:
+    0 1px 2px rgb(20 19 17 / 5%),
+    0 8px 24px -6px rgb(20 19 17 / 7.5%);
+  --rc-composer-shadow-focus:
+    0 2px 6px rgb(20 19 17 / 6%),
+    0 14px 34px -8px rgb(20 19 17 / 11%);
+}
+
+.dark {
+  --rc-composer-surface-highlight: inset 0 1px 0 rgb(255 255 255 / 7%);
+  --rc-composer-shadow:
+    0 2px 4px rgb(0 0 0 / 32%),
+    0 14px 34px -8px rgb(0 0 0 / 48%);
+  --rc-composer-shadow-focus:
+    0 4px 10px rgb(0 0 0 / 38%),
+    0 20px 44px -10px rgb(0 0 0 / 58%);
+}
+
+@layer components {
+  .rc-composer-shell {
+    --mx: 50%;
+    --my: 50%;
+    position: relative;
+    border-radius: var(--radius-2xl);
+    padding: 1px;
+    background: var(--border);
+    box-shadow: var(--rc-composer-shadow);
+    overflow: hidden;
+    transition:
+      transform var(--rc-motion-fast) var(--rc-ease-out),
+      background-color var(--rc-motion-standard) var(--rc-ease-out),
+      box-shadow var(--rc-motion-standard) var(--rc-ease-out);
+  }
+
+  .rc-composer-shell[data-dock-joined="true"] {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+
+  .rc-composer-shell:focus-within {
+    transform: translateY(-0.5px);
+    background: color-mix(in oklch, var(--rc-composer-accent) 42%, var(--border));
+    box-shadow:
+      var(--rc-composer-shadow-focus),
+      0 0 0 3px color-mix(in oklch, var(--rc-composer-accent) 11%, transparent);
+  }
+
+  .rc-composer-shell[data-recoil="true"] {
+    transform: scale(0.993) !important;
+  }
+
+  .rc-composer-shell[data-drag="true"] {
+    transform: scale(1.012) !important;
+    box-shadow:
+      0 0 0 2px var(--rc-composer-accent),
+      0 18px 40px -10px color-mix(in oklch, var(--rc-composer-accent) 28%, transparent) !important;
+  }
+
+  .rc-composer-surface {
+    position: relative;
+    z-index: 2;
+    border-radius: calc(var(--radius-2xl) - 1px);
+    background-color: var(--surface-l3);
+    background-image: var(--surface-l3-bg);
+    box-shadow: var(--rc-composer-surface-highlight);
+  }
+
+  .dark .rc-composer-surface {
+    background-color: var(--surface-l3);
+    background-image: none;
+  }
+
+  .rc-composer-shell[data-dock-joined="true"] .rc-composer-surface {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+
+  .rc-composer-pointer-glow {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 240ms ease;
+    background: radial-gradient(
+      240px circle at var(--mx) var(--my),
+      color-mix(in oklch, var(--rc-composer-accent) 55%, transparent),
+      color-mix(in oklch, var(--rc-composer-accent) 12%, transparent) 45%,
+      transparent 72%
+    );
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .rc-composer-shell:hover .rc-composer-pointer-glow {
+      opacity: 0.9;
+    }
+  }
+
+  .rc-composer-beam-ring {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 320ms ease;
+    background: conic-gradient(
+      from var(--rc-composer-beam-angle),
+      transparent 0deg,
+      transparent 230deg,
+      color-mix(in oklch, var(--rc-composer-accent) 22%, transparent) 270deg,
+      var(--rc-composer-accent) 318deg,
+      var(--rc-composer-accent-2) 340deg,
+      transparent 360deg
+    );
+  }
+
+  .rc-composer-shell[data-busy="true"] .rc-composer-beam-ring {
+    opacity: 1;
+    animation: rc-composer-beam-spin 3.2s linear infinite;
+  }
+
+  .rc-composer-top-shimmer {
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 16px;
+    z-index: 4;
+    height: 1.5px;
+    border-radius: 999px;
+    pointer-events: none;
+    opacity: 0;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in oklch, var(--rc-composer-accent) 72%, transparent),
+      transparent
+    );
+    transform: translateX(-45%);
+    transition: opacity 250ms ease;
+  }
+
+  .rc-composer-shell[data-busy="true"] .rc-composer-top-shimmer {
+    opacity: 0.75;
+    animation: rc-composer-shimmer-glide 2.8s ease-in-out infinite;
+  }
+
+  .rc-composer-drag-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+    border-radius: inherit;
+    border: 1.5px dashed var(--rc-composer-accent);
+    background: color-mix(in oklch, var(--rc-composer-accent) 8%, transparent);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--rc-composer-accent);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--rc-motion-fast) ease;
+  }
+
+  .rc-composer-shell[data-drag="true"] .rc-composer-drag-overlay {
+    opacity: 1;
+  }
+}
+
+@keyframes rc-composer-beam-spin {
+  to {
+    --rc-composer-beam-angle: 360deg;
+  }
+}
+
+@keyframes rc-composer-shimmer-glide {
+  0% { transform: translateX(-48%); opacity: 0.25; }
+  50% { transform: translateX(48%); opacity: 0.9; }
+  100% { transform: translateX(-48%); opacity: 0.25; }
+}
+
+@keyframes rc-send-arrow-launch {
+  0% { transform: translateY(0); opacity: 1; }
+  45% { transform: translateY(-14px); opacity: 0; }
+  55% { transform: translateY(12px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+
+.rc-send-arrow-launch {
+  animation: rc-send-arrow-launch 280ms var(--rc-ease-out) 1;
+}
+
+@keyframes rc-attachment-chip-pop {
+  from { opacity: 0; transform: scale(0.92) translateY(4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.rc-attachment-chip-pop {
+  animation: rc-attachment-chip-pop 200ms var(--handoff-spring) both;
+}
+
+@keyframes rc-mention-popover-enter {
+  from { opacity: 0; transform: scale(0.96) translateY(6px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.rc-mention-popover-enter {
+  transform-origin: left bottom;
+  animation: rc-mention-popover-enter 180ms var(--handoff-spring) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rc-composer-shell,
+  .rc-composer-pointer-glow,
+  .rc-composer-beam-ring,
+  .rc-composer-top-shimmer,
+  .rc-composer-drag-overlay {
+    transition: none !important;
+  }
+  .rc-composer-shell[data-busy="true"] {
+    background: color-mix(in oklch, var(--rc-composer-accent) 55%, var(--border));
+  }
+  .rc-composer-shell[data-busy="true"] .rc-composer-beam-ring,
+  .rc-composer-shell[data-busy="true"] .rc-composer-top-shimmer,
+  .rc-composer-shell:hover .rc-composer-pointer-glow {
+    opacity: 0 !important;
+  }
+  .rc-composer-shell:focus-within,
+  .rc-composer-shell[data-recoil="true"],
+  .rc-composer-shell[data-drag="true"] {
+    transform: none !important;
+  }
 }

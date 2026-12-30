@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { copyTextToClipboard } from "@/lib/clipboard-files"
 import { useI18n } from "@/lib/i18n"
 import { localVoiceApi } from "@/lib/local-voice-api"
@@ -190,24 +190,16 @@ export function LocalVoiceInstallDrawer({
                 estimates={preset.defaults}
               />
               <h4 className="font-medium">1. {t("选择运行系统")}</h4>
-              <ToggleGroup
+              <TrailSegmented<string>
                 aria-label={t("运行系统")}
-                value={[os]}
-                onValueChange={(values) => {
-                  if (values[0]) setOs(String(values[0]))
-                }}
-                className="rounded-[10px] bg-muted/60 p-1"
-              >
-                {["linux", "mac"].map((key) => (
-                  <ToggleGroupItem
-                    key={key}
-                    value={key}
-                    className="px-4 data-pressed:bg-card data-pressed:text-foreground data-pressed:shadow-2xs max-sm:min-h-11 dark:data-pressed:bg-secondary"
-                  >
-                    {key === "mac" ? "macOS" : "Linux"}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
+                layoutId="local-voice-install-os"
+                value={os}
+                onValueChange={setOs}
+                options={[
+                  { value: "linux", label: "Linux" },
+                  { value: "mac", label: "macOS" },
+                ]}
+              />
               <Accordion>
                 <AccordionItem className="border-0">
                   <AccordionTrigger>
@@ -287,7 +279,7 @@ export function LocalVoiceInstallDrawer({
             {t(error)}
           </div>
         )}
-        <SheetFooter className="shrink-0 border-t border-border/50 pt-3">
+        <SheetFooter className="shrink-0 px-5 py-3.5">
           {guide.address && (
             <span className="font-mono text-xs text-muted-foreground">
               {guide.address}

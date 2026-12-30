@@ -11,6 +11,8 @@ import 'package:remote_vibecoding_mobile/shared/markdown/inline_media.dart';
 import 'package:remote_vibecoding_mobile/widgets/inline_image_gallery.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'image_pager_gesture_helper.dart';
+
 class _Loader extends InlineImageLoader {
   _Loader()
     : super(
@@ -137,7 +139,53 @@ void main() {
     await t.pumpAndSettle();
     expect(loader.widths, [720, 0]);
     expect(find.text('已显示原图'), findsOneWidget);
+    // 首指已下拉超过关闭阈值，第二指仍可接管，取消触点也不会误关。
+    final viewer = find.byType(InteractiveViewer);
+    final center = t.getCenter(viewer);
+    final left = await t.startGesture(
+      center - const Offset(40, 150),
+      pointer: 1,
+    );
+    await left.moveBy(const Offset(0, 260));
+    await t.pump();
+    final right = await t.startGesture(
+      center + const Offset(40, 110),
+      pointer: 2,
+    );
+    await t.pump();
+    await right.moveBy(const Offset(48, 0));
+    await t.pump();
+    await right.cancel();
+    await left.up();
+    await t.pumpAndSettle();
+    final matrix = t
+        .widget<InteractiveViewer>(viewer)
+        .transformationController!;
+    expect(matrix.value.getMaxScaleOnAxis(), closeTo(1.6, .01));
+    matrix.value = Matrix4.identity();
+    await t.pumpAndSettle();
+    await t.drag(viewer, const Offset(0, 270));
+    await t.pumpAndSettle();
+    expect(viewer, findsNothing);
   });
+  testWidgets('内嵌图横拖过半屏后双指放大起始页', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InlineGallery(
+            loader: _Loader(),
+            items: const ['a.gif', 'b.gif'],
+            openFile: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('GIF').first);
+    await tester.pumpAndSettle();
+    await checkPinchAfterPageDrag(tester);
+  });
+
   testWidgets('320 宽宫格只加载四格', (t) async {
     t.view.physicalSize = const Size(320, 600);
     t.view.devicePixelRatio = 1;

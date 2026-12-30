@@ -37,6 +37,7 @@ import { handleSystemComponentsRoute } from "../memory-bridge/system-components-
 import { isAuthenticatedScheduleRoute } from "../schedule-route.js";
 import { sessionTypeOf } from "../session.js";
 import { handleSessionSubagentStopRoute } from "../session-subagent-stop-route.js";
+import { handleBotGroupHtmlPreviewRoute } from "../botgroup/botgroup-html-preview.js";
 import { handleBotGroupCuratedFilesRoute } from "../botgroup/botgroup-curated-files.js";
 import {
   handleBotGroupAttachmentRoute,
@@ -226,6 +227,20 @@ export async function handlePlatformRoutes(
     allowedFilesystemRoots,
   });
   if (botGroupCuratedHandled) {
+    return true;
+  }
+
+  const botGroupHtmlPreviewHandled = await handleBotGroupHtmlPreviewRoute({
+    method,
+    pathname,
+    authorized: authorizedAsUser,
+    authorizationHeader: typeof req.headers.authorization === "string" ? req.headers.authorization : undefined,
+    req,
+    res,
+    service: deps.botGroupService,
+    allowedFilesystemRoots,
+  });
+  if (botGroupHtmlPreviewHandled) {
     return true;
   }
 

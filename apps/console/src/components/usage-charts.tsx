@@ -210,11 +210,11 @@ export const UsageTrendChart = React.memo(function UsageTrendChart({
             {/* 水平参考虚线 */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-[6%] border-t border-dashed border-border/45"
+              className="pointer-events-none absolute inset-x-0 top-[6%] border-t border-dashed border-border/85"
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-[52%] border-t border-dashed border-border/45"
+              className="pointer-events-none absolute inset-x-0 top-[52%] border-t border-dashed border-border/85"
             />
 
             {/* 双层平滑面积 SVG */}
@@ -313,7 +313,7 @@ export const UsageTrendChart = React.memo(function UsageTrendChart({
 
                 {/* 自适应左右翻转的悬浮详情卡 */}
                 <div
-                  className="pointer-events-none absolute top-1.5 z-20 w-[168px] max-w-full rounded-lg border border-border/80 bg-popover/98 px-2.5 py-2 text-[11px] shadow-md"
+                  className="pointer-events-none absolute top-1.5 z-20 w-[168px] max-w-full rounded-[var(--radius-lg)] bg-[var(--surface-l4)] px-2.5 py-2 text-[11px] shadow-[var(--rc-elev-l4)]"
                   style={{
                     // 窄屏中点两侧均可能不足一张卡宽，限制在绘图区内。
                     left: `clamp(0px, ${activeRawCoord.pctX}% + ${activeRawCoord.pctX > 62 ? "-178px" : "10px"}, 100% - 168px)`,
@@ -351,7 +351,7 @@ export const UsageTrendChart = React.memo(function UsageTrendChart({
                     {((showRaw && showEffective && activePoint.rawTokens > 0) ||
                       (typeof activePoint.cacheHitRate === "number" &&
                         Number.isFinite(activePoint.cacheHitRate))) && (
-                      <div className="mt-0.5 flex flex-col gap-0.5 border-t border-border/50 pt-1 text-[10px] text-muted-foreground">
+                      <div className="mt-0.5 flex flex-col gap-0.5 border-t border-border/70 pt-1 text-[10px] text-muted-foreground">
                         {typeof activePoint.cacheHitRate === "number" &&
                           Number.isFinite(activePoint.cacheHitRate) && (
                             <div className="flex items-center justify-between gap-3">
@@ -396,25 +396,32 @@ export const UsageTrendChart = React.memo(function UsageTrendChart({
             </div>
           </div>
 
-          {/* 横轴时间标签 */}
-          <div className="flex min-w-0 items-center justify-between gap-1">
+          {/* 横轴时间标签（允许刻度文本溢出槽位，杜绝 10:... 截断） */}
+          <div className="relative h-4 w-full">
             {points.map((point, idx) => {
               const show = idx === 0 || idx === points.length - 1 || idx % labelStride === 0
+              if (!show) return null
+              const pct = points.length <= 1 ? 50 : (idx / (points.length - 1)) * 100
+              const alignClass =
+                points.length === 1
+                  ? "-translate-x-1/2"
+                  : idx === 0
+                    ? "translate-x-0"
+                    : idx === points.length - 1
+                      ? "-translate-x-full"
+                      : "-translate-x-1/2"
               return (
-                <div
+                <span
                   key={point.key}
                   data-i18n-ignore="true"
+                  style={{ left: `${pct}%` }}
                   className={cn(
-                    "min-w-0 flex-1 truncate font-mono text-[10px] text-muted-foreground tabular-nums",
-                    points.length === 1 ? "text-center" : idx === 0
-                      ? "text-left"
-                      : idx === points.length - 1
-                        ? "text-right"
-                        : "text-center"
+                    "absolute top-0 whitespace-nowrap font-mono text-[11px] leading-4 text-muted-foreground tabular-nums",
+                    alignClass
                   )}
                 >
-                  {show ? point.label : ""}
-                </div>
+                  {point.label}
+                </span>
               )
             })}
           </div>
@@ -906,7 +913,7 @@ export const UsageActivityHeatmap = React.memo(function UsageActivityHeatmap({
 
   return (
     <div className="flex min-w-0 flex-col gap-2" onMouseLeave={handleLeave}>
-      <div className="scroll-fade-x overflow-x-auto">
+      <div className="overflow-x-auto">
         {/* 宽屏按周数自适应铺满整张卡片，四周留安全内边距避免边缘方格放大时撑出滚动条 */}
         <div className="flex w-full min-w-[680px] flex-col gap-1.5 px-1.5 pt-1 pb-1.5">
           {/* 月份刻度行 */}

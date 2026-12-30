@@ -8,6 +8,14 @@ import { ModelSwitchBanner } from "@/components/model-switch-banner"
 import { deriveBotGroupModelSwitchNotice } from "@/lib/model-switch-notice"
 import { appendQuotedPath, recordRecentChatTarget, usePendingChatQuote } from "@/lib/pending-chat-quote"
 import { EditMessageContext, useMessageReedit } from "@/components/message-reedit"
+import { useSendReadyPulse } from "@/hooks/use-send-ready-pulse"
+import { ComposerShell, useComposerSendFeedback } from "@/components/composer-shell"
+import {
+  AiShimmerStatus,
+  AnimatedFolderOpenIcon,
+  AnimatedSettingsIcon,
+  MorphButton,
+} from "@/components/ui/motion"
 import { QuickMentionContext } from "@/components/quick-mention-avatar"
 import { BotGroupMentionComposerInput, type MentionEditor } from "@/components/botgroup-mention-composer-input"
 import {
@@ -24,11 +32,10 @@ import * as React from "react"
 import {
   ArrowLeftIcon,
   ArrowUpIcon,
+  AtSignIcon,
   CalendarClockIcon,
   CornerDownRightIcon,
   DownloadIcon,
-  FolderGit2Icon,
-  FolderOpenIcon,
   GitBranchIcon,
   KanbanIcon,
   ListChevronsDownUpIcon,
@@ -36,7 +43,7 @@ import {
   MessageSquareTextIcon,
   MoreHorizontalIcon,
   PaperclipIcon,
-  SettingsIcon,
+  PlusIcon,
   SquareIcon,
   UsersIcon,
   XIcon,
@@ -51,7 +58,10 @@ import {
   INITIAL_GROUP_PLAN_FOCUS_STATE,
   resolveGroupPlanFocusState,
 } from "@/lib/plan-display-state"
+import "./trail-groups.css"
 import { BotGroupListSidebar } from "@/components/botgroup-list-sidebar"
+import { BotGroupWorkspaceBadge } from "@/components/botgroup-workspace-badge"
+import { TrailEmptyScenery } from "@/components/trail-empty-scenery"
 import {
   buildActiveGroupStatsPatch,
   mergeBotGroupPendingAsks,
@@ -100,6 +110,16 @@ import {
   BotGroupInteractionFlowTrigger,
 } from "@/components/botgroup-interaction-flow"
 import { BotGroupMessageRow, SynthesisRecoveryProvider } from "@/components/botgroup-message-row"
+import { BotGroupStreamingMessageRow } from "@/components/botgroup-streaming-row"
+import {
+  applyBotGroupLiveDelta,
+  getOrderedVisibleLiveStreams,
+  mergeBotGroupMessagesBySeq,
+  settleIncomingLiveTurns,
+  settleLiveTurnId,
+  stabilizeBotGroupMembers,
+  type BotGroupLiveStreamItem,
+} from "@/lib/botgroup-live-stream"
 import {
   BotGroupTransferDialog,
   type BotGroupTransferSource,
@@ -171,6 +191,8 @@ import {
 import { resolveGroupFileAction, resolveGroupFileFallbackAction, tryLocalFileOpen } from "@/lib/botgroup-file-action"
 import { DESKTOP_SYSTEM_APP, getDefaultViewerPreference } from "@/lib/file-viewer-matcher"
 import { canOpenGroupFileLocally, createBotGroupFileLink } from "@/lib/botgroup-file-source"
+import { loadBotGroupHtmlPreviewBundle } from "@/lib/botgroup-html-preview-client"
+import type { HtmlPreviewLoadedAsset } from "@/lib/html-preview-protocol"
 import { canOpenFileWithSystemApp, openFileInDesktop } from "@/lib/desktop-file-actions"
 import {
   matchFileViewers,
@@ -206,6 +228,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -230,6 +253,8 @@ import { toast } from "@/components/ui/toast"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ComposerUrlStrip } from "@/components/composer-url-strip"
 import { useRequestEpoch } from "@/hooks/use-request-epoch"
+import { useBotGroupHistory } from "@/hooks/use-botgroup-history"
+import { BotGroupDemandRail, HistoryButtons } from "@/components/botgroup-demand-rail"
 import { useBotGroupMessageJump, type MessageJumpTarget } from "@/hooks/use-botgroup-message-jump"
 import { resolveHasMoreAfterAroundSeq } from "@/lib/botgroup-message-jump"
 import { useTailMessageScroller } from "@/hooks/use-tail-message-scroller"
@@ -263,6 +288,7 @@ import {
   type OwnedBotGroupFile,
   type BotGroupGlobalSettings,
   type BotGroupLiveActivity,
+  type BotGroupLiveDeltaPayload,
   type BotGroupMember,
   type BotGroupMessage,
   type BotGroupPauseState,
@@ -301,17 +327,7 @@ const MAX_BOTGROUP_ATTACHMENT_BYTES = 20 * 1024 * 1024
 const BOTGROUP_FEED_PAGE_LIMIT = 30
 
 /** 按 seq 合并增量群消息，保持时间顺序且不丢失已向上加载的历史消息。 */
-function mergeBotGroupMessages(
-  prev: BotGroupMessage[],
-  incoming: BotGroupMessage[]
-): BotGroupMessage[] {
-  if (incoming.length === 0) return prev
-  if (prev.length === 0) return incoming
-  const bySeq = new Map<number, BotGroupMessage>()
-  for (const msg of prev) bySeq.set(msg.seq, msg)
-  for (const msg of incoming) bySeq.set(msg.seq, msg)
-  return Array.from(bySeq.values()).sort((a, b) => a.seq - b.seq)
-}
+const mergeBotGroupMessages = mergeBotGroupMessagesBySeq
 
 export function BotGroupsView({
   active = true,
@@ -369,6 +385,13 @@ export function BotGroupsView({
   messagesRef.current = messages
   const [loadedGroupId, setLoadedGroupId] = React.useState("")
   const [liveActivities, setLiveActivities] = React.useState<BotGroupLiveActivity[]>([])
+  const [liveStreamsByTurnId, setLiveStreamsByTurnId] = React.useState<Record<string, BotGroupLiveStreamItem>>({})
+  const liveStreamsByTurnIdRef = React.useRef<Record<string, BotGroupLiveStreamItem>>(liveStreamsByTurnId)
+  liveStreamsByTurnIdRef.current = liveStreamsByTurnId
+  const settledTurnIdsRef = React.useRef<Set<string>>(new Set())
+  const streamSettledSeqsRef = React.useRef<Set<number>>(new Set())
+  const streamOrderSeqRef = React.useRef(0)
+  const stableMembersRef = React.useRef<BotGroupMember[]>([])
   const [loadingFeed, setLoadingFeed] = React.useState(false)
   const [feedError, setFeedError] = React.useState<{
     groupId: string
@@ -453,6 +476,12 @@ export function BotGroupsView({
     setMentionOpen(false)
   }, [selectedGroupId, draft, pendingFiles, pendingAskReply])
   const [sending, setSending] = React.useState(false)
+  const sendReadyPulse = useSendReadyPulse({
+    contextKey: selectedGroupId,
+    hasContent: draft.trim().length > 0 || pendingFiles.length > 0,
+    busySending: sending,
+  })
+  const sendFeedback = useComposerSendFeedback()
   const [sendingAskSeqs, setSendingAskSeqs] = React.useState<Set<number>>(() => new Set())
   const sendingAskSeqsRef = React.useRef<Set<number>>(new Set())
   const [dismissingAskSeqs, setDismissingAskSeqs] = React.useState<Set<number>>(() => new Set())
@@ -590,6 +619,8 @@ export function BotGroupsView({
     fileName: string
     pathLabel: string
     content: string | null
+    assets: HtmlPreviewLoadedAsset[] | null
+    partial: boolean
     loading: boolean
     error: string
     source:
@@ -601,6 +632,8 @@ export function BotGroupsView({
     fileName: "",
     pathLabel: "",
     content: null,
+    assets: null,
+    partial: false,
     loading: false,
     error: "",
     source: null,
@@ -680,6 +713,12 @@ export function BotGroupsView({
     () => groups.find((g) => g.id === selectedGroupId) ?? null,
     [groups, selectedGroupId]
   )
+  const stableActiveGroupMembers = React.useMemo(() => {
+    const next = activeGroup?.members ?? []
+    const stable = stabilizeBotGroupMembers(stableMembersRef.current, next)
+    stableMembersRef.current = stable
+    return stable
+  }, [activeGroup?.members])
   const feedOwnedByActiveGroup = Boolean(activeGroup && loadedGroupId === activeGroup.id)
   const visibleMessages = React.useMemo(
     () => (feedOwnedByActiveGroup ? messages : []),
@@ -689,6 +728,30 @@ export function BotGroupsView({
     () => (feedOwnedByActiveGroup ? liveActivities : []),
     [feedOwnedByActiveGroup, liveActivities]
   )
+  const orderedVisibleStreams = React.useMemo(
+    () => (feedOwnedByActiveGroup ? getOrderedVisibleLiveStreams(liveStreamsByTurnId) : []),
+    [feedOwnedByActiveGroup, liveStreamsByTurnId]
+  )
+  const streamingTurnIds = React.useMemo(() => {
+    const ids = new Set<string>()
+    for (const item of orderedVisibleStreams) ids.add(item.turnId)
+    return ids
+  }, [orderedVisibleStreams])
+  const liveActivityByTurnId = React.useMemo(() => {
+    const map = new Map<string, BotGroupLiveActivity>()
+    for (const act of visibleLiveActivities) {
+      if (act.turnId) map.set(act.turnId, act)
+    }
+    return map
+  }, [visibleLiveActivities])
+  const handleQuoteMessageForRow = React.useCallback((q: MessageQuoteRef) => {
+    const groupId = selectedGroupIdRef.current
+    if (!groupId) return
+    setQuoteDrafts((prev) => setQuoteDraftForTarget(prev, "botgroup", groupId, q))
+    window.requestAnimationFrame(() => {
+      textareaRef.current?.focus()
+    })
+  }, [])
   const jumpIdRef = React.useRef(0)
   const [pendingJumpTarget, setPendingJumpTarget] = React.useState<MessageJumpTarget | null>(null)
   const handleJumpToMessage = React.useCallback((seq: number) => {
@@ -1003,16 +1066,35 @@ export function BotGroupsView({
         fileName: source.fileName,
         pathLabel: source.displayPath || source.fileName,
         content: null,
+        assets: null,
+        partial: false,
         loading: true,
         error: "",
         source: { kind: "viewerSource", source },
       })
       try {
+        if (source.htmlPreviewTarget) {
+          const enhanced = await loadBotGroupHtmlPreviewBundle(source.htmlPreviewTarget, req.signal)
+          if (!req.isCurrent()) return
+          if (enhanced.kind === "enhanced") {
+            setHtmlPreview((prev) => ({
+              ...prev,
+              content: enhanced.bundle.html,
+              assets: enhanced.bundle.assets,
+              partial: enhanced.bundle.partial,
+              loading: false,
+              error: "",
+            }))
+            return
+          }
+        }
         const text = await source.readContent("text", req.signal)
         if (!req.isCurrent()) return
         setHtmlPreview((prev) => ({
           ...prev,
           content: text,
+          assets: null,
+          partial: false,
           loading: false,
           error: "",
         }))
@@ -1037,6 +1119,8 @@ export function BotGroupsView({
         fileName: attachment.originalName,
         pathLabel: attachment.relativePath || attachment.originalName,
         content: null,
+        assets: null,
+        partial: false,
         loading: true,
         error: "",
         source: { kind: "attachment", groupId, attachment },
@@ -1293,6 +1377,16 @@ export function BotGroupsView({
     }))
   }, [active, activeGroup?.id, activeGroup?.workspacePath, setHostWorkspaceContext, handleOpenGroupFileLink])
 
+  const scrollLatestRef = React.useRef<() => void>(() => {})
+  const historyFeed = useBotGroupHistory({
+    groupId: selectedGroupId, latest: latestSeqRef, rows: messagesRef,
+    older: olderFeedEpoch, silent: silentFeedEpoch, merge: mergeBotGroupMessages,
+    setRows: setMessages, setMore: setHasMoreMessages,
+    resetOlder: () => { setLoadingOlderMessages(false); setOlderLoadError(false) },
+    sync: () => void loadGroupFeedRef.current?.(selectedGroupId, true),
+    suspend: () => suspendAutoScrollForJump(350),
+  })
+  const { mode: feedMode, reset: resetHistory, setUnread } = historyFeed
   const loadGroupFeed = React.useCallback(
     async (groupId: string, silent = false) => {
       if (!groupId || selectedGroupIdRef.current !== groupId) return
@@ -1354,18 +1448,57 @@ export function BotGroupsView({
         setLoadedGroupId((prev) => (prev === groupId ? prev : groupId))
         setFeedError((prev) => (prev?.groupId === groupId ? null : prev))
         setFeedSyncedAtByGroup((prev) => ({ ...prev, [groupId]: Date.now() }))
+        if (silent && feedMode.current === "detached") {
+          const count = nextLatest - latestSeqRef.current
+          if (count > 0) {
+            latestSeqRef.current = nextLatest
+            setUnread(prev => prev + count)
+            feedCacheRef.current?.markDirty(groupId)
+          }
+          return
+        }
+        const settleIncoming = (items: BotGroupMessage[]) => {
+          if (items.length === 0) return
+          const newlySettledTurns = settleIncomingLiveTurns(
+            items,
+            liveStreamsByTurnIdRef.current,
+            settledTurnIdsRef.current,
+            streamSettledSeqsRef.current
+          )
+          if (newlySettledTurns.length > 0) {
+            setLiveStreamsByTurnId((prev) => {
+              let changed = false
+              const next = { ...prev }
+              for (const turnId of newlySettledTurns) {
+                if (next[turnId]) {
+                  delete next[turnId]
+                  changed = true
+                }
+              }
+              return changed ? next : prev
+            })
+          }
+        }
         if (!silent) {
+          if (feedMode.current === "detached") {
+            resetHistory()
+            scrollLatestRef.current()
+          }
+          settleIncoming(incoming)
           latestSeqRef.current = nextLatest
           setInitialMaxSeq(nextLatest)
           setMessages(incoming)
-          setHasMoreMessages(Boolean(resp.hasMore))
+          setHasMoreMessages(Boolean(resp.hasMoreOlder ?? resp.hasMore))
           setLoadedOlderMessages(false)
           setOlderLoadError(false)
         } else {
-          if (nextLatest > latestSeqRef.current) {
-            latestSeqRef.current = nextLatest
+          // afterSeq 限量返回时只推进到已收到的末条，避免跨过未读页。
+          if (tailSeq > latestSeqRef.current) {
+            latestSeqRef.current = tailSeq
+            if (resp.hasMoreNewer) pendingSilentSyncGroupIdRef.current = groupId
           }
           if (incoming.length > 0) {
+            settleIncoming(incoming)
             setMessages((prev) => mergeBotGroupMessages(prev, incoming))
           }
           if (!useIncremental && resp.hasMore !== undefined) {
@@ -1409,7 +1542,7 @@ export function BotGroupsView({
                     signal: controller.signal,
                   })
                   .then((page) => {
-                    if (controller.signal.aborted || selectedGroupIdRef.current !== groupId) return
+                    if (controller.signal.aborted || feedMode.current !== "live" || selectedGroupIdRef.current !== groupId) return
                     // 只接受已收敛卡片，避免慢回包覆盖较新的 SSE 状态。
                     const settled = new Map(page.messages.filter((m) =>
                       m.meta?.askUserStatus === "resolved" || m.meta?.askUserStatus === "dismissed"
@@ -1435,6 +1568,10 @@ export function BotGroupsView({
         const msg = err instanceof Error ? err.message : "请稍后重试"
         setFeedError({ groupId, message: msg, error: err })
       } finally {
+        if (silent && req.isCurrent() && pendingSilentSyncGroupIdRef.current === groupId) {
+          pendingSilentSyncGroupIdRef.current = ""
+          void loadGroupFeedRef.current?.(groupId, true)
+        }
         if (!silent && req.isCurrent()) {
           if (fullFeedInFlightGroupIdRef.current === groupId) {
             fullFeedInFlightGroupIdRef.current = ""
@@ -1450,7 +1587,7 @@ export function BotGroupsView({
         }
       }
     },
-    [feedEpoch, silentFeedEpoch, isLiveActivitiesEqual]
+    [feedEpoch, silentFeedEpoch, isLiveActivitiesEqual, feedMode, resetHistory, setUnread]
   )
   loadGroupFeedRef.current = loadGroupFeed
 
@@ -1472,7 +1609,7 @@ export function BotGroupsView({
 
   const handleLoadOlderMessages = React.useCallback(async () => {
     const targetGroupId = selectedGroupId
-    if (!targetGroupId || !hasMoreMessages || !oldestMessageSeq || loadingOlderMessages) return
+    if (fullFeedInFlightGroupIdRef.current || !targetGroupId || !hasMoreMessages || !oldestMessageSeq || loadingOlderMessages) return
     const req = olderFeedEpoch.begin()
     setLoadingOlderMessages(true)
     setOlderLoadError(false)
@@ -1489,7 +1626,7 @@ export function BotGroupsView({
         capturePrependAnchorRef.current()
         setMessages((prev) => mergeBotGroupMessages(older, prev))
       }
-      setHasMoreMessages(Boolean(resp.hasMore) && older.length > 0)
+      setHasMoreMessages(Boolean(resp.hasMoreOlder ?? resp.hasMore) && older.length > 0)
       setLoadedOlderMessages(true)
     } catch (err) {
       if (isAbortError(err) || !req.isCurrent()) return
@@ -1506,7 +1643,12 @@ export function BotGroupsView({
   }, [selectedGroupId, oldestMessageSeq, hasMoreMessages, loadingOlderMessages, olderFeedEpoch])
 
   const lastGroupMsg = messages.length > 0 ? messages[messages.length - 1] : undefined
-  const groupTailSignature = `${lastGroupMsg?.seq ?? 0}:${lastGroupMsg?.content.length ?? 0}:${visibleLiveActivities.length}`
+  const activeStreamChars = orderedVisibleStreams.reduce((sum, s) => sum + s.text.length, 0)
+  const activeStreamTurnIds = React.useMemo(
+    () => orderedVisibleStreams.map((s) => s.turnId),
+    [orderedVisibleStreams]
+  )
+  const groupTailSignature = `${lastGroupMsg?.seq ?? 0}:${lastGroupMsg?.content.length ?? 0}:${visibleLiveActivities.length}:${orderedVisibleStreams.length}:${activeStreamChars}`
 
   const {
     viewportRef: feedViewportRef,
@@ -1524,6 +1666,9 @@ export function BotGroupsView({
     lastItemKey: lastGroupMsg ? String(lastGroupMsg.seq) : "",
     tailSignature: groupTailSignature,
     nearBottomThreshold: 48,
+    detachedHistory: historyFeed.detached,
+    activeStreamTurnIds,
+    smoothStreamFollow: true,
     suppressInitialBottom: active && pendingJumpTarget?.groupId === selectedGroupId,
     loadingInitial: loadingFeed || loadedGroupId !== selectedGroupId,
     hasMore: hasMoreMessages,
@@ -1570,12 +1715,11 @@ export function BotGroupsView({
     viewportRef: feedViewportRef,
     messagesRef,
     loadAround: (groupId, seq, signal) =>
-      gatewayApi.getBotGroupTimeline(groupId, { aroundSeq: seq, signal }),
-    mergePage: (incoming, hasMore) => {
-      const oldest = messagesRef.current[0]?.seq
-      setMessages((prev) => mergeBotGroupMessages(prev, incoming))
-      setHasMoreMessages((prev) => resolveHasMoreAfterAroundSeq(oldest, incoming, hasMore, prev))
-      if (oldest !== undefined && incoming.some((msg) => msg.seq < oldest)) setLoadedOlderMessages(true)
+      gatewayApi.getBotGroupTimeline(groupId, { aroundSeq: seq, limit: 41, signal }),
+    mergePage: (incoming, more, newer, tip) => {
+      askRefreshRef.current?.abort()
+      historyFeed.mergePage(incoming, more, newer, tip)
+      setLoadedOlderMessages(true)
     },
     mount: (key) => scrollVirtualMessageToKeyRef.current(key),
     alignViewportScrollTop,
@@ -1584,10 +1728,42 @@ export function BotGroupsView({
     finish: (id) => setPendingJumpTarget((prev) => prev?.id === id ? null : prev),
   })
 
+  scrollLatestRef.current = requestScrollToBottom
+  const returnLatest = ({ force = false }: { force?: boolean } = {}) => {
+    if (feedMode.current !== "detached" || (loadingFeed && !force)) return
+    setPendingJumpTarget(null)
+    historyFeed.cancelPages()
+    const cached = feedCacheRef.current?.get(selectedGroupId)
+    const incremental = !!cached && latestSeqRef.current - cached.latestSeq <= 80
+    if (!force && !incremental) {
+      void loadGroupFeed(selectedGroupId, false)
+      return
+    }
+    // 发送回执优先于旧全量请求。先解除在途锁，再从实时快照补拉，禁止历史行写回缓存。
+    if (force) {
+      feedEpoch.cancel()
+      fullFeedInFlightGroupIdRef.current = ""
+      pendingSilentSyncGroupIdRef.current = ""
+      setLoadingFeed(false)
+    }
+    resetHistory()
+    latestSeqRef.current = cached?.latestSeq ?? 0
+    setInitialMaxSeq(cached?.initialMaxSeq ?? null)
+    setMessages(cached?.messages ?? [])
+    setHasMoreMessages(cached?.hasMoreMessages ?? false)
+    setLoadedOlderMessages(cached?.loadedOlderMessages ?? false)
+    if (!cached) setLoadedGroupId("")
+    requestScrollToBottom()
+    void loadGroupFeed(selectedGroupId, incremental)
+  }
+  const returnLatestRef = React.useRef(returnLatest)
+  returnLatestRef.current = returnLatest
+
   // 实时把已加载群的聊天流水同步进多群 LRU 缓存，切群或切走菜单时无需丢弃内存态。
   React.useEffect(() => {
     const cache = feedCacheRef.current
     if (!cache || !loadedGroupId || loadedGroupId !== selectedGroupId) return
+    if (feedMode.current !== "live" || historyFeed.detached) return
     cache.set(loadedGroupId, {
       groupId: loadedGroupId,
       messages,
@@ -1605,7 +1781,7 @@ export function BotGroupsView({
     liveActivities,
     initialMaxSeq,
     hasMoreMessages,
-    loadedOlderMessages,
+    loadedOlderMessages, feedMode, historyFeed.detached,
   ])
 
   // 同步来自 App 全局 WebSocket 的 dirty 群标记（泛化更新标全部缓存，定向更新仅标对应群）。
@@ -1654,6 +1830,10 @@ export function BotGroupsView({
     setFocusedPendingAskSeq(null)
     fullFeedInFlightGroupIdRef.current = ""
     pendingSilentSyncGroupIdRef.current = ""
+    settledTurnIdsRef.current.clear()
+    streamSettledSeqsRef.current.clear()
+    streamOrderSeqRef.current = 0
+    setLiveStreamsByTurnId({})
     if (!selectedGroupId) {
       feedEpoch.cancel()
       silentFeedEpoch.cancel()
@@ -1829,7 +2009,92 @@ export function BotGroupsView({
           sawSseDisconnect = true
           ensureFallbackPoll()
         })
-        es.addEventListener("message", triggerSync)
+        es.addEventListener("message", (ev) => {
+          if (!alive || selectedGroupIdRef.current !== currentGroupId) return
+          try {
+            const parsed = JSON.parse((ev as MessageEvent).data)
+            const eventGroupId = parsed?.groupId ?? parsed?.payload?.groupId
+            if (
+              typeof eventGroupId === "string" &&
+              eventGroupId &&
+              eventGroupId !== currentGroupId
+            ) {
+              return
+            }
+            const msg = parsed?.payload as BotGroupMessage | undefined
+            if (
+              msg &&
+              typeof msg === "object" &&
+              typeof msg.seq === "number" &&
+              Number.isFinite(msg.seq) &&
+              msg.seq > 0 &&
+              typeof msg.content === "string" &&
+              feedMode.current === "live" &&
+              (latestSeqRef.current === 0 || msg.seq <= latestSeqRef.current + 1)
+            ) {
+              const liveTurnId =
+                typeof msg.meta?.liveTurnId === "string" ? msg.meta.liveTurnId : ""
+              latestSeqRef.current = Math.max(latestSeqRef.current, msg.seq)
+              setMessages((prev) => mergeBotGroupMessages(prev, [msg]))
+              if (liveTurnId) {
+                const hadStream = Boolean(liveStreamsByTurnIdRef.current[liveTurnId])
+                settleLiveTurnId(settledTurnIdsRef.current, liveTurnId)
+                if (hadStream) {
+                  streamSettledSeqsRef.current.add(msg.seq)
+                  setLiveStreamsByTurnId((prev) => {
+                    if (!prev[liveTurnId]) return prev
+                    const next = { ...prev }
+                    delete next[liveTurnId]
+                    return next
+                  })
+                }
+                // 乐观移除同 turnId 的底部胶囊，避免 250ms 后二次卸载引起高度跳变
+                setLiveActivities((prev) =>
+                  prev.some((a) => a.turnId === liveTurnId)
+                    ? prev.filter((a) => a.turnId !== liveTurnId)
+                    : prev
+                )
+              }
+              triggerSilentGroupsRefresh()
+              return
+            }
+          } catch {
+            // 解析异常降级补拉
+          }
+          triggerSync()
+        })
+        es.addEventListener("live_delta", (ev) => {
+          if (!alive || selectedGroupIdRef.current !== currentGroupId) return
+          try {
+            const parsed = JSON.parse((ev as MessageEvent).data)
+            const eventGroupId = parsed?.groupId ?? parsed?.payload?.groupId
+            if (
+              typeof eventGroupId === "string" &&
+              eventGroupId &&
+              eventGroupId !== currentGroupId
+            ) {
+              return
+            }
+            const deltaPayload = parsed?.payload as BotGroupLiveDeltaPayload | undefined
+            if (
+              !deltaPayload ||
+              typeof deltaPayload.turnId !== "string" ||
+              typeof deltaPayload.seq !== "number"
+            ) {
+              return
+            }
+            setLiveStreamsByTurnId((prev) =>
+              applyBotGroupLiveDelta(
+                prev,
+                deltaPayload,
+                settledTurnIdsRef.current,
+                () => ++streamOrderSeqRef.current
+              )
+            )
+          } catch {
+            // 忽略解析异常
+          }
+        })
         es.addEventListener("live", (ev) => {
           if (!alive || selectedGroupIdRef.current !== currentGroupId) return
           try {
@@ -1918,7 +2183,7 @@ export function BotGroupsView({
             const payload = parsed?.payload as BotGroupAskUpdatedEventPayload | undefined
             if (!payload) return
             const changes = Array.isArray(payload.changes) ? payload.changes : []
-            if (changes.length > 0) {
+            if (changes.length > 0 && feedMode.current === "live") {
               const bySeq = new Map<number, BotGroupAskUpdatedChange>()
               const byId = new Map<string, BotGroupAskUpdatedChange>()
               for (const ch of changes) {
@@ -2205,6 +2470,46 @@ export function BotGroupsView({
     })
   }, [])
 
+  function handleMentionButtonClick() {
+    const editor = textareaRef.current
+    if (mentionOpen) {
+      mentionNavByKeyboardRef.current = false
+      setMentionOpen(false)
+      window.requestAnimationFrame(() => {
+        const el = textareaRef.current
+        if (!el) return
+        const end = el.selectionEnd ?? el.value.length
+        el.focus({ preventScroll: true })
+        el.setSelectionRange(end, end)
+      })
+      return
+    }
+    const start = editor?.selectionStart ?? draft.length
+    const end = editor?.selectionEnd ?? start
+    const before = draft.slice(0, start)
+    const after = draft.slice(end)
+    const existingTrigger = extractMentionTriggerAtCaret(draft, start)
+    let nextCaret = start
+    if (existingTrigger) {
+      setMentionQuery(existingTrigger.query)
+    } else {
+      const needSpace = before.length > 0 && !/\s$/.test(before)
+      const inserted = needSpace ? " @" : "@"
+      setDraft(`${before}${inserted}${after}`)
+      nextCaret = before.length + inserted.length
+      setMentionQuery("")
+    }
+    mentionNavByKeyboardRef.current = false
+    setMentionActiveIdx(0)
+    setMentionOpen(true)
+    window.requestAnimationFrame(() => {
+      const el = textareaRef.current
+      if (!el) return
+      el.focus({ preventScroll: true })
+      el.setSelectionRange(nextCaret, nextCaret)
+    })
+  }
+
   function insertMention(displayLabel: string) {
     const editor = textareaRef.current
     const caret = editor?.selectionStart ?? draft.length
@@ -2297,7 +2602,9 @@ export function BotGroupsView({
     if (targetSeq !== undefined) targets.add(targetSeq)
     const stats = activeGroupRef.current?.stats
     const current = selectedGroupIdRef.current === groupId
-    if (current && reply) {
+    if (current && feedMode.current === "detached") {
+      returnLatestRef.current({ force: true })
+    } else if (current && reply && reply.seq <= latestSeqRef.current + 1) {
       latestSeqRef.current = Math.max(latestSeqRef.current, reply.seq)
       setMessages((prev) =>
         mergeBotGroupMessages(settleBotGroupAskCards(prev, reply, targetSeq), [reply])
@@ -2312,7 +2619,7 @@ export function BotGroupsView({
       lastUserMessageSeq: reply?.seq ?? 0,
     }).filter((item) => !targets.has(item.seq))
     onPatchGroupStatsRef.current?.(groupId, {
-      ...(current && reply ? { latestSeq: latestSeqRef.current } : {}),
+      ...(current && reply ? { latestSeq: Math.max(reply.seq, latestSeqRef.current) } : {}),
       pendingAsk: resp.pendingAsk ?? items.length > 0,
       pendingAskCount: resp.pendingAskCount ?? items.length,
       pendingAskQuestion: resp.pendingAskQuestion ?? items[items.length - 1]?.question,
@@ -2455,6 +2762,7 @@ export function BotGroupsView({
 
   async function handleSend(options?: { interrupt?: boolean }) {
     if (!activeGroup || (!draft.trim() && pendingFiles.length === 0) || sending) return
+    sendFeedback.triggerSendFeedback()
     const serialized = textareaRef.current?.serialize()
     const text = (serialized?.content ?? draft).trim()
     const rememberMatch = text.match(/^\/remember(?:\s+([\s\S]+))?$/i)
@@ -2511,7 +2819,7 @@ export function BotGroupsView({
     setPreferQueueInsteadOfSteer(false)
     setPreviewImage((prev) => (prev?.pendingFile ? null : prev))
     setMentionOpen(false)
-    requestScrollToBottom()
+    if (feedMode.current === "live") requestScrollToBottom()
     await executePendingSend(outboundItem)
   }
 
@@ -3659,587 +3967,422 @@ export function BotGroupsView({
               />
             </div>
           ) : (
-            <Empty className="m-auto max-w-md border-0">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <UsersIcon />
-                </EmptyMedia>
-                <EmptyTitle>选择一个协作群</EmptyTitle>
-                <EmptyDescription>
-                  在左侧选择群组查看协作消息、实时研发动态与审批节点。
-                </EmptyDescription>
+            <Empty className="m-auto w-full max-w-[380px] gap-3 border-0 px-6 text-center">
+              <EmptyHeader className="gap-2">
+                <TrailEmptyScenery route="groups" />
+                <EmptyTitle className="mt-1 text-[16px] leading-[1.4] font-semibold tracking-[-0.015em] text-foreground">
+                  选择一个协作群，或组建新团队
+                </EmptyTitle>
+                <p className="text-[13px] leading-relaxed text-muted-foreground">
+                  从左侧继续对话，或直接开启新的协作
+                </p>
               </EmptyHeader>
+              <EmptyContent className="mt-1 flex-row flex-wrap items-center justify-center gap-2">
+                <Button size="sm" onClick={openCreateGroupDrawer}>
+                  <PlusIcon data-icon="inline-start" />
+                  新建协作群
+                </Button>
+                {onOpenTemplatesView && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => onOpenTemplatesView({ tab: "blueprints" })}
+                  >
+                    逛人才市场
+                  </Button>
+                )}
+              </EmptyContent>
             </Empty>
           )
         ) : (
           <>
-            {/* 极简页头 */}
-            <header className="flex min-h-[52px] shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2 md:px-6 xl:gap-4">
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <div className="flex items-center gap-2 md:gap-3">
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    className="-ml-1 shrink-0 md:hidden"
-                    aria-label="返回协作群列表"
-                    onClick={() => setMobileShowDetail(false)}
-                  >
-                    <ArrowLeftIcon />
-                  </Button>
-                  <h2 className="truncate text-base font-semibold leading-[1.35] tracking-[-0.01em]">{activeGroup.name}</h2>
-                  {(() => {
-                    const orderedMembers = sortMembersByLiveStatus(
-                      activeGroup.members,
-                      liveByBotId
-                    )
-                    const visibleMembers = orderedMembers.slice(0, 8)
-                    const desktopOverflow = Math.max(0, orderedMembers.length - 8)
-                    const mobileOverflow = Math.max(0, orderedMembers.length - 4)
-                    return (
-                      <div className="flex items-center gap-1.5">
-                        {visibleMembers.map((m, idx) => {
-                          const liveAct = liveByBotId.get(m.botId)
-                          const isWait =
-                            liveAct?.status === "waiting_approval" ||
-                            liveAct?.status === "waiting_input" ||
-                            liveAct?.pendingInput?.status === "pending"
-                          const isQueued = liveAct?.status === "queued"
-                          const roleTag = m.isLead ? "负责人" : ""
-                          const permTag =
-                            !m.isLead && activeGroup.workspacePath?.trim() && m.canWriteFiles
-                              ? t("可改文件")
-                              : ""
-                          const roleLabel = [roleTag ? t(roleTag) : "", permTag]
-                            .filter(Boolean)
-                            .join(" · ")
-                          const skillText =
-                            m.skills && m.skills.length > 0
-                              ? ` · ${isEnglish ? "Skills" : "技能"}: ${m.skills.map((s) => s.name).join(" / ")}`
-                              : ""
-                          const baseTitle = `${m.name}${roleLabel ? ` · ${roleLabel}` : ""}${skillText}${m.focus ? ` · ${m.focus}` : ""}${m.model ? ` · ${m.model}` : ""}`
-                          const liveTitle = liveAct
-                            ? `${baseTitle} · ${
-                                liveAct.status === "waiting_input" ||
-                                liveAct.pendingInput?.status === "pending"
-                                  ? t("等待你回答问题")
-                                  : isWait
-                                    ? t("敏感操作待审批")
-                                    : isQueued
+            {/* 单行极简 52px 顶栏 */}
+            <header className="trail-group-header flex h-[52px] shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-border/70 px-4 py-0 md:px-5 xl:gap-4">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="-ml-1 shrink-0 md:hidden"
+                  aria-label="返回协作群列表"
+                  onClick={() => setMobileShowDetail(false)}
+                >
+                  <ArrowLeftIcon />
+                </Button>
+                <h2
+                  title={activeGroup.name}
+                  className="min-w-0 shrink truncate text-[15px] leading-tight font-semibold tracking-[-0.01em]"
+                >
+                  {activeGroup.name}
+                </h2>
+                {(() => {
+                  const orderedMembers = sortMembersByLiveStatus(
+                    activeGroup.members,
+                    liveByBotId
+                  )
+                  const visibleMembers = orderedMembers.slice(0, 5)
+                  const desktopOverflow = Math.max(0, orderedMembers.length - 5)
+                  const mobileOverflow = Math.max(0, orderedMembers.length - 4)
+                  return (
+                    <div className="trail-members flex items-center gap-1.5">
+                      {visibleMembers.map((m, idx) => {
+                        const liveAct = liveByBotId.get(m.botId)
+                        const isWait =
+                          liveAct?.status === "waiting_approval" ||
+                          liveAct?.status === "waiting_input" ||
+                          liveAct?.pendingInput?.status === "pending"
+                        const isQueued = liveAct?.status === "queued"
+                        const roleTag = m.isLead ? "负责人" : ""
+                        const permTag =
+                          !m.isLead && activeGroup.workspacePath?.trim() && m.canWriteFiles
+                            ? t("可改文件")
+                            : ""
+                        const roleLabel = [roleTag ? t(roleTag) : "", permTag]
+                          .filter(Boolean)
+                          .join(" · ")
+                        const skillText =
+                          m.skills && m.skills.length > 0
+                            ? ` · ${isEnglish ? "Skills" : "技能"}: ${m.skills.map((s) => s.name).join(" / ")}`
+                            : ""
+                        const baseTitle = `${m.name}${roleLabel ? ` · ${roleLabel}` : ""}${skillText}${m.focus ? ` · ${m.focus}` : ""}${m.model ? ` · ${m.model}` : ""}`
+                        const liveTitle = liveAct
+                          ? `${baseTitle} · ${
+                              liveAct.status === "waiting_input" ||
+                              liveAct.pendingInput?.status === "pending"
+                                ? t("等待你回答问题")
+                                : isWait
+                                  ? t("敏感操作待审批")
+                                  : isQueued
                                     ? t("排队中")
-                                  : isEnglish
-                                    ? `Working: ${liveAct.label || "Processing"}`
-                                    : `工作中：${liveAct.label || "处理中"}`
-                              }${isEnglish ? " (click for details)" : "（点击查看详情）"}`
-                            : baseTitle
-                          return (
-                            <button
-                              key={m.botId}
-                              type="button"
-                              disabled={!liveAct}
-                              onClick={() => {
-                                if (liveAct) setExpandedLiveBotId(m.botId)
-                              }}
-                              title={liveTitle}
-                              className={cn(
-                                "relative rounded-lg transition-[transform,opacity] duration-200",
-                                idx >= 4 ? "hidden sm:inline-flex" : "inline-flex",
-                                liveAct
-                                  ? "-translate-y-0.5 cursor-pointer"
-                                  : liveActivities.length > 0
-                                    ? "cursor-default opacity-60 hover:opacity-100"
-                                    : "cursor-default"
-                              )}
-                            >
-                              {liveAct && (
-                                <span
-                                  aria-hidden="true"
-                                  className={cn(
-                                    "rc-bg-avatar-ring pointer-events-none absolute -inset-0.5 rounded-lg",
-                                    isWait ? "bg-warning/30" : isQueued ? "bg-muted-foreground/25" : "bg-primary/25"
-                                  )}
-                                />
-                              )}
-                              <BotAvatar
-                                avatar={m.avatar}
-                                seed={m.botId}
-                                size="sm"
+                                    : isEnglish
+                                      ? `Working: ${liveAct.label || "Processing"}`
+                                      : `工作中：${liveAct.label || "处理中"}`
+                            }${isEnglish ? " (click for details)" : "（点击查看详情）"}`
+                          : baseTitle
+                        return (
+                          <button
+                            key={m.botId}
+                            type="button"
+                            disabled={!liveAct}
+                            onClick={() => {
+                              if (liveAct) setExpandedLiveBotId(m.botId)
+                            }}
+                            title={liveTitle}
+                            className={cn(
+                              "relative rounded-lg transition-[transform,opacity] duration-200",
+                              idx >= 4 ? "hidden sm:inline-flex" : "inline-flex",
+                              liveAct
+                                ? "-translate-y-0.5 cursor-pointer"
+                                : liveActivities.length > 0
+                                  ? "cursor-default opacity-60 hover:opacity-100"
+                                  : "cursor-default"
+                            )}
+                          >
+                            {liveAct && (
+                              <span
+                                aria-hidden="true"
                                 className={cn(
-                                  "relative",
-                                  liveAct &&
-                                    (isWait ? "ring-2 ring-warning/80" : isQueued ? "ring-2 ring-muted-foreground/50" : "ring-2 ring-primary/65")
+                                  "rc-bg-avatar-ring pointer-events-none absolute -inset-0.5 rounded-lg",
+                                  isWait ? "bg-warning/30" : isQueued ? "bg-muted-foreground/25" : "bg-primary/25"
                                 )}
                               />
-                              {liveAct && (
-                                <span
-                                  aria-hidden="true"
-                                  className={cn(
-                                    "absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-background",
-                                    isWait ? "bg-warning" : isQueued ? "bg-muted-foreground" : "bg-primary"
-                                  )}
-                                />
+                            )}
+                            <BotAvatar
+                              avatar={m.avatar}
+                              seed={m.botId}
+                              size="sm"
+                              className={cn(
+                                "relative size-6",
+                                liveAct &&
+                                  (isWait ? "ring-2 ring-warning/80" : isQueued ? "ring-2 ring-muted-foreground/50" : "ring-2 ring-primary/65")
                               )}
-                            </button>
-                          )
-                        })}
-                        <Popover open={rosterOpen} onOpenChange={setRosterOpen}>
-                          <PopoverTrigger
-                            type="button"
-                            title={`查看全部 ${orderedMembers.length} 位群成员`}
-                            className="inline-flex h-6 items-center gap-1 rounded-full border border-border/70 bg-muted/60 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                          >
-                            <span className="inline-flex items-center gap-1 sm:hidden">
-                              {mobileOverflow > 0 ? (
-                                <span className="tabular-nums">+{mobileOverflow}</span>
-                              ) : (
-                                <>
-                                  <UsersIcon className="size-3" />
-                                  <span className="tabular-nums">{orderedMembers.length}</span>
-                                </>
-                              )}
+                            />
+                            {liveAct && (
+                              <span
+                                aria-hidden="true"
+                                className={cn(
+                                  "absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-[var(--surface-l1-rail)]",
+                                  isWait ? "bg-warning" : isQueued ? "bg-muted-foreground" : "bg-primary"
+                                )}
+                              />
+                            )}
+                          </button>
+                        )
+                      })}
+                      <Popover open={rosterOpen} onOpenChange={setRosterOpen}>
+                        <PopoverTrigger
+                          type="button"
+                          title={`查看全部 ${orderedMembers.length} 位群成员`}
+                          className="inline-flex h-6 items-center gap-1 rounded-full bg-foreground/[0.045] px-2 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground dark:bg-white/[0.055] dark:hover:bg-white/[0.09]"
+                        >
+                          <span className="inline-flex items-center gap-1 sm:hidden">
+                            {mobileOverflow > 0 ? (
+                              <span className="tabular-nums">+{mobileOverflow}</span>
+                            ) : (
+                              <>
+                                <UsersIcon className="size-3" />
+                                <span className="tabular-nums">{orderedMembers.length}</span>
+                              </>
+                            )}
+                          </span>
+                          <span className="hidden items-center gap-1 sm:inline-flex">
+                            {desktopOverflow > 0 ? (
+                              <span className="tabular-nums">+{desktopOverflow}</span>
+                            ) : (
+                              <>
+                                <UsersIcon className="size-3" />
+                                <span className="tabular-nums">{orderedMembers.length}</span>
+                              </>
+                            )}
+                          </span>
+                        </PopoverTrigger>
+                        <PopoverContent align="start" className="w-80 gap-1.5 p-2">
+                          <div className="flex items-center justify-between px-1.5 py-1">
+                            <span className="text-xs font-medium text-foreground">
+                              群成员花名册（{orderedMembers.length}）
                             </span>
-                            <span className="hidden items-center gap-1 sm:inline-flex">
-                              {desktopOverflow > 0 ? (
-                                <span className="tabular-nums">+{desktopOverflow}</span>
-                              ) : (
-                                <>
-                                  <UsersIcon className="size-3" />
-                                  <span className="tabular-nums">{orderedMembers.length}</span>
-                                </>
-                              )}
+                            <span className="text-[11px] text-muted-foreground">
+                              点击空闲成员可 @
                             </span>
-                          </PopoverTrigger>
-                          <PopoverContent align="start" className="w-80 gap-1.5 p-2">
-                            <div className="flex items-center justify-between px-1.5 py-1">
-                              <span className="text-xs font-medium text-foreground">
-                                群成员花名册（{orderedMembers.length}）
-                              </span>
-                              <span className="text-[11px] text-muted-foreground">
-                                点击空闲成员可 @
-                              </span>
-                            </div>
-                            <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto pr-0.5">
-                              {orderedMembers.map((m) => {
-                                const liveAct = liveByBotId.get(m.botId)
-                                const isWait =
-                                  liveAct?.status === "waiting_approval" ||
-                                  liveAct?.status === "waiting_input" ||
-                                  liveAct?.pendingInput?.status === "pending"
-                                return (
-                                  <button
-                                    key={m.botId}
-                                    type="button"
-                                    disabled={!liveAct && m.available === false}
-                                    onClick={() => {
-                                      setRosterOpen(false)
-                                      if (liveAct) {
-                                        setExpandedLiveBotId(m.botId)
-                                      } else if (m.available !== false) {
-                                        insertMention(m.name)
-                                      }
-                                    }}
-                                    className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/80"
-                                  >
-                                    <div className="relative shrink-0">
-                                      <BotAvatar avatar={m.avatar} seed={m.botId} size="sm" />
-                                      {liveAct && (
-                                        <span
-                                          aria-hidden="true"
-                                          className={cn(
-                                            "absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-popover",
-                                            isWait ? "bg-warning" : "bg-primary"
-                                          )}
-                                        />
-                                      )}
-                                    </div>
-                                    <div className="min-w-0 flex-1">
-                                      <div className="flex items-center gap-1.5">
-                                        <span className="truncate text-xs font-medium text-foreground">
-                                          {m.name}
-                                        </span>
-                                        {m.isLead ? (
-                                          <Badge
-                                            variant="secondary"
-                                            className="h-4 shrink-0 px-1.5 text-[10px] font-medium"
-                                          >
-                                            负责人
-                                          </Badge>
-                                        ) : activeGroup.workspacePath?.trim() &&
-                                          m.canWriteFiles ? (
-                                          <span className="shrink-0 text-[11px] text-muted-foreground">
-                                            可改文件
-                                          </span>
-                                        ) : null}
-                                      </div>
-                                      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                                        {m.model && (
-                                          <span
-                                            data-i18n-ignore="true"
-                                            className="max-w-[140px] truncate font-mono"
-                                          >
-                                            {m.model}
-                                          </span>
+                          </div>
+                          <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto pr-0.5">
+                            {orderedMembers.map((m) => {
+                              const liveAct = liveByBotId.get(m.botId)
+                              const isWait =
+                                liveAct?.status === "waiting_approval" ||
+                                liveAct?.status === "waiting_input" ||
+                                liveAct?.pendingInput?.status === "pending"
+                              return (
+                                <button
+                                  key={m.botId}
+                                  type="button"
+                                  disabled={!liveAct && m.available === false}
+                                  onClick={() => {
+                                    setRosterOpen(false)
+                                    if (liveAct) {
+                                      setExpandedLiveBotId(m.botId)
+                                    } else if (m.available !== false) {
+                                      insertMention(m.name)
+                                    }
+                                  }}
+                                  className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/80"
+                                >
+                                  <div className="relative shrink-0">
+                                    <BotAvatar avatar={m.avatar} seed={m.botId} size="sm" />
+                                    {liveAct && (
+                                      <span
+                                        aria-hidden="true"
+                                        className={cn(
+                                          "absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-popover",
+                                          isWait ? "bg-warning" : "bg-primary"
                                         )}
-                                        {m.model && <span aria-hidden="true">·</span>}
-                                        <span
-                                          className={cn(
-                                            "truncate",
-                                            isWait
-                                              ? "font-medium text-warning-foreground"
-                                              : liveAct
-                                                ? "font-medium text-primary"
-                                                : "text-muted-foreground/80"
-                                          )}
+                                      />
+                                    )}
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="truncate text-xs font-medium text-foreground">
+                                        {m.name}
+                                      </span>
+                                      {m.isLead ? (
+                                        <Badge
+                                          variant="default"
+                                          className="h-4 shrink-0 px-1.5 text-[10px] font-medium"
                                         >
-                                          {isWait
-                                            ? "待审批"
-                                            : liveAct
-                                              ? liveAct.label || "工作中"
-                                              : "待命"}
+                                          负责人
+                                        </Badge>
+                                      ) : activeGroup.workspacePath?.trim() &&
+                                        m.canWriteFiles ? (
+                                        <span className="shrink-0 text-[11px] text-muted-foreground">
+                                          可改文件
                                         </span>
-                                      </div>
+                                      ) : null}
                                     </div>
-                                  </button>
-                                )
-                              })}
-                            </div>
-                            <div className="border-t border-border/60 pt-1.5">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 w-full justify-start gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
-                                onClick={() => {
-                                  setRosterOpen(false)
-                                  toggleEditGroupDrawer()
-                                }}
-                              >
-                                <SettingsIcon className="size-3.5" />
-                                管理成员
-                              </Button>
-                            </div>
-                          </PopoverContent>
-                        </Popover>
-                      </div>
-                    )
-                  })()}
-                </div>
+                                    <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                      {m.model && (
+                                        <span
+                                          data-i18n-ignore="true"
+                                          className="max-w-[140px] truncate font-mono"
+                                        >
+                                          {m.model}
+                                        </span>
+                                      )}
+                                      {m.model && <span aria-hidden="true">·</span>}
+                                      <span
+                                        className={cn(
+                                          "truncate",
+                                          isWait
+                                            ? "font-medium text-warning-foreground"
+                                            : liveAct
+                                              ? "font-medium text-primary"
+                                              : "text-muted-foreground/80"
+                                        )}
+                                      >
+                                        {isWait
+                                          ? "待审批"
+                                          : liveAct
+                                            ? (
+                                              <AiShimmerStatus
+                                                running
+                                                stageKey={liveAct.label || "working"}
+                                                label={liveAct.label || "工作中"}
+                                              />
+                                            )
+                                            : "待命"}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </button>
+                              )
+                            })}
+                          </div>
+                          <div className="border-t border-border/70 pt-1.5">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 w-full justify-start gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+                              onClick={() => {
+                                setRosterOpen(false)
+                                toggleEditGroupDrawer()
+                              }}
+                            >
+                              <AnimatedSettingsIcon className="size-3.5" />
+                              管理成员
+                            </Button>
+                          </div>
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+                  )
+                })()}
                 {activeGroup.workspacePath && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                    <FolderGit2Icon className="size-3.5 shrink-0" />
-                    <span className="max-w-[280px] truncate">{activeGroup.workspacePath}</span>
-                    {(activeGroup.worktree?.mode ?? activeGroup.worktreeMode ?? "isolated") === "isolated" ? (
-                      <Badge
-                        variant="success"
-                        className="h-5 gap-1 px-1.5 font-mono text-[10px] font-medium"
-                        title={
-                          activeGroup.worktree?.path
-                            ? `群共享隔离 worktree：${activeGroup.worktree.path}`
-                            : "首次研发协作时将自动创建群共享隔离 Git worktree，不污染主仓库"
-                        }
-                      >
-                        worktree · {activeGroup.worktree?.branch || `botgroup/${activeGroup.id}`}
-                      </Badge>
-                    ) : (
-                      <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">
-                        直改主目录
-                      </Badge>
-                    )}
-                  </div>
+                  <BotGroupWorkspaceBadge
+                    groupId={activeGroup.id}
+                    workspacePath={activeGroup.workspacePath}
+                    worktree={activeGroup.worktree}
+                    worktreeMode={activeGroup.worktreeMode}
+                  />
                 )}
               </div>
 
-              <div className="flex shrink-0 flex-nowrap items-center gap-0.5">
-                <BotGroupInteractionFlowTrigger
-                  iconOnly
-                  open={interactionFlowOpen}
-                  receiving={interactionFlowReceiving}
-                  liveActivities={liveActivities}
-                  buttonRef={interactionFlowTriggerRef}
-                  onToggle={() => setInteractionFlowOpen((prev) => !prev)}
-                />
-
-                {/* 桌面端（lg+）：竖线分为三组，全纯图标 + Tooltip + 微角标 */}
-                <div className="hidden items-center gap-0.5 lg:flex">
+              <div className="trail-tools flex shrink-0 items-center gap-1">
+                <div className="trail-switch">
+                  <button type="button" aria-pressed={!interactionFlowOpen} onClick={() => setInteractionFlowOpen(false)}>
+                    对话
+                  </button>
+                  <BotGroupInteractionFlowTrigger
+                    segmented
+                    open={interactionFlowOpen}
+                    receiving={interactionFlowReceiving}
+                    liveActivities={liveActivities}
+                    buttonRef={interactionFlowTriggerRef}
+                    onToggle={() => setInteractionFlowOpen(true)}
+                  />
+                </div>
+                <Tooltip>
+                  <TooltipTrigger render={
+                    <Button variant={filesSheetOpen ? "secondary" : "ghost"} size="icon-sm"
+                      aria-label="文件" onClick={openFilesSheetWithGuard}>
+                      <AnimatedFolderOpenIcon />
+                    </Button>
+                  } />
+                  <TooltipContent>文件</TooltipContent>
+                </Tooltip>
+                {activeGroup.workspacePath?.trim() && (
                   <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant={processExpanded ? "secondary" : "ghost"}
-                          size="icon-sm"
-                          onClick={toggleProcessExpanded}
-                          aria-label={processExpanded ? "收起过程消息" : "展开过程消息"}
-                          aria-pressed={processExpanded}
-                        >
-                          {processExpanded ? <ListChevronsDownUpIcon /> : <ListChevronsUpDownIcon />}
-                        </Button>
-                      }
-                    />
-                    <TooltipContent side="bottom" sideOffset={6}>
+                    <TooltipTrigger render={
+                      <Button className="hidden lg:inline-flex" variant={gitSheetOpen ? "secondary" : "ghost"}
+                        size="icon-sm" aria-label="Git 变更" onClick={() => openGitSheetWithGuard()}>
+                        <GitBranchIcon />
+                      </Button>
+                    } />
+                    <TooltipContent>Git 变更</TooltipContent>
+                  </Tooltip>
+                )}
+                <Tooltip>
+                  <TooltipTrigger render={
+                    <Button className="relative hidden lg:inline-flex" variant={taskBoardDrawerOpen ? "secondary" : "ghost"}
+                      size="icon-sm" aria-label="任务看板" aria-expanded={taskBoardDrawerOpen}
+                      onClick={() => { setTodoOpen(false); setTaskBoardDrawerOpen(prev => !prev) }}>
+                      <KanbanIcon />
+                      {(taskBoardByGroup?.[activeGroup.id]?.attentionCount ?? 0) > 0 && <span className="trail-dot" />}
+                    </Button>
+                  } />
+                  <TooltipContent>任务看板</TooltipContent>
+                </Tooltip>
+                <DropdownMenu>
+                  <DropdownMenuTrigger render={
+                    <Button variant="ghost" size="icon-sm" className="relative" aria-label="更多操作">
+                      <MoreHorizontalIcon />
+                      {liveActivities.length || todoBadge?.counts.ready || todoBadge?.counts.interrupted ||
+                        activeGroup.scheduleSummary?.runningCount ? (
+                        <span className="trail-dot" />
+                      ) : (taskBoardByGroup?.[activeGroup.id]?.attentionCount ?? 0) > 0 && (
+                        <span className="trail-dot lg:hidden" />
+                      )}
+                    </Button>
+                  } />
+                  <DropdownMenuContent align="end" className="w-52">
+                    <DropdownMenuCheckboxItem checked={processExpanded} onCheckedChange={toggleProcessExpanded}>
+                      {processExpanded ? <ListChevronsDownUpIcon /> : <ListChevronsUpDownIcon />}
                       {processExpanded ? "收起过程消息" : "展开过程消息"}
-                    </TooltipContent>
-                  </Tooltip>
-
-                  <span aria-hidden="true" className="mx-1 h-3.5 w-px bg-border/75" />
-
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant={sessionsSheetOpen ? "secondary" : "ghost"}
-                          size="icon-sm"
-                          onClick={() => openSessionsSheetWithGuard()}
-                          aria-label="会话"
-                          className="relative"
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuItem onClick={() => openSessionsSheetWithGuard()}>
+                      <MessageSquareTextIcon />
+                      关联会话
+                      {liveActivities.length > 0 && <span className="ml-auto tabular-nums">{liveActivities.length}</span>}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => openTodos()}>
+                      <TodoBadge change={todoBadge} />待办池
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    {activeGroup.workspacePath?.trim() && (
+                      <DropdownMenuItem className="lg:hidden" onClick={() => openGitSheetWithGuard()}>
+                        <GitBranchIcon />
+                        Git 变更
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem onClick={openSchedulesSheetWithGuard}>
+                      <CalendarClockIcon />
+                      <span>定时</span>
+                      {(activeGroup.scheduleSummary?.runningCount ?? 0) > 0 ? (
+                        <span className="ml-auto size-1.5 animate-pulse rounded-full bg-success motion-reduce:animate-none" />
+                      ) : (activeGroup.scheduleSummary?.activeCount ?? 0) > 0 ? (
+                        <Badge
+                          variant="default"
+                          className="ml-auto h-4 px-1 text-[10px] tabular-nums"
                         >
-                          <MessageSquareTextIcon />
-                          {liveActivities.length > 0 && (
-                            <span
-                              aria-hidden="true"
-                              className="pointer-events-none absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[11px] leading-none font-semibold text-primary-foreground ring-2 ring-background tabular-nums"
-                            >
-                              {liveActivities.length}
-                            </span>
-                          )}
-                        </Button>
-                      }
-                    />
-                    <TooltipContent side="bottom" sideOffset={6}>
-                      查看本群关联的底层会话、Prompt 与记忆召回审计
-                    </TooltipContent>
-                  </Tooltip>
-
-                  {activeGroup.workspacePath?.trim() && (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <Button
-                            type="button"
-                            variant={gitSheetOpen ? "secondary" : "ghost"}
-                            size="icon-sm"
-                            onClick={() => openGitSheetWithGuard()}
-                            aria-label="Git 变更"
-                          >
-                            <GitBranchIcon />
-                          </Button>
-                        }
-                      />
-                      <TooltipContent side="bottom" sideOffset={6}>
-                        查看本群工作区 Git 变更、分支与提交历史
-                      </TooltipContent>
-                    </Tooltip>
-                  )}
-
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant={filesSheetOpen ? "secondary" : "ghost"}
-                          size="icon-sm"
-                          onClick={openFilesSheetWithGuard}
-                          aria-label="文件"
+                          {activeGroup.scheduleSummary?.activeCount}
+                        </Badge>
+                      ) : null}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="lg:hidden"
+                      onClick={() => { setTodoOpen(false); setTaskBoardDrawerOpen((prev) => !prev) }}
+                    >
+                      <KanbanIcon />
+                      <span>任务看板</span>
+                      {(taskBoardByGroup?.[activeGroup.id]?.attentionCount ?? 0) > 0 && (
+                        <Badge
+                          variant="warning"
+                          className="ml-auto h-4 px-1 text-[10px] tabular-nums"
                         >
-                          <FolderOpenIcon />
-                        </Button>
-                      }
-                    />
-                    <TooltipContent side="bottom" sideOffset={6}>
-                      {devOfficePreviewEnabled
-                        ? "查看自动整理的群文件与标记修改"
-                        : "查看和下载本群工作区、交付物与附件文件"}
-                    </TooltipContent>
-                  </Tooltip>
-
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant={schedulesSheetOpen ? "secondary" : "ghost"}
-                          size="icon-sm"
-                          onClick={openSchedulesSheetWithGuard}
-                          aria-label="定时"
-                          className="relative"
-                        >
-                          <CalendarClockIcon />
-                          {(activeGroup.scheduleSummary?.runningCount ?? 0) > 0 ? (
-                            <span
-                              aria-hidden="true"
-                              className="pointer-events-none absolute top-1 right-1 size-1.5 animate-pulse rounded-full bg-success ring-2 ring-background motion-reduce:animate-none"
-                            />
-                          ) : (activeGroup.scheduleSummary?.activeCount ?? 0) > 0 ? (
-                            <span
-                              aria-hidden="true"
-                              className="pointer-events-none absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary px-1 text-[11px] leading-none font-semibold text-secondary-foreground ring-2 ring-background tabular-nums"
-                            >
-                              {activeGroup.scheduleSummary?.activeCount}
-                            </span>
-                          ) : null}
-                        </Button>
-                      }
-                    />
-                    <TooltipContent side="bottom" sideOffset={6}>
-                      查看和管理绑定到本群的定时任务
-                    </TooltipContent>
-                  </Tooltip>
-
-                  <Button variant="ghost" size="sm" onClick={()=>openTodos()} aria-label={isEnglish?"To-do list":"待办池"} title={isEnglish?"To-do list":"待办池"}><TodoBadge change={todoBadge}/></Button>
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant={taskBoardDrawerOpen ? "secondary" : "ghost"}
-                          size="icon-sm"
-                          onClick={() => { setTodoOpen(false); setTaskBoardDrawerOpen((prev) => !prev) }}
-                          aria-label="任务看板"
-                          aria-expanded={taskBoardDrawerOpen}
-                          className="relative"
-                        >
-                          <KanbanIcon />
-                          {(taskBoardByGroup?.[activeGroup.id]?.attentionCount ?? 0) > 0 && (
-                            <span
-                              aria-hidden="true"
-                              className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-warning ring-2 ring-background"
-                            />
-                          )}
-                        </Button>
-                      }
-                    />
-                    <TooltipContent side="bottom" sideOffset={6}>
-                      本群任务看板
-                    </TooltipContent>
-                  </Tooltip>
-
-                  <WorkspacePluginPanelTriggers
-                    onBeforeOpen={() => {
+                          {taskBoardByGroup?.[activeGroup.id]?.attentionCount}
+                        </Badge>
+                      )}
+                    </DropdownMenuItem>
+                    <WorkspacePluginPanelTriggers inMenu onBeforeOpen={() => {
                       setFilesSheetOpen(false)
                       setSchedulesSheetOpen(false)
                       setSessionsSheetOpen(false)
-                    }}
-                  />
-
-                  <span aria-hidden="true" className="mx-1 h-3.5 w-px bg-border/75" />
-
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant={groupEditorMode === "edit" ? "secondary" : "ghost"}
-                          size="icon-sm"
-                          aria-expanded={groupEditorMode === "edit"}
-                          aria-label="群设置"
-                          onClick={toggleEditGroupDrawer}
-                        >
-                          <SettingsIcon />
-                        </Button>
-                      }
-                    />
-                    <TooltipContent side="bottom" sideOffset={6}>
+                    }} />
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={toggleEditGroupDrawer}>
+                      <AnimatedSettingsIcon />
                       群设置
-                    </TooltipContent>
-                  </Tooltip>
-                </div>
-
-                {/* 窄屏（<1024px）：外露交互流/会话/文件，其余收纳进「···」菜单 */}
-                <div className="flex items-center gap-0.5 lg:hidden">
-                  <Button
-                    type="button"
-                    variant={sessionsSheetOpen ? "secondary" : "ghost"}
-                    size="icon-sm"
-                    onClick={() => openSessionsSheetWithGuard()}
-                    aria-label="会话"
-                    title="查看本群关联的底层会话、Prompt 与记忆召回审计"
-                    className="relative"
-                  >
-                    <MessageSquareTextIcon />
-                    {liveActivities.length > 0 && (
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[11px] leading-none font-semibold text-primary-foreground ring-2 ring-background tabular-nums"
-                      >
-                        {liveActivities.length}
-                      </span>
-                    )}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={filesSheetOpen ? "secondary" : "ghost"}
-                    size="icon-sm"
-                    onClick={openFilesSheetWithGuard}
-                    aria-label="文件"
-                    title="查看和下载本群工作区、交付物与附件文件"
-                  >
-                    <FolderOpenIcon />
-                  </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label="更多操作"
-                        >
-                          <MoreHorizontalIcon />
-                        </Button>
-                      }
-                    />
-                    <DropdownMenuContent align="end" className="w-48">
-                      <DropdownMenuItem onClick={()=>openTodos()}><TodoBadge change={todoBadge}/>{isEnglish?"To-do list":"待办池"}</DropdownMenuItem>
-                      <DropdownMenuCheckboxItem
-                        checked={processExpanded}
-                        onCheckedChange={toggleProcessExpanded}
-                      >
-                        {processExpanded ? <ListChevronsDownUpIcon /> : <ListChevronsUpDownIcon />}
-                        {processExpanded ? "收起过程消息" : "展开过程消息"}
-                      </DropdownMenuCheckboxItem>
-                      {activeGroup.workspacePath?.trim() && (
-                        <DropdownMenuItem onClick={() => openGitSheetWithGuard()}>
-                          <GitBranchIcon />
-                          Git 变更
-                        </DropdownMenuItem>
-                      )}
-                      <DropdownMenuItem onClick={openSchedulesSheetWithGuard}>
-                        <CalendarClockIcon />
-                        <span>定时</span>
-                        {(activeGroup.scheduleSummary?.runningCount ?? 0) > 0 ? (
-                          <span className="ml-auto size-1.5 animate-pulse rounded-full bg-success motion-reduce:animate-none" />
-                        ) : (activeGroup.scheduleSummary?.activeCount ?? 0) > 0 ? (
-                          <Badge
-                            variant="secondary"
-                            className="ml-auto h-4 px-1 text-[10px] tabular-nums"
-                          >
-                            {activeGroup.scheduleSummary?.activeCount}
-                          </Badge>
-                        ) : null}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() => { setTodoOpen(false); setTaskBoardDrawerOpen((prev) => !prev) }}
-                      >
-                        <KanbanIcon />
-                        <span>任务看板</span>
-                        {(taskBoardByGroup?.[activeGroup.id]?.attentionCount ?? 0) > 0 && (
-                          <Badge
-                            variant="warning"
-                            className="ml-auto h-4 px-1 text-[10px] tabular-nums"
-                          >
-                            {taskBoardByGroup?.[activeGroup.id]?.attentionCount}
-                          </Badge>
-                        )}
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem onClick={toggleEditGroupDrawer}>
-                        <SettingsIcon />
-                        群设置
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             </header>
 
@@ -4305,9 +4448,9 @@ export function BotGroupsView({
                   <MessageScrollerViewport
                     ref={setFeedViewportRef}
                     preserveScrollOnPrepend={false}
-                    className="px-5 py-4"
+                    className="trail-feed py-4"
                   >
-                    <MessageScrollerContent className="mx-auto w-full max-w-4xl gap-5">
+                    <MessageScrollerContent className="mx-auto max-w-[720px] gap-3">
                       {visibleMessages.length > 0 && (
                         <div
                           ref={feedOlderSentinelRef}
@@ -4435,13 +4578,16 @@ export function BotGroupsView({
                                     callbackTask={callbackTasks.get(msg.seq)}
                                     msg={msg}
                                     groupId={activeGroup.id}
-                                    members={activeGroup.members}
+                                    members={stableActiveGroupMembers}
                                     workspaceBound={Boolean(activeGroup.workspacePath?.trim())}
                                     accountDisplayName={accountDisplayName}
                                     processExpanded={processExpanded}
                                     shouldAnimateEnter={
-                                      initialMaxSeq !== null && msg.seq > initialMaxSeq
+                                      !streamSettledSeqsRef.current.has(msg.seq) &&
+                                      initialMaxSeq !== null &&
+                                      msg.seq > initialMaxSeq
                                     }
+                                    streamSettled={streamSettledSeqsRef.current.has(msg.seq)}
                                     highlighted={highlightedMsgSeq === msg.seq}
                                     userPlugins={userPlugins}
                                     mentionMatcher={activeGroupMentionMatcher}
@@ -4482,14 +4628,7 @@ export function BotGroupsView({
                                     onOpenGitSheet={openGitSheetForRow}
                                     onRememberConclusion={handleRememberConclusionForRow}
                                     onTransferMessage={handleTransferMessageForRow}
-                                    onQuoteMessage={(q) => {
-                                      setQuoteDrafts((prev) =>
-                                        setQuoteDraftForTarget(prev, "botgroup", activeGroup.id, q)
-                                      )
-                                      window.requestAnimationFrame(() => {
-                                        textareaRef.current?.focus()
-                                      })
-                                    }}
+                                    onQuoteMessage={handleQuoteMessageForRow}
                                   />
                                   </ConsoleErrorBoundary>
                                 </div>
@@ -4506,6 +4645,42 @@ export function BotGroupsView({
                           )}
                         </>
                       )}
+                      {!historyFeed.detached && feedOwnedByActiveGroup && orderedVisibleStreams.length > 0 && (
+                        <div
+                          data-stream-group="true"
+                          data-stream-dense={orderedVisibleStreams.length >= 3 ? "true" : undefined}
+                          className="flex min-w-0 flex-col gap-6"
+                        >
+                          {orderedVisibleStreams.map((streamItem) => {
+                            const liveAct = liveActivityByTurnId.get(streamItem.turnId)
+                            const latestStep = liveAct?.steps?.[liveAct.steps.length - 1]
+                            const activeToolLabel =
+                              latestStep && latestStep.status === "running" && latestStep.title
+                                ? latestStep.title
+                                : undefined
+                            return (
+                              <BotGroupStreamingMessageRow
+                                key={`stream:${streamItem.turnId}`}
+                                item={streamItem}
+                                groupId={activeGroup.id}
+                                members={stableActiveGroupMembers}
+                                dense={orderedVisibleStreams.length >= 3}
+                                activeToolLabel={activeToolLabel}
+                                mentionMatcher={activeGroupMentionMatcher}
+                                onOpenGroupFileLink={handleOpenGroupFileLink}
+                                renderGroupFileLink={renderGroupFileLink}
+                                renderGroupMentionToken={renderGroupMentionToken}
+                              />
+                            )
+                          })}
+                        </div>
+                      )}
+                      {historyFeed.detached && (
+                        <button className="mx-auto mb-12 text-sm text-muted-foreground hover:text-foreground"
+                          disabled={historyFeed.loading || loadingFeed} onClick={historyFeed.loadNewer}>
+                          {historyFeed.loading ? t("加载中…") : t("加载后续消息")}
+                        </button>
+                      )}
                       {pendingOutbound
                         .filter((entry) => entry.groupId === activeGroup.id)
                         .map((entry) => (
@@ -4521,7 +4696,20 @@ export function BotGroupsView({
                         ))}
                     </MessageScrollerContent>
                   </MessageScrollerViewport>
-                  <MessageScrollerButton />
+                  {active && feedOwnedByActiveGroup && (
+                    <BotGroupDemandRail key={activeGroup.id} groupId={activeGroup.id} viewport={feedViewportNode}
+                      hidden={!!(groupEditorMode || filesSheetOpen || rosterOpen || schedulesSheetOpen ||
+                        sessionsSheetOpen || gitSheetOpen || todoOpen || taskBoardDrawerOpen || previewImage)}
+                      messages={visibleMessages} live={!historyFeed.detached} jump={handleJumpToMessage} />
+                  )}
+                  {historyFeed.detached
+                    ? <HistoryButtons unread={historyFeed.unread} busy={loadingFeed} onReturn={() => returnLatest()} />
+                    : (
+                      <MessageScrollerButton
+                        hasLiveStream={orderedVisibleStreams.length > 0}
+                        onClick={() => requestScrollToBottom()}
+                      />
+                    )}
                 </MessageScroller>
               </MessageScrollerProvider>
               </SynthesisRecoveryProvider>
@@ -4533,7 +4721,8 @@ export function BotGroupsView({
             {liveActivities.length > 0 ? (
               <BotGroupLiveWorkCards
                 activities={liveActivities}
-                members={activeGroup.members}
+                members={stableActiveGroupMembers}
+                streamingTurnIds={streamingTurnIds}
                 expandedBotId={expandedLiveBotId}
                 defaultExpanded={processExpanded}
                 onSelectBot={(botId) => setExpandedLiveBotId(botId)}
@@ -4597,7 +4786,7 @@ export function BotGroupsView({
             })()}
 
             {/* 底部极简输入区 */}
-            <div className="mx-auto w-full max-w-4xl shrink-0 px-5 pt-1 pb-4">
+            <div className="trail-composer mx-auto w-[calc(100%-40px)] max-w-[720px] shrink-0 pt-1 pb-[18px]">
               {(() => {
                 const waitingInputs = liveActivities.filter(
                   (act) =>
@@ -4748,7 +4937,7 @@ export function BotGroupsView({
                         mentionNavByKeyboardRef.current = false
                       }
                     }}
-                    className="absolute bottom-full left-0 z-20 mb-1.5 max-h-52 w-fit min-w-[260px] max-w-[min(420px,100%)] overflow-y-auto rounded-xl border border-border/80 bg-popover p-1 shadow-lg"
+                    className="rc-mention-popover-enter absolute bottom-full left-0 z-20 mb-1.5 max-h-52 w-fit min-w-[260px] max-w-[min(420px,100%)] overflow-y-auto rounded-[var(--radius-xl)] bg-[var(--surface-l4)] p-1 shadow-[var(--rc-elev-l4)]"
                   >
                     {mentionCandidates.map((item, idx) => {
                       const activeItem = idx === (mentionActiveIdx % mentionCandidates.length)
@@ -4769,6 +4958,7 @@ export function BotGroupsView({
                             mentionNavByKeyboardRef.current = false
                             setMentionActiveIdx(idx)
                           }}
+                          onMouseDown={(e) => e.preventDefault()}
                           onClick={() => insertMention(item.insertLabel)}
                           className={cn(
                             "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors",
@@ -4809,7 +4999,7 @@ export function BotGroupsView({
                           </div>
                           {item.id !== "__all__" && busyBotIdSet.has(item.id) && (
                             <Badge
-                              variant={item.canSteer ? "info" : "secondary"}
+                              variant={item.canSteer ? "info" : "default"}
                               className="h-4.5 shrink-0 px-1.5 text-[10px]"
                             >
                               {item.canSteer ? "执行中 · 可中途追加" : "执行中 · 将排队"}
@@ -4905,7 +5095,10 @@ export function BotGroupsView({
                   resetKeys={[activeGroup.id]}
                   getDraftText={getDraftText}
                 >
-                <InputGroup
+                <ComposerShell
+                  busy={isBusy}
+                  dragActive={composerDragActive}
+                  recoil={sendFeedback.recoiling}
                   onDragOver={(e) => {
                     if (!Array.from(e.dataTransfer?.types || []).includes("Files")) return
                     e.preventDefault()
@@ -4932,10 +5125,9 @@ export function BotGroupsView({
                     }
                     if (attachmentFiles.length > 0) appendFiles(attachmentFiles)
                   }}
-                  className={cn(
-                    "h-auto flex-col items-stretch rounded-2xl bg-card shadow-xs transition-colors focus-within:border-foreground/30",
-                    composerDragActive && "border-primary/60 bg-primary/[0.03] ring-2 ring-primary/20"
-                  )}
+                >
+                <InputGroup
+                  className="h-auto flex-col items-stretch border-0 bg-transparent shadow-none ring-0 focus-within:border-transparent focus-within:ring-0 has-[[data-slot=input-group-control]:focus-visible]:shadow-none dark:bg-transparent"
                 >
                   <BotGroupMentionComposerInput
                     key={activeGroup.id}
@@ -4944,9 +5136,17 @@ export function BotGroupsView({
                     ref={textareaRef}
                     value={draft}
                     onChange={handleDraftChange}
+                    onCompositionStart={sendReadyPulse.onCompositionStart}
+                    onCompositionEnd={(e) =>
+                      sendReadyPulse.onCompositionEnd(
+                        (e.currentTarget.textContent || "").trim().length > 0 ||
+                          pendingFiles.length > 0
+                      )
+                    }
                     onDismiss={() => setMentionOpen(false)}
                     onPaste={handlePaste}
                     onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return
                       if (mentionOpen && mentionCandidates.length > 0) {
                         if (e.key === "ArrowDown") {
                           e.preventDefault()
@@ -4986,9 +5186,9 @@ export function BotGroupsView({
                     placeholder={
                       isBusy
                         ? "有成员正在执行中：直接发送不打断在途任务，其他空闲成员可响应"
-                        : "直接描述问题或任务，输入 @ 可提及群成员，支持粘贴图片或附件"
+                        : "发消息，@ 提及成员"
                     }
-                    className="max-h-36 min-h-11 resize-none px-4 pt-3 pb-1 text-sm"
+                    className="max-h-36 min-h-11 resize-none px-4 pt-3 pb-1 text-[14px] leading-[22px] tracking-normal md:min-h-14 md:pt-[18px]"
                   />
                   <ComposerUrlStrip text={draft} />
                 <InputGroupAddon align="block-end" className="justify-between px-3 pb-2.5">
@@ -5009,6 +5209,26 @@ export function BotGroupsView({
                         </TooltipTrigger>
                         <TooltipContent side="top">添加附件（最多 20 个）</TooltipContent>
                       </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              type="button"
+                              size="icon-xs"
+                              variant="ghost"
+                              data-testid="botgroup-mention-button"
+                              aria-label="提及成员"
+                              aria-expanded={mentionOpen}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={handleMentionButtonClick}
+                              className={cn(mentionOpen && "bg-accent text-accent-foreground")}
+                            />
+                          }
+                        >
+                          <AtSignIcon />
+                        </TooltipTrigger>
+                        <TooltipContent side="top">提及成员（@）</TooltipContent>
+                      </Tooltip>
                       <ComposerToolbarPluginTriggers disabled={sending} />
                       <BuiltinToolSlot
                         slot="dev.composer.templates"
@@ -5022,66 +5242,74 @@ export function BotGroupsView({
                       />
                     </div>
 
-                    {isBusy && !draft.trim() && pendingFiles.length === 0 ? (
-                      <Button
-                        size="icon-sm"
-                        variant="destructive"
-                        onClick={handleInterrupt}
-                        title="强制打断当前协作"
-                        aria-label="强制打断当前协作"
-                      >
-                        <SquareIcon />
-                      </Button>
-                    ) : (
-                      <div className="flex items-center gap-1.5">
-                        <BuiltinToolSlot
-                          slot="dev.composer.voice"
-                          activeShell="dev"
-                          onTranscript={(text) =>
-                            setDraft((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text))
-                          }
-                        />
-                        {isBusy && (
-                          <Tooltip>
-                            <TooltipTrigger
-                              render={
-                                <Button
-                                  type="button"
-                                  size="xs"
-                                  variant="outline"
-                                  disabled={(!draft.trim() && pendingFiles.length === 0) || sending}
-                                  onClick={() => void handleSend({ interrupt: true })}
-                                  className="h-7 border-destructive/35 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                />
+                    {(() => {
+                      const hasDraftOrFiles = Boolean(draft.trim()) || pendingFiles.length > 0
+                      const showStopOnly = isBusy && !hasDraftOrFiles
+                      return (
+                        <div className="flex items-center gap-1.5">
+                          {!showStopOnly && (
+                            <BuiltinToolSlot
+                              slot="dev.composer.voice"
+                              activeShell="dev"
+                              onTranscript={(text) =>
+                                setDraft((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text))
                               }
-                            >
-                              <SquareIcon className="mr-1 size-3 fill-current" />
-                              打断并新开
-                            </TooltipTrigger>
-                            <TooltipContent side="top">
-                              强制打断当前在途成员，开启新会话处理本条消息
-                            </TooltipContent>
-                          </Tooltip>
-                        )}
-                        <Button
-                          size="icon-sm"
-                          disabled={(!draft.trim() && pendingFiles.length === 0) || sending}
-                          onClick={() => void handleSend()}
-                          title={
-                            hasSteerableBusyMention && !preferQueueInsteadOfSteer
-                              ? "中途追加要求"
-                              : isBusy
-                                ? "发送消息（不打断进行中的成员）"
-                                : "发送消息"
-                          }
-                          aria-label="发送消息"
-                        >
-                          {sending ? <Spinner /> : <ArrowUpIcon />}
-                        </Button>
-                      </div>
-                    )}
+                            />
+                          )}
+                          {!showStopOnly && isBusy && (
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <Button
+                                    type="button"
+                                    size="xs"
+                                    variant="secondary"
+                                    disabled={!hasDraftOrFiles || sending}
+                                    onClick={() => void handleSend({ interrupt: true })}
+                                    className="rc-composer-aux-enter h-7 border-destructive/35 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                  />
+                                }
+                              >
+                                <SquareIcon className="mr-1 size-3 fill-current" />
+                                打断并新开
+                              </TooltipTrigger>
+                              <TooltipContent side="top">
+                                强制打断当前在途成员，开启新会话处理本条消息
+                              </TooltipContent>
+                            </Tooltip>
+                          )}
+                          <MorphButton
+                            size="icon-sm"
+                            variant={showStopOnly ? "destructive" : "default"}
+                            stateKey={showStopOnly ? "stop" : sending ? "sending" : "send"}
+                            disabled={showStopOnly ? false : !hasDraftOrFiles || sending}
+                            onClick={showStopOnly ? handleInterrupt : () => void handleSend()}
+                            className={!showStopOnly ? sendReadyPulse.pulseClassName || undefined : undefined}
+                            title={
+                              showStopOnly
+                                ? "强制打断当前协作"
+                                : hasSteerableBusyMention && !preferQueueInsteadOfSteer
+                                  ? "中途追加要求"
+                                  : isBusy
+                                    ? "发送消息（不打断进行中的成员）"
+                                    : "发送消息"
+                            }
+                            aria-label={showStopOnly ? "强制打断当前协作" : "发送消息"}
+                          >
+                            {showStopOnly ? (
+                              <SquareIcon />
+                            ) : sending ? (
+                              <Spinner />
+                            ) : (
+                              <ArrowUpIcon className={sendFeedback.launchClassName || undefined} />
+                            )}
+                          </MorphButton>
+                        </div>
+                      )
+                    })()}
                   </InputGroupAddon>
                 </InputGroup>
+                </ComposerShell>
                 </ConsoleErrorBoundary>
               </div>
             </div>
@@ -5229,12 +5457,14 @@ export function BotGroupsView({
         onOpenChange={(open) => {
           if (!open) {
             htmlPreviewEpoch.cancel()
-            setHtmlPreview((prev) => ({ ...prev, open: false, loading: false }))
+            setHtmlPreview((prev) => ({ ...prev, open: false, loading: false, assets: null, partial: false }))
           }
         }}
         fileName={htmlPreview.fileName}
         pathLabel={htmlPreview.pathLabel}
         htmlContent={htmlPreview.content}
+        previewAssets={htmlPreview.assets}
+        previewPartial={htmlPreview.partial}
         loading={htmlPreview.loading}
         error={htmlPreview.error}
         downloading={htmlDownloading}

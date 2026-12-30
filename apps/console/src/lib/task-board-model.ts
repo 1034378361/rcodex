@@ -4,18 +4,21 @@ import type {
   BoardTaskStep,
   BotGroupBoardMergeGroup,
   BotGroupBoardTask,
+  TaskBoardActiveMember,
   TaskBoardRange,
 } from "./gateway-api"
 
 export type TaskBoardViewMode = "board" | "flow"
 
-export const TASK_BOARD_VIEW_MODE_STORAGE_KEY = "rcodex.console.taskBoard.viewMode"
+export const TASK_BOARD_VIEW_MODE_STORAGE_KEY =
+  "rcodex.console.taskBoard.viewMode"
 export const TASK_BOARD_RANGE_STORAGE_KEY = "rcodex.console.taskBoard.range"
 export const TASK_BOARD_FLOW_MAX_VISIBLE_COLS = 5
 export const TASK_BOARD_FLOW_MAX_PARALLEL_PER_COL = 3
 export const TASK_BOARD_FLOW_DEFAULT_VISIBLE_LANES = 12
-export const TASK_BOARD_FLOW_DEFAULT_DONE_LIMIT = TASK_BOARD_FLOW_DEFAULT_VISIBLE_LANES
-export const TASK_BOARD_FLOW_GPU_LOAD_SHEDDING_THRESHOLD = 3
+export const TASK_BOARD_FLOW_DEFAULT_DONE_LIMIT =
+  TASK_BOARD_FLOW_DEFAULT_VISIBLE_LANES
+export const TASK_BOARD_FLOW_GPU_LOAD_SHEDDING_THRESHOLD = 15
 
 export interface PackedStepColumn {
   kind: "col"
@@ -67,8 +70,9 @@ export type FlowTaskLaneUnit = SingleFlowLaneUnit | MergedFlowLaneUnit
 
 const ATTENTION_REASON_ORDER: Record<BoardTaskAttentionReason, number> = {
   waiting_user: 0,
-  error_interrupted: 1,
-  unclaimed: 2,
+  partial_cancelled: 1,
+  error_interrupted: 2,
+  unclaimed: 3,
 }
 
 const COLUMN_STATUS_ORDER: Record<BoardTaskColumnStatus, number> = {
@@ -78,7 +82,10 @@ const COLUMN_STATUS_ORDER: Record<BoardTaskColumnStatus, number> = {
   ignored: 3,
 }
 
-function resolveTaskLastExecuted(task: BotGroupBoardTask): { ms: number; iso: string } {
+function resolveTaskLastExecuted(task: BotGroupBoardTask): {
+  ms: number
+  iso: string
+} {
   let stepMaxMs = 0
   let stepMaxIso = ""
   let hasRunningStep = false
@@ -98,7 +105,10 @@ function resolveTaskLastExecuted(task: BotGroupBoardTask): { ms: number; iso: st
   const updatedMs = Date.parse(task.updatedAt) || 0
   const createdMs = Date.parse(task.createdAt) || 0
   if (stepMaxMs > 0) {
-    if ((hasRunningStep || task.effectiveStatus === "running") && updatedMs > stepMaxMs) {
+    if (
+      (hasRunningStep || task.effectiveStatus === "running") &&
+      updatedMs > stepMaxMs
+    ) {
       return { ms: updatedMs, iso: task.updatedAt || stepMaxIso }
     }
     return { ms: stepMaxMs, iso: stepMaxIso }
@@ -127,52 +137,69 @@ function getBoardTaskSortSeq(task: BotGroupBoardTask): number {
 }
 
 /** 列表统一排序器：严格按最后一步执行时间倒序排列（同毫秒时按 latestSeq 倒序）。 */
-export function compareBoardTasks(a: BotGroupBoardTask, b: BotGroupBoardTask): number {
+export function compareBoardTasks(
+  a: BotGroupBoardTask,
+  b: BotGroupBoardTask
+): number {
   const timeDiff = getTaskLastExecutedTimeMs(b) - getTaskLastExecutedTimeMs(a)
   if (timeDiff !== 0) return timeDiff
   return getBoardTaskSortSeq(b) - getBoardTaskSortSeq(a)
 }
 
-function compareUrgencyForAggregate(a: BotGroupBoardTask, b: BotGroupBoardTask): number {
+function compareUrgencyForAggregate(
+  a: BotGroupBoardTask,
+  b: BotGroupBoardTask
+): number {
   const statusDiff =
     (COLUMN_STATUS_ORDER[a.effectiveStatus] ?? 9) -
     (COLUMN_STATUS_ORDER[b.effectiveStatus] ?? 9)
   if (statusDiff !== 0) return statusDiff
   if (a.effectiveStatus === "attention" && b.effectiveStatus === "attention") {
-    const rA = a.attentionReason ? (ATTENTION_REASON_ORDER[a.attentionReason] ?? 9) : 9
-    const rB = b.attentionReason ? (ATTENTION_REASON_ORDER[b.attentionReason] ?? 9) : 9
+    const rA = a.attentionReason
+      ? (ATTENTION_REASON_ORDER[a.attentionReason] ?? 9)
+      : 9
+    const rB = b.attentionReason
+      ? (ATTENTION_REASON_ORDER[b.attentionReason] ?? 9)
+      : 9
     if (rA !== rB) return rA - rB
   }
   return compareBoardTasks(a, b)
 }
 
 export function splitBoardColumns(tasks: readonly BotGroupBoardTask[]): {
+  unclaimed: BotGroupBoardTask[]
   attention: BotGroupBoardTask[]
   running: BotGroupBoardTask[]
   done: BotGroupBoardTask[]
   ignored: BotGroupBoardTask[]
 } {
+  const unclaimed: BotGroupBoardTask[] = []
   const attention: BotGroupBoardTask[] = []
   const running: BotGroupBoardTask[] = []
   const done: BotGroupBoardTask[] = []
   const ignored: BotGroupBoardTask[] = []
 
   for (const task of tasks) {
-    if (task.effectiveStatus === "attention") attention.push(task)
-    else if (task.effectiveStatus === "running") running.push(task)
+    if (task.effectiveStatus === "attention") {
+      if (task.attentionReason === "unclaimed") unclaimed.push(task)
+      else attention.push(task)
+    } else if (task.effectiveStatus === "running") running.push(task)
     else if (task.effectiveStatus === "done") done.push(task)
     else if (task.effectiveStatus === "ignored") ignored.push(task)
   }
 
+  unclaimed.sort(compareBoardTasks)
   attention.sort(compareBoardTasks)
   running.sort(compareBoardTasks)
   done.sort(compareBoardTasks)
   ignored.sort(compareBoardTasks)
 
-  return { attention, running, done, ignored }
+  return { unclaimed, attention, running, done, ignored }
 }
 
-function collectParticipantBotIds(tasks: readonly BotGroupBoardTask[]): string[] {
+function collectParticipantBotIds(
+  tasks: readonly BotGroupBoardTask[]
+): string[] {
   const set = new Set<string>()
   for (const task of tasks) {
     if (task.owner?.botId) set.add(task.owner.botId)
@@ -239,7 +266,10 @@ export function buildTaskBoardLaneUnits(
     if (!primary || consumedTaskIds.has(primary.id)) continue
     const secondaries = mg.secondaryTaskIds
       .map((id) => byId.get(id))
-      .filter((item): item is BotGroupBoardTask => Boolean(item) && !consumedTaskIds.has(item!.id))
+      .filter(
+        (item): item is BotGroupBoardTask =>
+          Boolean(item) && !consumedTaskIds.has(item!.id)
+      )
     if (secondaries.length === 0) continue
 
     const sortedSecondaries = [...secondaries].sort(compareBoardTasks)
@@ -257,7 +287,8 @@ export function buildTaskBoardLaneUnits(
       })),
     ]
 
-    const { effectiveStatus, attentionReason } = aggregateEffectiveStatus(allTasks)
+    const { effectiveStatus, attentionReason } =
+      aggregateEffectiveStatus(allTasks)
     const latestTask = [...allTasks].sort(compareBoardTasks)[0] ?? primary
     const latestUpdatedAt = getTaskLastExecutedAt(latestTask)
 
@@ -326,8 +357,10 @@ export function packBoardTaskSteps(
   }
 ): FlowTrackColumnItem[] {
   if (!Array.isArray(steps) || steps.length === 0) return []
-  const maxVisibleCols = options?.maxVisibleCols ?? TASK_BOARD_FLOW_MAX_VISIBLE_COLS
-  const maxParallel = options?.maxParallelPerCol ?? TASK_BOARD_FLOW_MAX_PARALLEL_PER_COL
+  const maxVisibleCols =
+    options?.maxVisibleCols ?? TASK_BOARD_FLOW_MAX_VISIBLE_COLS
+  const maxParallel =
+    options?.maxParallelPerCol ?? TASK_BOARD_FLOW_MAX_PARALLEL_PER_COL
 
   const byCol = new Map<number, BoardTaskStep[]>()
   for (const step of steps) {
@@ -353,7 +386,10 @@ export function packBoardTaskSteps(
   const first = columns[0]!
   const hiddenCols = columns.slice(1, columns.length - 2)
   const tailCols = columns.slice(columns.length - 2)
-  const hiddenSteps = hiddenCols.flatMap((c) => [...c.visibleSteps, ...c.overflowSteps])
+  const hiddenSteps = hiddenCols.flatMap((c) => [
+    ...c.visibleSteps,
+    ...c.overflowSteps,
+  ])
 
   return [
     first,
@@ -379,7 +415,8 @@ export function splitFlowVisibilityLanes(
   visibleLanes: FlowTaskLaneUnit[]
   collapsedLanes: FlowTaskLaneUnit[]
 } {
-  const limit = options?.defaultVisibleLimit ?? TASK_BOARD_FLOW_DEFAULT_VISIBLE_LANES
+  const limit =
+    options?.defaultVisibleLimit ?? TASK_BOARD_FLOW_DEFAULT_VISIBLE_LANES
   const focusedBotId = options?.focusedBotId?.trim() || null
   const showAll = Boolean(options?.showAllLanes ?? options?.showAllDone)
 
@@ -401,12 +438,15 @@ export function splitFlowVisibilityLanes(
 }
 
 /** 计算当前画布中并发活跃轨道数，达阈值（≥3）时触发 GPU 光晕降载。 */
-export function shouldShedFlowGpuLoad(lanes: readonly FlowTaskLaneUnit[]): boolean {
+export function shouldShedFlowGpuLoad(
+  lanes: readonly FlowTaskLaneUnit[]
+): boolean {
   let runningCount = 0
   for (const lane of lanes) {
     if (lane.effectiveStatus === "running") {
       runningCount += 1
-      if (runningCount >= TASK_BOARD_FLOW_GPU_LOAD_SHEDDING_THRESHOLD) return true
+      if (runningCount >= TASK_BOARD_FLOW_GPU_LOAD_SHEDDING_THRESHOLD)
+        return true
     }
   }
   return false
@@ -436,11 +476,15 @@ export function formatShortBotLabel(rawName?: string): string {
   const trimmed = rawName?.trim()
   if (!trimmed) return ""
   let label = trimmed.split(/\s*·\s*/)[0]?.trim() || trimmed
-  const cjkPrefixMatch = label.match(/^(.+?[\u4e00-\u9fff])\s*[-]\s*[A-Za-z][A-Za-z0-9_-]*$/)
+  const cjkPrefixMatch = label.match(
+    /^(.+?[\u4e00-\u9fff])\s*[-]\s*[A-Za-z][A-Za-z0-9_-]*$/
+  )
   if (cjkPrefixMatch?.[1]) {
     label = cjkPrefixMatch[1].trim()
   }
-  const cjkSpaceLatinMatch = label.match(/^(.+?[\u4e00-\u9fff])\s+[A-Za-z][A-Za-z0-9_-]*$/)
+  const cjkSpaceLatinMatch = label.match(
+    /^(.+?[\u4e00-\u9fff])\s+[A-Za-z][A-Za-z0-9_-]*$/
+  )
   if (cjkSpaceLatinMatch?.[1]) {
     label = cjkSpaceLatinMatch[1].trim()
   }
@@ -453,7 +497,10 @@ export function formatShortBotLabel(rawName?: string): string {
   return label
 }
 
-export function formatTaskBoardRelativeTime(iso?: string, nowMs = Date.now()): string {
+export function formatTaskBoardRelativeTime(
+  iso?: string,
+  nowMs = Date.now()
+): string {
   if (!iso) return ""
   const ms = Date.parse(iso)
   if (!Number.isFinite(ms)) return ""
@@ -470,7 +517,11 @@ export function formatTaskBoardRelativeTime(iso?: string, nowMs = Date.now()): s
 }
 
 export function formatTaskBoardStepDuration(durationMs?: number): string {
-  if (typeof durationMs !== "number" || !Number.isFinite(durationMs) || durationMs <= 0) {
+  if (
+    typeof durationMs !== "number" ||
+    !Number.isFinite(durationMs) ||
+    durationMs <= 0
+  ) {
     return ""
   }
   const sec = Math.max(1, Math.round(durationMs / 1000))
@@ -482,10 +533,14 @@ export function formatTaskBoardStepDuration(durationMs?: number): string {
   return remMin > 0 ? `${hr}h${remMin}m` : `${hr}h`
 }
 
-export function getAttentionReasonLabel(reason?: BoardTaskAttentionReason): string {
+export function getAttentionReasonLabel(
+  reason?: BoardTaskAttentionReason
+): string {
   switch (reason) {
     case "waiting_user":
       return "待拍板"
+    case "partial_cancelled":
+      return "部分完成，待核对"
     case "error_interrupted":
       return "已中断"
     case "unclaimed":
@@ -496,7 +551,11 @@ export function getAttentionReasonLabel(reason?: BoardTaskAttentionReason): stri
 }
 
 export function formatTaskBoardError(error: unknown): string {
-  const err = error as { code?: unknown; status?: unknown; message?: unknown } | null
+  const err = error as {
+    code?: unknown
+    status?: unknown
+    message?: unknown
+  } | null
   const code = typeof err?.code === "string" ? err.code.trim() : ""
   if (code === "botgroup_task_merge_conflict") {
     return "两条需求当前不可合并，请确认同群且未已合并或忽略"
@@ -504,7 +563,10 @@ export function formatTaskBoardError(error: unknown): string {
   if (code === "botgroup_task_merge_invalid") {
     return "合并参数无效，请重新选择目标需求"
   }
-  if (code === "botgroup_task_not_found" || code === "botgroup_task_merge_not_found") {
+  if (
+    code === "botgroup_task_not_found" ||
+    code === "botgroup_task_merge_not_found"
+  ) {
     return "目标需求或合并分支不存在，请刷新后重试"
   }
   if (code === "botgroup_not_found") {
@@ -526,7 +588,9 @@ export function formatTaskBoardError(error: unknown): string {
 
 export function readTaskBoardViewMode(): TaskBoardViewMode {
   try {
-    return globalThis.localStorage?.getItem(TASK_BOARD_VIEW_MODE_STORAGE_KEY) === "flow"
+    return globalThis.localStorage?.getItem(
+      TASK_BOARD_VIEW_MODE_STORAGE_KEY
+    ) === "flow"
       ? "flow"
       : "board"
   } catch {
@@ -557,4 +621,86 @@ export function writeTaskBoardRange(range: TaskBoardRange): void {
   } catch {
     // ignore storage failures
   }
+}
+
+// 占位步不是实际执行记录，过滤后再统计、搜索和构造轨道。
+export function boardSteps(task: BotGroupBoardTask) {
+  return task.steps.filter((step) => step.state !== "unclaimed" || step.botId)
+}
+
+export function matchesBoardTask(
+  task: BotGroupBoardTask,
+  query: string,
+  bot: string | null
+) {
+  const steps = boardSteps(task)
+  if (bot && task.owner?.botId !== bot && !steps.some((s) => s.botId === bot))
+    return false
+  const term = query.trim().toLowerCase()
+  return (
+    !term ||
+    [
+      task.title,
+      task.fullTitle,
+      "#" + task.rootSeq,
+      task.groupName,
+      task.owner?.name,
+      ...steps.flatMap((s) => [s.name, s.summary]),
+    ].some((value) => value?.toLowerCase().includes(term))
+  )
+}
+
+export function boardProgress(task: BotGroupBoardTask) {
+  const steps = boardSteps(task)
+  const total = steps.length
+  const done = steps.filter((s) => s.state === "done").length
+  const duration = steps.reduce((sum, s) => sum + (s.durationMs ?? 0), 0)
+  const running = steps
+    .filter((s) => s.state === "running")
+    .sort((a, b) => stepTime(b) - stepTime(a))[0]
+  return {
+    done,
+    total,
+    duration,
+    running,
+    percent:
+      total < 2 ? undefined : Math.max(15, Math.min(92, (100 * done) / total)),
+  }
+}
+
+function stepTime(step: BoardTaskStep) {
+  return Date.parse(step.at || step.startedAt || "") || 0
+}
+
+export function currentAssignments(tasks: readonly BotGroupBoardTask[]) {
+  const latest = new Map<string, { time: number; text: string }>()
+  for (const task of tasks) {
+    if (task.effectiveStatus !== "running") continue
+    const fallbackTime = getTaskLastExecutedTimeMs(task)
+    for (const step of task.steps) {
+      if (step.state !== "running" || !step.botId) continue
+      const time = stepTime(step) || fallbackTime
+      if ((latest.get(step.botId)?.time ?? -1) <= time)
+        latest.set(step.botId, {
+          time,
+          text: "#" + task.rootSeq + " · " + (step.summary || task.title),
+        })
+    }
+  }
+  return latest
+}
+
+// Gateway 在分页前汇总参与数，执行状态则来自当前已加载的任务步骤。
+export function boardDuty(
+  members: readonly TaskBoardActiveMember[],
+  tasks: readonly BotGroupBoardTask[]
+) {
+  const latest = currentAssignments(tasks)
+  const roster = members.map((member) => ({
+    ...member,
+    assignment: latest.get(member.botId),
+  }))
+  const busy = roster.filter((member) => member.assignment).length
+  const lit = busy ? Math.max(1, Math.round((10 * busy) / roster.length)) : 0
+  return { roster, busy, lit }
 }

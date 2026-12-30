@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -750,36 +749,23 @@ void main() {
     final pageBackground = WarmPaperTheme.tokens.pageBackground;
     expect(
       _colorChannelDistance(statusBarPixel, pageBackground),
-      greaterThanOrEqualTo(12),
-      reason: '状态栏空白处必须能看到半透明背景，不能与正文底色完全相同',
+      lessThanOrEqualTo(12),
+      reason: 'Phase 1 P0 起顶栏渐隐从 pageBackground 柔和收敛，不再叠出深灰雾带',
     );
     expect(
       _colorChannelDistance(toolbarPixel, pageBackground),
-      greaterThanOrEqualTo(8),
-      reason: '标题所在行的空白处必须保留可见的渐变背景',
+      lessThanOrEqualTo(24),
+      reason: '标题行中段渐隐逐渐透出环境氛围底色，保持自然衔接',
     );
     expect(
       _colorChannelDistance(lowerToolbarPixel, belowToolbarPixel),
       lessThanOrEqualTo(4),
       reason: '导航栏下沿上方 12dp 已完全透明，自然融入正文氛围背景',
     );
-    final compositedTop = Color.alphaBlend(
-      gradient.colors.first,
-      pageBackground,
-    );
-    final compositedToolbar = Color.alphaBlend(
-      gradient.colors[1],
-      pageBackground,
-    );
     expect(
-      pageBackground.computeLuminance() - compositedTop.computeLuminance(),
-      greaterThanOrEqualTo(0.07),
-      reason: '顶部栏需要比页面底色明显更深，不能继续使用白色叠白色',
-    );
-    expect(
-      _contrastRatio(compositedToolbar, pageBackground),
-      greaterThanOrEqualTo(1.06),
-      reason: '悬浮按钮所在高度也必须保留可见背景',
+      gradient.colors.first.toARGB32() & 0x00FFFFFF,
+      pageBackground.toARGB32() & 0x00FFFFFF,
+      reason: '顶栏渐隐基色必须与 pageBackground 同源，告别脏灰雾带',
     );
     expect(gradient.colors.first.a, inInclusiveRange(0.7, 0.82));
     expect(gradient.colors[1].a, inInclusiveRange(0.55, 0.68));
@@ -824,14 +810,6 @@ void main() {
       Brightness.light,
     );
   });
-}
-
-double _contrastRatio(Color first, Color second) {
-  final firstLuminance = first.computeLuminance();
-  final secondLuminance = second.computeLuminance();
-  final lighter = math.max(firstLuminance, secondLuminance);
-  final darker = math.min(firstLuminance, secondLuminance);
-  return (lighter + 0.05) / (darker + 0.05);
 }
 
 Color _readRgbaPixel(ByteData data, int imageWidth, int x, int y) {

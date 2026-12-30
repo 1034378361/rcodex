@@ -650,7 +650,7 @@ export function TaskBotModelGroupsPanel({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {groups.length > 8 && (
-                <InputGroup className="h-8 w-52 border-0 bg-muted/70 focus-within:bg-card">
+                <InputGroup className="h-8 w-52">
                   <InputGroupAddon align="inline-start">
                     <SearchIcon className="size-3.5" />
                   </InputGroupAddon>

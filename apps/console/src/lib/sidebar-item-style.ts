@@ -3,13 +3,18 @@
  * 纯纸面浮卡（零硬外框、无左侧竖微杠，亮暗双主题自适应）。
  */
 
-export const SIDEBAR_RAIL_SURFACE_CLASS = "bg-sidebar/55 dark:bg-sidebar/40"
+export const SIDEBAR_RAIL_SURFACE_CLASS = "bg-sidebar-rail"
+
+export const SIDEBAR_LIST_SCROLL_CLASS = "min-h-0 flex-1 px-2.5 pt-2.5 pb-4"
+
+/** 供 Base UI <ScrollArea viewportClassName> 使用：留足 px-3/pt-3/pb-5（12/12/20px）覆盖 --rc-elev-l2 扩散半径并对齐搜索栏，防 Viewport 裁边。 */
+export const SIDEBAR_LIST_VIEWPORT_CLASS = "px-3 pt-3 pb-5"
 
 export const SIDEBAR_ITEM_BASE_CLASS =
-  "relative rounded-[10px] transition-[background-color,box-shadow,color] duration-150 motion-reduce:transition-none"
+  "trail-item relative rounded-[var(--radius-xl)] transition-[background-color,box-shadow,color] duration-[var(--rc-motion-standard)] ease-[var(--rc-ease-out)] motion-reduce:transition-none"
 
 export const SIDEBAR_ITEM_ACTIVE_CLASS =
-  "bg-card text-foreground shadow-[0_1px_2px_rgb(20_20_19/5%),0_1px_3px_rgb(20_20_19/3%)] dark:bg-secondary/95 dark:shadow-none dark:ring-1 dark:ring-inset dark:ring-white/[0.06]"
+  "trail-current duration-[285ms] bg-[var(--surface-l2)] text-foreground shadow-[var(--rc-elev-l2)]"
 
 export const SIDEBAR_ITEM_INACTIVE_CLASS =
-  "text-foreground/78 hover:bg-foreground/[0.04] hover:text-foreground dark:hover:bg-white/[0.05]"
+  "font-medium text-foreground/86 hover:bg-foreground/[0.05] hover:text-foreground dark:hover:bg-white/[0.06]"

@@ -56,7 +56,7 @@ test("Desktop 壳内侧栏展开态将折叠钮并入工作区行右侧，折叠
   )
 })
 
-test("侧栏菜单垂直间距为 2px，会话树子项保留 4px", () => {
+test("侧栏菜单垂直间距为 2px，会话树子项缩进并留 6px 间距", () => {
   const sidebarSrc = fs.readFileSync(
     path.join(CONSOLE_ROOT, "src/components/ui/sidebar.tsx"),
     "utf8",
@@ -73,6 +73,21 @@ test("侧栏菜单垂直间距为 2px，会话树子项保留 4px", () => {
   assert.match(sidebarSrc, /function SidebarMenuSub[\s\S]*?flex-col gap-0\.5/)
   assert.match(
     sessionsViewSrc,
-    /className="ml-3 flex flex-col gap-1 border-l border-border\/60 pl-2"/,
+    /className="ml-3 flex flex-col gap-1\.5 pl-2"/,
   )
+})
+
+test("研发主菜单贴边，桌面留白只加在内部元素上", () => {
+  const shell = fs.readFileSync(path.join(CONSOLE_ROOT, "src/components/app-shell.tsx"), "utf8")
+  assert.match(shell, /<Sidebar collapsible="icon" variant="sidebar"/)
+  assert.match(shell, /<SidebarContent [^>]*md:px-2\.5/)
+  assert.match(shell, /<SidebarFooter [^>]*md:px-5/)
+})
+
+test("移动端非 icon 抽屉底栏与分组折叠基于 isIconCollapsed（避免窄屏挤压溢出）", () => {
+  const shell = fs.readFileSync(path.join(CONSOLE_ROOT, "src/components/app-shell.tsx"), "utf8")
+  assert.match(shell, /const isIconCollapsed = state === "collapsed" && !isMobile/)
+  assert.match(shell, /<HealthQuotaPopover gatewayVersion=\{gatewayVersion\} compact=\{!isIconCollapsed\} \/>/)
+  assert.match(shell, /trigger=\{\s*!isIconCollapsed \?/)
+  assert.match(shell, /isCollapsible && !isIconCollapsed \? "rc-bg-collapse" : undefined/)
 })

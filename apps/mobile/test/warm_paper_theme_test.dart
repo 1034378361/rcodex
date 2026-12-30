@@ -43,9 +43,11 @@ void main() {
     final tokens = WarmPaperTheme.tokens;
     final theme = AppThemeFactory.warmPaper();
 
-    expect(tokens.pageBackground, const Color(0xFFF7F7F5));
+    expect(tokens.pageBackground, const Color(0xFFF4F3EE));
     expect(tokens.surface, Colors.white);
-    expect(tokens.surfaceSoft, const Color(0xFFF5F4F1));
+    expect(tokens.surfaceSoft, const Color(0xFFF5F4F0));
+    expect(tokens.surfaceWell, const Color(0xFFEBE9E2));
+    expect(tokens.surfaceRaised, Colors.white);
     expect(tokens.pageBackground, isNot(tokens.surface));
     expect(theme.scaffoldBackgroundColor, tokens.pageBackground);
 
@@ -64,11 +66,11 @@ void main() {
 
     final focusedBorder =
         theme.inputDecorationTheme.focusedBorder! as OutlineInputBorder;
-    expect(theme.inputDecorationTheme.fillColor, tokens.surfaceSoft);
+    expect(theme.inputDecorationTheme.fillColor, tokens.surface);
     expect(focusedBorder.borderRadius, AppLayoutTokens.controlRadius);
     expect(
       focusedBorder.borderSide.color,
-      tokens.primary.withValues(alpha: 0.38),
+      tokens.primary.withValues(alpha: 0.42),
     );
 
     final dialogShape = theme.dialogTheme.shape! as RoundedRectangleBorder;
@@ -180,6 +182,17 @@ void main() {
         WarmPaperTheme.tokens.border.withValues(alpha: 0.88),
       );
       final field = find.byKey(const ValueKey('session-composer-text-field'));
+      // 未聚焦态同样必须彻底去框去底，禁止继承主题 OutlineInputBorder 形成双层内框线。
+      final idleDecorator = tester.widget<InputDecorator>(
+        find.descendant(of: field, matching: find.byType(InputDecorator)),
+      );
+      expect(idleDecorator.isFocused, isFalse);
+      expect(idleDecorator.decoration.border, InputBorder.none);
+      expect(idleDecorator.decoration.enabledBorder, InputBorder.none);
+      expect(idleDecorator.decoration.disabledBorder, InputBorder.none);
+      expect(idleDecorator.decoration.focusedBorder, InputBorder.none);
+      expect(idleDecorator.decoration.filled, isFalse);
+      expect(idleDecorator.decoration.fillColor, Colors.transparent);
       final hint = tester
           .widget<TextField>(field)
           .decoration!

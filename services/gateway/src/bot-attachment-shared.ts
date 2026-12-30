@@ -638,12 +638,11 @@ export async function streamBotAttachmentDownload(options: {
   }
 
   const { contentType, contentDisposition } = resolveDownloadHeaders(attachment);
-  const isImageAttachment =
-    attachment.kind === "image" || attachment.mimeType.trim().toLowerCase().startsWith("image/");
+  res.setHeader("Vary", "Authorization");
   const cacheHeaders = buildPrivateImageCacheHeaders({
     stats: stat,
-    immutable: isImageAttachment,
-    ...(isImageAttachment ? {} : { cacheControl: "private, max-age=3600" }),
+    immutable: true,
+    cacheControl: "private, max-age=31536000, immutable",
   });
   if (
     writeNotModifiedIfMatched(req, res, cacheHeaders, {

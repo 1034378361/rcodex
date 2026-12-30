@@ -24,6 +24,7 @@ import {
   type TaskBoardMutateAction,
 } from "@/lib/gateway-api"
 import {
+  boardSteps,
   formatShortBotLabel,
   formatTaskBoardRelativeTime,
   formatTaskBoardStepDuration,
@@ -53,12 +54,12 @@ export type TaskBoardPopoverTarget =
 
 function getStatusBadgeProps(task: BotGroupBoardTask): {
   label: string
-  variant: "warning" | "destructive" | "info" | "success" | "secondary"
+  variant: "warning" | "danger" | "info" | "success" | "default"
 } {
   if (task.effectiveStatus === "attention") {
     return {
       label: getAttentionReasonLabel(task.attentionReason),
-      variant: task.attentionReason === "error_interrupted" ? "destructive" : "warning",
+      variant: task.attentionReason === "error_interrupted" ? "danger" : "warning",
     }
   }
   if (task.effectiveStatus === "running") {
@@ -67,12 +68,12 @@ function getStatusBadgeProps(task: BotGroupBoardTask): {
   if (task.effectiveStatus === "done") {
     return { label: "已完成", variant: "success" }
   }
-  return { label: "已忽略", variant: "secondary" }
+  return { label: "已忽略", variant: "default" }
 }
 
 function getStepStateLabel(state: BoardTaskStep["state"]): {
   label: string
-  variant: "info" | "success" | "warning" | "destructive" | "secondary"
+  variant: "info" | "success" | "warning" | "danger" | "default"
 } {
   switch (state) {
     case "running":
@@ -82,11 +83,11 @@ function getStepStateLabel(state: BoardTaskStep["state"]): {
     case "waiting":
       return { label: "待拍板", variant: "warning" }
     case "error":
-      return { label: "已中断", variant: "destructive" }
+      return { label: "已中断", variant: "danger" }
     case "unclaimed":
       return { label: "无人认领", variant: "warning" }
     default:
-      return { label: "排队中", variant: "secondary" }
+      return { label: "排队中", variant: "default" }
   }
 }
 
@@ -141,7 +142,7 @@ export function TaskBoardDetailPopover({
         sideOffset={8}
         showBackdrop={false}
         onClick={(e) => e.stopPropagation()}
-        className="w-[min(340px,calc(100vw-24px))] gap-2.5 rounded-xl bg-popover p-3 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-150 motion-reduce:duration-0"
+        className="w-[min(340px,calc(100vw-24px))] gap-2.5 rounded-[var(--radius-xl)] p-3 text-sm text-popover-foreground"
       >
         {target.kind === "task" && (() => {
           const { task } = target
@@ -149,7 +150,7 @@ export function TaskBoardDetailPopover({
           const mergeCandidates = getMergeablePrimaryTargets(task, allTasks)
           const busy = busyTaskId === task.id || mergingTargetId !== null || settlingSingle
           const settleEligible = Boolean(onSettleTask && canManualSettleTask?.(task))
-          const relaySteps = task.steps.slice(0, 6)
+          const relaySteps = boardSteps(task).slice(0, 6)
           const relTime = formatTaskBoardRelativeTime(getTaskLastExecutedAt(task))
 
           return (
@@ -160,7 +161,7 @@ export function TaskBoardDetailPopover({
                     {statusBadge.label}
                   </Badge>
                   {!hideGroupBadge && (
-                    <Badge variant="secondary" className="h-5 px-2 text-[11px] font-normal">
+                    <Badge variant="default" className="h-5 px-2 text-[11px] font-normal">
                       <span data-i18n-ignore="true">{task.groupName}</span>
                     </Badge>
                   )}
@@ -174,6 +175,12 @@ export function TaskBoardDetailPopover({
               >
                 {task.fullTitle || task.title}
               </p>
+
+              {task.attentionReason === "partial_cancelled" && (
+                <div className="rounded-lg bg-warning-soft px-2.5 py-1.5 text-[11.5px] text-warning-foreground">
+                  部分分支已取消，请核对后再结案；仅标记看板完成不会清除未决记录
+                </div>
+              )}
 
               {relaySteps.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
@@ -248,7 +255,7 @@ export function TaskBoardDetailPopover({
 
               {confirmSettleOpen && settleEligible && onSettleTask ? (
                 <div className="flex flex-col gap-2 rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning-foreground">
-                  <span>清理后移出待关注，原群聊天记录保持不变</span>
+                  <span>核对并同步台账结案（带版本校验），原群聊天记录保持不变</span>
                   <div className="flex items-center justify-end gap-1.5">
                     <Button
                       type="button"
@@ -275,7 +282,7 @@ export function TaskBoardDetailPopover({
                       }}
                     >
                       {settlingSingle && <Spinner data-icon="inline-start" className="size-3" />}
-                      确认清理
+                      <span>确认结案</span>
                     </Button>
                   </div>
                 </div>
@@ -288,19 +295,21 @@ export function TaskBoardDetailPopover({
                         size="xs"
                         variant="secondary"
                         disabled={busy}
+                        title="同步后台台账并校验版本状态"
                         onClick={() => setConfirmSettleOpen(true)}
                       >
                         <ArchiveXIcon data-icon="inline-start" className="size-3" />
-                        清理此中断项
+                        核对并结案
                       </Button>
                     )}
-                    {!settleEligible &&
-                      task.effectiveStatus !== "done" &&
+                    {task.effectiveStatus !== "done" &&
                       task.effectiveStatus !== "ignored" && (
                         <Button
                           type="button"
                           size="xs"
+                          variant={settleEligible ? "ghost" : "default"}
                           disabled={busy}
+                          title="仅整理看板视图，不清除后台台账与未决审批"
                           onClick={() => {
                             void onMutateTask(task, "mark_done").then(() => onOpenChange(false))
                           }}
@@ -310,14 +319,14 @@ export function TaskBoardDetailPopover({
                           ) : (
                             <CheckIcon data-icon="inline-start" className="size-3" />
                           )}
-                          标为完成
+                          <span>仅标看板完成</span>
                         </Button>
                       )}
                     {task.effectiveStatus === "done" && (
                       <Button
                         type="button"
                         size="xs"
-                        variant="outline"
+                        variant="secondary"
                         disabled={busy}
                         onClick={() => {
                           void onMutateTask(task, "reopen").then(() => onOpenChange(false))
@@ -358,7 +367,7 @@ export function TaskBoardDetailPopover({
                   <Button
                     type="button"
                     size="xs"
-                    variant="outline"
+                    variant="secondary"
                     onClick={() => {
                       onJumpToMessage(task.groupId, task.rootSeq)
                       onOpenChange(false)
@@ -385,14 +394,14 @@ export function TaskBoardDetailPopover({
                   <BotAvatar
                     avatar={step.avatar}
                     seed={step.botId || step.name}
-                    size="xs"
+                    size="md"
                     preferStatic
                   />
                   <span data-i18n-ignore="true" className="truncate font-medium text-foreground">
                     {step.name}
                   </span>
                   {step.roleLabel && (
-                    <Badge variant="secondary" className="h-4.5 px-1.5 text-[10px]">
+                    <Badge variant="default" className="h-4.5 px-1.5 text-[10px]">
                       <span data-i18n-ignore="true">{step.roleLabel}</span>
                     </Badge>
                   )}
@@ -427,7 +436,7 @@ export function TaskBoardDetailPopover({
                 <Button
                   type="button"
                   size="xs"
-                  variant="outline"
+                  variant="secondary"
                   onClick={() => {
                     onJumpToMessage(task.groupId, targetSeq)
                     onOpenChange(false)
@@ -453,7 +462,7 @@ export function TaskBoardDetailPopover({
                     {mergeGroup.label || "合并推进"}
                   </span>
                 </div>
-                <Badge variant="secondary" className="h-5 px-2 text-[11px] tabular-nums">
+                <Badge variant="default" className="h-5 px-2 text-[11px] tabular-nums">
                   {mergedList.length} 条分支
                 </Badge>
               </div>
@@ -520,7 +529,7 @@ export function TaskBoardDetailPopover({
                 <Button
                   type="button"
                   size="xs"
-                  variant="outline"
+                  variant="secondary"
                   disabled={busy}
                   onClick={() => {
                     setUnmergingId("all")
@@ -580,7 +589,7 @@ export function IgnoredTasksPopover({
         side="bottom"
         sideOffset={6}
         showBackdrop={false}
-        className="w-[min(320px,calc(100vw-24px))] max-h-[320px] gap-2 overflow-y-auto rounded-xl bg-popover p-2.5 shadow-md ring-1 ring-foreground/10 duration-150"
+        className="w-[min(320px,calc(100vw-24px))] max-h-[320px] gap-2 overflow-y-auto rounded-[var(--radius-xl)] p-2.5"
       >
         <div className="flex flex-col gap-1.5">
           {tasks.map((task) => (
@@ -606,7 +615,7 @@ export function IgnoredTasksPopover({
               <Button
                 type="button"
                 size="xs"
-                variant="outline"
+                variant="secondary"
                 disabled={restoringId === task.id}
                 onClick={() => {
                   setRestoringId(task.id)

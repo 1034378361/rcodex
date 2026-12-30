@@ -244,7 +244,7 @@ export function LocalFolderFinder({ open, onLocationChange }: LocalFolderFinderP
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden sm:flex-row">
       {/* 窄屏（< 640px）单行横向滑动胶囊位置条 */}
       {places.length > 0 && (
-        <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border/60 bg-sidebar px-3 py-2 [scrollbar-width:none] sm:hidden [&::-webkit-scrollbar]:hidden">
+        <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border/70 bg-sidebar px-3 py-2 [scrollbar-width:none] sm:hidden [&::-webkit-scrollbar]:hidden">
           {places.map((place) => {
             const active = normalizeComparePath(place.path) === normCurrent
             return (
@@ -268,7 +268,7 @@ export function LocalFolderFinder({ open, onLocationChange }: LocalFolderFinderP
       )}
 
       {/* 桌面端（>= 640px）左侧 196px 常用位置 + 外部存储导航栏 */}
-      <aside className="hidden w-[196px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-border/60 bg-sidebar px-2.5 py-3 sm:flex">
+      <aside className="hidden w-[196px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-border/85 bg-sidebar px-2.5 py-3 sm:flex">
         {loadingPlaces && places.length === 0 ? (
           <div className="space-y-1.5 px-1">
             <Skeleton className="h-8 w-full rounded-lg" />
@@ -301,7 +301,7 @@ export function LocalFolderFinder({ open, onLocationChange }: LocalFolderFinderP
       {/* 右侧主浏览区 */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-card">
         {/* 46px 右栏顶条：默认浏览 / 内联筛选 / 手动路径跳转 */}
-        <div className="flex h-[46px] shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3">
+        <div className="flex h-[46px] shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3">
           {headerMode === "search" ? (
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
