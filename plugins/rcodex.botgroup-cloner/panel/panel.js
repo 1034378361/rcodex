@@ -275,9 +275,10 @@
     $("lbl-target-name").textContent = t.targetNameLabel;
     $("lbl-target-desc").textContent = t.targetDescLabel;
     $("lbl-policy-mode").textContent = t.policyModeLabel;
-    var policySelect = $("target-policy-mode");
-    policySelect.options[0].textContent = t.policyShadow;
-    policySelect.options[1].textContent = t.policyEnforced;
+    clonerSelect.configure($("target-policy-mode"), $("lbl-policy-mode"), [
+      { value: "shadow", label: t.policyShadow },
+      { value: "enforced", label: t.policyEnforced },
+    ], state.policyMode);
 
     $("sec-members-title").textContent = t.membersTitle;
     $("btn-reuse-all").textContent = t.reuseAll;
@@ -292,6 +293,7 @@
   }
 
   function switchTab(tab) {
+    clonerSelect.close();
     state.activeTab = tab;
     var isExport = tab === "export";
     $("tab-export").classList.toggle("is-active", isExport);
@@ -303,6 +305,7 @@
   }
 
   function switchSourceMode(mode) {
+    clonerSelect.close();
     state.importSourceMode = mode;
     var isLocal = mode === "local";
     $("src-local").classList.toggle("is-active", isLocal);
@@ -312,30 +315,13 @@
   }
 
   function populateGroupSelects() {
-    var selects = [$("export-group-select"), $("clone-source-select")];
-    selects.forEach(function (sel) {
-      var prev = sel.value;
-      sel.textContent = "";
-      if (state.groups.length === 0) {
-        var opt = document.createElement("option");
-        opt.value = "";
-        opt.textContent = tr().noGroups;
-        sel.appendChild(opt);
-        sel.disabled = true;
-        return;
-      }
-      sel.disabled = false;
-      state.groups.forEach(function (g) {
-        var opt = document.createElement("option");
-        opt.value = g.id;
-        opt.textContent = g.name + " (" + g.memberCount + ")";
-        sel.appendChild(opt);
-      });
-      if (prev && state.groups.some(function (g) { return g.id === prev; })) {
-        sel.value = prev;
-      } else {
-        sel.value = state.groups[0].id;
-      }
+    var items = state.groups.map(function (g) {
+      return { value: g.id, label: g.name, meta: " (" + g.memberCount + ")" };
+    });
+    ["export-group-select", "clone-source-select"].forEach(function (id) {
+      var button = $(id);
+      var current = items.find(function (item) { return item.value === button.value; }) || items[0];
+      clonerSelect.configure(button, button.labels[0], items, current ? current.value : "", tr().noGroups);
     });
     $("btn-load-source").disabled = state.groups.length === 0;
   }
@@ -498,7 +484,7 @@
     $("submit-error").classList.add("is-hidden");
     $("target-group-name").value = state.groupName;
     $("target-group-desc").value = state.groupDesc;
-    $("target-policy-mode").value = state.policyMode;
+    clonerSelect.setValue($("target-policy-mode"), state.policyMode);
 
     renderMemberCards();
     runPreviewImmediate(true);
@@ -671,16 +657,27 @@
       if (noteEl) renderMemberNotesInto(noteEl, res);
 
       if (plan.mode === "create" && plan.modelSelection) {
-        var effortSel = card.querySelector('select[data-field="effort"]');
+        var effortSel = card.querySelector('[data-field="effort"]');
         var nextEffort = plan.modelSelection.reasoningEffort || "";
-        if (effortSel && document.activeElement !== effortSel && effortSel.value !== nextEffort) {
-          effortSel.value = nextEffort;
+        if (effortSel && effortSel.value !== nextEffort) {
+          clonerSelect.setValue(effortSel, nextEffort);
         }
       }
     }
   }
 
+  function memberSelect(index, field, label, options, value, placeholder) {
+    var button = document.createElement("button");
+    button.id = "member-" + index + "-" + field;
+    button.dataset.field = field;
+    // 非空时保留可清空的默认项，空列表只显示占位文字。
+    if (options.length) options.unshift({ value: "", label: placeholder });
+    clonerSelect.configure(button, label, options, value || "", placeholder);
+    return button;
+  }
+
   function renderMemberCards() {
+    clonerSelect.close();
     var t = tr();
     var container = $("member-list");
     container.textContent = "";
@@ -762,21 +759,13 @@
         fReuse.className = "field";
         var lReuse = document.createElement("label");
         lReuse.textContent = t.reuseBotLabel;
-        var sReuse = document.createElement("select");
-        var phOpt = document.createElement("option");
-        phOpt.value = "";
-        phOpt.textContent = t.selectPlaceholder;
-        sReuse.appendChild(phOpt);
-        existingBots.forEach(function (b) {
-          var o = document.createElement("option");
-          o.value = b.id;
-          o.textContent =
-            b.name
-            + (b.enabled === false ? t.disabledBotTag : "")
-            + " (" + b.provider + (b.model ? " / " + b.model : "") + ")";
-          sReuse.appendChild(o);
-        });
-        sReuse.value = plan.reuseBotId || "";
+        var sReuse = memberSelect(idx, "reuse", lReuse, existingBots.map(function (b) {
+          return {
+            value: b.id,
+            label: b.name + (b.enabled === false ? t.disabledBotTag : "")
+              + " (" + b.provider + (b.model ? " / " + b.model : "") + ")",
+          };
+        }), plan.reuseBotId, t.selectPlaceholder);
         sReuse.addEventListener("change", function () {
           plan.reuseBotId = sReuse.value;
           schedulePreview();
@@ -807,19 +796,10 @@
         fProv.className = "field";
         var lProv = document.createElement("label");
         lProv.textContent = t.providerLabel;
-        var sProv = document.createElement("select");
-        var pOpt0 = document.createElement("option");
-        pOpt0.value = "";
-        pOpt0.textContent = t.selectPlaceholder;
-        sProv.appendChild(pOpt0);
-        providers.forEach(function (p) {
-          var o = document.createElement("option");
-          o.value = p.providerConfigId;
-          o.textContent = p.displayName + " (" + p.provider + ")";
-          sProv.appendChild(o);
-        });
         var curProvId = (plan.modelSelection && plan.modelSelection.providerConfigId) || "";
-        sProv.value = curProvId;
+        var sProv = memberSelect(idx, "provider", lProv, providers.map(function (p) {
+          return { value: p.providerConfigId, label: p.displayName + " (" + p.provider + ")" };
+        }), curProvId, t.selectPlaceholder);
         var activeProv = findProvider(curProvId);
 
         sProv.addEventListener("change", function () {
@@ -848,21 +828,11 @@
         fModel.className = "field";
         var lModel = document.createElement("label");
         lModel.textContent = t.modelLabel;
-        var sModel = document.createElement("select");
-        var mOpt0 = document.createElement("option");
-        mOpt0.value = "";
-        mOpt0.textContent = t.selectPlaceholder;
-        sModel.appendChild(mOpt0);
         var modelList = activeProv ? activeProv.models : [];
-        modelList.forEach(function (m) {
-          var o = document.createElement("option");
-          o.value = m.id;
-          o.textContent = m.label || m.id;
-          sModel.appendChild(o);
-        });
         var curModelId = (plan.modelSelection && plan.modelSelection.model) || "";
-        sModel.value = curModelId;
-        sModel.disabled = !activeProv;
+        var sModel = memberSelect(idx, "model", lModel, modelList.map(function (m) {
+          return { value: m.id, label: m.label || m.id };
+        }), curModelId, t.selectPlaceholder);
         sModel.addEventListener("change", function () {
           if (!activeProv) return;
           var chosen = activeProv.models.find(function (m) { return m.id === sModel.value; });
@@ -886,20 +856,9 @@
         fEffort.className = "field";
         var lEffort = document.createElement("label");
         lEffort.textContent = t.effortLabel;
-        var sEffort = document.createElement("select");
-        sEffort.dataset.field = "effort";
-        var eOpt0 = document.createElement("option");
-        eOpt0.value = "";
-        eOpt0.textContent = t.effortDefault;
-        sEffort.appendChild(eOpt0);
-        efforts.forEach(function (ef) {
-          var o = document.createElement("option");
-          o.value = ef;
-          o.textContent = ef;
-          sEffort.appendChild(o);
-        });
-        sEffort.value = (plan.modelSelection && plan.modelSelection.reasoningEffort) || "";
-        sEffort.disabled = efforts.length === 0;
+        var sEffort = memberSelect(idx, "effort", lEffort, efforts.map(function (ef) {
+          return { value: ef, label: ef };
+        }), plan.modelSelection && plan.modelSelection.reasoningEffort, t.effortDefault);
         sEffort.addEventListener("change", function () {
           if (!plan.modelSelection) return;
           plan.modelSelection.reasoningEffort = sEffort.value || null;
@@ -1052,7 +1011,7 @@
         var targetId = state.exportGroupId && state.groups.some(function (g) { return g.id === state.exportGroupId; })
           ? state.exportGroupId
           : state.groups[0].id;
-        $("export-group-select").value = targetId;
+        clonerSelect.setValue($("export-group-select"), targetId);
         await loadExportForGroup(targetId);
       } else {
         state.exportData = null;
@@ -1314,6 +1273,7 @@
     bindEvents();
     var ctx = await window.rcodex.ui.getContext();
     state.lang = ctx && /^en/i.test(String(ctx.locale || "")) ? "en" : "zh";
+    document.documentElement.lang = state.lang;
     applyTheme((ctx && ctx.theme) || "light", ctx && ctx.themeTokens);
     applyStaticCopy();
 
