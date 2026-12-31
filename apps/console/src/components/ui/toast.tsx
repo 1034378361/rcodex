@@ -64,7 +64,7 @@ function ToastContent({ className, ...props }: ToastPrimitive.Content.Props) {
     <ToastPrimitive.Content
       data-slot="toast-content"
       className={cn(
-        "flex h-full items-start gap-2.5 overflow-hidden px-3.5 py-2.5 transition-opacity duration-180 ease-[var(--rc-ease-out)] motion-reduce:transition-none data-behind:opacity-0 data-expanded:opacity-100",
+        "flex h-full items-center gap-2.5 overflow-hidden px-3.5 py-2.5 transition-opacity duration-180 ease-[var(--rc-ease-out)] motion-reduce:transition-none has-data-[slot=toast-title]:has-data-[slot=toast-description]:items-start has-data-[slot=toast-title]:has-data-[slot=toast-description]:[&>[data-slot=toast-icon]]:mt-0.5 data-behind:opacity-0 data-expanded:opacity-100",
         className
       )}
       {...props}
@@ -174,31 +174,49 @@ function ToastIcon({ type }: { type: string | undefined }) {
   return (
     <span
       data-slot="toast-icon"
-      className="mt-0.5 shrink-0 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4"
+      className="flex shrink-0 items-center justify-center [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4"
     >
       {icon}
     </span>
   )
 }
 
+function hasVisibleToastText(value: React.ReactNode): boolean {
+  if (value === null || value === undefined || typeof value === "boolean") {
+    return false
+  }
+  if (typeof value === "string") {
+    return value.trim().length > 0
+  }
+  if (Array.isArray(value)) {
+    return value.some(hasVisibleToastText)
+  }
+  return true
+}
+
 function ToastList() {
   const { toasts } = ToastPrimitive.useToastManager()
 
-  return toasts.map((toastItem) => (
-    <Toast key={toastItem.id} toast={toastItem}>
-      <ToastContent>
-        <ToastIcon type={toastItem.type} />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <ToastTitle />
-          <ToastDescription />
-        </div>
-        <div className="flex shrink-0 items-center gap-2 self-center">
-          <ToastAction />
-          <ToastClose />
-        </div>
-      </ToastContent>
-    </Toast>
-  ))
+  return toasts.map((toastItem) => {
+    const hasTitle = hasVisibleToastText(toastItem.title)
+    const hasDescription = hasVisibleToastText(toastItem.description)
+
+    return (
+      <Toast key={toastItem.id} toast={toastItem}>
+        <ToastContent>
+          <ToastIcon type={toastItem.type} />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            {hasTitle ? <ToastTitle /> : null}
+            {hasDescription ? <ToastDescription /> : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-2 self-center">
+            <ToastAction />
+            <ToastClose />
+          </div>
+        </ToastContent>
+      </Toast>
+    )
+  })
 }
 
 function Toaster({

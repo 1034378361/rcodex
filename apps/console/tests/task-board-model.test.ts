@@ -10,6 +10,7 @@ import type {
 import {
   TASK_BOARD_FLOW_GPU_LOAD_SHEDDING_THRESHOLD,
   buildTaskBoardLaneUnits,
+  buildTaskProgressSegments,
   formatShortBotLabel,
   formatTaskBoardError,
   formatTaskBoardStepDuration,
@@ -17,8 +18,12 @@ import {
   getMergeablePrimaryTargets,
   getTaskLastExecutedAt,
   getTaskLastExecutedTimeMs,
+  hasTaskLaterProgress,
   packBoardTaskSteps,
+  resolveStepJump,
+  resolveTaskPrimaryJump,
   shouldShedFlowGpuLoad,
+  summarizeTaskParticipants,
   boardDuty,
   boardProgress,
   matchesBoardTask,
@@ -842,4 +847,214 @@ test("B04: partial_cancelled 文案清晰且卡片与浮窗分离视图标完与
   assert.match(popoverSrc, /核对并结案/)
   assert.match(popoverSrc, /仅标看板完成/)
   assert.match(popoverSrc, /确认结案/)
+})
+
+test("任务看板跳转解析：默认直达 latestSeq，缺失/非法回退 rootSeq，步骤级无 seq 优先最新进度", () => {
+  // hasTaskLaterProgress
+  assert.equal(hasTaskLaterProgress({ rootSeq: 10, latestSeq: 15 }), true)
+  assert.equal(hasTaskLaterProgress({ rootSeq: 10, latestSeq: 10 }), false)
+  assert.equal(hasTaskLaterProgress({ rootSeq: 10, latestSeq: 8 }), false)
+  assert.equal(hasTaskLaterProgress({ rootSeq: 10, latestSeq: NaN }), false)
+  assert.equal(hasTaskLaterProgress({ rootSeq: 10, latestSeq: 12.5 }), false)
+  assert.equal(
+    hasTaskLaterProgress({ rootSeq: 10, latestSeq: undefined as unknown as number }),
+    false
+  )
+
+  // resolveTaskPrimaryJump
+  assert.deepEqual(resolveTaskPrimaryJump({ rootSeq: 10, latestSeq: 18 }), {
+    seq: 18,
+    kind: "latest",
+    fallbackSeq: 10,
+  })
+  assert.deepEqual(resolveTaskPrimaryJump({ rootSeq: 10, latestSeq: 10 }), {
+    seq: 10,
+    kind: "root",
+  })
+  assert.deepEqual(resolveTaskPrimaryJump({ rootSeq: 10, latestSeq: 0 }), {
+    seq: 10,
+    kind: "root",
+  })
+  assert.deepEqual(
+    resolveTaskPrimaryJump({ rootSeq: 10, latestSeq: Infinity }),
+    { seq: 10, kind: "root" }
+  )
+
+  // resolveStepJump
+  assert.deepEqual(
+    resolveStepJump({ rootSeq: 10, latestSeq: 18 }, { seq: 14 }),
+    { seq: 14, kind: "step", fallbackSeq: 10 }
+  )
+  assert.deepEqual(
+    resolveStepJump({ rootSeq: 10, latestSeq: 18 }, { seq: undefined }),
+    { seq: 18, kind: "latest", fallbackSeq: 10 }
+  )
+  assert.deepEqual(
+    resolveStepJump({ rootSeq: 10, latestSeq: 18 }, { seq: 0 }),
+    { seq: 18, kind: "latest", fallbackSeq: 10 }
+  )
+  assert.deepEqual(
+    resolveStepJump({ rootSeq: 10, latestSeq: 10 }, { seq: undefined }),
+    { seq: 10, kind: "root" }
+  )
+
+  // 关键入口接线与防退回守卫
+  const cardsSrc = fs.readFileSync(
+    path.join(CONSOLE_ROOT, "src/components/task-board/task-board-cards.tsx"),
+    "utf8"
+  )
+  const popoverSrc = fs.readFileSync(
+    path.join(CONSOLE_ROOT, "src/components/task-board/task-board-popover.tsx"),
+    "utf8"
+  )
+  assert.match(cardsSrc, /resolveTaskPrimaryJump\(task\)/)
+  assert.match(cardsSrc, /onJumpToMessage\(task\.groupId,\s*jump\.seq,\s*jump\.fallbackSeq\)/)
+  assert.doesNotMatch(cardsSrc, /aria-label="跳至原消息"/)
+  assert.match(popoverSrc, /hasLaterProgress &&/)
+  assert.match(popoverSrc, /CornerUpLeftIcon/)
+  assert.match(popoverSrc, /title=\{t\("回看原需求"\)\}/)
+  assert.match(popoverSrc, /aria-label=\{`\$\{t\("回看原需求"\)\} #\$\{task\.rootSeq\}`\}/)
+  assert.match(popoverSrc, /data-i18n-ignore="true" className="font-mono">#{task\.rootSeq}</)
+  assert.match(popoverSrc, /resolveTaskPrimaryJump\(task\)/)
+  assert.match(popoverSrc, /resolveStepJump\(task,\s*step\)/)
+  assert.match(popoverSrc, /resolveTaskPrimaryJump\(branchTask\)/)
+  assert.match(popoverSrc, /aria-label=\{branchJumpLabel\}/)
+  assert.match(popoverSrc, /title=\{taskJumpLabel\}/)
+})
+
+test("summarizeTaskParticipants 与 buildTaskProgressSegments 正确归并多人分工并收敛超长分段", () => {
+  const unclaimedOnly = makeTask({
+    id: "t-empty",
+    title: "待认领需求",
+    effectiveStatus: "attention",
+    attentionReason: "unclaimed",
+    steps: [makeStep("u0", 0, "", { botId: undefined, name: "", roleLabel: "", state: "unclaimed" })],
+  })
+  assert.deepEqual(summarizeTaskParticipants(unclaimedOnly), [])
+  assert.deepEqual(buildTaskProgressSegments(unclaimedOnly), [])
+
+  const ownerFallback = makeTask({
+    id: "t-owner",
+    title: "单人认领无步骤",
+    effectiveStatus: "running",
+    summary: "正在分析",
+    owner: { botId: "bot-pm", name: "产品经理 · PM" },
+    steps: [],
+  })
+  assert.deepEqual(summarizeTaskParticipants(ownerFallback), [
+    {
+      key: "bot-pm",
+      botId: "bot-pm",
+      name: "产品经理 · PM",
+      shortRole: "产品",
+      avatar: undefined,
+      state: "running",
+      stepCount: 0,
+      doneCount: 0,
+      summary: "正在分析",
+    },
+  ])
+
+  const multiTask = makeTask({
+    id: "t-multi",
+    title: "多人协作需求",
+    effectiveStatus: "running",
+    steps: [
+      makeStep("s1", 0, "2026-12-31T10:00:00.000Z", {
+        botId: "bot-fe",
+        name: "资深前端研发工程师 · Frontend",
+        roleLabel: "前端",
+        state: "done",
+        summary: "完成页面布局",
+      }),
+      makeStep("s2", 1, "2026-12-31T10:02:00.000Z", {
+        botId: "bot-qa",
+        name: "Summer✊· QA",
+        roleLabel: "",
+        state: "waiting",
+        summary: "等待确认回归用例",
+      }),
+      makeStep("s3", 2, "2026-12-31T10:03:00.000Z", {
+        botId: "bot-fe",
+        name: "资深前端研发工程师 · Frontend",
+        roleLabel: "前端",
+        state: "running",
+        summary: "正在联调样式",
+      }),
+      makeStep("s4", 3, "2026-12-31T10:04:00.000Z", {
+        botId: "bot-ops",
+        name: "猪耳朵小柒· Ops",
+        roleLabel: "运维",
+        state: "error",
+        summary: "发布预检中断",
+      }),
+      makeStep("s5", 4, "2026-12-31T10:05:00.000Z", {
+        botId: "bot-ops",
+        name: "猪耳朵小柒· Ops",
+        roleLabel: "运维",
+        state: "done",
+        summary: "已补充回滚脚本",
+      }),
+    ],
+  })
+
+  const participants = summarizeTaskParticipants(multiTask)
+  assert.deepEqual(
+    participants.map((p) => p.key),
+    ["bot-fe", "bot-qa", "bot-ops"]
+  )
+  assert.equal(participants[0]!.shortRole, "前端")
+  assert.equal(participants[0]!.state, "running")
+  assert.equal(participants[0]!.stepCount, 2)
+  assert.equal(participants[0]!.doneCount, 1)
+  assert.equal(participants[0]!.summary, "正在联调样式")
+
+  assert.equal(participants[1]!.shortRole, "Summer✊")
+  assert.equal(participants[1]!.state, "waiting")
+
+  // error 优先级高于 done，且 summary 保留高优异常摘要
+  assert.equal(participants[2]!.shortRole, "运维")
+  assert.equal(participants[2]!.state, "error")
+  assert.equal(participants[2]!.stepCount, 2)
+  assert.equal(participants[2]!.doneCount, 1)
+  assert.equal(participants[2]!.summary, "发布预检中断")
+
+  assert.deepEqual(buildTaskProgressSegments(multiTask), [
+    "done",
+    "waiting",
+    "running",
+    "error",
+    "done",
+  ])
+
+  const longTask = makeTask({
+    id: "t-long",
+    title: "超长协作流程",
+    steps: Array.from({ length: 16 }, (_, idx) =>
+      makeStep(`l-${idx}`, idx, "", {
+        botId: `bot-${idx}`,
+        name: `成员${idx}`,
+        roleLabel: "研发",
+        state: idx === 11 ? "running" : idx >= 14 ? "queued" : "done",
+      })
+    ),
+  })
+  const collapsedSegments = buildTaskProgressSegments(longTask)
+  assert.equal(collapsedSegments.length, 12)
+  assert.ok(collapsedSegments.includes("running"))
+  assert.equal(collapsedSegments[11], "pending")
+
+  const cardsSrc = fs.readFileSync(
+    path.join(CONSOLE_ROOT, "src/components/task-board/task-board-cards.tsx"),
+    "utf8"
+  )
+  const cssSrc = fs.readFileSync(
+    path.join(CONSOLE_ROOT, "src/components/task-board/task-board.css"),
+    "utf8"
+  )
+  assert.match(cardsSrc, /summarizeTaskParticipants\(task\)/)
+  assert.match(cardsSrc, /buildTaskProgressSegments\(task\)/)
+  assert.match(cardsSrc, /aria-expanded=\{participantsExpanded\}/)
+  assert.match(cardsSrc, /e\.key === "Escape" && participantsExpanded/)
+  assert.match(cssSrc, /\.tb-card > \.tb-actions\s*\{[\s\S]*?top:\s*8px;[\s\S]*?bottom:\s*auto;/)
 })

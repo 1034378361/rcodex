@@ -275,9 +275,9 @@ export function ComputerUseSidePanel({
           <div className="flex items-center gap-1.5">
             <ComputerUseStatusPill status={snapshot.status} />
             {snapshot.incognito && (
-              <span className="inline-flex h-5 items-center rounded-full border border-border/70 bg-muted/60 px-1.5 text-[10px] text-muted-foreground">
+              <Badge variant="default" className="h-5 px-1.5 text-[10px]">
                 无痕
-              </span>
+              </Badge>
             )}
           </div>
         ) : null

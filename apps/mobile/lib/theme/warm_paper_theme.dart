@@ -15,8 +15,9 @@ abstract final class WarmPaperTheme {
     surfaceSoft: const Color(0xFFF5F4F0),
     surfaceWell: const Color(0xFFEBE9E2),
     surfaceRaised: const Color(0xFFFFFFFF),
-    primary: const Color(0xFF20201E),
-    primarySoft: const Color(0xFFEEEDE8),
+    primary: const Color(0xFFB04E35),
+    primarySoft: const Color(0xFFF6EBE7),
+    onDarkAction: const Color(0xFFFFFDFB),
     accent: const Color(0xFF57554F),
     accentSoft: const Color(0xFFF2F0EB),
     textPrimary: const Color(0xFF20201E),
@@ -59,7 +60,7 @@ abstract final class WarmPaperTheme {
       borderRadius: AppLayoutTokens.panelRadius,
     );
     final scheme = base.colorScheme.copyWith(
-      onPrimary: const Color(0xFFF9F8F5),
+      onPrimary: tokens.onDarkAction,
       primaryContainer: tokens.primarySoft,
       onPrimaryContainer: tokens.primary,
       onSecondary: Colors.white,
@@ -81,21 +82,27 @@ abstract final class WarmPaperTheme {
       surfaceContainerHighest: const Color(0xFFE4E2DA),
       surfaceTint: Colors.transparent,
       inverseSurface: tokens.primary,
-      onInverseSurface: const Color(0xFFF9F8F5),
+      onInverseSurface: tokens.onDarkAction,
       inversePrimary: const Color(0xFFE7E5E0),
       shadow: tokens.shadow,
     );
-    BoxDecoration composer(Color border, double opacity) => BoxDecoration(
+    BoxDecoration composer({
+      required Color border,
+      required double opacity,
+      required double blurRadius,
+      required Offset offset,
+    }) => BoxDecoration(
       color: tokens.surface,
       borderRadius: const BorderRadius.all(
         Radius.circular(AppLayoutTokens.radiusSheet),
       ),
-      border: Border.all(color: border),
+      border: Border.all(width: 1.0, color: border),
       boxShadow: [
         BoxShadow(
           color: tokens.shadow.withValues(alpha: opacity),
-          blurRadius: 12,
-          offset: const Offset(0, 4),
+          blurRadius: blurRadius,
+          spreadRadius: -2,
+          offset: offset,
         ),
       ],
     );
@@ -121,8 +128,18 @@ abstract final class WarmPaperTheme {
       extensions: [
         tokens,
         AppComposerTheme(
-          idle: composer(tokens.border.withValues(alpha: 0.38), 0.045),
-          focused: composer(tokens.primary.withValues(alpha: 0.18), 0.075),
+          idle: composer(
+            border: tokens.border.withValues(alpha: 0.72),
+            opacity: 0.045,
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+          focused: composer(
+            border: tokens.primary.withValues(alpha: 0.24),
+            opacity: 0.075,
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
         ),
       ],
       cardTheme: base.cardTheme.copyWith(
@@ -138,7 +155,7 @@ abstract final class WarmPaperTheme {
         style: AppButtonStyle.action.merge(
           FilledButton.styleFrom(
             backgroundColor: tokens.primary,
-            foregroundColor: Colors.white,
+            foregroundColor: tokens.onDarkAction,
             elevation: 0,
           ),
         ),

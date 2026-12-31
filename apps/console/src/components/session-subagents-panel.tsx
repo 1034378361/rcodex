@@ -19,10 +19,10 @@ import { SessionErrorCard } from "@/components/session-error-card"
 import { SessionSystemNoticeBar } from "@/components/session-system-notice"
 import { SessionTraceStepItem } from "@/components/session-trace-step"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
@@ -150,7 +150,7 @@ export function SessionSubagentsPanel({
           </span>
           <ChevronRightIcon
             className={cn(
-              "size-3.5 text-muted-foreground transition-transform",
+              "size-3.5 text-muted-foreground transition-transform duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
               expanded && "rotate-90"
             )}
           />
@@ -319,9 +319,9 @@ export function SessionSubagentDetailSheet({
   return (
     <Sheet open={Boolean(agent)} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-xl">
-        <SheetHeader className="shrink-0 px-5 py-3 pr-14">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <SheetTitle className="flex min-w-0 items-center gap-2 text-sm">
+        <SheetHeader className="h-[52px] min-h-[52px] shrink-0 justify-center px-5 py-0 pr-14">
+          <div className="flex items-center justify-between gap-2">
+            <SheetTitle className="flex min-w-0 items-center gap-2">
               {agent && <SubagentStatusIcon status={agent.status} />}
               <span className="truncate">{agent?.name || "子 Agent 详情"}</span>
             </SheetTitle>
@@ -332,33 +332,34 @@ export function SessionSubagentDetailSheet({
                 variant="ghost"
                 disabled={loading}
                 onClick={() => void fetchSubagentEvents(false)}
-                className="gap-1"
+                className="shrink-0 gap-1"
               >
                 {loading ? <Spinner className="size-3" /> : <RefreshCwIcon className="size-3" />}
                 刷新
               </Button>
             )}
           </div>
-          <SheetDescription className="flex flex-wrap items-center gap-1.5 text-xs">
-            {meta && <StatusDot tone={meta.tone === "running" ? "success" : meta.tone}>{meta.label}</StatusDot>}
-            {agent?.model && (
-              <MetaText className="font-mono"><ModelBrandIcon modelId={agent.model} size={14} />{agent.model}</MetaText>
-            )}
-            {agent?.role && agent.role !== agent.name && (
-              <MetaText><UserRoundIcon aria-hidden />{agent.role}</MetaText>
-            )}
-            {agent?.id && (
-              <span className="font-mono text-[11px] text-muted-foreground">
-                ID: {agent.id.slice(0, 14)}
-              </span>
-            )}
-          </SheetDescription>
         </SheetHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 bg-[var(--surface-l1)]/75 px-5 py-2 text-xs">
+          {meta && <StatusDot tone={meta.tone === "running" ? "success" : meta.tone}>{meta.label}</StatusDot>}
+          {agent?.model && (
+            <MetaText className="font-mono"><ModelBrandIcon modelId={agent.model} size={14} />{agent.model}</MetaText>
+          )}
+          {agent?.role && agent.role !== agent.name && (
+            <MetaText><UserRoundIcon aria-hidden />{agent.role}</MetaText>
+          )}
+          {agent?.id && (
+            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+              ID: {agent.id.slice(0, 14)}
+            </span>
+          )}
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--surface-l0)] px-5 py-4">
           <div className="flex flex-col gap-3">
             {agent?.task && (
-              <div className="rounded-lg bg-muted/45 p-3">
+              <div className="rounded-[var(--radius-xl)] bg-[var(--surface-well)] p-3.5 shadow-[var(--rc-elev-well)]">
                 <div className="mb-1 text-[11px] font-medium text-muted-foreground">任务指令</div>
                 <p className="text-xs leading-relaxed whitespace-pre-wrap text-foreground/90">
                   {agent.task}
@@ -367,21 +368,21 @@ export function SessionSubagentDetailSheet({
             )}
 
             {agent?.result && (
-              <div className="rounded-lg bg-muted/35 p-3">
+              <div className="rounded-[var(--radius-xl)] bg-[var(--surface-l2)] p-3.5 shadow-[var(--rc-elev-l2)]">
                 <div className="mb-1 text-[11px] font-medium text-muted-foreground">执行结果</div>
                 <MarkdownContent content={agent.result} />
               </div>
             )}
 
             {agent?.error && (
-              <div className="rounded-lg bg-destructive/10 p-3 text-xs text-destructive">
+              <div className="rounded-[var(--radius-xl)] bg-[var(--destructive-soft)] p-3.5 text-xs text-[var(--destructive-foreground)]">
                 {agent.error}
               </div>
             )}
 
             {threadId && (
               <div className="flex flex-col gap-2">
-                <div className="text-[11px] font-medium text-muted-foreground">
+                <div className="text-[11px] font-medium text-muted-foreground tabular-nums">
                   子线程执行流水（{subTimeline.length} 项）
                 </div>
                 {loading && subTimeline.length === 0 ? (
@@ -390,13 +391,17 @@ export function SessionSubagentDetailSheet({
                     正在加载子 Agent 执行流水…
                   </div>
                 ) : error ? (
-                  <div className="rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">
+                  <div className="rounded-[var(--radius-xl)] bg-[var(--destructive-soft)] px-3.5 py-2.5 text-xs text-[var(--destructive-foreground)]">
                     {error}
                   </div>
                 ) : subTimeline.length === 0 ? (
-                  <div className="rounded-lg bg-muted/30 p-3 text-xs text-muted-foreground">
-                    暂无子线程独立事件记录。
-                  </div>
+                  <Empty className="border-0 py-8">
+                    <EmptyHeader>
+                      <EmptyTitle className="text-xs font-normal text-muted-foreground">
+                        暂无子线程独立事件记录。
+                      </EmptyTitle>
+                    </EmptyHeader>
+                  </Empty>
                 ) : (
                   subTimeline.map((item) => {
                     if (item.kind === "system") {
@@ -424,7 +429,7 @@ export function SessionSubagentDetailSheet({
                       const running = item.steps.some((s) => s.status === "running")
                       const last = item.steps[item.steps.length - 1]
                       return (
-                        <Trace key={item.id} className="rounded-lg bg-muted/40 px-3 py-2">
+                        <Trace key={item.id} className="rounded-[var(--radius-xl)] bg-[var(--surface-well)] px-3 py-2 shadow-[var(--rc-elev-well)]">
                           <TraceCollapsible defaultOpen={running}>
                             <TraceCollapsibleTrigger>
                               <TraceLine status={running ? "running" : undefined}>
@@ -435,11 +440,11 @@ export function SessionSubagentDetailSheet({
                                     <WrenchIcon className="size-3" />
                                   )}
                                 </TraceIcon>
-                                <TraceTitle className="text-xs">
+                                <TraceTitle className="text-xs tabular-nums">
                                   执行步骤（{item.steps.length}）
                                   {last?.title ? ` · ${last.title.slice(0, 36)}` : ""}
                                 </TraceTitle>
-                                <TraceDescription className="text-[11px]">
+                                <TraceDescription className="text-[11px] tabular-nums">
                                   {formatTraceElapsed(item.startedAt || item.timestamp, item.endedAt, running)}
                                 </TraceDescription>
                               </TraceLine>
@@ -457,8 +462,10 @@ export function SessionSubagentDetailSheet({
                       <div
                         key={item.id}
                         className={cn(
-                          "rounded-lg p-3 text-xs",
-                          item.kind === "user" ? "bg-secondary/60" : "bg-muted/30"
+                          "rounded-[var(--radius-xl)] p-3.5 text-xs",
+                          item.kind === "user"
+                            ? "bg-[var(--surface-l3)] shadow-[var(--rc-elev-l3)]"
+                            : "bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]"
                         )}
                       >
                         <div className="mb-1 text-[10px] font-medium text-muted-foreground">

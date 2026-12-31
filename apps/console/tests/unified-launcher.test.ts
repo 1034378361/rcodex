@@ -194,3 +194,124 @@ test("applySentTargetToLauncherDraft preserves launcher draft when sending from 
   assert.equal(clearedGroup.selectedBotId, "b1")
   assert.equal(clearedGroup.selectedGroupId, "g2")
 })
+
+test("rCodex 原生发起页：极简裸浮 r-Branch 徽标、统一执行对象触发器与按需舱顶栏", async (ctx) => {
+  const { readFileSync } = await import("node:fs")
+  const path = await import("node:path")
+  const { fileURLToPath } = await import("node:url")
+  const { createServer } = await import("vite")
+  const { createElement } = await import("react")
+  const { renderToStaticMarkup } = await import("react-dom/server")
+  const consoleRoot = fileURLToPath(new URL("../", import.meta.url))
+
+  // 静态 Token 纯度守卫：零硬编码 hex、零壁纸位图、零毛玻璃
+  for (const rel of [
+    "src/components/unified-launcher-hero.tsx",
+    "src/components/unified-launcher-workspace-popover.tsx",
+    "src/components/unified-launcher-executor-popover.tsx",
+    "src/components/unified-demand-launcher.tsx",
+  ]) {
+    const src = readFileSync(path.join(consoleRoot, rel), "utf8")
+    assert.doesNotMatch(src, /#[0-9a-fA-F]{3,8}\b/, `${rel} 严禁硬编码 hex`)
+    assert.doesNotMatch(src, /backdrop-blur/, `${rel} 严禁包含 backdrop-blur`)
+  }
+
+  const server = await createServer({
+    configFile: false,
+    root: consoleRoot,
+    resolve: { alias: { "@": path.join(consoleRoot, "src") } },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  })
+  ctx.after(() => server.close())
+
+  const { UnifiedLauncherHero } = await server.ssrLoadModule("/src/components/unified-launcher-hero.tsx")
+  const heroWithName = renderToStaticMarkup(createElement(UnifiedLauncherHero, { greetingName: "Liu" }))
+  assert.match(heroWithName, /Liu，欢迎回来。你想推进什么？/)
+  assert.match(heroWithName, /M 20 49 V 28 A 12 12 0 0 1 32 16 H 44/)
+  assert.doesNotMatch(heroWithName, /RCODEX · TRAIL WORKSPACE/)
+  const heroFallback = renderToStaticMarkup(createElement(UnifiedLauncherHero, {}))
+  assert.match(heroFallback, /你想推进什么？/)
+
+  const { extractWorkspaceLabel } = await server.ssrLoadModule(
+    "/src/components/unified-launcher-workspace-popover.tsx"
+  )
+  assert.equal(extractWorkspaceLabel("/data/remote_vibecoding_app/"), "remote_vibecoding_app")
+  assert.equal(extractWorkspaceLabel(""), "")
+
+  const { UnifiedDemandLauncher } = await server.ssrLoadModule("/src/components/unified-demand-launcher.tsx")
+  const { TooltipProvider } = await server.ssrLoadModule("/src/components/ui/tooltip.tsx")
+  const baseProps = {
+    onModeChange() {},
+    catalog: [{ provider: "openai", label: "OpenAI", enabled: true, defaultModel: "gpt-5", models: [{ id: "gpt-5", label: "GPT-5" }] }],
+    sessionType: "development" as const,
+    onSessionTypeChange() {},
+    workspace: "/data/demo",
+    onWorkspaceChange() {},
+    recentWorkspaces: ["/data/demo"],
+    modelSelection: { provider: "openai", model: "gpt-5" },
+    onModelSelectionChange() {},
+    onPermissionChange() {},
+    permissionOptions: [],
+    prompt: "",
+    onPromptChange() {},
+    files: [],
+    onFilesChange() {},
+    onPreviewImage() {},
+    focusToken: 0,
+    onCreated() {},
+  }
+
+  const directHtml = renderToStaticMarkup(
+    createElement(TooltipProvider, null, createElement(UnifiedDemandLauncher, { ...baseProps, mode: "direct" }))
+  )
+  assert.match(directHtml, /max-w-\[720px\]/)
+  assert.match(directHtml, /launcher-executor-trigger/)
+  assert.match(directHtml, /aria-label="浏览目录"/)
+  assert.match(directHtml, /GPT-5/)
+
+  const botHtml = renderToStaticMarkup(
+    createElement(
+      TooltipProvider,
+      null,
+      createElement(UnifiedDemandLauncher, {
+        ...baseProps,
+        mode: "taskbot",
+        bots: [makeBot({ id: "b1", name: "前端小助手", model: "opus-5" })],
+        selectedBotId: "b1",
+      })
+    )
+  )
+  assert.match(botHtml, /前端小助手/)
+  assert.doesNotMatch(botHtml, /aria-label="浏览目录"/)
+
+  const busyGroupHtml = renderToStaticMarkup(
+    createElement(
+      TooltipProvider,
+      null,
+      createElement(UnifiedDemandLauncher, {
+        ...baseProps,
+        mode: "botgroup",
+        groups: [
+          makeGroup({
+            id: "g1",
+            name: "主线研发群",
+            members: [{ botId: "b1", name: "A", handle: "a" }],
+            stats: { activeWorkerCount: 2, taskStatus: "running" },
+          }),
+        ],
+        selectedGroupId: "g1",
+      })
+    )
+  )
+  assert.match(busyGroupHtml, /主线研发群/)
+  assert.match(busyGroupHtml, /2 位成员执勤中 · 自动排队/)
+  assert.doesNotMatch(busyGroupHtml, /aria-label="浏览目录"/)
+
+  const executorSrc = readFileSync(
+    path.join(consoleRoot, "src/components/unified-launcher-executor-popover.tsx"),
+    "utf8"
+  )
+  assert.match(executorSrc, /<ReasoningEffortSlider/)
+  assert.doesNotMatch(executorSrc, /aria-pressed=\{selected\}[\s\S]{0,160}handleChooseEffort/)
+})

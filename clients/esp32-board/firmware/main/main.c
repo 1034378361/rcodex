@@ -48,13 +48,16 @@ void app_main(void)
     wifi_comm_init(NULL);
 
     ESP_ERROR_CHECK(board_http_server_start());
-    board_gateway_client_start();
 
-    audio_play(AUDIO_CONNECTED);
+    /* 先确定初始启动/配网画面，再拉起后台轮询与开机音效，
+     * 避免轮询先推送“还没联网”快照后被启动进度页反覆盖。 */
     if (wifi_store_get_count() == 0) {
         ESP_ERROR_CHECK_WITHOUT_ABORT(board_provisioning_start_initial_wifi_setup());
     } else {
-        board_ui_show_boot("正在启动", "等待 WiFi 与 Gateway 配对");
+        board_ui_show_boot("正在启动", "正在连接 WiFi");
     }
+
+    board_gateway_client_start();
+    audio_play(AUDIO_CONNECTED);
     ESP_LOGI(TAG, "System ready");
 }

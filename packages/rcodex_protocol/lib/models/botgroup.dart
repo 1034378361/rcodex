@@ -1,3 +1,4 @@
+import 'botgroup_git_changes.dart';
 import 'botgroup_review.dart';
 import 'input_request.dart';
 import 'message_quote_ref.dart';
@@ -625,6 +626,7 @@ class BotGroupMessageModel {
     this.memoryCapture,
     this.plan,
     this.quote,
+    this.gitChanges,
     required this.content,
     this.createdAt,
   });
@@ -677,6 +679,7 @@ class BotGroupMessageModel {
   final BotGroupMemoryCaptureModel? memoryCapture;
   final SessionPlanSnapshotModel? plan;
   final MessageQuoteRef? quote;
+  final BotGroupGitChangesMeta? gitChanges;
   final String content;
   final String? createdAt;
 
@@ -754,6 +757,7 @@ class BotGroupMessageModel {
       memoryCapture: memoryCapture,
       plan: plan,
       quote: quote,
+      gitChanges: gitChanges,
       content: content,
       createdAt: createdAt,
     );
@@ -778,6 +782,9 @@ class BotGroupMessageModel {
     return BotGroupMessageModel(
       liveTurnId: _trimOrNull(meta?['liveTurnId']),
       quote: MessageQuoteRef.tryFromJson(meta?['quote'] ?? json['quote']),
+      gitChanges: BotGroupGitChangesMeta.tryFromJson(
+        meta?['gitChanges'] ?? json['gitChanges'],
+      ),
       imageSessionId: json['senderType'] == 'bot' && sessionId is String
           ? sessionId
           : null,

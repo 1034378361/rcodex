@@ -407,7 +407,7 @@ export function OfficeDeliverablePreviewStage({
   if ((loading && items.length === 0) || !active) {
     return (
       <section className={cn("office-card-surface @container/office-stage flex min-h-[440px] flex-col overflow-hidden rounded-2xl", className)}>
-        <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--office-hairline)] bg-[var(--office-card)] px-3.5 max-sm:h-[52px]">
+        <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-[var(--office-hairline)] bg-[var(--office-card)] px-3.5">
           <span className="text-xs font-medium text-[var(--office-fg-secondary)]">文件预览</span>
           {windowButton}
         </div>

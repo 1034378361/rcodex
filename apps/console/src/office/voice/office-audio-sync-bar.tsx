@@ -439,7 +439,7 @@ export function OfficeAudioSyncBar({
                 className={cn(
                   "flex w-full items-start gap-2 rounded-[10px] px-2.5 py-2 text-left text-[13px] leading-[1.6] break-words transition-colors max-sm:min-h-[44px]",
                   isCurrent
-                    ? "bg-[var(--office-vermilion-tint)] font-medium text-[var(--office-fg)] shadow-[inset_2.5px_0_0_var(--office-vermilion)]"
+                    ? "bg-[var(--office-vermilion-tint)] font-medium text-[var(--office-fg)]"
                     : "text-[var(--office-fg-secondary)] hover:bg-[var(--office-muted)]"
                 )}
               >

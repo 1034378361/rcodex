@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'app_composer_theme.dart';
 import 'app_motion_and_mascot_tokens.dart';
 export 'app_motion_and_mascot_tokens.dart';
 
@@ -8,7 +9,7 @@ part 'drawer_palette.dart';
 @immutable
 class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   const AppThemeTokens({
-    this.accentPreset = AppAccentPreset.graphite,
+    this.accentPreset = AppAccentPreset.vermilion,
     required this.pageBackground,
     required this.pageBackgroundAlt,
     required this.surface,
@@ -254,8 +255,8 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     surfaceSoft: Color(0xFF242422),
     surfaceWell: Color(0xFF171716),
     surfaceRaised: Color(0xFF282826),
-    primary: Color(0xFFECECE8),
-    primarySoft: Color(0xFF2C2C29),
+    primary: Color(0xFFDC785A),
+    primarySoft: Color(0xFF2E201C),
     accent: Color(0xFFB4B3AE),
     accentSoft: Color(0xFF262624),
     info: Color(0xFF60A5FA),
@@ -283,7 +284,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     commandGit: Color(0xFFB4B3AE),
     commandShell: Color(0xFFECECE8),
     commandDiff: Color(0xFF4ADE80),
-    onDarkAction: Color(0xFF181816),
+    onDarkAction: Color(0xFF171210),
     mascotIdle: AppMascotTokens(
       halo: Color(0xFF2D4A3C),
       start: Color(0xFF1B2E24),

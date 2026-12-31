@@ -1,5 +1,6 @@
 import * as React from "react"
 import {
+  formatClockElapsedLabel,
   formatShortElapsedLabel,
   formatTraceElapsedLabel,
   shouldEnableLiveTick,
@@ -87,9 +88,11 @@ export const LiveElapsedText = React.memo(function LiveElapsedText({
   }
 
   const label =
-    format === "short"
-      ? formatShortElapsedLabel(startedAt, nowMs, running ? undefined : endedAt)
-      : formatTraceElapsedLabel(startedAt, endedAt, running, nowMs)
+    format === "clock"
+      ? formatClockElapsedLabel(startedAt, nowMs, running ? undefined : endedAt)
+      : format === "short"
+        ? formatShortElapsedLabel(startedAt, nowMs, running ? undefined : endedAt)
+        : formatTraceElapsedLabel(startedAt, endedAt, running, nowMs)
 
   if (!label) {
     return fallback ? <span className={className}>{fallback}</span> : null

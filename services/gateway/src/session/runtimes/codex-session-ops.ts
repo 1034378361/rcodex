@@ -76,6 +76,8 @@ export class CodexSessionOps {
     browserToolsEnabled?: boolean;
     browserContext?: BrowserToolScopeContext;
     hiddenInstructions?: string;
+    sandboxWritableRoots?: string[];
+    sandboxEnforceWorkspaceWrite?: boolean;
   }): Promise<CodexExecutionContext> {
     const scheduleToolsEnabled = Boolean(this.ctx.scheduleToolPolicy)
       && input.scheduleToolsEnabled !== false;
@@ -149,9 +151,19 @@ export class CodexSessionOps {
     }
     const workspacePath = normalizeWorkspacePath(configuredWorkspace);
     const permissionMode = input.permissionMode ?? "ask";
+    const normalizedWritableRoots = input.sandboxWritableRoots
+      ?.map((root) => root.trim())
+      .filter(Boolean)
+      .map((root) => normalizeWorkspacePath(root));
     const permissionSettings = codexPermissionSettingsForMode(
       permissionMode,
       workspacePath,
+      normalizedWritableRoots?.length || input.sandboxEnforceWorkspaceWrite
+        ? {
+            writableRoots: normalizedWritableRoots,
+            enforceWorkspaceWrite: input.sandboxEnforceWorkspaceWrite,
+          }
+        : undefined,
     );
     const baseThreadConfig = this.ctx.scheduleToolPolicy?.mergeThreadConfig(
       input.sessionId,

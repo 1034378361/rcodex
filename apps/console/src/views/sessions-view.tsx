@@ -128,6 +128,7 @@ import { Alert, AlertAction, AlertTitle } from "@/components/ui/alert"
 import { ConfirmAlertDialog } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { MetaText } from "@/components/ui/tag-meta"
 import {
   CodeBlock,
   CodeBlockActions,
@@ -183,7 +184,6 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
@@ -575,6 +575,9 @@ export function SessionsView({
   const [selectedSubagentId, setSelectedSubagentId] = React.useState<string>("")
   const { plugins: userPlugins } = usePluginFileViewers()
   const pluginHost = usePluginHost()
+  const closeAllSessionRightPanelsRef = React.useRef<
+    (except?: "browser" | "files" | "git" | "diff" | "subagent" | "plugin") => void
+  >(() => {})
   const userPluginsRef = React.useRef(userPlugins)
   React.useEffect(() => {
     userPluginsRef.current = userPlugins
@@ -676,11 +679,13 @@ export function SessionsView({
               if (dirRoute) {
                 setFsSheetInitialFilePath("")
                 setFsSheetInitialDirPath(dirRoute.relativePath)
+                closeAllSessionRightPanelsRef.current("files")
                 setFsSheetOpen(true)
                 return
               }
               setFsSheetInitialDirPath(undefined)
               setFsSheetInitialFilePath(file.relativePath)
+              closeAllSessionRightPanelsRef.current("files")
               setFsSheetOpen(true)
             })
             .catch((err) => {
@@ -783,6 +788,7 @@ export function SessionsView({
           }
           setFsSheetInitialFilePath("")
           setFsSheetInitialDirPath(dirRoute.relativePath)
+          closeAllSessionRightPanelsRef.current("files")
           setFsSheetOpen(true)
           return
         }
@@ -832,6 +838,7 @@ export function SessionsView({
             onLocateInSheet: () => {
               setFsSheetInitialDirPath(undefined)
               setFsSheetInitialFilePath(file.relativePath)
+              closeAllSessionRightPanelsRef.current("files")
               setFsSheetOpen(true)
             },
           })
@@ -844,6 +851,7 @@ export function SessionsView({
         }
         setFsSheetInitialDirPath(undefined)
         setFsSheetInitialFilePath(file.relativePath)
+        closeAllSessionRightPanelsRef.current("files")
         setFsSheetOpen(true)
       },
     })
@@ -882,6 +890,7 @@ export function SessionsView({
       const locate = ws
         ? () => {
             setFsSheetInitialFilePath(filePath)
+            closeAllSessionRightPanelsRef.current("files")
             setFsSheetOpen(true)
           }
         : undefined
@@ -1875,16 +1884,25 @@ export function SessionsView({
     }
   }, [activeSession?.id, eventPages])
 
+  const closeAllSessionRightPanels = React.useCallback(
+    (except?: "browser" | "files" | "git" | "diff" | "subagent" | "plugin") => {
+      if (except !== "browser") setBrowserOpen(false)
+      if (except !== "files") setFsSheetOpen(false)
+      if (except !== "git") setGitSheetOpen(false)
+      if (except !== "diff") setDiffSheetOpen(false)
+      if (except !== "subagent") setSelectedSubagentId("")
+      if (except !== "plugin" && pluginHost?.drawerOpen) {
+        pluginHost.closeDrawer()
+      }
+    },
+    [pluginHost]
+  )
+  closeAllSessionRightPanelsRef.current = closeAllSessionRightPanels
+
   const openBrowserPanel = React.useCallback(() => {
-    setDiffSheetOpen(false)
-    setGitSheetOpen(false)
-    setFsSheetOpen(false)
-    setSelectedSubagentId("")
-    if (pluginHost?.drawerOpen) {
-      pluginHost.closeDrawer()
-    }
+    closeAllSessionRightPanels("browser")
     setBrowserOpen(true)
-  }, [pluginHost])
+  }, [closeAllSessionRightPanels])
 
   const computerUse = useComputerUseWorkspace({
     active: active && Boolean(activeSession),
@@ -2198,20 +2216,23 @@ export function SessionsView({
   >(async () => {})
 
   const handleOpenDiffFileForRow = React.useCallback((filePath: string) => {
+    closeAllSessionRightPanels("diff")
     setDiffSheetOpen(true)
     void openDiffForFileRef.current(filePath)
-  }, [])
+  }, [closeAllSessionRightPanels])
 
   const handleReviewTurnFilesForRow = React.useCallback((firstTurnPath?: string) => {
+    closeAllSessionRightPanels("diff")
     setDiffSheetOpen(true)
     const targetPath = firstTurnPath || changedFilesRef.current[0]?.path
     if (targetPath) void openDiffForFileRef.current(targetPath)
-  }, [])
+  }, [closeAllSessionRightPanels])
 
   const handleLocateFileForRow = React.useCallback((relPath: string) => {
     setFsSheetInitialFilePath(relPath)
+    closeAllSessionRightPanels("files")
     setFsSheetOpen(true)
-  }, [])
+  }, [closeAllSessionRightPanels])
 
   const handlePreviewImageForRow = React.useCallback((url: string, name: string) => {
     setPreviewImage({ url, name })
@@ -3829,9 +3850,17 @@ export function SessionsView({
                       render={
                         <Button
                           size="icon-sm"
-                          variant="ghost"
+                          variant={fsSheetOpen ? "secondary" : "ghost"}
                           aria-label="工作区文件"
-                          onClick={() => setFsSheetOpen(true)}
+                          aria-expanded={fsSheetOpen}
+                          onClick={() => {
+                            if (fsSheetOpen) {
+                              setFsSheetOpen(false)
+                            } else {
+                              closeAllSessionRightPanels("files")
+                              setFsSheetOpen(true)
+                            }
+                          }}
                         />
                       }
                     >
@@ -3847,9 +3876,15 @@ export function SessionsView({
                       render={
                         <Button
                           size="icon-sm"
-                          variant="ghost"
+                          variant={gitSheetOpen ? "secondary" : "ghost"}
                           aria-label="工作区 Git"
+                          aria-expanded={gitSheetOpen}
                           onClick={() => {
+                            if (gitSheetOpen) {
+                              setGitSheetOpen(false)
+                              return
+                            }
+                            closeAllSessionRightPanels("git")
                             setGitSheetTab(
                               gitSummary?.branch && gitSummary.changeCount === 0
                                 ? "branches"
@@ -3861,7 +3896,7 @@ export function SessionsView({
                         />
                       }
                     >
-                      <GitBranchIcon data-icon="inline-start" className="text-primary" />
+                      <GitBranchIcon />
                       {gitSummary?.workspacePath === activeSession.workspacePath && gitSummary.changeCount > 0 && (
                         <span className="trail-dot" />
                       )}
@@ -3913,18 +3948,19 @@ export function SessionsView({
                     </DropdownMenuGroup>
                     {changedFilesTotal > 0 && (
                       <DropdownMenuItem onClick={() => {
+                        closeAllSessionRightPanels("diff")
                         setDiffSheetOpen(true)
                         if (changedFiles[0]?.path) openDiffForFile(changedFiles[0].path)
                       }}>
-                        <FileDiffIcon />代码改动审阅 <span className="tabular-nums">{changedFilesTotal}</span>
+                        <FileDiffIcon />
+                        <span>代码改动审阅</span>
+                        <MetaText className="ml-auto font-mono text-[11px] tabular-nums">
+                          {changedFilesTotal}
+                        </MetaText>
                       </DropdownMenuItem>
                     )}
                     <WorkspacePluginPanelTriggers inMenu
-                      onBeforeOpen={() => {
-                        setBrowserOpen(false)
-                        setFsSheetOpen(false)
-                        setDiffSheetOpen(false)
-                      }}
+                      onBeforeOpen={() => closeAllSessionRightPanels("plugin")}
                     />
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -4111,7 +4147,10 @@ export function SessionsView({
                 sessionId={activeSession.id}
                 provider={activeSession.provider}
                 subagents={metrics.subagents}
-                onSelectAgent={(agent) => setSelectedSubagentId(agent.id)}
+                onSelectAgent={(agent) => {
+                  closeAllSessionRightPanels("subagent")
+                  setSelectedSubagentId(agent.id)
+                }}
                 onStopped={() => void reconcileSelectedEvents(activeSession.id)}
               />
             )}
@@ -4186,7 +4225,7 @@ export function SessionsView({
                                   {ps.status === "completed" ? (
                                     <CheckCircle2Icon className="size-3.5 shrink-0 text-success" />
                                   ) : ps.status === "in_progress" || ps.status === "inProgress" ? (
-                                    <Spinner className="size-3.5 shrink-0 text-info" />
+                                    <Spinner className="size-3.5 shrink-0 text-[var(--brand-dot)]" />
                                   ) : (
                                     <CircleIcon className="size-3.5 shrink-0 text-muted-meta" />
                                   )}
@@ -4739,16 +4778,16 @@ export function SessionsView({
       {/* 改动文件 + 分页 Diff 审阅抽屉（单页最多 300 行，横纵滚动完整阅读代码） */}
       <Sheet open={diffSheetOpen} onOpenChange={setDiffSheetOpen}>
         <SheetContent className="w-[min(96vw,90rem)] gap-0 p-0 sm:max-w-[90rem]">
-          <SheetHeader className="shrink-0 gap-1 px-5 py-3 pr-14">
+          <SheetHeader className="h-[52px] min-h-[52px] shrink-0 justify-center px-5 py-0 pr-14">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <FileDiffIcon className="size-4 shrink-0 text-primary" />
-                <SheetTitle className="truncate text-sm">代码改动审阅</SheetTitle>
-                <Badge variant="default" className="h-5 px-1.5 text-[10px] tabular-nums">
+                <SheetTitle className="truncate">代码改动审阅</SheetTitle>
+                <MetaText className="shrink-0 font-mono text-[11px] tabular-nums">
                   {debouncedChangedFilesQuery
                     ? `${changedFilesFilteredTotal} / ${changedFilesTotal}`
                     : changedFilesTotal}
-                </Badge>
+                </MetaText>
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <DiffViewModeToggle mode={diffViewMode} onChange={setDiffViewMode} />
@@ -4791,9 +4830,6 @@ export function SessionsView({
                 </Tooltip>
               </div>
             </div>
-            <SheetDescription className="truncate text-xs">
-              点击左侧文件查看本次工作区变更差异（每页最多 300 行）。
-            </SheetDescription>
           </SheetHeader>
 
           <ConsoleErrorBoundary
@@ -4816,7 +4852,7 @@ export function SessionsView({
               )}
             >
               {(changedFilesTotal > 8 || changedFilesQuery.length > 0) && (
-                <div className="shrink-0 border-b border-border/70 p-2">
+                <div className="shrink-0 p-2 pb-1.5">
                   <div className="relative flex items-center">
                     <SearchIcon className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
                     <Input
@@ -4839,7 +4875,7 @@ export function SessionsView({
                 </div>
               )}
               <ScrollArea className="min-h-0 flex-1 p-2">
-                <div className="flex flex-col gap-0.5">
+                <div className="flex flex-col gap-1">
                   {loadingChangedFiles && changedFiles.length === 0 ? (
                     <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
                       <Spinner className="size-3.5" />
@@ -4865,10 +4901,10 @@ export function SessionsView({
                           type="button"
                           onClick={() => openDiffForFile(f.path, { cursor: 0 })}
                           className={cn(
-                            "flex flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
+                            "flex flex-col gap-0.5 rounded-[var(--radius-lg)] px-2.5 py-2 text-left text-xs transition-[background-color,box-shadow,color]",
                             activeDiffPath === f.path
-                              ? "bg-accent font-medium text-accent-foreground"
-                              : "hover:bg-accent/55"
+                              ? "bg-[var(--surface-l2)] font-medium text-foreground shadow-[var(--rc-elev-l2)]"
+                              : "hover:bg-foreground/[0.045] dark:hover:bg-white/[0.055]"
                           )}
                         >
                           <span className="truncate font-mono" title={f.path}>
@@ -4923,12 +4959,12 @@ export function SessionsView({
 
             <div
               className={cn(
-                "min-h-0 min-w-0 flex-col bg-muted/20",
+                "min-h-0 min-w-0 flex-col bg-[var(--surface-l0)]",
                 activeDiffPath || diffListCollapsed ? "flex" : "hidden md:flex"
               )}
             >
               {activeDiffPath && (
-                <div className="flex shrink-0 items-center justify-between gap-2 bg-[var(--trail-drawer-surface)] px-3 py-2">
+                <div className="flex shrink-0 items-center justify-between gap-2 bg-[var(--surface-l1)]/75 px-3 py-2">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <Tooltip>
                       <TooltipTrigger

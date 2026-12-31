@@ -1,6 +1,14 @@
 import assert from "node:assert/strict"
 import { describe, it, beforeEach } from "node:test"
 import {
+  BOTGROUP_RIGHT_DRAWER_PREF_KEY,
+  readBotGroupRightDrawerPref,
+  resolveBotGroupRestoredRightDrawer,
+  shouldKeepBotGroupRightDrawerOnSwitch,
+  writeBotGroupRightDrawerPref,
+} from "../src/lib/botgroup-right-drawer-pref.ts"
+import { readFileSync } from "node:fs"
+import {
   OFFICE_PREVIEW_PREF_KEY,
   readOfficePreviewPreference,
   resolveOfficeLeftRailVisible,
@@ -45,6 +53,13 @@ describe("PATROL-81 办公模式布局偏好与三栏互斥折叠", () => {
 
     writeOfficePreviewPreference("expanded")
     assert.equal(readOfficePreviewPreference(), "expanded")
+  })
+
+  it("办公模式预览 Hook 初始化与切换会真实读取本地展开偏好", () => {
+    const groupsSrc = readFileSync(new URL("../src/office/views/use-office-groups-data.ts", import.meta.url), "utf8")
+    const taskSrc = readFileSync(new URL("../src/office/views/use-office-task-preview.ts", import.meta.url), "utf8")
+    assert.match(groupsSrc, /readOfficePreviewPreference\(\) === "expanded"/)
+    assert.match(taskSrc, /readOfficePreviewPreference\(\) === "expanded"/)
   })
 
   it("新产出自动展开门禁：手动收起后绝不强行复弹，未收起时自动展开", () => {
@@ -103,6 +118,87 @@ describe("PATROL-81 办公模式布局偏好与三栏互斥折叠", () => {
       }),
       false
     )
+  })
+})
+
+describe("协作群右侧栏展开偏好持久化", () => {
+  it("容错脏值、拒绝新建表单态，且仅宽屏 (>=1280px) 自动恢复", () => {
+    const store = installMockStorage()
+    assert.equal(readBotGroupRightDrawerPref(), null)
+
+    store.set(BOTGROUP_RIGHT_DRAWER_PREF_KEY, "create")
+    assert.equal(readBotGroupRightDrawerPref(), null)
+
+    store.set(BOTGROUP_RIGHT_DRAWER_PREF_KEY, "invalid")
+    assert.equal(readBotGroupRightDrawerPref(), null)
+
+    for (const kind of ["todo", "taskBoard", "files", "git", "sessions", "schedules", "edit"] as const) {
+      writeBotGroupRightDrawerPref(kind)
+      assert.equal(readBotGroupRightDrawerPref(), kind)
+    }
+
+    assert.equal(
+      resolveBotGroupRestoredRightDrawer({
+        pref: "todo",
+        viewportWidth: 1024,
+        hasWorkspacePath: true,
+        hasGitApi: true,
+      }),
+      null
+    )
+    assert.equal(
+      resolveBotGroupRestoredRightDrawer({
+        pref: "todo",
+        viewportWidth: 1280,
+        hasWorkspacePath: false,
+        hasGitApi: false,
+      }),
+      "todo"
+    )
+    assert.equal(
+      resolveBotGroupRestoredRightDrawer({
+        pref: "git",
+        viewportWidth: 1440,
+        hasWorkspacePath: false,
+        hasGitApi: true,
+      }),
+      null
+    )
+    assert.equal(
+      resolveBotGroupRestoredRightDrawer({
+        pref: "git",
+        viewportWidth: 1440,
+        hasWorkspacePath: true,
+        hasGitApi: true,
+      }),
+      "git"
+    )
+
+    writeBotGroupRightDrawerPref(null)
+    assert.equal(readBotGroupRightDrawerPref(), null)
+  })
+
+  it("桌面宽屏切群保留右侧栏偏好，窄屏切群自动收起避免遮屏", () => {
+    assert.equal(shouldKeepBotGroupRightDrawerOnSwitch(1279), false)
+    assert.equal(shouldKeepBotGroupRightDrawerOnSwitch(1280), true)
+    assert.equal(shouldKeepBotGroupRightDrawerOnSwitch(1440), true)
+
+    const botGroupsSrc = readFileSync(
+      new URL("../src/views/botgroups-view.tsx", import.meta.url),
+      "utf8"
+    )
+    // 切群 effect 中所有常驻右侧栏关闭动作必须受宽度守卫控制，禁止无条件收起。
+    const keepMatches = botGroupsSrc.match(/shouldKeepBotGroupRightDrawerOnSwitch\(window\.innerWidth\)/g) ?? []
+    assert.equal(keepMatches.length >= 3, true)
+    assert.match(botGroupsSrc, /setCuratedInitialTarget\(\{ fileName \}\)\s*closeAllRightDrawers\("files"\)\s*setFilesSheetOpen\(true\)\s*writeBotGroupRightDrawerPref\("files"\)/)
+
+    const officeGroupsSrc = readFileSync(
+      new URL("../src/office/views/use-office-groups-data.ts", import.meta.url),
+      "utf8"
+    )
+    assert.match(officeGroupsSrc, /setPreviewExpanded\(keepExpanded\)/)
+    assert.doesNotMatch(officeGroupsSrc, /onGroupSwitch\?\.\(\)[\s\S]{0,80}setPreviewExpanded\(false\)/)
+    assert.doesNotMatch(officeGroupsSrc, /const seq = \+\+groupReqSeqRef\.current\s*setPreviewExpanded\(false\)/)
   })
 })
 

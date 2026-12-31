@@ -364,7 +364,7 @@ export function RightSideDrawerShell({
                 >
                   <ArrowLeftIcon />
                 </Button>
-                <h2 className="truncate text-base font-semibold tracking-tight text-foreground">{title}</h2>
+                <h2 className="truncate text-[15px] font-semibold tracking-tight text-foreground">{title}</h2>
                 {headerExtra}
               </div>
               <div className="flex shrink-0 items-center gap-1">

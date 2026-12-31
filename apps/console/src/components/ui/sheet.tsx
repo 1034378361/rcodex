@@ -76,7 +76,7 @@ function SheetContent({
             render={
               <Button
                 variant="ghost"
-                className="absolute top-4 right-4 size-8 rounded-[var(--radius-lg)] text-muted-foreground hover:text-foreground"
+                className="absolute top-2.5 right-3.5 size-8 rounded-[var(--radius-lg)] text-muted-foreground hover:text-foreground"
                 size="icon"
               />
             }
@@ -94,7 +94,7 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-header"
-      className={cn("flex min-h-16 shrink-0 flex-col justify-center gap-0.5 px-5 py-3 pr-14", className)}
+      className={cn("flex min-h-[52px] shrink-0 flex-col justify-center gap-0.5 px-5 py-2.5 pr-14", className)}
       {...props}
     />
   )
@@ -115,7 +115,7 @@ function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
     <SheetPrimitive.Title
       data-slot="sheet-title"
       className={cn(
-        "font-heading text-base font-semibold tracking-tight text-foreground",
+        "font-heading text-[15px] font-semibold tracking-tight text-foreground",
         className
       )}
       {...props}

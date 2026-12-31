@@ -1992,6 +1992,7 @@ export class TaskBotService {
       const lastAction = activity?.lastSourceTitle?.trim()
         ? `最近处理：${activity.lastSourceTitle.trim()}`
         : undefined;
+      const widgetLastActivityAt = activity?.lastActiveAt ?? bot.lastActiveAt;
       return {
         id: bot.id,
         name: bot.name,
@@ -2001,7 +2002,7 @@ export class TaskBotService {
         ...(runningAction ? { runningAction } : {}),
         todayTasks: activity?.todayTotal ?? 0,
         todayFailed: activity?.todayFailed ?? 0,
-        ...(bot.lastActiveAt ? { lastActivityAt: bot.lastActiveAt } : {}),
+        ...(widgetLastActivityAt ? { lastActivityAt: widgetLastActivityAt } : {}),
         ...(lastAction ? { lastAction } : {}),
       };
     });

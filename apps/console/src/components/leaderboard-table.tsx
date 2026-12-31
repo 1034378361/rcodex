@@ -209,7 +209,7 @@ function MainBoardRow({
       className={cn(
         "relative flex min-h-[74px] items-center gap-2 border-b border-border/70 px-3 py-3 transition-colors last:border-b-0 sm:gap-3 sm:px-4",
         row.isMe
-          ? "bg-[color-mix(in_srgb,var(--brand-dot)_6%,var(--card))] shadow-[inset_3px_0_0_var(--brand-dot)] dark:bg-[color-mix(in_srgb,var(--brand-dot)_10%,var(--card))]"
+          ? "bg-[color-mix(in_srgb,var(--brand-dot)_6%,var(--card))] dark:bg-[color-mix(in_srgb,var(--brand-dot)_10%,var(--card))]"
           : "hover:bg-accent/45",
         isFocused &&
           "ring-2 ring-primary/45 ring-inset motion-reduce:transition-none"

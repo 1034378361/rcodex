@@ -55,14 +55,19 @@ extension _DirectoryGatewayRequests on _GatewayApiBase {
 
   Future<({String path, WorkspaceRootsModel roots})> _addWorkspaceRoot(
     AuthConfig config,
-    String path,
-  ) async {
+    String path, {
+    String? label,
+  }) async {
+    final trimmedLabel = label?.trim() ?? '';
     final response = await _withResolvedConfig(
       config,
       (effectiveConfig) => _gatewayHttpClient.post(
         GatewayEndpoint.buildHttpUri(effectiveConfig, '/filesystem/roots'),
         headers: _headers(effectiveConfig),
-        body: jsonEncode({'path': path}),
+        body: jsonEncode({
+          'path': path,
+          if (trimmedLabel.isNotEmpty) 'label': trimmedLabel,
+        }),
       ),
       retryPrimaryOnFailure: false,
     );

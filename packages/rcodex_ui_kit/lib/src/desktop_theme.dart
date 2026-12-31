@@ -74,6 +74,8 @@ abstract final class DesktopType {
       'Consolas',
       'PingFang SC',
       'Microsoft YaHei UI',
+      'Noto Sans CJK SC',
+      'Noto Sans SC',
     ],
     fontFeatures: figures,
     fontSize: 12.5,
@@ -83,9 +85,9 @@ abstract final class DesktopType {
 
 abstract final class DesktopMetrics {
   static const titlebar = 40.0;
-  static const header = 48.0;
-  static const navigation = 192.0;
-  static const navigationCompact = 48.0;
+  static const header = 52.0;
+  static const navigation = 200.0;
+  static const navigationCompact = 64.0;
   static const control = 32.0;
   static const controlCompact = 28.0;
   static const narrow = 1280.0;
@@ -117,12 +119,12 @@ ThemeData rcodexDesktopTheme(
         surfaceContainer: tokens.card,
         surfaceContainerHigh: tokens.popover,
         outline: tokens.borderStrong,
-        outlineVariant: tokens.border,
+        outlineVariant: tokens.outline,
         error: tokens.semantic(DesktopTone.danger).foreground,
         surfaceTint: Colors.transparent,
       );
   OutlineInputBorder inputBorder(Color color) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(8),
+    borderRadius: BorderRadius.circular(DesktopRadius.lg),
     borderSide: BorderSide(color: color),
   );
 
@@ -146,11 +148,10 @@ ThemeData rcodexDesktopTheme(
       elevation: 0,
       shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      color: tokens.card,
+      color: tokens.surfaceL2,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(DesktopRadius.xl),
-        side: BorderSide(color: tokens.textPrimary.withValues(alpha: 0.10)),
       ),
     ),
     textTheme: const TextTheme(
@@ -163,18 +164,17 @@ ThemeData rcodexDesktopTheme(
     ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
-      fillColor: tokens.card,
+      fillColor: tokens.inputBg,
       hintStyle: DesktopType.ui.copyWith(color: tokens.textMuted),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-      border: inputBorder(tokens.border),
-      enabledBorder: inputBorder(tokens.border),
-      focusedBorder: inputBorder(tokens.borderStrong),
+      border: inputBorder(tokens.inputBorderColor),
+      enabledBorder: inputBorder(tokens.inputBorderColor),
+      focusedBorder: inputBorder(tokens.brandDot),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: tokens.popover,
+      backgroundColor: tokens.surfaceL4,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: tokens.border),
+        borderRadius: BorderRadius.circular(DesktopRadius.xxl),
       ),
     ),
     scrollbarTheme: ScrollbarThemeData(

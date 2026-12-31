@@ -61,8 +61,8 @@ final class DesktopTabBar extends StatelessWidget {
     if (tabs.isEmpty) return const SizedBox.shrink();
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: tokens.muted.withValues(alpha: 0.28),
-        border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+        color: tokens.surfaceL1,
+        border: Border(bottom: BorderSide(color: tokens.drawerHairline)),
       ),
       child: SizedBox(
         height: height,
@@ -112,10 +112,10 @@ final class DesktopTabBar extends StatelessWidget {
                       PopupMenuButton<String>(
                         tooltip: '标签操作',
                         padding: EdgeInsets.zero,
-                        color: tokens.popover,
+                        elevation: 6,
+                        color: tokens.surfaceL4,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(DesktopRadius.lg),
-                          side: BorderSide(color: tokens.border),
                         ),
                         onSelected: (action) {
                           if (action == 'others') onCloseOthers?.call();
@@ -204,26 +204,13 @@ final class _TabItemState extends State<_TabItem> {
               padding: const EdgeInsets.only(left: 10, right: 6),
               decoration: BoxDecoration(
                 color: widget.selected
-                    ? tokens.canvas
+                    ? tokens.surfaceL2
                     : _hovered
-                    ? tokens.hover.withValues(alpha: 0.65)
+                    ? tokens.hover
                     : Colors.transparent,
-                borderRadius: BorderRadius.circular(DesktopRadius.sm),
-                border: Border.all(
-                  color: widget.selected
-                      ? tokens.borderStrong
-                      : Colors.transparent,
-                ),
+                borderRadius: BorderRadius.circular(DesktopRadius.md),
                 boxShadow: widget.selected
-                    ? [
-                        BoxShadow(
-                          color: Colors.black.withValues(
-                            alpha: tokens.dark ? 0.24 : 0.06,
-                          ),
-                          blurRadius: 3,
-                          offset: const Offset(0, 1),
-                        ),
-                      ]
+                    ? tokens.elevationShadows(DesktopElevation.l2)
                     : null,
               ),
               child: Row(

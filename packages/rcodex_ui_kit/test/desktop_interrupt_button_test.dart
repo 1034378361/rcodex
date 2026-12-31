@@ -24,28 +24,21 @@ void main() {
         ),
       );
       final tokens = RcodexDesktopTokens.of(tester.element(find.text('默认')));
-      Color border(String label) {
-        final container = tester.widget<AnimatedContainer>(
+      Color? ringColor(String label) {
+        final surface = tester.widget<DesktopSurface>(
           find
               .ancestor(
                 of: find.text(label),
-                matching: find.byType(AnimatedContainer),
+                matching: find.byType(DesktopSurface),
               )
               .first,
         );
-        return ((container.decoration! as BoxDecoration).border! as Border)
-            .top
-            .color;
+        return surface.borderColor;
       }
 
-      expect(
-        border('默认'),
-        tokens.dark
-            ? tokens.textPrimary.withValues(alpha: 0.22)
-            : tokens.border.withValues(alpha: tokens.border.a * 0.90),
-      );
-      expect(border('聚焦'), tokens.textPrimary.withValues(alpha: 0.30));
-      expect(border('拖拽'), tokens.primary.withValues(alpha: 0.60));
+      expect(ringColor('默认'), isNull);
+      expect(ringColor('聚焦'), tokens.brandDot.withValues(alpha: 0.45));
+      expect(ringColor('拖拽'), tokens.brandDot.withValues(alpha: 0.55));
     });
 
     testWidgets('打断草稿按钮 $brightness 默认中性底，悬停浅红，方块和文字间距 4px', (tester) async {

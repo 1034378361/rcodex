@@ -2,22 +2,32 @@ import * as React from "react"
 import {
   getOfficialStylePack,
   OFFICIAL_UI_STYLE_PACKS,
+  type UiStylePack,
+  type UiStylePackAtmosphere,
+  type UiStylePackElevationStyle,
   type UiStylePackFontPreset,
+  type UiStylePackPaletteV2,
   type UiStylePackRadius,
-  type UiStylePackV1,
 } from "@/lib/ui-style-pack-schema"
 import { uiStylePacksApi } from "@/lib/ui-style-packs-api"
+import {
+  normalizeCustomAccentHex,
+  pickContrastForeground,
+} from "@/lib/theme-color-utils"
 
 const ACTIVE_PACK_STORAGE_KEY = "rcodexActiveStylePackV1"
 const CUSTOM_PACKS_STORAGE_KEY = "rcodexCustomStylePacksV1"
 const TRIAL_DURATION_SEC = 15
 
-const MANAGED_STYLE_VARS = [
+/** 所有由运行时注入并在切回 default 时完整清理的白名单 CSS 变量。 */
+export const MANAGED_STYLE_VARS = [
   "--background",
   "--card",
   "--popover",
   "--muted",
   "--secondary",
+  "--accent",
+  "--accent-foreground",
   "--foreground",
   "--card-foreground",
   "--popover-foreground",
@@ -26,9 +36,16 @@ const MANAGED_STYLE_VARS = [
   "--primary-foreground",
   "--ring",
   "--brand-dot",
+  "--trail-accent",
+  "--trail-accent-foreground",
   "--border",
   "--sidebar",
+  "--sidebar-rail",
   "--sidebar-foreground",
+  "--sidebar-muted-foreground",
+  "--sidebar-accent",
+  "--sidebar-accent-foreground",
+  "--sidebar-border",
   "--sidebar-primary",
   "--sidebar-primary-foreground",
   "--sidebar-ring",
@@ -43,6 +60,37 @@ const MANAGED_STYLE_VARS = [
   "--surface-l4",
   "--surface-well",
   "--input-bg",
+  "--user-bubble",
+  "--user-bubble-foreground",
+  "--user-bubble-border",
+  "--composer-surface",
+  "--rc-elev-l2",
+  "--rc-elev-l3",
+  "--rc-elev-l4",
+  "--rc-elev-well",
+  "--rc-elev-input",
+  "--rc-elev-input-focus",
+  "--trail-ambient-glow",
+  "--trail-ambient-opacity",
+  "--trail-stage-glow",
+  "--trail-stage-bg-image",
+  "--trail-sidebar-glow",
+  "--info",
+  "--info-soft",
+  "--info-foreground",
+  "--info-border",
+  "--success",
+  "--success-soft",
+  "--success-foreground",
+  "--success-border",
+  "--warning",
+  "--warning-soft",
+  "--warning-foreground",
+  "--warning-border",
+  "--destructive",
+  "--destructive-soft",
+  "--destructive-foreground",
+  "--destructive-border",
   "--office-bg",
   "--office-bg-radial",
   "--office-stage-well",
@@ -79,23 +127,22 @@ const RADIUS_VAR_MAP: Record<UiStylePackRadius, string> = {
 }
 
 const FONT_STACK_MAP: Record<UiStylePackFontPreset, string> = {
-  "system-cn":
-    'Inter, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif',
+  "system-cn": "var(--rc-font-sans)",
   "editorial-serif":
-    '"Source Han Serif SC", "Noto Serif SC", "Songti SC", Georgia, Cambria, serif',
+    '"Source Han Serif SC", "Noto Serif SC", "Songti SC", var(--rc-font-cn-ui, "Microsoft YaHei UI"), Georgia, Cambria, serif',
   "mono-tech":
-    '"JetBrains Mono", "SFMono-Regular", Menlo, Consolas, "PingFang SC", monospace',
+    '"JetBrains Mono", "SFMono-Regular", Menlo, Consolas, var(--rc-font-cn-ui, "Microsoft YaHei UI"), monospace',
 }
 
 export interface StylePackTrialState {
-  pack: UiStylePackV1
+  pack: UiStylePack
   previousPackId: string
   secondsLeft: number
 }
 
 interface UiStylePackStoreState {
   activePackId: string
-  customPacks: UiStylePackV1[]
+  customPacks: UiStylePack[]
   loaded: boolean
   trial: StylePackTrialState | null
 }
@@ -109,19 +156,19 @@ function readStoredActiveId(): string {
   }
 }
 
-function readStoredCustomPacks(): UiStylePackV1[] {
+function readStoredCustomPacks(): UiStylePack[] {
   try {
     if (typeof window === "undefined") return []
     const raw = window.localStorage.getItem(CUSTOM_PACKS_STORAGE_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? (parsed as UiStylePackV1[]) : []
+    return Array.isArray(parsed) ? (parsed as UiStylePack[]) : []
   } catch {
     return []
   }
 }
 
-function writeStorage(activePackId: string, customPacks: UiStylePackV1[]) {
+function writeStorage(activePackId: string, customPacks: UiStylePack[]) {
   try {
     if (typeof window === "undefined") return
     window.localStorage.setItem(ACTIVE_PACK_STORAGE_KEY, activePackId)
@@ -155,7 +202,7 @@ function stopTrialTimer() {
 export function resolveActiveStylePack(
   activePackId = storeState.activePackId,
   customPacks = storeState.customPacks
-): UiStylePackV1 {
+): UiStylePack {
   if (activePackId === "default" || activePackId === "warm-paper") {
     return OFFICIAL_UI_STYLE_PACKS[0]!
   }
@@ -176,9 +223,110 @@ const PRESERVED_CUSTOM_ACCENT_VARS = new Set<string>([
   "--sidebar-ring",
 ])
 
-/** 通过白名单 style.setProperty 同步注入标准 Token 与 --office-* 别名（零 <style> 注入、零毛玻璃）。 */
+function autoFgForHex(hex: string | undefined, fallback: string): string {
+  const norm = hex ? normalizeCustomAccentHex(hex) : null
+  if (!norm) return fallback
+  const r = Number.parseInt(norm.slice(1, 3), 16)
+  const g = Number.parseInt(norm.slice(3, 5), 16)
+  const b = Number.parseInt(norm.slice(5, 7), 16)
+  return pickContrastForeground(r, g, b)
+}
+
+function buildElevationTokens(
+  style: UiStylePackElevationStyle,
+  isDark: boolean,
+  p: UiStylePackPaletteV2,
+  accent: string
+) {
+  const focus = isDark
+    ? `0 0 0 1px color-mix(in srgb, ${accent} 68%, transparent), 0 0 0 3.5px color-mix(in srgb, ${accent} 22%, transparent)`
+    : `0 0 0 1px color-mix(in srgb, ${accent} 60%, transparent), 0 0 0 3.5px color-mix(in srgb, ${accent} 18%, transparent)`
+
+  if (style === "crisp") {
+    return {
+      l2: `inset 0 0 0 1px ${p.border}`,
+      l3: `inset 0 0 0 1px ${p.border}, 0 2px 8px rgba(0,0,0,${isDark ? 0.28 : 0.05})`,
+      l4: `inset 0 0 0 1px ${p.border}, 0 8px 20px rgba(0,0,0,${isDark ? 0.42 : 0.08})`,
+      well: `inset 0 0 0 1px ${p.border}`,
+      input: `inset 0 0 0 1px ${p.border}`,
+      focus,
+    }
+  }
+  if (style === "soft") {
+    return isDark
+      ? {
+          l2: `0 4px 16px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.08)`,
+          l3: `0 10px 28px -6px rgba(0,0,0,0.44), inset 0 1px 0 rgba(255,255,255,0.10)`,
+          l4: `0 18px 42px -6px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.12)`,
+          well: `inset 0 2px 4px rgba(0,0,0,0.35)`,
+          input: `inset 0 0 0 1px color-mix(in srgb, ${p.border} 70%, transparent)`,
+          focus,
+        }
+      : {
+          l2: `0 4px 18px -4px rgba(15,23,42,0.08), 0 1px 2px rgba(15,23,42,0.04)`,
+          l3: `0 6px 20px -4px rgba(15,23,42,0.09), inset 0 1px 0 #ffffff`,
+          l4: `0 16px 36px -6px rgba(15,23,42,0.12), inset 0 1px 0 #ffffff`,
+          well: `inset 0 1px 3px rgba(15,23,42,0.07)`,
+          input: `0 2px 6px rgba(15,23,42,0.05)`,
+          focus,
+        }
+  }
+  // 默认 tactile：Trail UI 标志性 1px 顶缘内高光 + 复合柔影
+  return isDark
+    ? {
+        l2: `0 1px 2px rgba(0,0,0,0.32), inset 0 0 0 1px color-mix(in srgb, ${p.foreground} 8%, transparent), inset 0 1px 0 rgba(255,255,255,0.09)`,
+        l3: `0 8px 22px -8px rgba(0,0,0,0.48), inset 0 0 0 1px color-mix(in srgb, ${p.foreground} 10%, transparent), inset 0 1px 0 rgba(255,255,255,0.13)`,
+        l4: `0 14px 36px -8px rgba(0,0,0,0.58), inset 0 0 0 1px color-mix(in srgb, ${p.foreground} 11%, transparent), inset 0 1px 0 rgba(255,255,255,0.15)`,
+        well: `inset 0 1px 2px rgba(0,0,0,0.45)`,
+        input: `inset 0 0 0 1px ${p.border}`,
+        focus,
+      }
+    : {
+        l2: `0 0 0 1px color-mix(in srgb, ${p.border} 85%, transparent), 0 2px 6px rgba(15,23,42,0.05), 0 8px 18px -6px rgba(15,23,42,0.06), inset 0 1px 0 #ffffff`,
+        l3: `0 0 0 1px color-mix(in srgb, ${p.border} 95%, transparent), 0 2px 5px rgba(15,23,42,0.06), inset 0 1px 0 #ffffff`,
+        l4: `0 0 0 1px color-mix(in srgb, ${p.border} 90%, transparent), 0 12px 28px -6px rgba(15,23,42,0.10), inset 0 1px 0 #ffffff`,
+        well: `inset 0 1px 2px rgba(15,23,42,0.08)`,
+        input: `0 0 0 1px ${p.border}, 0 1px 2px rgba(15,23,42,0.04)`,
+        focus,
+      }
+}
+
+function setSemanticTokenGroup(
+  root: HTMLElement,
+  token: "info" | "success" | "warning" | "destructive",
+  hex: string | undefined,
+  isDark: boolean,
+  foregroundFallback: string
+) {
+  const keys = [
+    `--${token}`,
+    `--${token}-soft`,
+    `--${token}-foreground`,
+    `--${token}-border`,
+  ] as const
+  if (!hex) {
+    for (const k of keys) root.style.removeProperty(k)
+    return
+  }
+  const softPct = isDark ? 18 : 11
+  const borderPct = isDark ? 32 : 24
+  root.style.setProperty(`--${token}`, hex)
+  root.style.setProperty(`--${token}-soft`, `color-mix(in srgb, ${hex} ${softPct}%, transparent)`)
+  root.style.setProperty(
+    `--${token}-foreground`,
+    isDark
+      ? `color-mix(in srgb, ${hex} 88%, #ffffff 12%)`
+      : `color-mix(in srgb, ${hex} 86%, ${foregroundFallback} 14%)`
+  )
+  root.style.setProperty(
+    `--${token}-border`,
+    `color-mix(in srgb, ${hex} ${borderPct}%, transparent)`
+  )
+}
+
+/** 通过白名单 style.setProperty 同步注入 v1/v2 标准 Token、海拔光影与 --office-* 别名（零 <style> 注入、零毛玻璃）。 */
 export function applyUiStylePackToDom(
-  pack: UiStylePackV1,
+  pack: UiStylePack,
   resolvedTheme: "light" | "dark"
 ): void {
   if (typeof document === "undefined") return
@@ -192,46 +340,101 @@ export function applyUiStylePackToDom(
     }
     delete root.dataset.uiStylePack
     delete root.dataset.uiStyleDensity
+    delete root.dataset.uiStyleElevation
+    delete root.dataset.uiStyleContour
     return
   }
 
-  const p = resolvedTheme === "dark" ? pack.tokens.dark : pack.tokens.light
+  const isDark = resolvedTheme === "dark"
+  const rawPalette = isDark ? pack.tokens.dark : pack.tokens.light
+  const p: UiStylePackPaletteV2 = rawPalette
+  const atmosphere: UiStylePackAtmosphere =
+    pack.schemaVersion === 2 && pack.atmosphere ? pack.atmosphere : {}
+  const elevationStyle: UiStylePackElevationStyle = atmosphere.elevationStyle ?? "tactile"
+  const contourPattern = atmosphere.contourPattern ?? "subtle"
+
   root.dataset.uiStylePack = pack.id
   root.dataset.uiStyleDensity = pack.density
+  root.dataset.uiStyleElevation = elevationStyle
+  root.dataset.uiStyleContour = contourPattern
 
+  const accent = p.accent ?? p.primary
+  const accentFg = p.accentForeground ?? autoFgForHex(accent, p.primaryForeground)
+  const sidebarFg =
+    p.sidebarForeground ??
+    (p.sidebar ? autoFgForHex(p.sidebar, p.foreground) : p.foreground)
+  const sidebarMutedFg = `color-mix(in srgb, ${sidebarFg} 66%, transparent)`
+  const sidebarSurface = p.sidebar ?? `color-mix(in srgb, ${p.background} 62%, ${p.surface} 38%)`
+  const rail = p.rail ?? `color-mix(in srgb, ${sidebarSurface} 55%, ${p.surface} 45%)`
+  const l3 = p.surfaceElevated
+    ? p.surfaceElevated
+    : isDark
+      ? `color-mix(in srgb, ${p.surface} 86%, #FFFFFF 14%)`
+      : p.surface
+  const l3Bg = isDark
+    ? "none"
+    : `linear-gradient(180deg, ${p.surface} 0%, color-mix(in srgb, ${p.surface} 94%, ${p.background} 6%) 100%)`
+  const l4Light = p.surfaceElevated ?? p.surface
+  const well = isDark
+    ? `color-mix(in srgb, ${p.background} 82%, #000000 18%)`
+    : `color-mix(in srgb, ${p.surfaceMuted} 82%, ${p.border} 18%)`
+  const inputBg = isDark ? well : p.surface
+
+  const userBubble = p.userBubble ?? `color-mix(in srgb, ${p.surfaceMuted} 86%, ${p.primary} 14%)`
+  const userBubbleFg =
+    p.userBubbleForeground ??
+    (p.userBubble ? autoFgForHex(p.userBubble, p.foreground) : p.foreground)
+  const userBubbleBorder = `color-mix(in srgb, ${userBubbleFg} ${isDark ? 14 : 9}%, transparent)`
+  const composerSurface = p.composerSurface ?? l3
+
+  const elev = buildElevationTokens(elevationStyle, isDark, p, accent)
+
+  const glowColor = atmosphere.ambientGlow ?? accent
+  const glowOpacity = Math.max(
+    0,
+    Math.min(0.18, atmosphere.ambientGlowOpacity ?? (isDark ? 0.12 : 0.08))
+  )
+  const glowPct = Math.round(glowOpacity * 100)
+  const stageGlow = `radial-gradient(ellipse 68% 240px at 50% -40px, color-mix(in srgb, ${glowColor} ${glowPct}%, transparent), transparent 72%)`
+  const stageBgImage = atmosphere.stageGradientTo
+    ? `${stageGlow}, linear-gradient(180deg, ${p.background} 0%, ${atmosphere.stageGradientTo} 100%)`
+    : stageGlow
+  const sidebarGlow = `linear-gradient(180deg, color-mix(in srgb, ${accent} ${Math.max(4, Math.round(glowPct * 0.85))}%, transparent) 0%, transparent 120px)`
+
+  // L0–L4 & S-Well 光学海拔层级
   root.style.setProperty("--background", p.background)
   root.style.setProperty("--card", p.surface)
-  root.style.setProperty("--popover", p.surface)
+  root.style.setProperty(
+    "--popover",
+    isDark
+      ? p.surfaceElevated
+        ? `color-mix(in srgb, ${p.surfaceElevated} 94%, #FFFFFF 6%)`
+        : `color-mix(in srgb, ${p.surface} 78%, #FFFFFF 22%)`
+      : l4Light
+  )
   root.style.setProperty("--muted", p.surfaceMuted)
   root.style.setProperty("--secondary", p.surfaceMuted)
-  const isDark = resolvedTheme === "dark"
+  root.style.setProperty("--accent", `color-mix(in srgb, ${p.surfaceMuted} 82%, ${p.primary} 18%)`)
+  root.style.setProperty("--accent-foreground", p.foreground)
   root.style.setProperty("--surface-l0", p.background)
   root.style.setProperty(
     "--surface-l1",
-    `color-mix(in srgb, ${p.background} 60%, ${p.surface} 40%)`
+    `color-mix(in srgb, ${p.sidebar ?? p.background} ${p.sidebar ? 100 : 62}%, ${p.surface} ${p.sidebar ? 0 : 38}%)`
   )
-  root.style.setProperty(
-    "--surface-l1-rail",
-    `color-mix(in srgb, ${p.background} 45%, ${p.surface} 55%)`
-  )
+  root.style.setProperty("--surface-l1-rail", rail)
   root.style.setProperty("--surface-l2", p.surface)
-  root.style.setProperty(
-    "--surface-l3",
-    isDark ? `color-mix(in srgb, ${p.surface} 88%, #ffffff 12%)` : p.surface
-  )
-  root.style.setProperty("--surface-l3-bg", "none")
+  root.style.setProperty("--surface-l3", l3)
+  root.style.setProperty("--surface-l3-bg", l3Bg)
   root.style.setProperty(
     "--surface-l4",
-    isDark ? `color-mix(in srgb, ${p.surface} 82%, #ffffff 18%)` : p.surface
+    isDark
+      ? `color-mix(in srgb, ${p.surfaceElevated ?? p.surface} ${p.surfaceElevated ? 94 : 78}%, #FFFFFF ${p.surfaceElevated ? 6 : 22}%)`
+      : l4Light
   )
-  root.style.setProperty(
-    "--surface-well",
-    isDark ? `color-mix(in srgb, ${p.background} 82%, #000000 18%)` : p.surfaceMuted
-  )
-  root.style.setProperty(
-    "--input-bg",
-    resolvedTheme === "dark" ? p.background : p.surface
-  )
+  root.style.setProperty("--surface-well", well)
+  root.style.setProperty("--input-bg", inputBg)
+
+  // 文字与主/副强调色分工
   root.style.setProperty("--foreground", p.foreground)
   root.style.setProperty("--card-foreground", p.foreground)
   root.style.setProperty("--popover-foreground", p.foreground)
@@ -239,27 +442,57 @@ export function applyUiStylePackToDom(
   root.style.setProperty("--primary", p.primary)
   root.style.setProperty("--primary-foreground", p.primaryForeground)
   root.style.setProperty("--ring", p.primary)
-  root.style.setProperty("--brand-dot", p.primary)
+  root.style.setProperty("--brand-dot", accent)
+  root.style.setProperty("--trail-accent", accent)
+  root.style.setProperty("--trail-accent-foreground", accentFg)
   root.style.setProperty("--border", p.border)
-  root.style.setProperty("--sidebar", p.surface)
-  root.style.setProperty("--sidebar-foreground", p.foreground)
-  root.style.setProperty("--sidebar-primary", p.primary)
-  root.style.setProperty("--sidebar-primary-foreground", p.primaryForeground)
-  root.style.setProperty("--sidebar-ring", p.primary)
+
+  // 独立侧栏与二级目录
+  root.style.setProperty("--sidebar", sidebarSurface)
+  root.style.setProperty("--sidebar-rail", rail)
+  root.style.setProperty("--sidebar-foreground", sidebarFg)
+  root.style.setProperty("--sidebar-muted-foreground", sidebarMutedFg)
+  root.style.setProperty("--sidebar-accent", `color-mix(in srgb, ${sidebarSurface} 86%, ${sidebarFg} 14%)`)
+  root.style.setProperty("--sidebar-accent-foreground", sidebarFg)
+  root.style.setProperty("--sidebar-border", `color-mix(in srgb, ${sidebarFg} 9%, transparent)`)
+  root.style.setProperty("--sidebar-primary", accent)
+  root.style.setProperty("--sidebar-primary-foreground", accentFg)
+  root.style.setProperty("--sidebar-ring", accent)
+
+  // 对话气泡、输入舱、海拔阴影与氛围光晕
+  root.style.setProperty("--user-bubble", userBubble)
+  root.style.setProperty("--user-bubble-foreground", userBubbleFg)
+  root.style.setProperty("--user-bubble-border", userBubbleBorder)
+  root.style.setProperty("--composer-surface", composerSurface)
+  root.style.setProperty("--rc-elev-l2", elev.l2)
+  root.style.setProperty("--rc-elev-l3", elev.l3)
+  root.style.setProperty("--rc-elev-l4", elev.l4)
+  root.style.setProperty("--rc-elev-well", elev.well)
+  root.style.setProperty("--rc-elev-input", elev.input)
+  root.style.setProperty("--rc-elev-input-focus", elev.focus)
+  root.style.setProperty("--trail-ambient-glow", glowColor)
+  root.style.setProperty("--trail-ambient-opacity", String(glowOpacity))
+  root.style.setProperty("--trail-stage-glow", stageGlow)
+  root.style.setProperty("--trail-stage-bg-image", stageBgImage)
+  root.style.setProperty("--trail-sidebar-glow", sidebarGlow)
+
   root.style.setProperty("--radius", RADIUS_VAR_MAP[pack.radius])
   root.style.setProperty("--font-sans", FONT_STACK_MAP[pack.fontPreset])
 
-  // 同步桥接 --office-* 别名：保持左栏与激活卡片表面分层，并联动风格主色与阴影（零暖纸残留）
+  // v2 语义微调色（缺省时清除旧覆写，回退 CSS 默认）
+  setSemanticTokenGroup(root, "info", p.info, isDark, p.foreground)
+  setSemanticTokenGroup(root, "success", p.success, isDark, p.foreground)
+  setSemanticTokenGroup(root, "warning", p.warning, isDark, p.foreground)
+  setSemanticTokenGroup(root, "destructive", p.danger, isDark, p.foreground)
+
+  // 同步桥接 --office-* 别名：对齐分栏底色、副强调色与三档光学海拔
   root.style.setProperty("--office-bg", p.background)
   root.style.setProperty(
     "--office-bg-radial",
     isDark ? `color-mix(in srgb, ${p.background} 65%, ${p.surface} 35%)` : p.surface
   )
-  root.style.setProperty("--office-stage-well", isDark ? p.background : p.surfaceMuted)
-  root.style.setProperty(
-    "--office-sidebar",
-    isDark ? `color-mix(in srgb, ${p.background} 55%, ${p.surface} 45%)` : p.background
-  )
+  root.style.setProperty("--office-stage-well", well)
+  root.style.setProperty("--office-sidebar", sidebarSurface)
   root.style.setProperty("--office-card", p.surface)
   root.style.setProperty(
     "--office-card-warm",
@@ -281,32 +514,24 @@ export function applyUiStylePackToDom(
   root.style.setProperty("--office-primary-fg", p.primaryForeground)
   root.style.setProperty("--office-hairline", p.border)
   root.style.setProperty("--office-hairline-strong", p.border)
-  root.style.setProperty(
-    "--office-seg-active",
-    isDark ? p.border : p.surface
-  )
-  root.style.setProperty("--office-shadow-card", `0 0 0 1px ${p.border}`)
-  root.style.setProperty(
-    "--office-shadow-lift",
-    isDark
-      ? `0 16px 36px rgba(0, 0, 0, 0.48), 0 0 0 1px ${p.border}`
-      : `0 12px 28px rgba(15, 23, 42, 0.08), 0 0 0 1px ${p.border}`
-  )
-  root.style.setProperty("--office-vermilion", p.primary)
-  root.style.setProperty("--office-vermilion-text", p.primary)
-  root.style.setProperty("--office-vermilion-solid", p.primary)
-  root.style.setProperty("--office-vermilion-on-solid", p.primaryForeground)
+  root.style.setProperty("--office-seg-active", l3)
+  root.style.setProperty("--office-shadow-card", elev.l2)
+  root.style.setProperty("--office-shadow-lift", elev.l4)
+  root.style.setProperty("--office-vermilion", accent)
+  root.style.setProperty("--office-vermilion-text", accent)
+  root.style.setProperty("--office-vermilion-solid", accent)
+  root.style.setProperty("--office-vermilion-on-solid", accentFg)
   root.style.setProperty(
     "--office-vermilion-soft",
-    `color-mix(in srgb, ${p.primary} ${isDark ? 18 : 12}%, transparent)`
+    `color-mix(in srgb, ${accent} ${isDark ? 18 : 12}%, transparent)`
   )
   root.style.setProperty(
     "--office-vermilion-tint",
-    `color-mix(in srgb, ${p.primary} ${isDark ? 9 : 6}%, transparent)`
+    `color-mix(in srgb, ${accent} ${isDark ? 9 : 6}%, transparent)`
   )
   root.style.setProperty(
     "--office-vermilion-border",
-    `color-mix(in srgb, ${p.primary} ${isDark ? 32 : 26}%, transparent)`
+    `color-mix(in srgb, ${accent} ${isDark ? 32 : 26}%, transparent)`
   )
 }
 
@@ -354,7 +579,7 @@ export async function restoreDefaultStylePack(): Promise<void> {
 }
 
 export function startCustomStylePackTrial(
-  pack: UiStylePackV1,
+  pack: UiStylePack,
   onAutoRevert?: () => void
 ): void {
   stopTrialTimer()

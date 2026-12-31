@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'desktop_motion.dart';
 import 'desktop_tokens.dart';
 
 /// 推理强度档位标准标签（对齐 Console `model-picker-popover.tsx`）。
@@ -83,8 +84,7 @@ final class _DesktopReasoningEffortSliderState
   }
 
   void _syncStarAnimation() {
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    if (reduce || widget.disabled) {
+    if (!DesktopMotion.shouldRunAmbientLoop(context) || widget.disabled) {
       _starController?.dispose();
       _starController = null;
       return;
@@ -131,7 +131,7 @@ final class _DesktopReasoningEffortSliderState
         : (widget.fastEnabled ? 1.0 : 0.0);
     final isUltra =
         activeOption != null && _ultraEfforts.contains(activeOption.value);
-    final reduce = MediaQuery.disableAnimationsOf(context);
+    final reduce = !DesktopMotion.shouldRunAmbientLoop(context);
 
     return LayoutBuilder(
       builder: (context, constraints) {

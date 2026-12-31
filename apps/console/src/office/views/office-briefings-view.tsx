@@ -560,11 +560,7 @@ export function OfficeBriefingsView({
 
       {/* 顶部按需「最新一期简报」出版物卡（无真实产出时完全不占位） */}
       {latestBriefing && (
-        <article className="office-card-surface relative flex flex-col gap-3 overflow-hidden rounded-2xl py-4 pr-5 pl-6">
-          <span
-            aria-hidden="true"
-            className="absolute top-4 bottom-4 left-0 w-[3px] rounded-r bg-[var(--office-vermilion)]"
-          />
+        <article className="office-card-surface relative flex flex-col gap-3 overflow-hidden rounded-2xl px-5 py-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="office-serif text-[16px] font-semibold text-[var(--office-fg)]">
               {latestBriefing.scheduleName}
@@ -649,19 +645,8 @@ export function OfficeBriefingsView({
               return (
                 <article
                   key={item.id}
-                  className="office-card-surface relative flex flex-col gap-3 overflow-hidden rounded-[var(--radius-2xl)] py-4 pr-4 pl-6 transition-[box-shadow,background-color,transform] duration-[160ms] ease-[var(--rc-ease-out)] hover:shadow-[var(--rc-elev-l2-hover)] motion-reduce:transition-none sm:flex-row sm:items-center sm:justify-between"
+                  className="office-card-surface relative flex flex-col gap-3 overflow-hidden rounded-[var(--radius-2xl)] px-4 py-4 transition-[box-shadow,background-color,transform] duration-[160ms] ease-[var(--rc-ease-out)] hover:shadow-[var(--rc-elev-l2-hover)] motion-reduce:transition-none sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "absolute top-4 bottom-4 left-0 w-[3px] rounded-r",
-                      unavailable
-                        ? "bg-[var(--warning)]"
-                        : enabled
-                          ? "bg-[var(--office-vermilion)]"
-                          : "bg-[var(--office-hairline-strong)]"
-                    )}
-                  />
                   {/* 2 行高扫读排版 */}
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">

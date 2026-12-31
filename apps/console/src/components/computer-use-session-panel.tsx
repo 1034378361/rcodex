@@ -14,6 +14,7 @@ import {
   SendHorizontalIcon,
   WifiOffIcon,
 } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
@@ -94,7 +95,7 @@ function SafeInputBar({
       className={cn(
         fullscreen
           ? "flex items-center gap-1 rounded-[var(--radius-2xl)] bg-[var(--surface-l4)] p-1.5 shadow-[var(--rc-elev-l4)]"
-          : "shrink-0 border-t border-border/70 bg-background/95 px-3 py-2"
+          : "shrink-0 border-t border-[var(--trail-drawer-hairline)] bg-[var(--trail-drawer-bg)] px-3 py-2"
       )}
       onSubmit={(event) => {
         event.preventDefault()
@@ -107,8 +108,8 @@ function SafeInputBar({
     >
       <div
         className={cn(
-          "flex h-9 w-full items-center gap-1 rounded-lg border border-input bg-card pr-1 pl-1.5 transition-shadow focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20 dark:bg-card/85",
-          fullscreen && "rounded-xl border-border/85"
+          "flex h-9 w-full items-center gap-1 rounded-[var(--radius-lg)] bg-[var(--input-bg)] pr-1 pl-1.5 shadow-[var(--rc-elev-input)] transition-shadow focus-within:shadow-[var(--rc-elev-input-focus)]",
+          fullscreen && "rounded-[var(--radius-xl)]"
         )}
       >
         <Tooltip>
@@ -406,17 +407,17 @@ function SessionPanel({
       aria-label="浏览器任务"
     >
       {fullscreen && (
-        <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background/96 px-4">
+        <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-[var(--trail-drawer-hairline)] bg-[var(--trail-drawer-bg)] px-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <GlobeIcon className="size-4 shrink-0 text-muted-foreground" />
-            <span className="truncate text-sm font-semibold tracking-tight">
+            <span className="truncate text-[15px] font-semibold tracking-tight">
               浏览器
             </span>
             <ComputerUseStatusPill status={session?.status} />
             {session?.incognito && (
-              <span className="inline-flex h-5 shrink-0 items-center rounded-full border border-border/70 bg-muted/60 px-1.5 text-[10px] text-muted-foreground">
+              <Badge variant="default" className="h-5 shrink-0 px-1.5 text-[10px]">
                 无痕
-              </span>
+              </Badge>
             )}
             <ComputerUseConnectionIndicator connection={displayConnection} />
           </div>
@@ -482,7 +483,7 @@ function SessionPanel({
         state.connection === "connected" && (
           <p
             role="status"
-            className="shrink-0 border-b border-border/70 bg-muted/50 px-3.5 py-2 text-xs text-muted-foreground"
+            className="shrink-0 border-b border-[var(--trail-drawer-hairline)] bg-[var(--surface-well)] px-3.5 py-2 text-xs text-muted-foreground"
           >
             其他窗口正在操作，稍后可接管
           </p>
@@ -500,14 +501,14 @@ function SessionPanel({
 
       <div
         className={cn(
-          "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/55 dark:bg-[oklch(0.115_0.005_256)]",
+          "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[var(--surface-well)]",
           fullscreen ? "p-3" : "p-1.5"
         )}
       >
         {wantsVnc ? (
           <ConsoleViewBoundary
             fallback={
-              <div className="flex h-full w-full items-center justify-center rounded-[10px] border border-border/70 bg-background">
+              <div className="flex h-full w-full items-center justify-center rounded-[var(--radius-lg)] bg-[var(--surface-l0)]">
                 <p role="status" className="text-sm text-muted-foreground">
                   等待浏览器画面
                 </p>
@@ -544,7 +545,7 @@ function SessionPanel({
         {state.inputPending && (
           <span
             role="status"
-            className="pointer-events-none absolute top-3 right-3 z-10 rounded-full border border-border/70 bg-background/95 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground shadow-xs"
+            className="pointer-events-none absolute top-3 right-3 z-10 rounded-full bg-[var(--surface-l4)] px-2.5 py-0.5 text-[11px] font-medium text-popover-foreground shadow-[var(--rc-elev-l4)]"
           >
             正在执行操作，请稍候
           </span>
@@ -584,7 +585,7 @@ function SessionPanel({
                 setFloatingInputCollapsed(false)
                 requestAnimationFrame(() => inputRef.current?.focus())
               }}
-              className="absolute right-4 bottom-4 z-30 inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--surface-l4)] px-3.5 text-xs font-medium text-foreground shadow-[var(--rc-elev-l4)] transition-colors hover:bg-card"
+              className="absolute right-4 bottom-4 z-30 inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--surface-l4)] px-3.5 text-xs font-medium text-foreground shadow-[var(--rc-elev-l4)] transition-colors hover:bg-[var(--surface-l3)]"
             >
               <KeyboardIcon className="size-3.5" />
               <span>安全输入</span>

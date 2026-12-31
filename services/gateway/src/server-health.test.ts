@@ -396,3 +396,24 @@ test("server health does not probe appReleaseDirectory even when missing", async
   assert.equal(snapshot.status, "ok");
   assert.equal(snapshot.risks.some((risk) => risk.id === "disk-unavailable"), false);
 });
+
+test("server health rounds free disk percentage to avoid floating point noise", async () => {
+  const snapshot = await buildServerHealthSnapshot({
+    gateway: baseGateway,
+    diskPaths: ["/data/remote_vibecoding_app"],
+    statfs: async () => ({
+      type: 0xEF53,
+      bsize: 4096,
+      blocks: 1_000,
+      bfree: 92,
+      bavail: 92,
+      files: 1_000,
+      ffree: 500,
+    }),
+  });
+
+  assert.equal(snapshot.disks[0]?.usedPercent, 90.8);
+  const diskRisk = snapshot.risks.find((risk) => risk.id === "disk-low");
+  assert.ok(diskRisk);
+  assert.equal(diskRisk.detail, "/data/remote_vibecoding_app 剩余约 9.2%。");
+});

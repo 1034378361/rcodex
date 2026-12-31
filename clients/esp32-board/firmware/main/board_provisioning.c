@@ -21,6 +21,7 @@ static const char *TAG = "board_provision";
 #define WIFI_RESTORE_TIMEOUT_MS   60000
 #define WIFI_WAIT_STEP_MS         250
 #define WIFI_DISCONNECT_SETTLE_MS 500
+#define WIFI_HTTP_RESP_SETTLE_MS  600
 #define BOARD_HTTP_PORT           9876
 #define SETUP_URL                 "http://192.168.4.1:9876"
 
@@ -136,9 +137,17 @@ static esp_err_t connect_wifi_cleanly(const char *ssid, const char *password)
 
 static void restore_old_wifi(void)
 {
+    /* 进入配网前若本身就未连上旧 WiFi，直接停止失败重试即可，
+     * 避免再次阻塞 60s 等待不存在的旧热点导致界面长时间卡在连接中。 */
+    if (!s_old_connected_ssid[0]) {
+        wifi_comm_disconnect();
+        return;
+    }
+
     const wifi_network_t *old = find_old_network(s_old_connected_ssid);
 
     if (!old || !old->ssid[0]) {
+        wifi_comm_disconnect();
         return;
     }
 
@@ -160,6 +169,11 @@ static void start_wifi_setup(bool initial)
     if (!initial) {
         /* 若开机自动连接仍在尝试旧列表，先请求它退出，避免与手动切换竞争。 */
         wifi_store_cancel_connect();
+        /* 当前未联网时先停掉 STA 自动重连与全信道扫描，避免干扰 SoftAP 配网热点。 */
+        if (!wifi_comm_is_connected()) {
+            wifi_comm_disconnect();
+            vTaskDelay(pdMS_TO_TICKS(WIFI_DISCONNECT_SETTLE_MS));
+        }
     }
 
     ret = wifi_comm_start_softap(s_setup_ssid, "");
@@ -190,6 +204,14 @@ static void handle_wifi_credentials(const provision_message_t *message)
     }
 
     board_ui_show_wifi_connecting(message->ssid);
+    /* 等待本地配网页 HTTP 响应发回手机，再关闭 SoftAP 切纯 STA 验证新 WiFi，
+     * 避免 ESP32-C6 在 AP(信道6)+STA(跨信道) 并发模式下握手报 AUTH_EXPIRE(reason=2)。 */
+    vTaskDelay(pdMS_TO_TICKS(WIFI_HTTP_RESP_SETTLE_MS));
+    esp_err_t stop_ret = wifi_comm_stop_softap();
+    if (stop_ret != ESP_OK) {
+        ESP_LOGW(TAG, "验证前关闭配网热点返回: %s", esp_err_to_name(stop_ret));
+    }
+
     ret = connect_wifi_cleanly(message->ssid, message->password);
     if (ret == ESP_OK && wait_for_connected_ssid(message->ssid, WIFI_SWITCH_TIMEOUT_MS)) {
         ret = wifi_store_replace_all(message->ssid, message->password);
@@ -206,13 +228,24 @@ static void handle_wifi_credentials(const provision_message_t *message)
 
     ESP_LOGW(TAG, "新 WiFi 连接失败，保留旧配置: %s", message->ssid);
     restore_old_wifi();
+
+    ret = wifi_comm_start_softap(s_setup_ssid, "");
+    if (ret != ESP_OK) {
+        s_state = PROVISION_STATE_IDLE;
+        board_ui_close_pairing();
+        board_ui_show_status(BOARD_UI_STATE_ERROR, "配网热点重启失败",
+                             esp_err_to_name(ret), 6);
+        ESP_LOGE(TAG, "连接失败后重启配网热点失败: %s", esp_err_to_name(ret));
+        return;
+    }
+
     s_state = PROVISION_STATE_WIFI_SETUP;
     board_ui_show_wifi_setup_mode(
         s_setup_ssid,
         SETUP_URL,
         s_old_network_count > 0
-            ? "连接失败，旧 WiFi 已保留。请检查名称和密码后重试。"
-            : "连接失败，请检查 WiFi 名称和密码后重试。",
+            ? "连接失败，旧 WiFi 已保留。请重新连接热点并检查名称和密码。"
+            : "连接失败，请重新连接热点并检查 WiFi 名称和密码。",
         s_wifi_allow_cancel);
 }
 
@@ -241,7 +274,12 @@ static void cancel_active(void)
     if (previous == PROVISION_STATE_WIFI_SETUP || previous == PROVISION_STATE_WIFI_CONNECTING) {
         wifi_comm_stop_softap();
         if (!wifi_comm_is_connected()) {
-            restore_old_wifi();
+            if (s_old_connected_ssid[0]) {
+                restore_old_wifi();
+            } else if (s_old_network_count > 0) {
+                /* 取消配网且此前尚未连上任何热点时，在后台非阻塞重试已保存列表。 */
+                wifi_store_auto_connect(NULL);
+            }
         }
     }
     board_ui_close_pairing();

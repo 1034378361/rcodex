@@ -253,4 +253,80 @@ extension MemoryCenterGatewayApi on GatewayApi {
     );
     return OpenVikingTestResultModel.fromJson(data);
   }
+
+  /// GET /memory/v2/hygiene/checkup（只读聚合陈旧/冲突/置顶建议，0 写盘）。
+  Future<MemoryHygieneCheckupModel> fetchMemoryHygieneCheckup(
+    AuthConfig config, {
+    String? projectId,
+    String? scope,
+    int limitPerCategory = 50,
+  }) async {
+    final data = await _memoryRequest(
+      config,
+      '/memory/v2/hygiene/checkup',
+      query: {
+        'limitPerCategory': '${limitPerCategory.clamp(1, 50)}',
+        if (projectId != null && projectId.trim().isNotEmpty)
+          'projectId': projectId.trim(),
+        if (scope != null && scope.trim().isNotEmpty) 'scope': scope.trim(),
+      },
+    );
+    return MemoryHygieneCheckupModel.fromJson(data);
+  }
+
+  /// POST /memory/v2/entries/batch-pinned-action（上限 50 条，写请求禁用自动重试）。
+  Future<MemoryBatchPinnedActionResultModel> batchPinnedMemoryAction(
+    AuthConfig config, {
+    required String action,
+    required List<Map<String, dynamic>> items,
+  }) async {
+    if (items.isEmpty || items.length > 50) {
+      throw const GatewayApiException(
+        message: '单批操作条目数量须在 1~50 条之间',
+        statusCode: 400,
+      );
+    }
+    final data = await _memoryRequest(
+      config,
+      '/memory/v2/entries/batch-pinned-action',
+      method: 'POST',
+      body: {'action': action, 'items': items},
+      timeout: const Duration(seconds: 25),
+    );
+    return MemoryBatchPinnedActionResultModel.fromJson(data);
+  }
+
+  /// GET /memory/v2/local-to-ov/preview
+  Future<LocalToOvSyncPreviewModel> fetchLocalToOvPreview(
+    AuthConfig config,
+  ) async {
+    final data = await _memoryRequest(config, '/memory/v2/local-to-ov/preview');
+    return LocalToOvSyncPreviewModel.fromJson(data);
+  }
+
+  /// POST /memory/v2/local-to-ov/start
+  Future<LocalToOvSyncJobModel> startLocalToOvSync(
+    AuthConfig config, {
+    bool retryFailedOnly = false,
+  }) async {
+    final data = await _memoryRequest(
+      config,
+      '/memory/v2/local-to-ov/start',
+      method: 'POST',
+      body: {'retryFailedOnly': retryFailedOnly},
+      timeout: const Duration(seconds: 15),
+    );
+    return LocalToOvSyncJobModel.fromJson(data);
+  }
+
+  /// POST /memory/v2/local-to-ov/cancel
+  Future<LocalToOvSyncJobModel> cancelLocalToOvSync(AuthConfig config) async {
+    final data = await _memoryRequest(
+      config,
+      '/memory/v2/local-to-ov/cancel',
+      method: 'POST',
+      timeout: const Duration(seconds: 10),
+    );
+    return LocalToOvSyncJobModel.fromJson(data);
+  }
 }

@@ -19,6 +19,7 @@ static int confirm;
 static uint32_t sync_tick;
 static int sync_minute;
 static bool syncing;
+static bool progress_visible;
 static const char *notice;
 
 /* 跨任务待机幕布同步原子标志，避免 esp_timer 上下文长阻塞 LVGL 锁 */
@@ -30,6 +31,8 @@ static void clear(void)
     /* 在 lv_obj_clean(root) 之前必须清零全部动效控件指针，杜绝悬空指针解引用。 */
     view.clock = NULL;
     view.scan_bar = NULL;
+    view.edge_top = NULL;
+    view.edge_bot = NULL;
     view.eq_bars = NULL;
     view.beacon_count = 0;
     view.row_dot_count = 0;
@@ -142,6 +145,7 @@ static void render(void)
         return;
     }
     clear();
+    progress_visible = false;
     px_pages(root, &view);
     if (confirm) {
         modal();
@@ -246,6 +250,12 @@ static void tick(lv_timer_t *timer)
     if (view.scan_bar) {
         lv_obj_invalidate(view.scan_bar);
     }
+    if (view.edge_top) {
+        lv_obj_invalidate(view.edge_top);
+    }
+    if (view.edge_bot) {
+        lv_obj_invalidate(view.edge_bot);
+    }
     if (view.eq_bars) {
         lv_obj_invalidate(view.eq_bars);
     }
@@ -264,6 +274,7 @@ static void tick(lv_timer_t *timer)
 static void progress(const char *title, const char *hint, int percent)
 {
     clear();
+    progress_visible = true;
     px_mark(root, 304, 118, 14);
     px_label(root, 40, 250, 640, 44, TITLE, PX_TEXT_1, true, "rCodex");
     px_label(root, 40, 330, 640, 46, TITLE, PX_TEXT_1, true, "%s", title);
@@ -301,6 +312,7 @@ static void qr_page(bool wifi, const char *code, const char *addr, const char *s
     notice = NULL;
     board_power_activity();
     clear();
+    progress_visible = false;
     px_mark(root, 26, 19, 5);
     px_label(root, 84, 28, 590, 26, TEXT, PX_GREEN, false, "%s",
              wifi ? (cancel ? "更换 WiFi" : "步骤 1 / 2 · 连接网络")
@@ -311,7 +323,9 @@ static void qr_page(bool wifi, const char *code, const char *addr, const char *s
     } else {
         px_label(root, 20, 140, 680, 28, TEXT, PX_TEXT_2, true, "使用 rCodex App 扫描下方二维码");
     }
-    lv_obj_t *white = px_box_r(root, 210, 193, 300, 300, 0xffffff, 0, 16);
+    lv_obj_t *qr_frame = px_box(root, 202, 185, 316, 316, PX_CARD, PX_BORDER_HI);
+    px_corners(qr_frame, 316, 316, 14, PX_GREEN);
+    lv_obj_t *white = px_box(qr_frame, 8, 8, 300, 300, 0xffffff, 0);
     bool ok = false;
 #if LV_USE_QRCODE
     lv_obj_t *qr = lv_qrcode_create(white);
@@ -410,9 +424,11 @@ void board_ui_show_snapshot(const board_ui_snapshot_t *s)
         sscanf(s->clock_time, "%2d:%2d", &hh, &mm) == 2 && hh >= 0 && hh <= 24 && mm >= 0 && mm < 60
             ? hh * 60 + mm
             : -1;
-    /* 秒数仅用于校时，不应触发页面重建。 */
+    /* 秒数仅用于校时，不应触发页面重建。
+     * 若当前仍停留在启动/同步进度覆盖页，即使快照字节未变也必须切回可交互主界面，
+     * 避免开机断网时被“正在启动”静态页覆盖后永久锁死。 */
     snapshot.clock_second = s->clock_second;
-    if (syncing || memcmp(&snapshot, s, sizeof snapshot)) {
+    if (syncing || progress_visible || memcmp(&snapshot, s, sizeof snapshot)) {
         syncing = false;
         snapshot = *s;
         if (!pinned && !confirm) {

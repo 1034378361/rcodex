@@ -115,17 +115,6 @@ export function OfficeProcessCard({
     "正在整理需求与素材"
   const stepCountForSummary = Math.max(collapsedResult.totalMergedCount, planViews.length, 1)
 
-  const barToneClass =
-    status === "running"
-      ? "bg-[var(--office-vermilion)]"
-      : status === "approval"
-        ? "bg-[var(--warning)]"
-        : status === "failed"
-          ? "bg-[var(--destructive)]"
-          : status === "interrupted"
-            ? "bg-[var(--office-hairline-strong)]"
-            : "bg-[var(--success)]"
-
   // 正常完成后的 1 行轻摘要折叠态
   if (status === "done" && collapsed) {
     return (
@@ -150,15 +139,10 @@ export function OfficeProcessCard({
   return (
     <div
       className={cn(
-        "office-card-surface relative w-full max-w-[92%] self-start overflow-hidden rounded-2xl py-2.5 pr-3.5 pl-4 text-xs",
+        "office-card-surface relative w-full max-w-[92%] self-start overflow-hidden rounded-2xl px-3.5 py-2.5 text-xs",
         className
       )}
     >
-      <span
-        aria-hidden="true"
-        className={cn("absolute top-2.5 bottom-2.5 left-0 w-[2.5px] rounded-r-full", barToneClass)}
-      />
-
       {/* 顶行状态与计时 */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">

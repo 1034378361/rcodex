@@ -1,4 +1,4 @@
-export const DEFAULT_CUSTOM_ACCENT = "#D94E2A"
+export const DEFAULT_CUSTOM_ACCENT = "#B04E35"
 
 export interface CustomAccentTokens {
   primary: string

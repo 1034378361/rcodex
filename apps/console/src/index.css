@@ -2,10 +2,9 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "./fonts-cjk.css";
 
 @custom-variant dark (&:is(.dark *));
-/* 石墨不设置 data-accent；彩色主题的运行标记继续跟随主题强调色。 */
-@custom-variant dark-graphite (&:is(.dark:not([data-accent]) *));
 
 @theme inline {
   /* 紧凑模型网格与默认栏共用等宽标识字号。 */
@@ -82,24 +81,30 @@
 :root[data-platform="mac"] {
   --rc-font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "PingFang TC", "PingFang HK", "Hiragino Sans GB", sans-serif;
   --rc-font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, "PingFang SC", "PingFang TC", "Hiragino Sans GB", monospace;
+  --rc-font-cn-ui: "PingFang SC", "PingFang TC", "Hiragino Sans GB", sans-serif;
   --rc-brand-spacing: -0.02em;
   --tracking-tight: -0.02em;
   --rc-font-synthesis-weight: none;
   font-synthesis-weight: var(--rc-font-synthesis-weight);
 }
 
+:root[data-platform="mac"] body {
+  -webkit-font-smoothing: antialiased;
+}
+
 :root {
-  /* 标题、正文与辅助信息共用五阶中文工作台标尺（保留 title/callout/caption 兼容别名），全站下限 12px。 */
+  /* 标题、正文与辅助信息共用五阶中文工作台标尺（整数像素化，全站下限 12px）。 */
   --rc-type-display: 1.625rem;
   --rc-type-title: 1.125rem;
   --rc-type-page-title: 1.0625rem;
-  --rc-type-section: 0.90625rem;
-  --rc-type-body: 0.84375rem;
+  --rc-type-section: 0.9375rem;
+  --rc-type-body: 0.875rem;
   --rc-type-meta: 0.75rem;
   --rc-type-callout: 0.75rem;
   --rc-type-caption: 0.75rem;
   --rc-tracking-ui: -0.01em;
   --tracking-ui: var(--rc-tracking-ui);
+  --rc-font-cn-ui: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --rc-font-sans: "Geist Variable", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --rc-font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", monospace;
   color-scheme: light;
@@ -139,9 +144,9 @@
   --card-foreground: #1B1917;
   --popover: var(--surface-l4);
   --popover-foreground: #1B1917;
-  --primary: #201F1C;
-  --primary-foreground: #FFFDF6;
-  --brand-dot: #D94E2A;
+  --primary: #B04E35;
+  --primary-foreground: #FFFDFB;
+  --brand-dot: var(--primary);
   --secondary: #E3DFD6;
   --secondary-foreground: #1B1917;
   --muted: #E3DFD6;
@@ -172,7 +177,7 @@
   --success-border: #BBF7D0;
   --border: #DCD7CD;
   --input: #CFC9BC;
-  --ring: #857F74;
+  --ring: #BD5E44;
   --chart-1: oklch(0.62 0.14 250);
   --chart-2: oklch(0.64 0.14 155);
   --chart-3: oklch(0.72 0.14 75);
@@ -190,12 +195,12 @@
   --sidebar: var(--surface-l1);
   --sidebar-rail: var(--surface-l1-rail);
   --sidebar-foreground: #1B1917;
-  --sidebar-primary: oklch(0.22 0.004 90);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-primary: #B04E35;
+  --sidebar-primary-foreground: #FFFDFB;
   --sidebar-accent: #DFDDD5;
   --sidebar-accent-foreground: #1B1917;
   --sidebar-border: #D9D6CD;
-  --sidebar-ring: #857F74;
+  --sidebar-ring: #BD5E44;
   /* ===== Console 统一动效时长阶梯（成熟 / 克制 / 柔和） ===== */
   --rc-motion-micro: 110ms;
   --rc-motion-fast: 160ms;
@@ -255,24 +260,24 @@
   --office-fg-muted: #5E5950;
   --office-primary: var(--primary);
   --office-primary-fg: var(--primary-foreground);
-  --office-vermilion: #D94E2A;
-  --office-vermilion-text: #C03E1E;
-  --office-vermilion-solid: #C03E1E;
-  --office-vermilion-on-solid: #FFFFFF;
-  --office-vermilion-soft: rgba(217, 78, 42, 0.10);
-  --office-vermilion-tint: rgba(217, 78, 42, 0.05);
-  --office-vermilion-border: rgba(217, 78, 42, 0.22);
+  --office-vermilion: var(--primary);
+  --office-vermilion-text: var(--primary);
+  --office-vermilion-solid: var(--primary);
+  --office-vermilion-on-solid: var(--primary-foreground);
+  --office-vermilion-soft: color-mix(in srgb, var(--primary) 10%, transparent);
+  --office-vermilion-tint: color-mix(in srgb, var(--primary) 5%, transparent);
+  --office-vermilion-border: color-mix(in srgb, var(--primary) 26%, transparent);
   --office-seg-active: var(--surface-l3);
   --office-scrim: var(--scrim);
-  --office-hotspot-fill: rgba(217, 78, 42, 0.08);
-  --office-hotspot-stroke: rgba(217, 78, 42, 0.65);
-  --office-brush-stroke: rgba(217, 78, 42, 0.44);
+  --office-hotspot-fill: color-mix(in srgb, var(--primary) 8%, transparent);
+  --office-hotspot-stroke: color-mix(in srgb, var(--primary) 65%, transparent);
+  --office-brush-stroke: color-mix(in srgb, var(--primary) 44%, transparent);
   --office-hairline: rgba(24, 23, 21, 0.07);
   --office-hairline-strong: rgba(24, 23, 21, 0.14);
   --office-ring-line: rgba(24, 23, 21, 0.10);
   --office-ring-faint: rgba(24, 23, 21, 0.045);
   --office-shadow-desk: var(--rc-elev-l3);
-  --office-shadow-desk-focus: 0 0 0 1px rgba(217, 78, 42, 0.34), 0 0 0 3.5px rgba(217, 78, 42, 0.14), 0 16px 40px -8px rgba(24, 22, 18, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --office-shadow-desk-focus: 0 0 0 1px color-mix(in srgb, var(--primary) 34%, transparent), 0 0 0 3.5px color-mix(in srgb, var(--primary) 14%, transparent), 0 16px 40px -8px rgba(24, 22, 18, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.95);
   --office-shadow-card: var(--rc-elev-l2);
   --office-shadow-lift: var(--rc-elev-l4);
   --office-svg-paper: #FDFCF9;
@@ -348,14 +353,14 @@
   --card-foreground: #F3F2EE;
   --popover: var(--surface-l4);
   --popover-foreground: #F3F2EE;
-  --primary: #F1EFEA;
-  --primary-foreground: #141311;
-  --brand-dot: #F06440;
+  --primary: #DC785A;
+  --primary-foreground: #171210;
+  --brand-dot: var(--primary);
   --secondary: #2B2926;
   --secondary-foreground: #F3F2EE;
   --muted: #242320;
   --muted-foreground: #B2AEA6;
-  --muted-meta: #938F86;
+  --muted-meta: #A09C93;
   --accent: #2E2C28;
   --accent-foreground: #F3F2EE;
   --user-bubble: #262420;
@@ -382,7 +387,7 @@
   --success-border: rgba(64, 221, 142, 0.40);
   --border: #2F2D29;
   --input: #3D3B36;
-  --ring: #858077;
+  --ring: #DC785A;
   --chart-1: oklch(0.73 0.155 250);
   --chart-2: oklch(0.75 0.155 155);
   --chart-3: oklch(0.82 0.145 78);
@@ -396,7 +401,7 @@
   --sidebar-accent: #252429;
   --sidebar-accent-foreground: #F3F2EE;
   --sidebar-border: rgba(255, 255, 255, 0.06);
-  --sidebar-ring: #858077;
+  --sidebar-ring: #DC785A;
   --memory-diff-add-bg: rgba(34, 197, 94, 0.16);
   --memory-diff-add-fg: #86EFAC;
   --memory-diff-add-gutter: rgba(34, 197, 94, 0.24);
@@ -427,24 +432,24 @@
   --office-fg-muted: #938F86;
   --office-primary: var(--primary);
   --office-primary-fg: var(--primary-foreground);
-  --office-vermilion: #F06440;
-  --office-vermilion-text: #FFB39B;
-  --office-vermilion-solid: #B83D1D;
-  --office-vermilion-on-solid: #FFFFFF;
-  --office-vermilion-soft: rgba(240, 100, 64, 0.16);
-  --office-vermilion-tint: rgba(240, 100, 64, 0.07);
-  --office-vermilion-border: rgba(240, 100, 64, 0.28);
+  --office-vermilion: var(--primary);
+  --office-vermilion-text: var(--primary);
+  --office-vermilion-solid: var(--primary);
+  --office-vermilion-on-solid: var(--primary-foreground);
+  --office-vermilion-soft: color-mix(in srgb, var(--primary) 15%, transparent);
+  --office-vermilion-tint: color-mix(in srgb, var(--primary) 8%, transparent);
+  --office-vermilion-border: color-mix(in srgb, var(--primary) 34%, transparent);
   --office-seg-active: var(--surface-l3);
   --office-scrim: var(--scrim);
-  --office-hotspot-fill: rgba(240, 100, 64, 0.14);
-  --office-hotspot-stroke: rgba(240, 100, 64, 0.78);
-  --office-brush-stroke: rgba(240, 100, 64, 0.48);
+  --office-hotspot-fill: color-mix(in srgb, var(--primary) 14%, transparent);
+  --office-hotspot-stroke: color-mix(in srgb, var(--primary) 78%, transparent);
+  --office-brush-stroke: color-mix(in srgb, var(--primary) 48%, transparent);
   --office-hairline: rgba(243, 242, 238, 0.08);
   --office-hairline-strong: rgba(243, 242, 238, 0.15);
   --office-ring-line: rgba(243, 242, 238, 0.12);
   --office-ring-faint: rgba(243, 242, 238, 0.055);
   --office-shadow-desk: var(--rc-elev-l3);
-  --office-shadow-desk-focus: 0 0 0 1px rgba(240, 100, 64, 0.42), 0 0 0 3.5px rgba(240, 100, 64, 0.16), 0 24px 60px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  --office-shadow-desk-focus: 0 0 0 1px color-mix(in srgb, var(--primary) 42%, transparent), 0 0 0 3.5px color-mix(in srgb, var(--primary) 16%, transparent), 0 24px 60px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.13);
   --office-shadow-card: var(--rc-elev-l2);
   --office-shadow-lift: var(--rc-elev-l4);
   --office-svg-paper: #2A2824;
@@ -457,14 +462,14 @@
   --office-svg-sheet-head: rgba(69, 214, 140, 0.16);
   --office-svg-sheet-stroke: rgba(244, 242, 236, 0.16);
   --office-svg-sheet-grid: rgba(244, 242, 236, 0.10);
-  --office-svg-sheet-hi: rgba(240, 100, 64, 0.22);
+  --office-svg-sheet-hi: color-mix(in srgb, var(--primary) 22%, transparent);
   --office-svg-doc-stroke: rgba(244, 242, 236, 0.16);
   --office-svg-doc-fold: rgba(108, 178, 255, 0.18);
   --office-svg-rev-del: rgba(251, 116, 116, 0.24);
   --office-svg-rev-add: rgba(69, 214, 140, 0.22);
   --office-badge-finance-bg: rgba(69, 214, 140, 0.15);
   --office-badge-finance-ink: #7EEBB3;
-  --office-badge-slides-bg: rgba(240, 100, 64, 0.16);
+  --office-badge-slides-bg: color-mix(in srgb, var(--primary) 16%, transparent);
   --office-badge-slides-ink: #FFB39B;
   --office-badge-legal-bg: rgba(108, 178, 255, 0.16);
   --office-badge-legal-ink: #A6D2FF;
@@ -561,7 +566,7 @@
   --sidebar-ring: oklch(0.76 0.15 68);
 }
 
-/* 彩色强调主题下 Logo 跃迁圆点与办公左侧栏/强调色跟随主题主色；默认石墨保持朱砂橘点睛 */
+/* 强调色主题下 Logo 跃迁圆点与办公强调色统一跟随主题主色；极简石墨显式覆写为炭黑主色 + 柔朱砂点睛 */
 :root[data-accent] {
   --brand-dot: var(--primary);
   --office-vermilion: var(--primary);
@@ -579,6 +584,45 @@
   --office-vermilion-soft: color-mix(in srgb, var(--primary) 18%, transparent);
   --office-vermilion-tint: color-mix(in srgb, var(--primary) 9%, transparent);
   --office-vermilion-border: color-mix(in srgb, var(--primary) 32%, transparent);
+}
+
+:root[data-accent="graphite"] {
+  --primary: #201F1C;
+  --primary-foreground: #FFFDF6;
+  --ring: #57534E;
+  --sidebar-primary: #201F1C;
+  --sidebar-primary-foreground: #FFFDF6;
+  --sidebar-ring: #57534E;
+  --brand-dot: #B04E35;
+  --office-vermilion: var(--brand-dot);
+  --office-vermilion-text: var(--brand-dot);
+  --office-vermilion-solid: var(--brand-dot);
+  --office-vermilion-on-solid: #FFFDFB;
+  --office-vermilion-soft: color-mix(in srgb, var(--brand-dot) 10%, transparent);
+  --office-vermilion-tint: color-mix(in srgb, var(--brand-dot) 5%, transparent);
+  --office-vermilion-border: color-mix(in srgb, var(--brand-dot) 26%, transparent);
+  --office-hotspot-fill: color-mix(in srgb, var(--brand-dot) 8%, transparent);
+  --office-hotspot-stroke: color-mix(in srgb, var(--brand-dot) 65%, transparent);
+  --office-brush-stroke: color-mix(in srgb, var(--brand-dot) 44%, transparent);
+}
+.dark[data-accent="graphite"] {
+  --primary: #ECEAE4;
+  --primary-foreground: #141413;
+  --ring: #8D94A1;
+  --sidebar-primary: #ECEAE4;
+  --sidebar-primary-foreground: #141413;
+  --sidebar-ring: #8D94A1;
+  --brand-dot: #DC785A;
+  --office-vermilion: var(--brand-dot);
+  --office-vermilion-text: var(--brand-dot);
+  --office-vermilion-solid: var(--brand-dot);
+  --office-vermilion-on-solid: #171210;
+  --office-vermilion-soft: color-mix(in srgb, var(--brand-dot) 15%, transparent);
+  --office-vermilion-tint: color-mix(in srgb, var(--brand-dot) 8%, transparent);
+  --office-vermilion-border: color-mix(in srgb, var(--brand-dot) 34%, transparent);
+  --office-hotspot-fill: color-mix(in srgb, var(--brand-dot) 14%, transparent);
+  --office-hotspot-stroke: color-mix(in srgb, var(--brand-dot) 78%, transparent);
+  --office-brush-stroke: color-mix(in srgb, var(--brand-dot) 48%, transparent);
 }
 
 /* Desktop 外壳顶部已承载品牌栏：展开态隐藏顶部空栏并将折叠钮并入「工作区」行右侧，icon 折叠态顶部居中恢复极简 32px 按钮；Web 端原样保留 */
@@ -678,7 +722,7 @@
     overscroll-behavior: none;
   }
   body {
-    @apply bg-background text-foreground antialiased;
+    @apply bg-background text-foreground;
   }
   html {
     @apply font-sans;
@@ -962,7 +1006,7 @@
   .rc-bg-branch-dash-waiting,
   .rc-bg-branch-dot-target,
   .rc-bg-handoff-card,
-  .rc-bg-handoff-card::before,
+  .rc-bg-handoff-card::after,
   .rc-bg-handoff-cards::before,
   .rc-bg-avatar-ring,
   .rc-bg-collapse,
@@ -973,6 +1017,9 @@
   }
   .rc-bg-branch-beam {
     opacity: 0 !important;
+  }
+  .rc-bg-handoff-card[data-state="running"]::after {
+    opacity: 0.72 !important;
   }
   [data-slot="sheet-content"][data-starting-style],
   [data-slot="sheet-content"][data-ending-style] {
@@ -1068,22 +1115,29 @@
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
+  visibility: hidden;
   transition:
     grid-template-rows var(--rc-motion-fast) var(--rc-ease-exit),
-    opacity 120ms var(--rc-ease-exit);
+    opacity 120ms var(--rc-ease-exit),
+    visibility 0s linear var(--rc-motion-fast);
 }
 
 .rc-bg-collapse[data-open="true"] {
   grid-template-rows: 1fr;
   opacity: 1;
+  visibility: visible;
   transition:
     grid-template-rows var(--rc-motion-standard) var(--rc-ease-out),
-    opacity var(--rc-motion-fast) var(--rc-ease-out);
+    opacity var(--rc-motion-fast) var(--rc-ease-out),
+    visibility 0s linear 0s;
 }
 
 .rc-bg-collapse-inner {
   min-height: 0;
+  min-width: 0;
+  width: 100%;
   overflow: hidden;
+  contain: layout style;
 }
 
 /* 三工作区发送按钮「不可发 → 可发」单次边沿轻确认与忙碌态辅助按钮入场 */
@@ -1387,35 +1441,13 @@
   animation-delay: calc(150ms + var(--branch-index, 0) * 75ms);
 }
 
-/* 被指派卡片：桌面端由左向右弹性落位 + 左沿单次到达微光 */
+/* 被指派卡片（方案 3）：Trail UI L2 无框实体浮面 + 顶缘 1.5px 居中渐变柔光细线（零彩色外框、零左竖条） */
 .rc-bg-handoff-card {
   transform-origin: left center;
 }
 
-.rc-bg-handoff-card[data-state="running"] {
-  border-color: color-mix(in srgb, var(--primary) 48%, var(--border));
-}
-
-.rc-bg-handoff-card[data-state="running"]:hover {
-  border-color: color-mix(in srgb, var(--primary) 64%, var(--border));
-}
-
 .rc-bg-handoff-card[data-state="waiting_approval"] {
-  border-color: color-mix(in srgb, var(--warning) 48%, var(--border));
-  background: color-mix(in srgb, var(--warning-soft) 24%, var(--card));
-}
-
-.rc-bg-handoff-card[data-state="queued"] {
-  border-color: color-mix(in srgb, var(--muted-foreground) 42%, var(--border));
-}
-
-.rc-bg-handoff-card[data-state="failed"],
-.rc-bg-handoff-card[data-state="interrupted"] {
-  border-color: color-mix(in srgb, var(--destructive) 48%, var(--border));
-}
-
-.rc-bg-handoff-card[data-state="skipped"] {
-  border-color: color-mix(in srgb, var(--muted-foreground) 42%, var(--border));
+  background: color-mix(in srgb, var(--warning-soft) 18%, var(--surface-l2));
 }
 
 @keyframes rc-bg-card-spring {
@@ -1437,59 +1469,59 @@
   animation-delay: calc(145ms + var(--branch-index, 0) * 75ms);
 }
 
-@keyframes rc-bg-card-arrival {
-  0% {
-    opacity: 0;
-    transform: scaleY(0.25);
-  }
-  32% {
-    opacity: 0.9;
-    transform: scaleY(1);
-  }
+@keyframes rc-bg-top-glow-breathe {
+  0%,
   100% {
-    opacity: 0;
-    transform: scaleY(0.85);
+    opacity: 0.42;
+  }
+  50% {
+    opacity: 0.92;
   }
 }
 
-.rc-bg-handoff-card::before {
+.rc-bg-handoff-card::after {
   content: "";
   position: absolute;
-  inset-block: 6px;
-  left: 0;
-  width: 2.5px;
+  inset-inline: 16px;
+  top: 0;
+  height: 1.5px;
   border-radius: 999px;
-  background: var(--primary);
   opacity: 0;
-  transform: scaleY(0.3);
   pointer-events: none;
 }
 
-.rc-bg-handoff-card[data-state="waiting_approval"]::before {
-  background: var(--warning);
+.rc-bg-handoff-card[data-state="running"]::after {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--brand-dot) 35%,
+    color-mix(in srgb, var(--brand-dot) 65%, transparent) 65%,
+    transparent
+  );
+  animation: rc-bg-top-glow-breathe 2.4s ease-in-out infinite;
 }
 
-.rc-bg-handoff-card[data-state="completed"]::before {
-  background: var(--success);
+.rc-bg-handoff-card[data-state="waiting_approval"]::after {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--warning-foreground) 35%,
+    color-mix(in srgb, var(--warning-foreground) 65%, transparent) 65%,
+    transparent
+  );
+  opacity: 0.72;
 }
 
-.rc-bg-handoff-card[data-state="idle"]::before {
-  background: var(--border);
-}
-
-.rc-bg-handoff-card[data-state="queued"]::before,
-.rc-bg-handoff-card[data-state="skipped"]::before {
-  background: var(--muted-foreground);
-}
-
-.rc-bg-handoff-card[data-state="failed"]::before,
-.rc-bg-handoff-card[data-state="interrupted"]::before {
-  background: var(--destructive);
-}
-
-.rc-bg-handoff-stage[data-live-enter="true"] .rc-bg-handoff-card::before {
-  animation: rc-bg-card-arrival 540ms var(--handoff-ease-out) both;
-  animation-delay: calc(165ms + var(--branch-index, 0) * 75ms);
+.rc-bg-handoff-card[data-state="failed"]::after,
+.rc-bg-handoff-card[data-state="interrupted"]::after {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--destructive) 35%,
+    color-mix(in srgb, var(--destructive) 65%, transparent) 65%,
+    transparent
+  );
+  opacity: 0.72;
 }
 
 /* 移动端窄屏降级（<640px）：隐藏 SVG 贝塞尔，改为左侧柔光纵轨 + 自上而下轻弹 */
@@ -2450,7 +2482,7 @@
   right: 28px;
   top: 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(217, 78, 42, 0.26), transparent);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--primary) 26%, transparent), transparent);
   opacity: 0.72;
   pointer-events: none;
 }
@@ -2467,21 +2499,60 @@
   font-family: var(--office-font-display);
 }
 
-/* Windows 跨平台现代黑体与字距/伪粗精修（方案 A：+0 KB 零新增字库包体） */
+/* Windows / 非 macOS 清晰度管线：支持「现代清晰（离线分片 rCodex Sans SC）」与「系统原生」双态切换；macOS 零请求零下载。 */
 :root[data-platform="win"] {
-  --rc-font-sans: "Geist Variable", "Segoe UI Variable Text", "Segoe UI",
-    "HarmonyOS Sans SC", "MiSans", "Alibaba PuHuiTi 3.0", "Source Han Sans SC",
-    "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  --rc-font-mono: "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
   --rc-tracking-ui: 0em;
+  -webkit-font-smoothing: auto;
+  text-rendering: auto;
+  --rc-font-mono: "Cascadia Mono", "Consolas", var(--rc-font-cn-ui, "Microsoft YaHei UI"), monospace;
+}
+
+:root[data-platform="win"][data-font-mode="enhanced"],
+:root:not([data-platform="mac"])[data-font-mode="enhanced"] {
+  --rc-font-cn-ui: "rCodex Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --rc-font-sans: "Geist Variable", "rCodex Sans SC", "Segoe UI Variable Text", "Segoe UI",
+    "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --rc-font-synthesis-weight: none;
   font-synthesis-weight: none;
-  text-rendering: optimizeLegibility;
+}
+
+:root[data-platform="win"][data-font-mode="system"] {
+  --rc-font-cn-ui: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --rc-font-sans: "Geist Variable", "Segoe UI Variable Text", "Segoe UI",
+    "HarmonyOS Sans SC", "MiSans", "OPPO Sans", "Source Han Sans SC",
+    "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --rc-font-synthesis-weight: auto;
+  font-synthesis-weight: auto;
 }
 
 :root[data-platform="win"] body {
   font-family: var(--rc-font-sans);
   letter-spacing: 0em;
+}
+
+/* Windows 浅色无 Hinting 可变字体光学字重补偿与墨色微压实（严格隔离 .dark、macOS 与系统原生字体态）。 */
+:root:not(.dark)[data-platform="win"][data-font-mode="enhanced"] {
+  --font-weight-normal: 440;
+  --font-weight-medium: 525;
+  --font-weight-semibold: 625;
+}
+
+:root:not(.dark)[data-platform="win"][data-font-mode="enhanced"][data-win-low-dpi="1"] {
+  --font-weight-normal: 460;
+  --font-weight-medium: 540;
+  --font-weight-semibold: 640;
+}
+
+:root:not(.dark)[data-platform="win"][data-font-mode="enhanced"] body {
+  font-weight: var(--font-weight-normal);
+}
+
+:root:not(.dark):not([data-ui-style-pack])[data-platform="win"][data-font-mode="enhanced"] {
+  --foreground: #141311;
+  --card-foreground: #141311;
+  --popover-foreground: #141311;
+  --muted-foreground: #4A453F;
+  --muted-meta: #625C54;
 }
 
 .office-danger-solid {
@@ -2730,6 +2801,14 @@
   .dark .rc-composer-surface {
     background-color: var(--surface-l3);
     background-image: none;
+  }
+
+  [data-ui-style-pack] .rc-composer-surface {
+    background-color: var(--composer-surface, var(--surface-l3));
+  }
+
+  [data-ui-style-pack] [data-slot="message"][data-align="end"] [data-slot="bubble-content"] {
+    color: var(--user-bubble-foreground, var(--foreground));
   }
 
   .rc-composer-shell[data-dock-joined="true"] .rc-composer-surface {

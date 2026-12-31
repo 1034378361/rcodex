@@ -60,7 +60,7 @@ export function TaskBoardView({
   active?: boolean
   initialGroupId?: string | null
   onConsumeInitialGroupId?: () => void
-  onJumpToGroupMessage: (groupId: string, seq: number) => void
+  onJumpToGroupMessage: (groupId: string, seq: number, fallbackSeq?: number) => void
   onBadgeSync?: () => void
 }) {
   const [selectedGroupId, setSelectedGroupId] = React.useState<string>(
@@ -573,7 +573,7 @@ export function TaskBoardView({
                   {renderColumn(
                     "running",
                     "进行中",
-                    "bg-info",
+                    "bg-[var(--brand-dot)]",
                     columns.running
                   )}
                   {renderColumn(

@@ -461,6 +461,8 @@ export class SessionContinueController {
       scheduleRunId: session.scheduleRunId,
       browserToolsEnabled: isBrowserToolEligibleSession(session),
       browserContext: input.browserContext,
+      sandboxWritableRoots: input.sandboxWritableRoots,
+      sandboxEnforceWorkspaceWrite: input.sandboxEnforceWorkspaceWrite,
     });
     operation?.assertActive();
     const workspacePath = executionContext.workspacePath;

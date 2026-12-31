@@ -236,12 +236,15 @@ esp_err_t wifi_comm_connect(const char *ssid, const char *password)
     wifi_cfg.sta.pmf_cfg.capable = true;
     wifi_cfg.sta.pmf_cfg.required = false;
 
-    s_sta_should_connect = true;
+    /* 先完成模式启动与新 STA 配置写入，再开启自动重连并显式发起连接，
+     * 避免 esp_wifi_start 触发的 STA_START 事件抢先使用旧配置连接。 */
+    s_sta_should_connect = false;
     s_retry_num = 0;
     clear_sta_state();
 
     ESP_RETURN_ON_ERROR(ensure_mode_started(mode), TAG, "启动 STA 模式失败");
     ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg), TAG, "设置 STA 配置失败");
+    s_sta_should_connect = true;
     esp_err_t connect_ret = esp_wifi_connect();
     if (connect_ret != ESP_OK && connect_ret != ESP_ERR_WIFI_CONN) {
         ESP_RETURN_ON_ERROR(connect_ret, TAG, "发起 WiFi 连接失败");

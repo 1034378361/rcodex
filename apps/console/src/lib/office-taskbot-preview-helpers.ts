@@ -32,11 +32,11 @@ export interface OfficeTaskBotFilePreviewRequest {
   sizeBytes?: number
 }
 
-/** 提取安全的小写扩展名（自动剥离 file://、查询串与行号锚点）。 */
+/** 提取安全的小写扩展名（自动剥离 file://、sandbox:、查询串与行号锚点）。 */
 export function extractOfficeTaskBotFileExt(nameOrPath: string): string {
   const cleaned = String(nameOrPath ?? "")
     .trim()
-    .replace(/^file:\/\//i, "")
+    .replace(/^(?:file|sandbox):(?:\/\/(?:localhost)?(?=\/))?/i, "")
     .replace(/[?#].*$/, "")
     .replace(/:\d+(?::\d+)?$/, "")
   const base = cleaned.split(/[/\\]/).pop() ?? ""

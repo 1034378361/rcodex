@@ -1096,6 +1096,8 @@ export interface TaskBotActivityBySource {
 export interface TaskBotActivitySummary {
   lastActiveAt?: string
   lastSource?: TaskBotActivitySource
+  lastDirectActiveAt?: string
+  lastDirectSource?: Exclude<TaskBotActivitySource, "group">
   lastSourceTitle?: string
   todayDate: string
   todayTotal: number

@@ -7,6 +7,9 @@ import {
   BOTGROUP_LIST_COLLAPSED_STORAGE_KEY,
   buildActiveGroupStatsPatch,
   countPendingAskUserMessages,
+  extractBotGroupShortLabel,
+  getBotGroupBadgeToneIndex,
+  partitionBotGroupsForSwitcher,
   readBotGroupListCollapsed,
   resolveBotGroupRailBadge,
   resolveEffectiveBotGroupRailCollapsed,
@@ -187,7 +190,8 @@ test("BotGroupListSidebar 与 BotGroupAvatarStack 满足窄轨视觉 Token、Too
   const avatarSource = fs.readFileSync(AVATAR_STACK_PATH, "utf8")
   const viewSource = fs.readFileSync(VIEW_PATH, "utf8")
 
-  assert.ok(sidebarSource.includes('railCollapsed ? "md:w-16" : "md:w-[288px]"'))
+  assert.match(sidebarSource, /if \(railCollapsed\) \{\s*return null\s*\}/)
+  assert.match(sidebarSource, /md:w-\[288px\]/)
   assert.match(sidebarSource, /trail-rows flex flex-col gap-1\.5/)
   assert.match(sidebarSource, /重置筛选/)
   // 展开和折叠态共享亮暗纸面浮卡。
@@ -222,17 +226,16 @@ test("BotGroupListSidebar 与 BotGroupAvatarStack 满足窄轨视觉 Token、Too
   }
   assert.doesNotMatch(sidebarSource, /border-foreground\/12/)
   assert.doesNotMatch(sidebarSource, /w-\[3px\]/)
-  assert.match(sidebarSource, /<BotGroupAvatarStack[\s\S]*?frameless/)
   assert.doesNotMatch(sidebarSource, /border-primary\/45 ring-1 ring-primary\/20/)
   assert.match(avatarSource, /!frameless && "border border-border\/85 bg-muted\/60"/)
   assert.match(sidebarSource, /bg-warning px-1 text-\[10px\] leading-none font-bold text-white ring-2 tabular-nums dark:text-background/)
   assert.match(sidebarSource, /TooltipProvider delay=\{150\}/)
-  assert.match(sidebarSource, /side="right"\s+sideOffset=\{8\}/)
-  assert.match(sidebarSource, /aria-expanded=\{false\}/)
   assert.match(sidebarSource, /aria-expanded=\{true\}/)
   assert.match(sidebarSource, /aria-current=\{active \? "true" : undefined\}/)
 
-  assert.match(sidebarSource, /PanelLeftOpenIcon/)
+  const switcherSource = fs.readFileSync(path.join(CONSOLE_ROOT, "src/components/botgroup-header-switcher.tsx"), "utf8")
+  assert.match(switcherSource, /PanelLeftOpenIcon/)
+  assert.match(switcherSource, /aria-expanded=\{false\}/)
   assert.match(sidebarSource, /PanelLeftCloseIcon/)
   assert.doesNotMatch(sidebarSource, /Chevrons(?:Left|Right)Icon/)
   assert.doesNotMatch(sidebarSource, /<SidebarTrigger/)
@@ -260,20 +263,21 @@ test("BotGroupListSidebar 与 BotGroupAvatarStack 满足窄轨视觉 Token、Too
   assert.match(viewSource, /<BotGroupListSidebar/)
 })
 
-test("群列表展开和窄轨共用状态色，暗色石墨运行用信息色，其余仍跟随主题主色", () => {
+test("群列表展开和窄轨共用主题运行态令牌 --brand-dot，全预设下零 dark-graphite 串蓝", () => {
   const sidebarSource = fs.readFileSync(SIDEBAR_PATH, "utf8")
   const avatarSource = fs.readFileSync(AVATAR_STACK_PATH, "utf8")
 
   assert.match(sidebarSource, /const hasAttention = railBadge\.kind === "attention"/)
   assert.match(sidebarSource, /const isRunning = railBadge\.kind === "running"/)
-  assert.match(sidebarSource, /hasAttention\s*\? "font-semibold text-warning-foreground"\s*: isRunning\s*\? "font-medium text-primary dark-graphite:text-info-foreground"/)
-  assert.equal(sidebarSource.match(/busy=\{isRunning\}/g)?.length, 2)
+  assert.match(sidebarSource, /hasAttention\s*\? "font-semibold text-warning-foreground"\s*: isRunning\s*\? "font-medium text-\[var\(--brand-dot\)\]"/)
+  assert.equal(sidebarSource.match(/busy=\{isRunning\}/g)?.length, 1)
   assert.match(sidebarSource, /: isRunning \? \(\s*<Badge\s+variant="default"\s+data-testid=\{`sidebar-botgroup-running-\$\{group\.id\}`\}/)
   assert.match(sidebarSource, /liveText \|\| runningLabel\s*:\s*scheduleText/)
-  assert.equal(sidebarSource.match(/queued=\{isQueued\}/g)?.length, 2)
+  assert.equal(sidebarSource.match(/queued=\{isQueued\}/g)?.length, 1)
   assert.match(avatarSource, /rounded-full bg-muted-foreground ring-2/)
-  assert.match(avatarSource, /rounded-full bg-primary ring-2/)
-  assert.match(avatarSource, /dark-graphite:bg-info/)
+  assert.match(avatarSource, /rounded-full bg-\[var\(--brand-dot\)\] ring-2/)
+  assert.doesNotMatch(avatarSource, /dark-graphite:/)
+  assert.doesNotMatch(sidebarSource, /dark-graphite:/)
   assert.doesNotMatch(avatarSource, /overflow-hidden/)
 })
 
@@ -504,5 +508,67 @@ test("三栏目录已去除顶部波浪等高线与渐变蒙层且协作群左�
   assert.match(sidebarSrc, /<InputGroup[\s\S]*?bg-\[var\(--input-bg\)\][\s\S]*?shadow-\[var\(--rc-elev-input\)\]/)
   assert.match(sidebarSrc, /has-\[\[data-slot=input-group-control\]:focus-visible\]:shadow-\[var\(--rc-elev-input-focus\)\]/)
   assert.match(sidebarSrc, /aria-label="清空搜索"/)
-  assert.match(sidebarSrc, /<TrailSegmented<"all" \| "pending">[\s\S]*?fullWidth/)
+  assert.doesNotMatch(sidebarSrc, /botgroup-sidebar-filter|<TrailSegmented/)
+  assert.doesNotMatch(sidebarSrc, /title="待拍板汇总"/)
+})
+
+test("0px 沉浸收起 + 顶栏群快切：去前缀两字简称、稳定色板哈希、三段分组与非当前群告警汇总", () => {
+  assert.equal(extractBotGroupShortLabel("rCodex-主线研发群"), "主线")
+  assert.equal(extractBotGroupShortLabel("rCodex 视觉体验优化群"), "视觉")
+  assert.equal(extractBotGroupShortLabel("客户支持"), "客户")
+  assert.equal(extractBotGroupShortLabel("   "), "群")
+
+  const toneA = getBotGroupBadgeToneIndex("g-alpha")
+  const toneA2 = getBotGroupBadgeToneIndex("g-alpha")
+  assert.equal(toneA, toneA2)
+  assert.ok(toneA >= 0 && toneA < 6)
+
+  const groups = [
+    {
+      id: "g-active",
+      name: "rCodex-主线研发群",
+      stats: { activeWorkerCount: 2, lastMessagePreview: "推进中" },
+    },
+    {
+      id: "g-ask",
+      name: "rCodex-视觉体验优化群",
+      stats: { pendingAsk: true, pendingAskCount: 1, pendingAskQuestion: "选哪套配色？" },
+    },
+    {
+      id: "g-run",
+      name: "rCodex-移动端发版群",
+      stats: { activeWorkerCount: 1, activeWorkerSummary: "正在打包" },
+    },
+    {
+      id: "g-idle",
+      name: "客户支持与工单流转",
+      stats: { lastMessagePreview: "已回复" },
+    },
+  ]
+
+  const all = partitionBotGroupsForSwitcher({
+    groups,
+    query: "",
+    selectedGroupId: "g-active",
+  })
+  assert.deepEqual(all.attention.map((e) => e.group.id), ["g-ask"])
+  assert.deepEqual(all.running.map((e) => e.group.id), ["g-active", "g-run"])
+  assert.deepEqual(all.others.map((e) => e.group.id), ["g-idle"])
+  assert.equal(all.otherAttentionCount, 1)
+  assert.equal(all.otherHasRunning, true)
+
+  const filtered = partitionBotGroupsForSwitcher({
+    groups,
+    query: "视觉",
+    selectedGroupId: "g-active",
+  })
+  assert.deepEqual(filtered.ordered.map((e) => e.group.id), ["g-ask"])
+  // 非当前群告警计数不受搜索词屏蔽，保证顶栏展开按钮始终提示真实未处理项
+  assert.equal(filtered.otherAttentionCount, 1)
+
+  const sidebarSrc = fs.readFileSync(SIDEBAR_PATH, "utf8")
+  const switcherSrc = fs.readFileSync(path.join(CONSOLE_ROOT, "src/components/botgroup-header-switcher.tsx"), "utf8")
+  assert.match(sidebarSrc, /if \(railCollapsed\) \{\s*return null\s*\}/)
+  assert.doesNotMatch(switcherSrc, /#[0-9a-fA-F]{3,8}\b/, "botgroup-header-switcher 严禁硬编码 hex")
+  assert.doesNotMatch(switcherSrc, /backdrop-blur/, "botgroup-header-switcher 严禁包含 backdrop-blur")
 })

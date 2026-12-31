@@ -472,6 +472,8 @@ export class SessionStartAndBranchController {
         browserToolsEnabled: isBrowserToolEligibleStart(input),
         browserContext: input.browserContext,
         hiddenInstructions: codexHiddenInstructions,
+        sandboxWritableRoots: input.sandboxWritableRoots,
+        sandboxEnforceWorkspaceWrite: input.sandboxEnforceWorkspaceWrite,
       });
       const workspacePath = executionContext.workspacePath;
       const memoryMode = input.memoryMode

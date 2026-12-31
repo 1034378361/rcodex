@@ -325,7 +325,7 @@ export function ModelGroupMemberPicker({
                   locked ? "opacity-65" : "cursor-pointer hover:bg-muted",
                   checked && !locked && "bg-primary/5",
                   transfer &&
-                    "bg-warning-soft/65 shadow-[inset_2.5px_0_var(--warning-foreground)] hover:bg-warning-soft"
+                    "bg-warning-soft/65 hover:bg-warning-soft"
                 )}
               >
                 <Checkbox

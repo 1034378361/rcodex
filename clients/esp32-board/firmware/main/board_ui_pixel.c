@@ -3,8 +3,10 @@
 #include <stdarg.h>
 #include <string.h>
 
+/* 全面硬朗直角基础盒子（忽略圆角参数，保持统一 0 圆角工业仪表语言） */
 lv_obj_t *px_box_r(lv_obj_t *p, int x, int y, int w, int h, int bg, int edge, int radius)
 {
+    (void)radius;
     lv_obj_t *o = lv_obj_create(p);
     lv_obj_remove_style_all(o);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
@@ -12,9 +14,6 @@ lv_obj_t *px_box_r(lv_obj_t *p, int x, int y, int w, int h, int bg, int edge, in
     lv_obj_set_size(o, w, h);
     lv_obj_set_style_bg_color(o, lv_color_hex(bg), 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-    if (radius > 0) {
-        lv_obj_set_style_radius(o, radius, 0);
-    }
     if (edge) {
         lv_obj_set_style_border_color(o, lv_color_hex(edge), 0);
         lv_obj_set_style_border_width(o, 1, 0);
@@ -27,9 +26,45 @@ lv_obj_t *px_box(lv_obj_t *p, int x, int y, int w, int h, int bg, int edge)
     return px_box_r(p, x, y, w, h, bg, edge, 0);
 }
 
+/* 顶缘 1px 金属削切高光 + 底缘 1px 暗影，赋予直角面板精致立体边缘 */
+void px_bevel(lv_obj_t *p, int w, int h)
+{
+    if (w > 4 && h > 4) {
+        lv_obj_t *top = px_box(p, 1, 1, w - 2, 1, PX_BEVEL_HI, 0);
+        lv_obj_set_style_bg_opa(top, LV_OPA_50, 0);
+        lv_obj_t *bot = px_box(p, 1, h - 2, w - 2, 1, PX_SHADOW, 0);
+        lv_obj_set_style_bg_opa(bot, LV_OPA_70, 0);
+    }
+}
+
+/* 四角 L 型精密取景角标（2px 粗，极客硬件仪表边缘效果） */
+void px_corners(lv_obj_t *p, int w, int h, int len, int color)
+{
+    if (len < 3 || w < len * 2 + 2 || h < len * 2 + 2) {
+        return;
+    }
+    /* 左上 */
+    px_box(p, 0, 0, len, 2, color, 0);
+    px_box(p, 0, 0, 2, len, color, 0);
+    /* 右上 */
+    px_box(p, w - len, 0, len, 2, color, 0);
+    px_box(p, w - 2, 0, 2, len, color, 0);
+    /* 左下 */
+    px_box(p, 0, h - 2, len, 2, color, 0);
+    px_box(p, 0, h - len, 2, len, color, 0);
+    /* 右下 */
+    px_box(p, w - len, h - 2, len, 2, color, 0);
+    px_box(p, w - 2, h - len, 2, len, color, 0);
+}
+
+/* 精密直角仪表卡片：1px 外框 + 顶底削切高光边 + 四角 L 型精密角标 */
 lv_obj_t *px_card(lv_obj_t *p, int x, int y, int w, int h, int bg, int edge)
 {
-    return px_box_r(p, x, y, w, h, bg, edge, 18);
+    lv_obj_t *o = px_box(p, x, y, w, h, bg, edge);
+    px_bevel(o, w, h);
+    int corner_col = (edge == PX_BORDER || edge == PX_BORDER_HI || edge == 0) ? PX_CORNER : edge;
+    px_corners(o, w, h, (w >= 400 && h >= 120) ? 10 : 7, corner_col);
+    return o;
 }
 
 lv_obj_t *px_label(lv_obj_t *p, int x, int y, int w, int h, int font, int color, bool center,
@@ -64,9 +99,16 @@ void px_link(lv_obj_t *p, px_view_t *v, int action)
 lv_obj_t *px_button(lv_obj_t *p, px_view_t *v, int action, int x, int y, int w, int h, int bg,
                     const char *title)
 {
-    int edge = bg == PX_ELEV ? PX_BORDER_HI : bg == PX_ACTIVE ? PX_BORDER_HI : bg;
-    int fg = (bg == PX_ELEV || bg == PX_ACTIVE || bg == PX_CARD) ? PX_TEXT_1 : PX_BG;
-    lv_obj_t *o = px_box_r(p, x, y, w, h, bg, edge, 12);
+    bool dark = (bg == PX_ELEV || bg == PX_ACTIVE || bg == PX_CARD);
+    int edge = dark ? PX_BORDER_HI : bg;
+    int fg = dark ? PX_TEXT_1 : PX_BG;
+    lv_obj_t *o = px_box(p, x, y, w, h, bg, edge);
+    if (dark) {
+        px_bevel(o, w, h);
+        px_corners(o, w, h, 5, PX_CORNER);
+    } else {
+        px_corners(o, w, h, 6, PX_TEXT_1);
+    }
     px_link(o, v, action);
     px_label(o, 4, (h - 24) / 2, w - 8, 24, TEXT, fg, true, "%s", title);
     return o;
@@ -74,39 +116,38 @@ lv_obj_t *px_button(lv_obj_t *p, px_view_t *v, int action, int x, int y, int w, 
 
 void px_mark(lv_obj_t *p, int x, int y, int s)
 {
-    int r = s > 4 ? 3 : 1;
-    px_box_r(p, x + s, y + s, s * 2, s * 6, PX_TEXT_1, 0, r);
-    px_box_r(p, x + s * 3, y + s * 2, s, s, PX_TEXT_1, 0, r);
-    px_box_r(p, x + s * 4, y + s, s, s * 2, PX_TEXT_1, 0, r);
-    px_box_r(p, x + s * 6, y + s, s, s * 2, PX_BRAND, 0, r);
+    px_box(p, x + s, y + s, s * 2, s * 6, PX_TEXT_1, 0);
+    px_box(p, x + s * 3, y + s * 2, s, s, PX_TEXT_1, 0);
+    px_box(p, x + s * 4, y + s, s, s * 2, PX_TEXT_1, 0);
+    px_box(p, x + s * 6, y + s, s, s * 2, PX_BRAND, 0);
 }
 
 void px_icon(lv_obj_t *p, int x, int y, int kind, int color)
 {
     if (kind == 1) {
         for (int i = 0; i < 2; i++) {
-            px_box_r(p, x + 2 + i * 8, y + 2, 4, 4, color, 0, 2);
-            px_box_r(p, x + i * 8, y + 8, 7, 6, color, 0, 2);
+            px_box(p, x + 2 + i * 8, y + 2, 4, 4, color, 0);
+            px_box(p, x + i * 8, y + 8, 7, 6, color, 0);
         }
     } else if (kind == 2) {
-        px_box_r(p, x + 4, y + 4, 8, 8, color, 0, 3);
+        px_box(p, x + 4, y + 4, 8, 8, color, 0);
         for (int i = 0; i < 2; i++) {
-            px_box_r(p, x + 6, y + 14 * i, 4, 2, color, 0, 1);
-            px_box_r(p, x + 14 * i, y + 6, 2, 4, color, 0, 1);
+            px_box(p, x + 6, y + 14 * i, 4, 2, color, 0);
+            px_box(p, x + 14 * i, y + 6, 2, 4, color, 0);
         }
     } else {
         for (int i = 0; i < 3; i++) {
-            px_box_r(p, x + 2 + (i % 2) * 2, y + 4 + i * 2, 2, 2, color, 0, 1);
+            px_box(p, x + 2 + (i % 2) * 2, y + 4 + i * 2, 2, 2, color, 0);
         }
-        px_box_r(p, x + 8, y + 10, 6, 2, color, 0, 1);
+        px_box(p, x + 8, y + 10, 6, 2, color, 0);
     }
 }
 
-/* 待拍板左缘 4px 暖琥珀微光竖条（替代旧版斑马警戒线） */
+/* 待拍板左缘 4px 硬朗暖琥珀竖条 */
 void px_accent_bar(lv_obj_t *p, int h, int color)
 {
-    int bar_h = h > 36 ? h - 32 : h;
-    px_box_r(p, 0, 16, 4, bar_h, color, 0, 2);
+    int bar_h = h > 28 ? h - 24 : h;
+    px_box(p, 0, 12, 4, bar_h, color, 0);
 }
 
 void px_track_beacon(px_view_t *v, lv_obj_t *beacon)
@@ -123,8 +164,8 @@ void px_track_row_dots(px_view_t *v, lv_obj_t *dots)
     }
 }
 
-/* 点阵只保留一个 LVGL 对象，避免每格都分配样式和事件结构。 */
-static void round_cell(lv_event_t *e, int x, int y, int w, int h, int color, int radius)
+/* 硬朗直角点阵方块辅助绘制 */
+static void rect_cell(lv_event_t *e, int x, int y, int w, int h, int color)
 {
     lv_area_t a;
     lv_obj_get_coords(lv_event_get_target_obj(e), &a);
@@ -136,11 +177,11 @@ static void round_cell(lv_event_t *e, int x, int y, int w, int h, int color, int
     lv_draw_rect_dsc_init(&d);
     d.bg_color = lv_color_hex(color);
     d.bg_opa = LV_OPA_COVER;
-    d.radius = radius;
+    d.radius = 0;
     lv_draw_rect(lv_event_get_layer(e), &d, &a);
 }
 
-/* 圆角灯珠矩阵时钟：暖白点亮灯珠 + 朱砂橘呼吸冒号 */
+/* 硬朗直角灯珠矩阵时钟：暖白点亮灯珠 + 朱砂橘呼吸冒号 */
 static void clock_draw(lv_event_t *e)
 {
     static const uint8_t digits[][7] = {
@@ -155,25 +196,25 @@ static void clock_draw(lv_event_t *e)
         int n = c >= '0' && c <= '9' ? c - '0' : 10;
         for (int y = 0; y < 7; y++) {
             for (int x = 0; x < 5; x++) {
-                round_cell(e, 74 * i + (i >= 2 ? 26 : 0) + 13 * x, 13 * y, 10, 10,
-                           (digits[n][y] & (16 >> x)) ? PX_TEXT_1 : 0x222630, 3);
+                rect_cell(e, 74 * i + (i >= 2 ? 26 : 0) + 13 * x, 13 * y, 10, 10,
+                          (digits[n][y] & (16 >> x)) ? PX_TEXT_1 : 0x222630);
             }
         }
     }
     int colon_color = (lv_tick_get() / 500) % 2 ? PX_BRAND : 0x3A2520;
     for (int y = 2; y <= 4; y += 2) {
-        round_cell(e, 150, y * 13, 10, 10, colon_color, 4);
+        rect_cell(e, 150, y * 13, 10, 10, colon_color);
     }
 }
 
 lv_obj_t *px_clock(lv_obj_t *p, const char *time)
 {
-    lv_obj_t *o = px_box_r(p, 183, 38, 310, 88, PX_CARD, 0, 0);
+    lv_obj_t *o = px_box(p, 183, 38, 310, 88, PX_CARD, 0);
     lv_obj_add_event_cb(o, clock_draw, LV_EVENT_DRAW_MAIN, (void *)(strlen(time) >= 5 ? time : "--:--"));
     return o;
 }
 
-/* 12 小时圆角电平柱（每节圆角 3px，顶部峰值亮朱砂灯帽） */
+/* 12 小时硬朗直角电平柱（顶部峰值亮朱砂灯帽） */
 static void vu_draw(lv_event_t *e)
 {
     const int *a = lv_event_get_user_data(e);
@@ -190,13 +231,13 @@ static void vu_draw(lv_event_t *e)
                         : j >= 10  ? PX_BRAND
                         : j >= 7   ? PX_AMBER
                                    : PX_CYAN;
-            round_cell(e, 53 * i, 14 * (11 - j), 34, 10, color, 3);
+            rect_cell(e, 53 * i, 14 * (11 - j), 34, 10, color);
         }
     }
 }
 
 void px_vu(lv_obj_t *p, const int *hours)
 {
-    lv_obj_add_event_cb(px_box_r(p, 28, 72, 617, 164, PX_CARD, 0, 0), vu_draw, LV_EVENT_DRAW_MAIN,
+    lv_obj_add_event_cb(px_box(p, 28, 72, 617, 164, PX_CARD, 0), vu_draw, LV_EVENT_DRAW_MAIN,
                         (void *)hours);
 }

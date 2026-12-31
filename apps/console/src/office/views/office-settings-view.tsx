@@ -184,7 +184,7 @@ export function OfficeSettingsView({
     const accentLabel =
       accent === "custom"
         ? `自定义 ${customAccent.toUpperCase()}`
-        : THEME_ACCENT_OPTIONS.find((opt) => opt.id === accent)?.label ?? "极简石墨"
+        : THEME_ACCENT_OPTIONS.find((opt) => opt.id === accent)?.label ?? "山径朱砂"
     const ver = updatePresentation.currentVersion
       ? `v${updatePresentation.currentVersion.replace(/^v/, "")}`
       : ""

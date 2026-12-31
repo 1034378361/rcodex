@@ -8,17 +8,91 @@ export function isBotPinned(bot: BotPin) {
 
 const timestamp = (value?: string) => Math.max(0, Date.parse(value ?? "") || 0)
 
+export type TaskBotDisplayActivitySource =
+  | "chat"
+  | "group"
+  | "task"
+  | "heartbeat"
+  | "activity"
+  | "updated"
+
+export interface TaskBotDisplayActivity {
+  at: string
+  ms: number
+  source: TaskBotDisplayActivitySource
+}
+
 export function resolveTaskBotPrivateChatAt(bot: Pick<TaskBot, "lastMessageAt">) {
   return timestamp(bot.lastMessageAt) ? bot.lastMessageAt : undefined
 }
 
-// 标签写入也会刷新 updatedAt，只有缺失动作与创建记录的旧数据才用它兜底。
+/** 侧栏展示与排序共用的最近活跃时间解析；仅统计私聊、任务与巡检，协作群活动不刷新列表时间与排序。 */
+export function resolveTaskBotDisplayActivity(bot: TaskBot): TaskBotDisplayActivity | undefined {
+  const summary = bot.activitySummary
+  const summaryDirectAt = summary?.lastDirectActiveAt
+    ? summary.lastDirectActiveAt
+    : summary?.lastSource && summary.lastSource !== "group"
+      ? summary.lastActiveAt
+      : undefined
+  const directActiveAt = summary?.lastDirectActiveAt
+    ? summary.lastDirectActiveAt
+    : summary?.lastSource === "group"
+      ? undefined
+      : (bot.lastActiveAt || summaryDirectAt)
+  const directActiveSource: TaskBotDisplayActivitySource =
+    summary?.lastDirectSource
+    ?? (summary?.lastSource && summary.lastSource !== "group" ? summary.lastSource : "activity")
+  const candidates: Array<{ at?: string; ms: number; source: TaskBotDisplayActivitySource }> = [
+    { at: bot.lastMessageAt, ms: timestamp(bot.lastMessageAt), source: "chat" },
+    {
+      at: directActiveAt,
+      ms: timestamp(directActiveAt),
+      source: directActiveSource,
+    },
+    {
+      at: bot.heartbeatState?.lastRunAt,
+      ms: timestamp(bot.heartbeatState?.lastRunAt),
+      source: "heartbeat",
+    },
+  ]
+  let best: TaskBotDisplayActivity | undefined
+  for (const item of candidates) {
+    if (item.ms > 0 && item.at && (!best || item.ms > best.ms)) {
+      best = { at: item.at, ms: item.ms, source: item.source }
+    }
+  }
+  if (best) return best
+  if (!timestamp(bot.createdAt)) {
+    const updatedMs = timestamp(bot.updatedAt)
+    if (updatedMs > 0 && bot.updatedAt) {
+      return { at: bot.updatedAt, ms: updatedMs, source: "updated" }
+    }
+  }
+  return undefined
+}
+
+export function formatTaskBotActivitySourceLabel(
+  source: TaskBotDisplayActivitySource,
+  isEnglish: boolean,
+) {
+  switch (source) {
+    case "chat":
+      return isEnglish ? "Last chat: " : "上次私聊："
+    case "group":
+      return isEnglish ? "Last group activity: " : "最近群协作："
+    case "task":
+      return isEnglish ? "Last task: " : "最近任务："
+    case "heartbeat":
+      return isEnglish ? "Last patrol: " : "最近巡检："
+    case "updated":
+      return isEnglish ? "Last updated: " : "最近更新："
+    default:
+      return isEnglish ? "Last active: " : "最近活跃："
+  }
+}
+
 export function taskBotActivityMs(bot: TaskBot) {
-  return Math.max(
-    timestamp(bot.lastMessageAt),
-    timestamp(bot.lastActiveAt || bot.activitySummary?.lastActiveAt),
-    timestamp(bot.heartbeatState?.lastRunAt),
-  ) || (timestamp(bot.createdAt) ? 0 : timestamp(bot.updatedAt))
+  return resolveTaskBotDisplayActivity(bot)?.ms ?? 0
 }
 
 export function sortPinnedBots(bots: TaskBot[], optimistic: ReadonlyMap<string, BotPin>) {

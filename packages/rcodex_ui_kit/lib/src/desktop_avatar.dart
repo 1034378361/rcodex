@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'desktop_icon.dart';
+import 'desktop_motion.dart';
 import 'desktop_tokens.dart';
 
 /// 头像尺寸梯度：对齐 Console `xs=20(r6) / sm=24(r6) / md=32(r8) / lg=40(r12) / xl=64(r16)`。
@@ -617,8 +618,7 @@ final class _AvatarStatusDotState extends State<_AvatarStatusDot>
   }
 
   void _syncAnimation() {
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    if (!widget.pulse || reduce) {
+    if (!widget.pulse || !DesktopMotion.shouldRunAmbientLoop(context)) {
       _controller?.dispose();
       _controller = null;
       return;

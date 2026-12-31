@@ -504,6 +504,6 @@ void main() {
           .first,
     );
     final dec = badgeBox.decoration as BoxDecoration;
-    expect((dec.border as Border).top.color, Colors.transparent);
+    expect(dec.border, isNull);
   });
 }

@@ -28,7 +28,7 @@ function TreeIndentGuides({ depth }: { depth: number }) {
       {Array.from({ length: visualDepth }, (_, idx) => (
         <span
           key={idx}
-          className="ml-1.5 inline-block w-2 shrink-0 border-l border-border/85"
+          className="ml-1.5 inline-block w-2 shrink-0 border-l border-[var(--trail-drawer-hairline)]"
         />
       ))}
     </span>
@@ -184,10 +184,10 @@ export function LazyFileTree<T extends LazyTreeEntry>({
               aria-level={depth + 1}
               title={entry.path}
               className={cn(
-                "flex w-full items-center rounded-lg px-2 text-left text-xs transition-colors motion-reduce:transition-none hover:bg-accent/65",
+                "flex w-full items-center rounded-[var(--radius-lg)] px-2 text-left text-xs transition-colors motion-reduce:transition-none hover:bg-foreground/[0.045] dark:hover:bg-white/[0.055]",
                 isHighlighted
-                  ? "bg-primary/10 ring-1 ring-primary/35"
-                  : (hoverDir ?? uploadDir) === entry.path && "bg-accent ring-1 ring-primary/50"
+                  ? "bg-[color-mix(in_srgb,var(--brand-dot)_10%,transparent)] ring-1 ring-[var(--brand-dot)]/45"
+                  : (hoverDir ?? uploadDir) === entry.path && "bg-[color-mix(in_srgb,var(--brand-dot)_10%,transparent)] ring-1 ring-[var(--brand-dot)]/45"
               )}
             >
               <TreeIndentGuides depth={depth} />
@@ -233,12 +233,14 @@ export function LazyFileTree<T extends LazyTreeEntry>({
             aria-level={depth + 1}
             className={cn(
               "group flex items-center gap-1",
-              sidebar ? SIDEBAR_ITEM_BASE_CLASS : "rounded-lg transition-colors",
+              sidebar ? SIDEBAR_ITEM_BASE_CLASS : "rounded-[var(--radius-lg)] transition-[background-color,box-shadow,color]",
               highlight === entry.path
-                ? "bg-primary/15 ring-1 ring-primary/50"
+                ? "bg-[color-mix(in_srgb,var(--brand-dot)_12%,transparent)] ring-1 ring-[var(--brand-dot)]/45"
                 : sidebar
                   ? isSelected ? SIDEBAR_ITEM_ACTIVE_CLASS : SIDEBAR_ITEM_INACTIVE_CLASS
-                  : isSelected ? "bg-accent text-accent-foreground" : "hover:bg-accent/55"
+                  : isSelected
+                    ? "bg-[var(--surface-l2)] font-medium text-foreground shadow-[var(--rc-elev-l2)]"
+                    : "hover:bg-foreground/[0.045] dark:hover:bg-white/[0.055]"
             )}
           >
             <button

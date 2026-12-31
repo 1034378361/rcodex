@@ -757,7 +757,7 @@ function diskRisks(disks: ServerDiskHealth[]): ServerHealthRisk[] {
       });
       continue;
     }
-    const freePercent = 100 - disk.usedPercent;
+    const freePercent = roundPercent(100 - disk.usedPercent);
     if (freePercent <= CRITICAL_LOW_DISK_PERCENT) {
       risks.push({
         id: "disk-critical",

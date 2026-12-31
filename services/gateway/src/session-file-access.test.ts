@@ -13,6 +13,7 @@ import {
   resolveSessionDownloadFile,
   resolveSessionFileLink,
 } from "./session-file-access.js";
+import { parseAbsoluteFileReference } from "./botgroup/botgroup-referenced-file-path.js";
 
 async function withWorkspace(callback: (workspacePath: string) => Promise<void>): Promise<void> {
   const workspacePath = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-session-files-"));
@@ -258,6 +259,51 @@ test("纯路径解析在 Windows 工作区下处理盘符、反斜杠和行号",
     { relativePath: "src/app.ts:18:4" },
     { relativePath: "src/app.ts", line: 18, column: 4 },
   ]);
+});
+
+test("sandbox:/ 协议归一化：仅放行合法绝对路径并严拒恶意主机/穿越/相对/脚本链接", async () => {
+  for (const href of [
+    "sandbox:/workspace/a.md#L10",
+    "sandbox:///workspace/a.md#L10",
+    "sandbox://localhost/workspace/a.md#L10",
+  ]) {
+    assert.deepEqual(
+      parseSessionFileLinkHref({ workspacePath: "/workspace", href, pathStyle: "posix" }),
+      [{ relativePath: "a.md", line: 10, column: undefined }],
+      href,
+    );
+  }
+  for (const bad of [
+    "sandbox://evil.com/workspace/a.md",
+    "sandbox:../secret.md",
+    "sandbox:/workspace/../secret.md",
+    "sandbox:relative/a.md",
+    "sandbox:javascript:alert(1)",
+    "sandbox:////double/slash.md",
+  ]) {
+    assert.throws(
+      () => parseSessionFileLinkHref({ workspacePath: "/workspace", href: bad, pathStyle: "posix" }),
+      /session_file_link_invalid|session_file_path_escape/,
+      bad,
+    );
+    assert.deepEqual(parseAbsoluteFileReference(bad), [], bad);
+  }
+  assert.deepEqual(parseAbsoluteFileReference("sandbox:/data/group/roles.png"), [
+    { absolutePath: "/data/group/roles.png" },
+  ]);
+  assert.deepEqual(parseAbsoluteFileReference("sandbox:///data/group/roles.png"), [
+    { absolutePath: "/data/group/roles.png" },
+  ]);
+  assert.deepEqual(parseAbsoluteFileReference("sandbox://localhost/data/group/roles.png"), [
+    { absolutePath: "/data/group/roles.png" },
+  ]);
+
+  const refFilesSrc = await fs.readFile(new URL("./botgroup/botgroup-referenced-files.ts", import.meta.url), "utf8");
+  assert.match(refFilesSrc, /该文件位于群交付目录与授权访问范围之外（如模型沙箱私有路径），当前未开放访问；请让成员保存到群「交付物」目录后再预览/);
+  assert.match(refFilesSrc, /botgroup_external_forbidden/);
+
+  const msgRefsSrc = await fs.readFile(new URL("./botgroup/botgroup-message-file-references.ts", import.meta.url), "utf8");
+  assert.match(msgRefsSrc, /\(\?:file\|sandbox\):\[\^<>\\s\]\+/);
 });
 
 test("Windows 文件链接和普通路径可解析行列范围起点", () => {

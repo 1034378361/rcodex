@@ -56,6 +56,8 @@ enum DesktopGlyph {
   arrowUp,
   arrowDown,
   arrowRight,
+  circle,
+  circleFilled,
   square,
   squareFilled,
   check,
@@ -801,6 +803,11 @@ final class _DesktopIconPainter extends CustomPainter {
             )
             ..relativeLineTo(8.379, -8.551),
         );
+      case DesktopGlyph.circle:
+        circle(12, 12, 10);
+      case DesktopGlyph.circleFilled:
+        pen.style = PaintingStyle.fill;
+        circle(12, 12, 12);
       case DesktopGlyph.square:
         rect(3, 3, 21, 21);
       case DesktopGlyph.squareFilled:

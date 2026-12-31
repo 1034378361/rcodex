@@ -86,10 +86,11 @@ abstract final class DesktopMarkdownPolicy {
       if (parsed != null && parsed.scheme.toLowerCase() == 'file') {
         if (parsed.host.isEmpty || parsed.host.toLowerCase() == 'localhost') {
           try {
+            final isWinDrive = RegExp(r'^/[A-Za-z]:').hasMatch(parsed.path);
             normalized = Uri(
               scheme: 'file',
               pathSegments: parsed.pathSegments,
-            ).toFilePath();
+            ).toFilePath(windows: isWinDrive);
           } catch (_) {
             normalized = Uri.decodeFull(parsed.path);
           }

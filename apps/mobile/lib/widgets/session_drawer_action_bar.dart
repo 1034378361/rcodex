@@ -38,8 +38,8 @@ class SessionDrawerActionBar extends StatelessWidget {
     final isDark =
         ThemeData.estimateBrightnessForColor(tokens.pageBackground) ==
         Brightness.dark;
-    final primaryShadowAlpha = isDark ? 0.30 : 0.10;
-    final secondaryShadowAlpha = isDark ? 0.18 : 0.06;
+    final primaryShadowAlpha = isDark ? 0.20 : 0.07;
+    final secondaryShadowAlpha = isDark ? 0.14 : 0.045;
     final primaryBackground = isDark
         ? Color.lerp(tokens.surfaceRaised, Colors.white, 0.08)!
         : tokens.primary;
@@ -47,7 +47,7 @@ class SessionDrawerActionBar extends StatelessWidget {
         ? tokens.textPrimary
         : colorScheme.onPrimary;
     final primarySide = isDark
-        ? BorderSide(color: Colors.white.withValues(alpha: 0.14), width: 0.6)
+        ? BorderSide(color: Colors.white.withValues(alpha: 0.12), width: 0.8)
         : BorderSide.none;
     final effectiveLabel = primaryLabel ?? context.tr('新会话');
     final effectivePrimaryKey =
@@ -68,8 +68,9 @@ class SessionDrawerActionBar extends StatelessWidget {
                       color: isDark
                           ? Colors.black.withValues(alpha: primaryShadowAlpha)
                           : tokens.shadow.withValues(alpha: primaryShadowAlpha),
-                      blurRadius: 12,
-                      offset: const Offset(0, 3),
+                      blurRadius: 6,
+                      spreadRadius: -1,
+                      offset: const Offset(0, 2),
                     ),
                   ],
                 ),
@@ -191,14 +192,18 @@ class _FooterIcon extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        border: isDark
-            ? Border.all(color: tokens.border.withValues(alpha: 0.65))
-            : null,
+        border: Border.all(
+          width: 0.8,
+          color: tokens.border.withValues(alpha: isDark ? 0.55 : 0.72),
+        ),
         boxShadow: [
           BoxShadow(
-            color: tokens.shadow.withValues(alpha: shadowAlpha),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
+            color: (isDark ? Colors.black : tokens.shadow).withValues(
+              alpha: shadowAlpha,
+            ),
+            blurRadius: 5,
+            spreadRadius: -1,
+            offset: const Offset(0, 1.5),
           ),
         ],
       ),

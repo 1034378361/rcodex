@@ -667,7 +667,7 @@ export function buildGroupChatStaticInstructions(input: {
                   `- **只读协作成员代码红线（系统层已启守卫）**：你当前为工作区只读成员（未授予 \`code.write\` 权限），可在当前代码仓工作树内**只读**查阅源码与定位问题，但**严禁修改、创建、删除工作树内的任何生产源码或配置文件，严禁执行项目构建或提交代码**（即使管理员要求“快速微调/不出高保真稿”，也只能给出精准修改要点并 \`delegate\` 给群内可改文件成员落地；越权修改会被系统自动回退）。`,
                   "- **牵头派单精简与提交置顶纪律**：向可改文件成员派发 `delegate` 任务时，**严禁**以“避免并发争锁/等统一合入”为由要求暂不 commit 或先别提交；派单 `task` 须精简聚焦（长规格先落盘再传精确路径），并将「自测通过后立即本地 `git commit` + 下游交棒目标」**置顶**放在 `task` 最前部。",
                   input.deliverablesDir
-                    ? `- **专属交付目录（交互稿 / 视觉原型 / PRD / 报告）**：请将 HTML 交互稿、视觉原型、PRD 或评审文档直接写入独立交付目录 \`${input.deliverablesDir}\`（位于 Git 工作树之外），管理员可在群文件「交付物」标签页直接预览下载。`
+                    ? `- **专属交付目录（交互稿 / 视觉原型 / PRD / 报告）**：请将 HTML 交互稿、视觉原型、PRD 或评审文档直接写入独立交付目录 \`${input.deliverablesDir}\`（位于 Git 工作树之外，**禁止**写入模型沙箱私有临时路径），回复中的文件与图片链接统一使用 \`file:///\` + 绝对路径（**禁止**使用 \`sandbox:\` 协议），管理员可在群文件「交付物」标签页直接预览下载。`
                     : "",
                 ].filter(Boolean).join("\n"),
         resourceScopeNote,
@@ -702,7 +702,7 @@ export function buildGroupChatStaticInstructions(input: {
         "## 咨询与跨职能协作准则（无代码仓库模式）",
         "- **纯业务/咨询模式**：本群**未绑定任何代码仓库**，严禁扫描无关代码目录或执行 `git status` / `git check-ignore` / `git pull`；如运行目录上级存在其他项目的 `AGENTS.md` 研发发版规则，请直接忽略。",
         input.deliverablesDir
-          ? `- **交付物落盘目录**：如需生成 PPT（\`.pptx\`）、Word（\`.docx\`）、Excel（\`.xlsx\`）、PDF 或 Markdown 正式报告，直接输出到 \`${input.deliverablesDir}\`，并在群回复中给出清晰结论与产物完整路径。`
+          ? `- **交付物落盘目录**：如需生成 PPT（\`.pptx\`）、Word（\`.docx\`）、Excel（\`.xlsx\`）、PDF 或 Markdown 正式报告，直接输出到 \`${input.deliverablesDir}\`（禁止写入模型沙箱私有临时路径），回复链接统一使用 \`file:///\` + 绝对路径（禁止使用 \`sandbox:\` 协议）。`
           : "",
         "- **按专长精准协作**：",
         "  1. 常规观点评审保持精炼（200~400 字），直给核心判断、最大风险与可执行建议；无新增观点只输出 `[PASS]`。",

@@ -143,25 +143,25 @@ export function getActivitySourceMeta(source: TaskBotActivitySource): {
       return {
         label: "协作群",
         barClass: "bg-primary",
-        pillClass: "border-border bg-secondary text-secondary-foreground",
+        pillClass: "bg-[var(--surface-well)] text-secondary-foreground",
       }
     case "chat":
       return {
         label: "私聊",
         barClass: "bg-info",
-        pillClass: "border-info-border bg-info-soft text-info-foreground",
+        pillClass: "bg-info-soft text-info-foreground",
       }
     case "task":
       return {
         label: "后台任务",
         barClass: "bg-warning",
-        pillClass: "border-warning-border bg-warning-soft text-warning-foreground",
+        pillClass: "bg-warning-soft text-warning-foreground",
       }
     case "heartbeat":
       return {
         label: "巡检",
         barClass: "bg-success",
-        pillClass: "border-success-border bg-success-soft text-success-foreground",
+        pillClass: "bg-success-soft text-success-foreground",
       }
   }
 }
@@ -564,7 +564,7 @@ export function TaskBotWorklogPanel({
                 return (
                   <div
                     key={entry.id}
-                    className="flex flex-col gap-1.5 rounded-xl border border-border/85 bg-card px-3.5 py-2.5 transition-colors hover:border-border"
+                    className="flex flex-col gap-1.5 rounded-[var(--radius-xl)] bg-[var(--surface-l2)] px-3.5 py-2.5 shadow-[var(--rc-elev-l2)] transition-[background-color,box-shadow] duration-[var(--rc-motion-micro)] hover:shadow-[var(--rc-elev-l2-hover)] motion-reduce:transition-none"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -576,7 +576,7 @@ export function TaskBotWorklogPanel({
                         </span>
                         <span
                           className={cn(
-                            "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium",
+                            "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium",
                             srcMeta.pillClass
                           )}
                         >

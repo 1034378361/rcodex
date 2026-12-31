@@ -96,6 +96,7 @@ export type BotGroupDiscardAction =
   | { type: "switchGroup"; groupId: string }
   | { type: "openCreate" }
   | { type: "openTodos" }
+  | { type: "openTaskBoard" }
   | { type: "openFiles" }
   | { type: "openSchedules" }
   | { type: "openSessions" }
@@ -242,6 +243,7 @@ function getDiscardPromptText(action: BotGroupDiscardAction): {
       return { title: "当前修改尚未保存，切换群组将丢失未保存改动", confirmLabel: "放弃并切换" }
     case "openCreate":
       return { title: "当前修改尚未保存，新建群将丢失未保存改动", confirmLabel: "放弃并新建" }
+    case "openTaskBoard":
     case "openFiles":
     case "openSchedules":
     case "openSessions":
@@ -1319,7 +1321,7 @@ export function BotGroupSettingsDrawer({
                                 variant="secondary"
                                 disabled={!canGenerateAiGroup}
                                 onClick={() => void handleGenerateAiGroup()}
-                                className="h-6 bg-card px-2 text-[11px]"
+                                className="h-6 px-2 text-[11px]"
                               >
                                 <RotateCcwIcon className="mr-1 size-3" />
                                 重试
@@ -1437,7 +1439,7 @@ export function BotGroupSettingsDrawer({
                                   return (
                                     <div
                                       key={m.botId}
-                                      className="rounded-lg bg-muted"
+                                      className="rounded-[var(--radius-lg)] bg-[var(--surface-well)] shadow-[var(--rc-elev-well)]"
                                     >
                                       <div className="flex items-center gap-2 px-2.5 py-2">
                                         <BotAvatar
@@ -1480,7 +1482,7 @@ export function BotGroupSettingsDrawer({
                                         >
                                           <ChevronDownIcon
                                             className={cn(
-                                              "size-3.5 transition-transform duration-150",
+                                              "size-3.5 transition-transform duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
                                               isExpanded && "rotate-180"
                                             )}
                                           />
@@ -1564,7 +1566,7 @@ export function BotGroupSettingsDrawer({
                                                 updateReusedMemberFocus(m.botId, e.target.value)
                                               }
                                               placeholder="成员分工与专注方向"
-                                              className="h-8 bg-card text-xs"
+                                              className="h-8 text-xs"
                                             />
                                           </Field>
                                         </div>
@@ -1602,9 +1604,6 @@ export function BotGroupSettingsDrawer({
                         {totalMemberCount}
                       </span>
                     </div>
-                    <span className="text-[11px] text-muted-foreground">
-                      点击成员设置分工与权限
-                    </span>
                   </div>
 
                   {removedUndo && (
@@ -1647,38 +1646,46 @@ export function BotGroupSettingsDrawer({
                               setAddPopoverOpen(false)
                             }}
                             className={cn(
-                              "group flex flex-col items-center gap-1 rounded-lg px-1 py-1.5 transition-colors",
-                              selected ? "bg-accent" : "hover:bg-accent/65"
+                              "group flex flex-col items-center gap-1 rounded-[var(--radius-xl)] px-1.5 py-2 transition-[background-color,box-shadow,transform] duration-[var(--rc-motion-micro)] ease-[var(--rc-ease-out)] motion-reduce:transition-none active:scale-[0.975] motion-reduce:active:scale-100 outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                              selected
+                                ? "bg-[color-mix(in_srgb,var(--brand-dot)_10%,transparent)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--brand-dot)_28%,transparent)] dark:bg-[color-mix(in_srgb,var(--brand-dot)_14%,transparent)] dark:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--brand-dot)_34%,transparent)]"
+                                : "hover:bg-foreground/[0.045] dark:hover:bg-white/[0.055]"
                             )}
                             title={displayName}
                           >
-                            <div className="relative">
-                              <BotAvatar
-                                avatar={bot?.avatar}
-                                seed={m.botId}
-                                size="lg"
-                                preferStatic
-                                className={cn(
-                                  "size-[42px] rounded-[var(--radius-xl)] transition-[box-shadow,transform,opacity] duration-200 motion-reduce:transition-none",
-                                  selected &&
-                                    "ring-2 ring-foreground ring-offset-2 ring-offset-card",
-                                  !selected &&
-                                    justAdded &&
-                                    "ring-2 ring-primary ring-offset-2 ring-offset-card"
-                                )}
-                              />
-                              {m.isLead && (
-                                <span className="absolute -top-1 -right-1 inline-flex h-4.5 min-w-4 items-center justify-center rounded-[5px] border-[1.5px] border-card bg-foreground px-1 text-[11px] font-semibold leading-none text-background">
-                                  负责人
-                                </span>
+                            <BotAvatar
+                              avatar={bot?.avatar}
+                              seed={m.botId}
+                              size="lg"
+                              preferStatic
+                              className={cn(
+                                "size-[42px] rounded-[var(--radius-xl)] transition-[box-shadow,transform,opacity] duration-200 motion-reduce:transition-none",
+                                selected && "scale-[1.02]",
+                                !selected &&
+                                  justAdded &&
+                                  "shadow-[0_0_0_2px_color-mix(in_srgb,var(--brand-dot)_55%,transparent)]"
                               )}
-                            </div>
-                            <span className="w-full truncate text-center text-[11.5px] font-medium leading-tight text-foreground">
+                            />
+                            <span
+                              className={cn(
+                                "w-full truncate text-center text-[11.5px] leading-tight",
+                                selected
+                                  ? "font-semibold text-foreground"
+                                  : "font-medium text-foreground/90"
+                              )}
+                            >
                               {displayName}
                             </span>
                             {m.isLead ? (
-                              <span className="text-[10px] leading-none text-muted-foreground">
-                                默认统筹
+                              <span
+                                className="inline-flex items-center gap-1 text-[10px] font-medium leading-none text-[var(--brand-dot)]"
+                                title="群负责人（默认统筹）"
+                              >
+                                <span
+                                  className="size-[5px] shrink-0 rounded-full bg-[var(--brand-dot)]"
+                                  aria-hidden="true"
+                                />
+                                负责人
                               </span>
                             ) : draft.workspacePath.trim() && m.canWriteFiles ? (
                               <span className="text-[10px] leading-none text-muted-foreground">
@@ -1694,7 +1701,7 @@ export function BotGroupSettingsDrawer({
                         <Tooltip>
                           <TooltipTrigger
                             render={
-                              <span className="flex flex-col items-center gap-1 rounded-lg px-1 py-1.5 opacity-55">
+                              <span className="flex flex-col items-center gap-1 rounded-[var(--radius-xl)] px-1.5 py-2 opacity-55">
                                 <span className="flex size-[42px] items-center justify-center rounded-xl bg-muted text-muted-foreground">
                                   <PlusIcon className="size-4" />
                                 </span>
@@ -1727,7 +1734,7 @@ export function BotGroupSettingsDrawer({
                               <button
                                 type="button"
                                 className={cn(
-                                  "group flex flex-col items-center gap-1 rounded-lg px-1 py-1.5 transition-colors hover:bg-accent/70",
+                                  "group flex flex-col items-center gap-1 rounded-[var(--radius-xl)] px-1.5 py-2 transition-colors hover:bg-accent/70",
                                   addPopoverOpen && "bg-accent"
                                 )}
                                 title="添加群成员"
@@ -1938,7 +1945,7 @@ export function BotGroupSettingsDrawer({
 
                     {/* 单成员内联编辑卡 */}
                     {selectedMember && (
-                      <div className="flex flex-col gap-2.5 rounded-[var(--radius-xl)] bg-muted p-3">
+                      <div className="flex flex-col gap-2.5 rounded-[var(--radius-xl)] bg-[var(--surface-well)] p-3 shadow-[var(--rc-elev-well)]">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex min-w-0 items-center gap-2">
                             <BotAvatar
@@ -2112,7 +2119,7 @@ export function BotGroupSettingsDrawer({
                       }
                       placeholder="例如：核心研发协作群"
                       required
-                      className="h-8.5 bg-card text-xs"
+                      className="h-8.5 text-xs"
                     />
                   </Field>
                   <Field className="gap-1.5">
@@ -2126,7 +2133,7 @@ export function BotGroupSettingsDrawer({
                         onDraftChange((prev) => ({ ...prev, description: e.target.value }))
                       }
                       placeholder="简要说明这个群负责的业务或协作目标"
-                      className="h-8.5 bg-card text-xs"
+                      className="h-8.5 text-xs"
                     />
                   </Field>
                   </div>
@@ -2246,8 +2253,7 @@ export function BotGroupSettingsDrawer({
                             }
                             placeholder="跟随系统设置（默认）"
                             showRuntimeControls
-                            triggerVariant="outline"
-                            triggerClassName="border-transparent bg-muted dark:border-transparent dark:bg-muted"
+                            triggerVariant="secondary"
                           />
                           {Boolean(draft.autoRoute.providerConfigId || draft.autoRoute.model) && (
                             <Button
@@ -2296,7 +2302,7 @@ export function BotGroupSettingsDrawer({
                             onDraftChange((prev) => ({ ...prev, guidelines: e.target.value }))
                           }
                           placeholder="可选：用自然语言说明协作偏好，例如「改完代码先跑单测再确认；涉及重要变更先询问我」"
-                          className="min-h-16 bg-card text-xs"
+                          className="min-h-16 text-xs"
                         />
                       </Field>
                     </AccordionContent>
@@ -2307,19 +2313,17 @@ export function BotGroupSettingsDrawer({
                 {mode === "edit" && activeGroup && (
                   <>
 
-                    <section className="flex flex-col gap-2.5">
+                    <section className="flex flex-col gap-3">
                       <div className="px-1 text-xs font-medium text-muted-foreground">会话与风险操作</div>
-                      <ItemGroup className="tonal-surface gap-0 rounded-xl px-3">
+                      <ItemGroup className="tonal-surface gap-0 overflow-hidden rounded-xl">
                         {/* 开启新话题 */}
                         <div role="listitem"
                           className={cn(
-                            "overflow-hidden rounded-lg transition-colors",
-                            inlineConfirm === "topic"
-                              ? "bg-[var(--warning-soft)]"
-                              : "bg-card"
+                            "transition-[background-color] duration-[var(--rc-motion-micro)] ease-[var(--rc-ease-out)] motion-reduce:transition-none",
+                            inlineConfirm === "topic" ? "bg-[var(--warning-soft)]" : "bg-transparent"
                           )}
                         >
-                          <div className="flex items-center justify-between gap-2.5 px-3 py-2.5">
+                          <div className="flex items-center justify-between gap-2.5 px-4 py-3.5">
                             <div className="flex min-w-0 flex-col gap-0.5">
                               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--warning-foreground)]">
                                 <MessageSquarePlusIcon className="size-3.5" />
@@ -2332,20 +2336,24 @@ export function BotGroupSettingsDrawer({
                             <Button
                               type="button"
                               size="xs"
-                              variant="secondary"
+                              variant={inlineConfirm === "topic" ? "secondary" : "ghost"}
                               disabled={resettingContext}
                               onClick={() =>
                                 setInlineConfirm((prev) => (prev === "topic" ? null : "topic"))
                               }
-                              className="h-7 shrink-0 bg-[var(--warning-soft)] px-2.5 text-[11px] font-medium text-[var(--warning-foreground)] hover:bg-[var(--warning-soft)]/80"
+                              className={cn(
+                                "h-7 shrink-0 px-2.5 text-[11px] font-medium text-[var(--warning-foreground)]",
+                                inlineConfirm !== "topic" &&
+                                  "bg-[var(--warning-soft)] hover:bg-[var(--warning-soft)]/80"
+                              )}
                             >
                               新话题
                             </Button>
                           </div>
 
                           {inlineConfirm === "topic" && (
-                            <div className="flex flex-col gap-2.5 px-3 pb-3">
-                              <ul className="flex flex-col gap-1 rounded-lg bg-card px-2.5 py-2 text-[11.5px] text-foreground">
+                            <div className="flex flex-col gap-2.5 px-4 pb-3.5">
+                              <ul className="flex flex-col gap-1 rounded-[var(--radius-lg)] bg-[var(--surface-l2)]/80 px-2.5 py-2 text-[11.5px] text-foreground shadow-[var(--rc-elev-well)] dark:bg-[var(--surface-well)]">
                                 <li className="flex items-start gap-2">
                                   <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[var(--warning)]" />
                                   <span>清空本群所有成员的当前会话上下文</span>
@@ -2377,7 +2385,7 @@ export function BotGroupSettingsDrawer({
                                   variant="secondary"
                                   disabled={resettingContext}
                                   onClick={() => setInlineConfirm(null)}
-                                  className="h-7 bg-card px-2.5 text-[11px]"
+                                  className="h-7 px-2.5 text-[11px]"
                                 >
                                   取消
                                 </Button>
@@ -2399,17 +2407,19 @@ export function BotGroupSettingsDrawer({
                             </div>
                           )}
                         </div>
-                        <ItemSeparator className="my-0 bg-border/45" />
+                        <div aria-hidden="true" className={inlineConfirm ? "px-0" : "px-4"}>
+                          <ItemSeparator className="my-0 bg-border/45" />
+                        </div>
                         {/* 删除群 */}
                         <div role="listitem"
                           className={cn(
-                            "overflow-hidden rounded-lg transition-colors",
+                            "transition-[background-color] duration-[var(--rc-motion-micro)] ease-[var(--rc-ease-out)] motion-reduce:transition-none",
                             inlineConfirm === "delete"
                               ? "bg-[var(--destructive-soft)]"
-                              : "bg-card"
+                              : "bg-transparent"
                           )}
                         >
-                          <div className="flex items-center justify-between gap-2.5 px-3 py-2.5">
+                          <div className="flex items-center justify-between gap-2.5 px-4 py-3.5">
                             <div className="flex min-w-0 flex-col gap-0.5">
                               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--destructive-foreground)]">
                                 <Trash2Icon className="size-3.5" />
@@ -2422,20 +2432,23 @@ export function BotGroupSettingsDrawer({
                             <Button
                               type="button"
                               size="xs"
-                              variant="secondary"
+                              variant={inlineConfirm === "delete" ? "secondary" : "danger-soft"}
                               disabled={deletingGroup}
                               onClick={() =>
                                 setInlineConfirm((prev) => (prev === "delete" ? null : "delete"))
                               }
-                              className="h-7 shrink-0 bg-[var(--destructive-soft)] px-2.5 text-[11px] font-medium text-[var(--destructive-foreground)] hover:bg-[var(--destructive-soft)]/80"
+                              className={cn(
+                                "h-7 shrink-0 px-2.5 text-[11px] font-medium",
+                                inlineConfirm === "delete" && "text-[var(--destructive-foreground)]"
+                              )}
                             >
                               删除群
                             </Button>
                           </div>
 
                           {inlineConfirm === "delete" && (
-                            <div className="flex flex-col gap-2.5 px-3 pb-3">
-                              <ul className="flex flex-col gap-1 rounded-lg bg-card px-2.5 py-2 text-[11.5px] text-foreground">
+                            <div className="flex flex-col gap-2.5 px-4 pb-3.5">
+                              <ul className="flex flex-col gap-1 rounded-[var(--radius-lg)] bg-[var(--surface-l2)]/80 px-2.5 py-2 text-[11.5px] text-foreground shadow-[var(--rc-elev-well)] dark:bg-[var(--surface-well)]">
                                 <li className="flex items-start gap-2">
                                   <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[var(--destructive)]" />
                                   <span>
@@ -2454,14 +2467,14 @@ export function BotGroupSettingsDrawer({
                                   variant="secondary"
                                   disabled={deletingGroup}
                                   onClick={() => setInlineConfirm(null)}
-                                  className="h-7 bg-card px-2.5 text-[11px]"
+                                  className="h-7 px-2.5 text-[11px]"
                                 >
                                   取消
                                 </Button>
                                 <Button
                                   type="button"
                                   size="xs"
-                                  variant="destructive"
+                                  variant="danger"
                                   disabled={deletingGroup}
                                   onClick={onDeleteGroup}
                                   className="h-7 px-3 text-[11px] font-semibold"
@@ -2485,7 +2498,7 @@ export function BotGroupSettingsDrawer({
             {commitErrorMessage && (
               <div
                 role="alert"
-                className="flex items-start gap-2 border-t bg-[var(--destructive-soft)] px-4 py-2.5 text-xs text-[var(--destructive-foreground)]"
+                className="flex items-start gap-2 border-t border-[var(--destructive-border)] bg-[var(--destructive-soft)] px-4 py-2.5 text-xs text-[var(--destructive-foreground)]"
               >
                 <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" />
                 <span className="leading-snug">{commitErrorMessage}</span>
@@ -2493,7 +2506,7 @@ export function BotGroupSettingsDrawer({
             )}
 
             {saveTemplateDirtyPrompt && isDirty && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-[var(--warning-soft)] px-4 py-2.5 text-xs text-[var(--warning-foreground)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--warning-border)] bg-[var(--warning-soft)] px-4 py-2.5 text-xs text-[var(--warning-foreground)]">
                 <span>请先保存当前修改，再存为专家团队</span>
                 <div className="flex items-center gap-1.5">
                   <Button
@@ -2511,7 +2524,7 @@ export function BotGroupSettingsDrawer({
                       size="xs"
                       variant="secondary"
                       disabled={savingGroup}
-                      className="bg-card text-foreground"
+                      className="text-foreground"
                       onClick={() => {
                         void onSaveAndExportBlueprint().then((ok) => {
                           if (ok) setSaveTemplateDirtyPrompt(false)

@@ -189,6 +189,18 @@ const SECRET_PATTERNS = [
   },
 ];
 
+// 脚本防回流规则：禁止在 scripts/ 中硬编码宿主机私有绝对路径，保持任意目录克隆可运行。
+const SCRIPT_PRIVATE_PATH_PATTERNS = [
+  {
+    label: "硬编码宿主机仓库路径",
+    regex: new RegExp("/data/remote_vibecoding_" + "app(?:_[A-Za-z0-9_-]+)?\\b"),
+  },
+  {
+    label: "硬编码宿主机桌面构建路径",
+    regex: new RegExp("/data/rcodex-desktop-" + "build\\b"),
+  },
+];
+
 function findMainRepoPrivatePatterns(startDir) {
   try {
     const commonDir = execFileSync("git", ["rev-parse", "--git-common-dir"], {
@@ -404,6 +416,18 @@ export async function auditOpensourceReadiness({
     for (const rule of SECRET_PATTERNS) {
       if (rule.regex.test(text)) {
         errors.push(`${relPath}: 命中高风险凭据规则 [${rule.label}]`);
+      }
+    }
+
+    if (
+      relPath.startsWith("scripts/")
+      && relPath !== "scripts/audit_opensource_readiness.mjs"
+      && relPath !== "scripts/audit_opensource_readiness.test.mjs"
+    ) {
+      for (const rule of SCRIPT_PRIVATE_PATH_PATTERNS) {
+        if (rule.regex.test(text)) {
+          errors.push(`${relPath}: 命中宿主机私有路径防回流规则 [${rule.label}]`);
+        }
       }
     }
 

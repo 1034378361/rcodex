@@ -204,7 +204,7 @@ export function BuiltinCapabilityPluginsSection({
           <button
             type="button"
             onClick={handleUndo}
-            className="inline-flex h-6 shrink-0 items-center justify-center rounded-full bg-[var(--office-vermilion-solid,#D94E2A)] px-2.5 text-[11.5px] font-semibold text-white transition-opacity hover:opacity-90 max-sm:min-h-[44px]"
+            className="inline-flex h-6 shrink-0 items-center justify-center rounded-full bg-[var(--office-vermilion-solid,var(--primary))] px-2.5 text-[11.5px] font-semibold text-white transition-opacity hover:opacity-90 max-sm:min-h-[44px]"
           >
             撤销
           </button>

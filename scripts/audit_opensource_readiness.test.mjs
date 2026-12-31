@@ -161,6 +161,29 @@ test("export 模式拦截残留的内部过程文档而 repo 模式跳过保留"
   }
 });
 
+test("scripts/ 下硬编码宿主机私有路径时拦截防回流", async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-oss-hostpath-"));
+  try {
+    await createMinimalValidRepo(tmpDir);
+    await fs.mkdir(path.join(tmpDir, "scripts"), { recursive: true });
+    await fs.writeFile(
+      path.join(tmpDir, "scripts/bad_dev.sh"),
+      `#!/usr/bin/env bash\nROOT="${"/data/remote_vibecoding_" + "app"}"\n`,
+    );
+    await fs.writeFile(
+      path.join(tmpDir, "scripts/bad_win.sh"),
+      `#!/usr/bin/env bash\nCACHE="${"/data/rcodex-desktop-" + "build"}/cache"\n`,
+    );
+
+    const result = await auditOpensourceReadiness({ rootDir: tmpDir, mode: "repo" });
+    assert.equal(result.ok, false);
+    assert.equal(result.errors.some((e) => e.includes("scripts/bad_dev.sh")), true);
+    assert.equal(result.errors.some((e) => e.includes("scripts/bad_win.sh")), true);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test("当前仓库执行 repo 模式开源审计通过", async () => {
   const repoRoot = path.resolve(import.meta.dirname, "..");
   const result = await auditOpensourceReadiness({ rootDir: repoRoot, mode: "repo" });

@@ -19,17 +19,17 @@ async function loadServerHealthRiskList(t: test.TestContext) {
   }>
 }
 
-test("health risk list shows each risk's label, detail and tone", async (t) => {
+test("health risk list separates label and detail so long paths do not break headings", async (t) => {
   const ServerHealthRiskList = await loadServerHealthRiskList(t)
   const markup = renderToStaticMarkup(createElement(ServerHealthRiskList, {
     risks: [
       { id: "disk-critical", label: "磁盘空间不足", detail: "剩余 4%。", tone: "risk", message: "历史文案" },
-      { id: "cpu-high", label: "CPU 负载偏高", detail: "1 分钟负载 150%。", tone: "attention" },
+      { id: "disk-low", label: "磁盘空间偏低", detail: "/data/remote_vibecoding_app 剩余约 9.2%。", tone: "attention" },
     ],
   }))
 
-  assert.match(markup, /<li class="[^"]*bg-destructive-soft[^"]*">磁盘空间不足：剩余 4%。<\/li>/)
-  assert.match(markup, /<li class="[^"]*bg-warning-soft[^"]*">CPU 负载偏高：1 分钟负载 150%。<\/li>/)
+  assert.match(markup, /<li class="[^"]*bg-destructive-soft[^"]*">[\s\S]*?<div class="font-medium leading-tight">磁盘空间不足<\/div><div class="[^"]*\[overflow-wrap:anywhere\][^"]*">剩余 4%。<\/div>/)
+  assert.match(markup, /<li class="[^"]*bg-warning-soft[^"]*">[\s\S]*?<div class="font-medium leading-tight">磁盘空间偏低<\/div><div class="[^"]*\[overflow-wrap:anywhere\][^"]*">\/data\/remote_vibecoding_app 剩余约 9\.2%。<\/div>/)
   assert.doesNotMatch(markup, /历史文案/)
 })
 
@@ -44,9 +44,9 @@ test("health risk list retains partial and legacy text without rendering blank r
     ],
   }))
 
-  assert.match(markup, />磁盘探针不可用<\/li>/)
-  assert.match(markup, />负载持续偏高。<\/li>/)
-  assert.match(markup, /<li class="[^"]*bg-destructive-soft[^"]*">旧版 Gateway 告警<\/li>/)
+  assert.match(markup, />磁盘探针不可用<\/span><\/li>/)
+  assert.match(markup, />负载持续偏高。<\/span><\/li>/)
+  assert.match(markup, /<li class="[^"]*bg-destructive-soft[^"]*"><span class="\[overflow-wrap:anywhere\]">旧版 Gateway 告警<\/span><\/li>/)
   assert.equal([...markup.matchAll(/<li /g)].length, 3)
 })
 

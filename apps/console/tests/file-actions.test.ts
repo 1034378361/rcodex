@@ -348,3 +348,16 @@ test("浏览器入口区分未开启与不可直连，后端拒绝覆盖旧权�
   await assert.rejects(openGroupHtmlInBrowser(source, () => true), LocalAppUnavailableError)
   assert.equal(getLocalAppOpenStatus(), "unavailable")
 })
+
+test("createBotGroupFileLink 剥离 file:// 与合法 sandbox: 协议前缀", () => {
+  for (const href of [
+    "file:///data/group/roles.png#L2",
+    "sandbox:/data/group/roles.png",
+    "sandbox:///data/group/roles.png",
+    "sandbox://localhost/data/group/roles.png",
+  ]) {
+    const link = createBotGroupFileLink("g", href, "roles.png")
+    assert.equal(link.fileName, "roles.png", href)
+    assert.equal(link.displayPath, "/data/group/roles.png", href)
+  }
+})

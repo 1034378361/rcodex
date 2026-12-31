@@ -9,6 +9,7 @@ import {
 } from "lucide-react"
 import { BotGroupFilesSheet, triggerBotGroupFileDownload } from "@/components/botgroup-files-sheet"
 import { triggerBlobDownload } from "@/components/entity-files-sheet"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
@@ -18,6 +19,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { toast } from "@/components/ui/toast"
 import { useI18n } from "@/lib/i18n"
 import type { CuratedGroupFileItem } from "@/lib/botgroup-curated-files-api"
@@ -178,6 +180,7 @@ function Workbench({
     if (
       !items?.length ||
       !wide ||
+      (!e.altKey && target.closest('[role="radiogroup"]')) ||
       (!e.altKey && target.closest("section") && !rail.current?.contains(target))
     )
       return
@@ -242,8 +245,6 @@ function Workbench({
 
   const quote = (item: CuratedGroupFileItem) =>
     runGuarded(() => handleQuoteToGroup(buildCuratedFileQuotePrompt(item)))
-  const icon =
-    "inline-grid size-8 shrink-0 place-items-center rounded-[var(--rc-radius-shell-item)] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring max-sm:size-11"
   return (
     <>
       <Sheet
@@ -259,11 +260,14 @@ function Workbench({
           onKeyDownCapture={handleKeys}
           className="flex w-full flex-col gap-0 overflow-hidden bg-background p-0 text-foreground sm:max-w-[min(980px,calc(100vw-20px))] xl:max-w-[1120px]"
         >
-          <header className="grid h-16 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 bg-[var(--trail-drawer-bg)] px-5 max-sm:grid-cols-[minmax(0,1fr)_auto_auto] max-sm:gap-1 max-sm:px-2">
+          <header className="grid h-[52px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 bg-[var(--trail-drawer-bg)] px-5 max-sm:grid-cols-[minmax(0,1fr)_auto_auto] max-sm:gap-1 max-sm:px-2">
             <div className="flex min-w-0 items-center gap-1">
               {!tree && wide && (
-                <button
-                  className={icon}
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="rounded-[10px] text-muted-foreground hover:text-foreground max-sm:size-11"
                   aria-expanded={!hideList}
                   aria-label={t(hideList ? "展开文件列表" : "收起文件列表")}
                   onClick={() => setRailCollapsed(!hideList)}
@@ -273,7 +277,7 @@ function Workbench({
                   ) : (
                     <PanelLeftCloseIcon className="size-4" />
                   )}
-                </button>
+                </Button>
               )}
               {!tree && !wide && detail && (
                 <button
@@ -286,7 +290,7 @@ function Workbench({
                 </button>
               )}
               <SheetTitle
-                className={cn("truncate text-sm font-semibold", !tree && !wide && detail && "sr-only")}
+                className={cn("truncate text-[15px] font-semibold", !tree && !wide && detail && "sr-only")}
               >
                 {t("群文件")}
               </SheetTitle>
@@ -294,27 +298,32 @@ function Workbench({
                 {page?.sourceCounts?.all ?? page?.counts.all}
               </span>
             </div>
-            <div className="flex rounded-[var(--rc-radius-shell-item)] bg-muted/80 p-0.5">
-              {(["curated", "tree"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  aria-pressed={mode === viewMode}
-                  onClick={() => {
-                    if (mode !== viewMode) {
-                      if (mode === "tree") openTree()
-                      else setViewMode("curated")
-                    }
-                  }}
-                  className="h-7 rounded-[calc(var(--rc-radius-shell-item)-2px)] px-3 text-xs whitespace-nowrap aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:shadow-sm max-sm:min-h-11 max-sm:px-2 dark:aria-pressed:bg-secondary/95"
-                >
-                  {t(mode === "tree" ? "目录树" : "自动整理")}
-                </button>
-              ))}
-            </div>
+            <TrailSegmented<"curated" | "tree">
+              aria-label={t("群文件视图")}
+              layoutId="botgroup-curated-mode"
+              size="xs"
+              value={viewMode}
+              onValueChange={(mode) => {
+                if (mode === viewMode) return
+                if (mode === "tree") openTree()
+                else setViewMode("curated")
+              }}
+              options={[
+                { value: "curated", label: t("自动整理") },
+                { value: "tree", label: t("目录树") },
+              ]}
+            />
             <div className="flex justify-end">
-              <button className={icon} onClick={close} aria-label={t("关闭群文件")}>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                className="rounded-[10px] text-muted-foreground hover:text-foreground max-sm:size-11"
+                onClick={close}
+                aria-label={t("关闭群文件")}
+              >
                 <XIcon className="size-4" />
-              </button>
+              </Button>
             </div>
           </header>
           {treeMounted && (
@@ -380,25 +389,28 @@ function Workbench({
                     </div>
                   </div>
                   <div ref={setToolbar} className="flex min-w-0 shrink-0 items-center gap-1 max-sm:gap-0" />
-                  <button
-                    className={cn(
-                      icon,
-                      "bg-secondary sm:flex sm:w-auto sm:items-center sm:gap-1 sm:px-2.5 sm:text-xs"
-                    )}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="secondary"
+                    className="gap-1 max-sm:size-11 max-sm:px-0"
                     aria-label={t("引用到群聊")}
                     onClick={() => quote(selected)}
                   >
-                    <CornerUpLeftIcon className="size-4" />
+                    <CornerUpLeftIcon className="size-3.5" />
                     <span className="hidden sm:inline">{t("引用")}</span>
-                  </button>
-                  <button
-                    className={cn(icon, "bg-secondary")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="secondary"
+                    className="rounded-[10px] max-sm:size-11"
                     aria-label={t("下载原件")}
                     title={t("下载原件")}
                     onClick={() => handleDownload(selected)}
                   >
                     <DownloadIcon className="size-4" />
-                  </button>
+                  </Button>
                 </div>
                 <BotGroupCuratedFileStage
                   key={selected.id + ":" + revision}

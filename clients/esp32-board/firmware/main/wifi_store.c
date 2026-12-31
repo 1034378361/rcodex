@@ -452,6 +452,13 @@ void wifi_store_mark_connected(const char *ssid)
     for (int i = 0; i < s_count; i++) {
         if (strcmp(s_networks[i].ssid, ssid) == 0) {
             s_networks[i].last_connected = (uint32_t)(esp_timer_get_time() / 1000000ULL);
+            /* 将最近连成功的网络提升到最高优先级，避免同环境重启反复空等不可达热点。 */
+            if (i > 0) {
+                wifi_network_t active = s_networks[i];
+                memmove(&s_networks[1], &s_networks[0], (size_t)i * sizeof(wifi_network_t));
+                s_networks[0] = active;
+                reassign_priorities();
+            }
             wifi_store_save();
             return;
         }

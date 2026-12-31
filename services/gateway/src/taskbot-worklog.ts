@@ -211,13 +211,25 @@ export class TaskBotWorklogService {
       const worklogsDir = this.store.worklogsDir(id);
       await fs.mkdir(worklogsDir, { recursive: true });
 
-      // 1. 更新 activity-state.json（按事件所属自然日累计当日负荷，且仅在事件更新时刷新 lastActiveAt）
+      // 1. 更新 activity-state.json（全渠道流水维持原样；仅非群聊渠道刷新 lastDirectActiveAt/lastDirectSource）
       const statePath = path.join(botDir, "activity-state.json");
       const currentState = await readJsonOrUndefined<Partial<TaskBotActivityState>>(statePath);
       const todayKey = formatWorklogDateYmd(this.now());
       const prevActiveMs = currentState?.lastActiveAt ? Date.parse(currentState.lastActiveAt) : 0;
       const entryMs = Date.parse(createdAt);
       const isLatest = !Number.isFinite(prevActiveMs) || entryMs >= prevActiveMs;
+      // 兼容历史状态文件：仅当旧 lastSource 非 group 时才回退其 lastActiveAt 作为直连基准
+      const prevDirectActiveAt =
+        currentState?.lastDirectActiveAt
+        ?? (currentState?.lastSource && currentState.lastSource !== "group" ? currentState.lastActiveAt : undefined);
+      const prevDirectSource =
+        currentState?.lastDirectSource
+        ?? (currentState?.lastSource && currentState.lastSource !== "group" ? currentState.lastSource : undefined);
+      const prevDirectMs = prevDirectActiveAt ? Date.parse(prevDirectActiveAt) : 0;
+      const isDirect = entry.source !== "group";
+      const isLatestDirect = isDirect && (!Number.isFinite(prevDirectMs) || entryMs >= prevDirectMs);
+      const nextDirectActiveAt = isLatestDirect ? createdAt : prevDirectActiveAt;
+      const nextDirectSource = isLatestDirect ? (entry.source as Exclude<TaskBotActivityState["lastSource"], "group" | undefined>) : prevDirectSource;
 
       const baseSameDay = currentState?.todayDate === dateKey;
       const baseBySource: TaskBotActivityBySource = baseSameDay && currentState?.bySource
@@ -235,6 +247,8 @@ export class TaskBotWorklogService {
         ? {
             lastActiveAt: isLatest ? createdAt : currentState?.lastActiveAt,
             lastSource: isLatest ? entry.source : currentState?.lastSource,
+            ...(nextDirectActiveAt ? { lastDirectActiveAt: nextDirectActiveAt } : {}),
+            ...(nextDirectSource ? { lastDirectSource: nextDirectSource } : {}),
             ...(isLatest
               ? (entry.sourceTitle ? { lastSourceTitle: entry.sourceTitle } : {})
               : (currentState?.lastSourceTitle ? { lastSourceTitle: currentState.lastSourceTitle } : {})),
@@ -251,6 +265,8 @@ export class TaskBotWorklogService {
         : {
             lastActiveAt: isLatest ? createdAt : currentState?.lastActiveAt,
             lastSource: isLatest ? entry.source : currentState?.lastSource,
+            ...(nextDirectActiveAt ? { lastDirectActiveAt: nextDirectActiveAt } : {}),
+            ...(nextDirectSource ? { lastDirectSource: nextDirectSource } : {}),
             ...(isLatest
               ? (entry.sourceTitle ? { lastSourceTitle: entry.sourceTitle } : {})
               : (currentState?.lastSourceTitle ? { lastSourceTitle: currentState.lastSourceTitle } : {})),
@@ -368,6 +384,8 @@ export class TaskBotWorklogService {
     return {
       ...(liveSummary.lastActiveAt ? { lastActiveAt: liveSummary.lastActiveAt } : {}),
       ...(liveSummary.lastSource ? { lastSource: liveSummary.lastSource } : {}),
+      ...(liveSummary.lastDirectActiveAt ? { lastDirectActiveAt: liveSummary.lastDirectActiveAt } : {}),
+      ...(liveSummary.lastDirectSource ? { lastDirectSource: liveSummary.lastDirectSource } : {}),
       ...(liveSummary.lastSourceTitle ? { lastSourceTitle: liveSummary.lastSourceTitle } : {}),
       todayDate: date,
       todayTotal: total,

@@ -159,7 +159,7 @@ class AppAppearanceSettingsService extends ChangeNotifier {
   AppIconPreset _appIconPreset = AppIconPreset.vermilionLight;
   AppMotionStylePreset _motionStylePreset = AppMotionStylePreset.vivid;
 
-  AppAccentPreset _accent = AppAccentPreset.graphite;
+  AppAccentPreset _accent = AppAccentPreset.vermilion;
   AppAccentPreset get accentPreset => _accent;
   Future<void> saveAccent(AppAccentPreset value) async {
     final prefs = await SharedPreferences.getInstance();
@@ -186,7 +186,7 @@ class AppAppearanceSettingsService extends ChangeNotifier {
     );
     _accent = AppAccentPreset.values.firstWhere(
       (v) => v.name == name,
-      orElse: () => AppAccentPreset.graphite,
+      orElse: () => AppAccentPreset.vermilion,
     );
     _textScalePreset = await loadTextScalePreset();
     _localePreset = await loadLocalePreset();

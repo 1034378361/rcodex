@@ -90,7 +90,7 @@ export function GroupCallbackReceipt({
     "inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg bg-muted/70 px-2.5 text-xs hover:bg-muted sm:max-w-[220px]"
   return (
     <article
-      className={`my-2 flex min-w-0 flex-col gap-2 rounded-xl border-l-[2.5px] bg-card p-3 text-sm shadow-[var(--surface-shadow)] ${failed ? "border-destructive" : "border-success"}`}
+      className="my-2 flex min-w-0 flex-col gap-2 rounded-xl bg-card p-3 text-sm shadow-[var(--surface-shadow)]"
     >
       <div className="flex min-w-0 items-center gap-2">
         <strong className="truncate" data-i18n-ignore="true">

@@ -46,7 +46,7 @@ const STATUS_META: Record<
     label: "接管中",
     dotClass: "bg-primary",
     variant: "default",
-    extraClass: "border border-primary/30 bg-primary/12 text-foreground",
+    extraClass: "bg-[color-mix(in_srgb,var(--brand-dot)_14%,transparent)] text-foreground",
   },
   handoff_back: {
     label: "交还中",
@@ -184,7 +184,7 @@ export function ClearBrowserStateControl({
           <span>已清空登录态</span>
         </span>
       ) : confirming ? (
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-destructive-border bg-destructive-soft px-2.5 py-0.5 text-xs">
+        <div className="inline-flex items-center gap-1.5 rounded-full bg-[var(--destructive-soft)] px-2.5 py-0.5 text-xs">
           <span className="text-destructive-foreground">清空登录态？</span>
           <Button
             type="button"
@@ -303,7 +303,7 @@ export function ComputerUseActionButtons({
     <div className="flex shrink-0 items-center gap-1.5">
       {session && !terminal && (
         confirmingStop ? (
-          <div className="flex items-center gap-1.5 rounded-full border border-destructive-border bg-destructive-soft px-2.5 py-0.5">
+          <div className="flex items-center gap-1.5 rounded-full bg-[var(--destructive-soft)] px-2.5 py-0.5">
             <span className="text-xs text-destructive-foreground">确认终止？</span>
             <Button
               type="button"
@@ -425,7 +425,7 @@ export function ComputerUseControlBar({
 }) {
   return (
     <div
-      className="flex h-11 shrink-0 items-center justify-between gap-2 border-t border-border/70 bg-background/95 px-3"
+      className="flex h-11 shrink-0 items-center justify-between gap-2 border-t border-[var(--trail-drawer-hairline)] bg-[var(--trail-drawer-bg)] px-3"
       aria-busy={pending !== null}
     >
       <ComputerUseConnectionIndicator connection={connection} />

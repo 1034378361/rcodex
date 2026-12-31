@@ -39,6 +39,11 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { TrailSegmented } from "@/components/ui/trail-segmented"
 import {
+  SIDEBAR_ITEM_ACTIVE_CLASS,
+  SIDEBAR_ITEM_BASE_CLASS,
+  SIDEBAR_ITEM_INACTIVE_CLASS,
+} from "@/lib/sidebar-item-style"
+import {
   areSessionEventStreamsEquivalent,
   buildPromptAuditKey,
   isPendingGroupSession,
@@ -67,7 +72,7 @@ import { cn } from "@/lib/utils"
 
 type TimelineAuditFilter = "all" | "prompts" | "traces" | "replies"
 
-function rebuildReasonMeta(reason?: string): {
+export function rebuildReasonMeta(reason?: string): {
   label: string
   tone: "warning" | "info" | "neutral"
 } | null {
@@ -78,8 +83,10 @@ function rebuildReasonMeta(reason?: string): {
       return { label: "续聊失败降级", tone: "warning" }
     case "session_missing":
       return { label: "原会话缺失", tone: "warning" }
+    case "turn_limit_exceeded":
+      return { label: "会话轮次超限重建", tone: "warning" }
     case "max_turns":
-      return { label: "超40轮轮换", tone: "info" }
+      return { label: "达轮次上限轮换", tone: "info" }
     case "bootstrap_changed":
       return { label: "配置变更", tone: "neutral" }
     case "provider_changed":
@@ -330,7 +337,7 @@ function PromptAuditCard({
     <div
       data-timeline-item-id={item.id}
       data-prompt-expanded={hasAnyManualExpand ? "true" : undefined}
-      className="rounded-xl bg-card p-3 text-xs"
+      className="rounded-[var(--radius-xl)] bg-[var(--surface-l2)] p-3.5 text-xs shadow-[var(--rc-elev-l2)]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -395,7 +402,7 @@ function PromptAuditCard({
       </div>
 
       {parsed.handoverCapsuleText && (
-        <div className="mt-2 rounded-lg bg-muted p-2">
+        <div className="mt-2 rounded-[var(--radius-lg)] bg-[var(--surface-well)] p-2 shadow-[var(--rc-elev-well)]">
           <button
             type="button"
             onClick={() => toggleField("capsuleExpanded", capsuleExpanded)}
@@ -418,7 +425,7 @@ function PromptAuditCard({
       )}
 
       {parsed.memoryText && (
-        <div className="mt-2 rounded-lg bg-muted p-2">
+        <div className="mt-2 rounded-[var(--radius-lg)] bg-[var(--surface-well)] p-2 shadow-[var(--rc-elev-well)]">
           <button
             type="button"
             onClick={() => toggleField("memoryExpanded", memoryExpanded)}
@@ -445,7 +452,7 @@ function PromptAuditCard({
           {parsed.taskText || item.content}
         </p>
       ) : (
-        <pre className="mt-2 max-h-96 overflow-auto rounded-lg bg-muted p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-foreground/90">
+        <pre className="mt-2 max-h-96 overflow-auto rounded-[var(--radius-lg)] bg-[var(--surface-well)] p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-foreground/90 shadow-[var(--rc-elev-well)]">
           {item.content}
         </pre>
       )}
@@ -791,8 +798,8 @@ export function BotGroupSessionsSheet({
         showCloseButton
         className="flex w-full flex-col gap-0 p-0 sm:max-w-[min(94vw,76rem)]"
       >
-        <SheetHeader className="shrink-0 gap-1.5 px-5 py-3 pr-14">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <SheetHeader className="h-[52px] min-h-[52px] shrink-0 justify-center px-5 py-0 pr-14">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               {mobileShowDetail && (
                 <Button
@@ -806,7 +813,7 @@ export function BotGroupSessionsSheet({
                   <ArrowLeftIcon />
                 </Button>
               )}
-              <SheetTitle className="truncate text-sm">群会话审计</SheetTitle>
+              <SheetTitle className="truncate text-[15px] font-semibold">群会话审计</SheetTitle>
               <MetaText className="block max-w-44 truncate">{groupName}</MetaText>
               {runningCount > 0 && (
                 <StatusDot tone="success">{t(`运行中 ${runningCount}`)}</StatusDot>
@@ -868,10 +875,10 @@ export function BotGroupSessionsSheet({
                 type="button"
                 onClick={() => setSelectedBotFilter("all")}
                 className={cn(
-                  "rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
+                  "rounded-[var(--radius-lg)] px-2 py-1 text-[11px] font-medium transition-[background-color,color,box-shadow]",
                   selectedBotFilter === "all"
-                    ? "bg-primary/12 text-primary"
-                    : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                    ? "bg-[var(--surface-l3)] bg-[image:var(--surface-l3-bg)] font-semibold text-foreground shadow-[var(--rc-elev-l3)]"
+                    : "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground dark:hover:bg-white/[0.055]"
                 )}
               >
                 全部 ({sessions.length})
@@ -886,10 +893,10 @@ export function BotGroupSessionsSheet({
                     type="button"
                     onClick={() => setSelectedBotFilter(member.botId)}
                     className={cn(
-                      "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
+                      "inline-flex items-center gap-1 rounded-[var(--radius-lg)] px-2 py-1 text-[11px] font-medium transition-[background-color,color,box-shadow]",
                       activeFilter
-                        ? "bg-primary/12 text-primary"
-                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                        ? "bg-[var(--surface-l3)] bg-[image:var(--surface-l3-bg)] font-semibold text-foreground shadow-[var(--rc-elev-l3)]"
+                        : "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground dark:hover:bg-white/[0.055]"
                     )}
                   >
                     <BotAvatar
@@ -922,7 +929,7 @@ export function BotGroupSessionsSheet({
                   ) : t("暂无会话")}
                 </div>
               ) : (
-                <div className="flex flex-col gap-1 p-2">
+                <div className="flex flex-col gap-1.5 p-2">
                   {filteredSessions.map((item) => {
                     const selected = item.sessionId === selectedSessionId
                     const member = memberByBotId.get(item.botId)
@@ -936,10 +943,11 @@ export function BotGroupSessionsSheet({
                           setMobileShowDetail(true)
                         }}
                         className={cn(
-                          "flex flex-col gap-1.5 rounded-lg px-2.5 py-2 text-left transition-colors",
+                          SIDEBAR_ITEM_BASE_CLASS,
+                          "flex flex-col gap-1.5 px-2.5 py-2 text-left",
                           selected
-                            ? "bg-primary/8"
-                            : "hover:bg-muted/50"
+                            ? SIDEBAR_ITEM_ACTIVE_CLASS
+                            : SIDEBAR_ITEM_INACTIVE_CLASS
                         )}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -1007,7 +1015,7 @@ export function BotGroupSessionsSheet({
           {/* 右侧详情与审计区 */}
           <div
             className={cn(
-              "flex min-w-0 flex-1 flex-col bg-background",
+              "flex min-w-0 flex-1 flex-col bg-[var(--surface-l0)]",
               !mobileShowDetail ? "hidden md:flex" : "flex"
             )}
           >
@@ -1024,7 +1032,7 @@ export function BotGroupSessionsSheet({
             ) : (
               <>
                 {/* 顶部审计指标条 */}
-                <div className="flex shrink-0 flex-col gap-2 bg-[var(--trail-drawer-surface)] px-4 py-2.5">
+                <div className="flex shrink-0 flex-col gap-2 bg-[var(--surface-l1)]/80 px-4 py-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
                       <span className="font-semibold text-foreground">
@@ -1180,7 +1188,7 @@ export function BotGroupSessionsSheet({
                             <div
                               key={item.id}
                               data-timeline-item-id={item.id}
-                              className="flex flex-col gap-1.5 rounded-xl bg-card p-3 text-xs"
+                              className="flex flex-col gap-1.5 rounded-[var(--radius-xl)] bg-[var(--surface-l2)] p-3.5 text-xs shadow-[var(--rc-elev-l2)]"
                             >
                               <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                                 <span className="font-medium text-foreground/85">模型输出</span>

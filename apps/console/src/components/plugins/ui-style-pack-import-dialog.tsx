@@ -10,63 +10,14 @@ import {
 } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
 import { copyTextToClipboard } from "@/lib/clipboard-files"
+import { UiStylePackWorkbenchPreview } from "@/components/plugins/ui-style-pack-mini-preview"
 import {
   buildOfficialStylePackTemplate,
   UI_STYLE_PACK_MAX_BYTES,
   validateUiStylePackClient,
-  type UiStylePackPalette,
 } from "@/lib/ui-style-pack-schema"
 import { uiStylePacksApi } from "@/lib/ui-style-packs-api"
 import { startCustomStylePackTrial } from "@/lib/ui-style-pack-runtime"
-
-function MiniThemePreview({
-  label,
-  palette,
-}: {
-  label: string
-  palette: UiStylePackPalette
-}) {
-  return (
-    <div
-      className="flex h-14 flex-col justify-between rounded-[10px] border p-2"
-      style={{
-        backgroundColor: palette.background,
-        borderColor: palette.border,
-      }}
-    >
-      <div className="flex items-center justify-between gap-1.5">
-        <span
-          className="text-[11px] font-semibold"
-          style={{ color: palette.foreground }}
-        >
-          {label}
-        </span>
-        <span
-          className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
-          style={{
-            backgroundColor: palette.primary,
-            color: palette.primaryForeground,
-          }}
-        >
-          主按钮
-        </span>
-      </div>
-      <div
-        className="flex items-center justify-between rounded-md px-2 py-1 text-[10px]"
-        style={{
-          backgroundColor: palette.surface,
-          color: palette.foregroundMuted,
-        }}
-      >
-        <span>正文卡片示例</span>
-        <span
-          className="inline-block size-2 rounded-full"
-          style={{ backgroundColor: palette.primary }}
-        />
-      </div>
-    </div>
-  )
-}
 
 /** 导入/粘贴自定义风格弹窗（纯实底零毛玻璃，≤ 16 KB，支持亮暗双主题实时预览与清晰度纠偏）。 */
 export function UiStylePackImportDialog({
@@ -160,7 +111,7 @@ export function UiStylePackImportDialog({
       <DialogContent
         disableBlur
         showCloseButton={false}
-        className="w-[min(480px,calc(100vw-24px))] rounded-[var(--radius-2xl)] border border-[var(--office-hairline-strong,var(--border))] bg-[var(--office-card,var(--card))] p-5 text-[var(--office-fg,var(--foreground))] shadow-[var(--office-shadow-lift)]"
+        className="w-[min(560px,calc(100vw-24px))] rounded-[var(--radius-2xl)] border border-[var(--office-hairline-strong,var(--border))] bg-[var(--office-card,var(--card))] p-5 text-[var(--office-fg,var(--foreground))] shadow-[var(--office-shadow-lift)]"
       >
         <DialogHeader className="flex-row items-center justify-between gap-2 space-y-0">
           <DialogTitle className="text-[15px] font-semibold">导入自定义风格</DialogTitle>
@@ -236,9 +187,17 @@ export function UiStylePackImportDialog({
 
           {validation?.ok && validation.pack && (
             <div className="flex flex-col gap-2.5">
-              <div className="grid grid-cols-2 gap-2">
-                <MiniThemePreview label="亮色预览" palette={validation.pack.tokens.light} />
-                <MiniThemePreview label="暗色预览" palette={validation.pack.tokens.dark} />
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <UiStylePackWorkbenchPreview
+                  label="亮色预览"
+                  pack={validation.pack}
+                  mode="light"
+                />
+                <UiStylePackWorkbenchPreview
+                  label="暗色预览"
+                  pack={validation.pack}
+                  mode="dark"
+                />
               </div>
 
               {validation.warnings.length > 0 && (
@@ -250,7 +209,11 @@ export function UiStylePackImportDialog({
                       : "flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-[var(--warning-soft)] p-3 text-xs text-[var(--warning-foreground)]"
                   }
                 >
-                  <span className="min-w-0 flex-1">{validation.warnings[0]}</span>
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    {validation.warnings.map((msg) => (
+                      <span key={msg}>{msg}</span>
+                    ))}
+                  </div>
                   {validation.autoFixedPack && (
                     <button
                       type="button"

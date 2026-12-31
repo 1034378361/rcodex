@@ -27,6 +27,9 @@ Widget sessionDraftInput(
   final visibleHeight = AppViewportHeight.of(context);
   final colorScheme = Theme.of(context).colorScheme;
   final tokens = context.appThemeTokens;
+  final isDark =
+      ThemeData.estimateBrightnessForColor(tokens.pageBackground) ==
+      Brightness.dark;
   final composerTheme = Theme.of(context).extension<AppComposerTheme>();
   final composerRadius = BorderRadius.circular(compact ? 24 : 28);
   final appearance = AppScope.maybeOf(context)?.appearanceSettings;
@@ -39,13 +42,23 @@ Widget sessionDraftInput(
           borderRadius: composerRadius,
           boxShadow: [
             BoxShadow(
-              color: tokens.primary.withValues(alpha: canSubmit ? 0.1 : 0.05),
-              blurRadius: 22,
-              offset: const Offset(0, 10),
+              color: (isDark ? Colors.black : tokens.shadow).withValues(
+                alpha: isDark
+                    ? (canSubmit ? 0.26 : 0.20)
+                    : (canSubmit ? 0.07 : 0.045),
+              ),
+              blurRadius: 8,
+              spreadRadius: -2,
+              offset: const Offset(0, 3),
             ),
           ],
           border: Border.all(
-            color: tokens.primary.withValues(alpha: canSubmit ? 0.08 : 0.05),
+            width: 1.0,
+            color: canSubmit
+                ? tokens.primary.withValues(alpha: isDark ? 0.34 : 0.20)
+                : isDark
+                ? Colors.white.withValues(alpha: 0.11)
+                : tokens.border.withValues(alpha: 0.72),
           ),
         ),
     child: Column(

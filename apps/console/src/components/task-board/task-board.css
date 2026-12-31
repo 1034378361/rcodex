@@ -313,10 +313,34 @@
     color: var(--muted-foreground);
   }
   .tb-card {
-    padding: 12px;
-    border-radius: var(--radius-lg);
+    padding: 12px 14px 10px;
+    border-radius: var(--radius-xl);
     font-size: 11px;
     overflow-wrap: anywhere;
+    transition:
+      background-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+  .tb-card[data-status="running"] {
+    background-image: radial-gradient(
+      ellipse 90% 85% at 0% 0%,
+      color-mix(in srgb, var(--brand-dot) 11%, transparent),
+      transparent 72%
+    );
+  }
+  .tb-card[data-status="waiting"] {
+    background-image: radial-gradient(
+      ellipse 90% 85% at 0% 0%,
+      color-mix(in srgb, var(--warning-foreground) 8%, transparent),
+      transparent 72%
+    );
+  }
+  .tb-card[data-status="error"] {
+    background-image: radial-gradient(
+      ellipse 90% 85% at 0% 0%,
+      color-mix(in srgb, var(--destructive) 8%, transparent),
+      transparent 72%
+    );
   }
   .tb-node {
     border-radius: var(--radius-lg);
@@ -326,7 +350,7 @@
   }
   .tb-card:hover,
   .tb-node:hover {
-    background: var(--tb-card-hover);
+    background-color: var(--tb-card-hover);
   }
   .tb-card [data-tone="running"],
   .tb-node[data-state="running"] {
@@ -337,24 +361,78 @@
   }
   .tb-card [data-tone="waiting"],
   .tb-node[data-state="waiting"] {
-    color: var(--info);
+    color: var(--warning-foreground);
   }
   .tb-card [data-tone="error"],
   .tb-node[data-state="error"] {
     color: var(--destructive);
   }
   .tb-track {
-    height: 2.5px;
+    height: 3.5px;
     width: 100%;
-    border-radius: 3px;
+    border-radius: 999px;
     overflow: hidden;
-    background: var(--tb-hairline);
+    background: color-mix(in srgb, var(--foreground) 10%, transparent);
   }
   .tb-track > span {
     display: block;
     height: 100%;
+    border-radius: 999px;
     background: currentColor;
     overflow: hidden;
+  }
+  .tb-track[data-segmented="true"] {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 4px;
+    background: transparent;
+    overflow: visible;
+  }
+  .tb-track[data-segmented="true"] > span {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 100%;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--foreground) 10%, transparent);
+  }
+  .tb-track[data-segmented="true"] > span[data-seg="done"],
+  .tb-track[data-segmented="true"] > span[data-seg="running"] {
+    background: var(--brand-dot);
+  }
+  .tb-track[data-segmented="true"] > span[data-seg="waiting"] {
+    background: var(--warning-foreground);
+  }
+  .tb-track[data-segmented="true"] > span[data-seg="error"] {
+    background: var(--destructive);
+  }
+  .tb-participant-avatar-wrap {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    border-radius: 999px;
+  }
+  .tb-participant-avatar-wrap[data-active="true"] {
+    box-shadow:
+      0 0 0 1.5px var(--surface-l2),
+      0 0 0 3px var(--brand-dot);
+  }
+  .tb-participant-live-dot {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--brand-dot);
+    box-shadow: 0 0 0 1.5px var(--surface-l2);
+  }
+  .tb-timeline-line {
+    width: 1px;
+    flex: 1 1 0;
+    min-height: 12px;
+    margin-top: 4px;
+    background: var(--tb-hairline);
   }
   .tb-row {
     padding: 12px 14px;
@@ -482,9 +560,13 @@
     background: color-mix(in srgb, var(--brand-dot) 6%, var(--surface-l2));
   }
   .tb-card > .tb-actions {
+    top: 8px;
     right: 8px;
-    bottom: 8px;
+    bottom: auto;
+    padding: 2px;
+    border-radius: var(--radius-lg);
     background: var(--surface-l2);
+    box-shadow: var(--rc-elev-l1);
   }
   :is(.tb-card, .tb-row):is(:hover, :focus-within) .tb-actions {
     pointer-events: auto;
@@ -494,6 +576,13 @@
       position: static;
       pointer-events: auto;
       justify-content: flex-end;
+      box-shadow: none;
+      background: transparent;
+    }
+    .tb-card > .tb-actions {
+      margin-top: 4px;
+      background: transparent;
+      box-shadow: none;
     }
   }
 }

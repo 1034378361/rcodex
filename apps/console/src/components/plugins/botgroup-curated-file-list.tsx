@@ -1,5 +1,8 @@
 import * as React from "react"
 import { CornerUpLeftIcon, DownloadIcon, SearchIcon, XIcon } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { useI18n } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import type { CuratedGroupFileItem as Item } from "@/lib/botgroup-curated-files-api"
@@ -81,8 +84,8 @@ export function BotGroupCuratedFileList({
 
   return (
     <>
-      <div className="flex max-h-[58%] shrink-0 flex-col gap-2 overflow-x-hidden overflow-y-auto border-b border-border/70 px-3 pt-3 pb-2.5">
-        <div className="flex min-h-[34px] items-center gap-2 rounded-[var(--rc-radius-shell-item)] bg-muted/75 px-2.5 focus-within:ring-2 focus-within:ring-ring max-sm:min-h-11">
+      <div className="flex max-h-[58%] shrink-0 flex-col gap-2 overflow-x-hidden overflow-y-auto px-3 pt-3 pb-2.5">
+        <div className="flex min-h-[34px] items-center gap-2 rounded-[var(--radius-lg)] bg-[var(--input-bg)] px-2.5 shadow-[var(--rc-elev-input)] transition-shadow focus-within:shadow-[var(--rc-elev-input-focus)] max-sm:min-h-11">
           <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
           <input
             ref={search}
@@ -94,36 +97,47 @@ export function BotGroupCuratedFileList({
             className="h-full min-w-0 flex-1 bg-transparent text-xs outline-none"
           />
           {query && (
-            <button
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
               aria-label={t("清空搜索")}
-              className="grid size-7 place-items-center max-sm:size-11"
+              className="max-sm:size-11"
               onClick={() => onFilter({ ...filters, query: "" })}
             >
-              <XIcon className="size-4" />
-            </button>
+              <XIcon className="size-3.5" />
+            </Button>
           )}
         </div>
         {page?.sourceCounts && (
-          <div className="grid shrink-0 grid-cols-3 gap-0.5 rounded-[var(--rc-radius-shell-item)] bg-muted/80 p-0.5">
-            {(Object.keys(sources) as (keyof typeof sources)[]).map((key) => (
-              <button
-                key={key}
-                aria-pressed={source === key}
-                title={t(sources[key]) + " " + page.sourceCounts![key]}
-                onClick={() => onFilter({ ...filters, source: key, category: "all" })}
-                className="flex h-7 min-w-0 items-center justify-center gap-1 rounded-[calc(var(--rc-radius-shell-item)-2px)] px-1 text-xs whitespace-nowrap aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:shadow-sm max-sm:min-h-11 dark:aria-pressed:bg-secondary/95"
-              >
-                <span className="truncate">{t(sources[key])}</span>
-                {!isEnglish && page.sourceCounts![key] < 1000 && (
-                  <span className="hidden shrink-0 text-[10px] text-muted-foreground tabular-nums sm:inline">
-                    {page.sourceCounts![key]}
+          <TrailSegmented<keyof typeof sources>
+            aria-label={t("文件来源")}
+            layoutId="botgroup-curated-source"
+            size="xs"
+            fullWidth
+            value={source}
+            onValueChange={(next) =>
+              onFilter({ ...filters, source: next, category: "all" })
+            }
+            options={(Object.keys(sources) as (keyof typeof sources)[]).map(
+              (key) => ({
+                value: key,
+                ariaLabel: `${t(sources[key])} ${page.sourceCounts![key]}`,
+                label: (
+                  <span className="inline-flex min-w-0 items-center gap-1">
+                    <span className="truncate">{t(sources[key])}</span>
+                    {!isEnglish && page.sourceCounts![key] < 1000 && (
+                      <span className="hidden shrink-0 font-mono text-[10px] text-muted-foreground tabular-nums sm:inline">
+                        {page.sourceCounts![key]}
+                      </span>
+                    )}
                   </span>
-                )}
-              </button>
-            ))}
-          </div>
+                ),
+              })
+            )}
+          />
         )}
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5 overflow-x-hidden">
+        <div className="flex shrink-0 flex-wrap items-center gap-1 overflow-x-hidden">
           {CURATED_CATEGORY_OPTIONS.map(({ id, label }) => {
             const count = page?.counts[id] ?? 0
             if (!count && (id !== category || id === "all")) return null
@@ -131,7 +145,7 @@ export function BotGroupCuratedFileList({
               <button
                 key={id}
                 aria-pressed={id === category}
-                className="inline-flex h-7 items-center gap-1 rounded-full bg-muted/80 px-2.5 text-[11.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-pressed:bg-primary aria-pressed:font-semibold aria-pressed:text-primary-foreground max-sm:min-h-11"
+                className="inline-flex h-7 items-center gap-1 rounded-full bg-transparent px-2.5 text-[11.5px] font-medium whitespace-nowrap text-muted-foreground transition-[background-color,color,box-shadow] hover:bg-foreground/[0.05] hover:text-foreground aria-pressed:bg-[var(--surface-l3)] aria-pressed:bg-[image:var(--surface-l3-bg)] aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:shadow-[var(--rc-elev-l3)] max-sm:min-h-11"
                 onClick={() => onFilter({ ...filters, category: id === category ? "all" : id })}
               >
                 {t(label)}
@@ -148,24 +162,26 @@ export function BotGroupCuratedFileList({
       >
         {status === "loading" ? (
           Array.from({ length: 6 }, (_, index) => (
-            <div key={index} className="mb-2 h-14 rounded-lg bg-muted motion-safe:animate-pulse" />
+            <Skeleton key={index} className="mb-1.5 h-14 rounded-[var(--radius-xl)]" />
           ))
         ) : status === "error" ? (
-          <button className="w-full p-4 text-sm" onClick={reload}>
+          <Button type="button" variant="ghost" className="w-full p-4 text-sm" onClick={reload}>
             {t("加载失败，点击重试")}
-          </button>
+          </Button>
         ) : !buckets.length ? (
           <div className="grid justify-items-center gap-3 px-3 py-10 text-center text-sm">
             <span>{t(condition ? "没有匹配的文件" : "暂无群文件")}</span>
             {condition && (
               <span className="max-w-full truncate text-xs text-muted-foreground">{condition}</span>
             )}
-            <button
-              className="min-h-11 rounded-lg bg-secondary px-3"
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
               onClick={() => (condition ? onFilter(initialFilters) : onTree())}
             >
               {t(condition ? "清除全部筛选" : "目录树")}
-            </button>
+            </Button>
           </div>
         ) : (
           buckets.map((bucket) => (
@@ -219,22 +235,28 @@ export function BotGroupCuratedFileList({
                       </span>
                     </span>
                   </button>
-                  <button
-                    className="grid size-7 shrink-0 place-items-center rounded-[7px] hover:bg-muted max-sm:size-11"
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    className="shrink-0 max-sm:size-11"
                     aria-label={t("引用到群聊")}
                     title={t("引用到群聊")}
                     onClick={() => onQuote(item)}
                   >
-                    <CornerUpLeftIcon className="size-4" />
-                  </button>
-                  <button
-                    className="grid size-7 shrink-0 place-items-center rounded-[7px] hover:bg-muted max-sm:size-11"
+                    <CornerUpLeftIcon className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    className="shrink-0 max-sm:size-11"
                     aria-label={t("下载原件")}
                     title={t("下载原件")}
                     onClick={() => onDownload(item)}
                   >
-                    <DownloadIcon className="size-4" />
-                  </button>
+                    <DownloadIcon className="size-3.5" />
+                  </Button>
                 </div>
               ))}
             </section>

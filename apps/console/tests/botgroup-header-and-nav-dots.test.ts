@@ -25,9 +25,9 @@ test("群顶栏保留视图分段、高频操作、折叠菜单及窄屏入口",
   assert.equal((tools.match(/<Tooltip>/g) ?? []).length, 3)
   for (const key of ["liveActivities.length", "todoBadge?.counts.ready", "todoBadge?.counts.interrupted",
     "scheduleSummary?.runningCount", "attentionCount"]) assert.ok(tools.includes(key))
-  for (const key of ["toggleProcessExpanded", "openSessionsSheetWithGuard", "openTodos", "TodoBadge",
+  for (const key of ["toggleProcessExpanded", "openSessionsSheetWithGuard", "openTodos", "ListTodoIcon",
     "openSchedulesSheetWithGuard", "toggleEditGroupDrawer", "WorkspacePluginPanelTriggers inMenu",
-    "openGitSheetWithGuard", "setTaskBoardDrawerOpen"]) assert.ok(menu.includes(key))
+    "openGitSheetWithGuard", "toggleTaskBoardDrawer"]) assert.ok(menu.includes(key))
   assert.equal((menu.match(/className="lg:hidden"/g) ?? []).length, 2)
   assert.ok(header.includes("activeGroup.workspacePath?.trim()"))
 })

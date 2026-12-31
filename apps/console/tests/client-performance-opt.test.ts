@@ -3,9 +3,12 @@ import { readdirSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import test from "node:test"
 import {
+  formatClockElapsedLabel,
   formatShortElapsedLabel,
   formatTraceElapsedLabel,
+  resolveStableFocusBotId,
   shouldEnableLiveTick,
+  sortLiveActivitiesStably,
 } from "../src/lib/live-elapsed-helpers.ts"
 import {
   HOT_KEEP_ALIVE_VIEWS,
@@ -92,6 +95,41 @@ test("OPT-01: LiveElapsed helpers 仅在 running 且页面可见时允许每秒�
     formatTraceElapsedLabel(startedAt, "2026-12-16T10:01:30.000Z", false, Date.parse("2026-12-16T10:05:00.000Z")),
     "1m 30s"
   )
+  // formatClockElapsedLabel 紧凑等宽档位：0s/9s/59s/60s/195s/3600s/3795s
+  const baseMs = Date.parse(startedAt)
+  assert.equal(formatClockElapsedLabel(startedAt, baseMs + 0), "00:00")
+  assert.equal(formatClockElapsedLabel(startedAt, baseMs + 9_000), "00:09")
+  assert.equal(formatClockElapsedLabel(startedAt, baseMs + 59_000), "00:59")
+  assert.equal(formatClockElapsedLabel(startedAt, baseMs + 60_000), "01:00")
+  assert.equal(formatClockElapsedLabel(startedAt, baseMs + 195_000), "03:15")
+  assert.equal(formatClockElapsedLabel(startedAt, baseMs + 3600_000), "1:00:00")
+  assert.equal(formatClockElapsedLabel(startedAt, baseMs + 3795_000), "1:03:15")
+  assert.equal(formatClockElapsedLabel(undefined, baseMs), "")
+  assert.equal(formatClockElapsedLabel("not-a-date", baseMs), "")
+})
+
+test("协作群实时胶囊防闪切：稳定排序与焦点成员粘性保持", () => {
+  const actA = { botId: "bot-a", startedAt: "2026-12-31T02:00:05.000Z", status: "running" }
+  const actB = { botId: "bot-b", startedAt: "2026-12-31T02:00:02.000Z", status: "running" }
+  const actC = { botId: "bot-c", startedAt: "2026-12-31T02:00:02.000Z", status: "waiting_approval" }
+  const actD = { botId: "bot-d", startedAt: undefined, status: "running" }
+
+  // 轮询顺序抖动后排序结果完全一致（startedAt 升序，同时间按 botId，缺失时间排最后）
+  const s1 = sortLiveActivitiesStably([actA, actD, actB])
+  const s2 = sortLiveActivitiesStably([actB, actA, actD])
+  assert.deepEqual(s1.map((x) => x.botId), ["bot-b", "bot-a", "bot-d"])
+  assert.deepEqual(s2.map((x) => x.botId), ["bot-b", "bot-a", "bot-d"])
+
+  // 未手动选中时，若上一帧焦点 bot 仍活跃则保持不变
+  assert.equal(resolveStableFocusBotId(s1, null, "bot-a"), "bot-a")
+  // 若上一帧焦点已结束则回退稳定队首
+  assert.equal(resolveStableFocusBotId(s1, null, "bot-gone"), "bot-b")
+  // 手动选中优先于粘性焦点
+  assert.equal(resolveStableFocusBotId(s1, "bot-d", "bot-a"), "bot-d")
+  // 待审批态优先于普通 running 焦点
+  assert.equal(resolveStableFocusBotId([actB, actC, actA], "bot-a", "bot-a"), "bot-c")
+  // 空数组返回 null
+  assert.equal(resolveStableFocusBotId([], null, "bot-a"), null)
 })
 
 test("OPT-01: sessions-view 与 botgroups-view 已移除顶层 1s 全表重渲染计时状态并抽离行组件", () => {

@@ -71,7 +71,7 @@ function extractReferences(text: string, groupId: string): AbsoluteFileReference
     }
     if (message?.groupId !== groupId) continue;
     if (typeof message.content === "string") {
-      const links = message.content.matchAll(/\[[^\]\r\n]{0,256}\]\([ \t]*(?:<([^<>\r\n]+)>|((?:\\[^\r\n]|[^\\()\s]|\([^()\s]*\))+))(?:[ \t]+(?:"[^"\r\n]*"|'[^'\r\n]*'))?[ \t]*\)|<(file:[^<>\s]+)>/gi);
+      const links = message.content.matchAll(/\[[^\]\r\n]{0,256}\]\([ \t]*(?:<([^<>\r\n]+)>|((?:\\[^\r\n]|[^\\()\s]|\([^()\s]*\))+))(?:[ \t]+(?:"[^"\r\n]*"|'[^'\r\n]*'))?[ \t]*\)|<((?:file|sandbox):[^<>\s]+)>/gi);
       for (const link of links) add((link[1] ?? link[2] ?? link[3]).replace(/\\([()])/g, "$1"));
     }
     if (Array.isArray(message.attachments)) {

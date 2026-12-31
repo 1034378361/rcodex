@@ -1,6 +1,7 @@
 import * as React from "react"
 import { CheckIcon, DownloadIcon, PlusIcon, RotateCcwIcon, Trash2Icon } from "lucide-react"
 import { UiStylePackImportDialog } from "@/components/plugins/ui-style-pack-import-dialog"
+import { UiStylePackCardPreview } from "@/components/plugins/ui-style-pack-mini-preview"
 import {
   Dialog,
   DialogContent,
@@ -14,7 +15,7 @@ import { useTheme } from "@/lib/theme"
 import {
   buildOfficialStylePackTemplate,
   OFFICIAL_UI_STYLE_PACKS,
-  type UiStylePackV1,
+  type UiStylePack,
 } from "@/lib/ui-style-pack-schema"
 import {
   deleteCustomStylePack,
@@ -33,7 +34,7 @@ function StylePackCard({
   onSelect,
   onDelete,
 }: {
-  pack: UiStylePackV1
+  pack: UiStylePack
   active: boolean
   resolvedTheme: "light" | "dark"
   isCustom: boolean
@@ -41,11 +42,10 @@ function StylePackCard({
   onSelect: () => void
   onDelete?: () => void
 }) {
-  const palette = resolvedTheme === "dark" ? pack.tokens.dark : pack.tokens.light
   return (
     <div
       className={cn(
-        "group relative flex min-h-[96px] flex-col gap-2.5 rounded-2xl p-3.5 transition-colors",
+        "group relative flex min-h-[106px] flex-col gap-2.5 rounded-2xl p-3.5 transition-colors",
         isOffice ? "office-card-surface" : "bg-card",
         active && "ring-2 ring-[var(--office-vermilion,var(--primary))]"
       )}
@@ -56,31 +56,7 @@ function StylePackCard({
         aria-pressed={active}
         className="flex flex-1 flex-col gap-2.5 text-left outline-none"
       >
-        <div
-          className="flex h-10 w-full items-center gap-1.5 rounded-[10px] border p-1.5"
-          style={{
-            backgroundColor: palette.background,
-            borderColor: palette.border,
-          }}
-        >
-          <div
-            className="flex h-full flex-1 flex-col justify-center gap-1 rounded-md px-2"
-            style={{ backgroundColor: palette.surface }}
-          >
-            <span
-              className="block h-1.5 w-3/4 rounded-full"
-              style={{ backgroundColor: palette.foreground }}
-            />
-            <span
-              className="block h-1 w-1/2 rounded-full"
-              style={{ backgroundColor: palette.foregroundMuted }}
-            />
-          </div>
-          <span
-            className="size-5 shrink-0 rounded-full"
-            style={{ backgroundColor: palette.primary }}
-          />
-        </div>
+        <UiStylePackCardPreview pack={pack} mode={resolvedTheme} />
 
         <div className="flex items-center justify-between gap-2">
           <span
@@ -119,12 +95,12 @@ function StylePackCard({
   )
 }
 
-/** 统一插件中心「界面风格」区块：3 套官方预设 + 自定义风格包导入/导出模板/一键恢复默认。 */
+/** 统一插件中心「界面风格」区块：5 套官方预设 + 自定义风格包导入/导出模板/一键恢复默认。 */
 export function UiStylePackSection({ variant }: { variant: "dev" | "office" }) {
   const { resolved } = useTheme()
   const { activePack, customPacks, isDefault } = useUiStylePacks()
   const [importOpen, setImportOpen] = React.useState(false)
-  const [pendingDelete, setPendingDelete] = React.useState<UiStylePackV1 | null>(null)
+  const [pendingDelete, setPendingDelete] = React.useState<UiStylePack | null>(null)
   const isOffice = variant === "office"
 
   const handleExportTemplate = () => {
@@ -139,7 +115,7 @@ export function UiStylePackSection({ variant }: { variant: "dev" | "office" }) {
     toast.add({ title: "已下载官方风格模板", type: "success" })
   }
 
-  const handleSelect = (pack: UiStylePackV1) => {
+  const handleSelect = (pack: UiStylePack) => {
     void selectUiStylePack(pack.id, {
       onRemoteError: () => {
         toast.add({ title: "已生效，云端偏好同步稍后重试", type: "info" })

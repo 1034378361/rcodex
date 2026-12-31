@@ -12,6 +12,7 @@ import {
 } from "lucide-react"
 import { ClearBrowserStateControl } from "@/components/computer-use-control-bar"
 import { Button } from "@/components/ui/button"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import {
   formatSharedLeaseBusySummary,
   parseComputerUseInitialUrl,
@@ -118,9 +119,8 @@ export function ComputerUseCreateForm({
 
         <div
           className={cn(
-            "group flex h-11 w-full items-center gap-2 rounded-full border border-border bg-card pr-1.5 pl-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/20 dark:border-input dark:bg-card/90",
-            urlError &&
-              "border-destructive focus-within:border-destructive focus-within:ring-destructive/20"
+            "group flex h-11 w-full items-center gap-2 rounded-full bg-[var(--input-bg)] pr-1.5 pl-3.5 shadow-[var(--rc-elev-input)] transition-shadow hover:shadow-[var(--rc-elev-input-hover)] focus-within:shadow-[var(--rc-elev-input-focus)]",
+            urlError && "ring-2 ring-destructive/35"
           )}
         >
           {isSecureUrl ? (
@@ -219,11 +219,12 @@ export function ComputerUseCreateForm({
               无痕模式会开启独立临时浏览器，不共享登录状态，关闭后自动清理。
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2 pl-6 max-sm:pl-0">
-              <button
+              <Button
                 type="button"
+                size="sm"
                 disabled={pending}
                 onClick={() => submitWithOptions(true, "incognito")}
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45 max-sm:min-h-[44px] max-sm:flex-1"
+                className="gap-1.5 rounded-full px-3.5 font-semibold max-sm:min-h-[44px] max-sm:flex-1"
               >
                 {pending && pendingAction === "incognito" ? (
                   <Loader2Icon className="size-3.5 motion-safe:animate-spin" />
@@ -231,12 +232,14 @@ export function ComputerUseCreateForm({
                   <EyeOffIcon className="size-3.5" />
                 )}
                 <span>用无痕模式另开</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                size="sm"
+                variant="secondary"
                 disabled={pending}
                 onClick={() => submitWithOptions(false, "retry")}
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-full bg-card px-3.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-accent disabled:opacity-45 max-sm:min-h-[44px] max-sm:flex-1"
+                className="gap-1.5 rounded-full px-3.5 max-sm:min-h-[44px] max-sm:flex-1"
               >
                 <RefreshCwIcon
                   className={cn(
@@ -245,54 +248,32 @@ export function ComputerUseCreateForm({
                   )}
                 />
                 <span>{pending && pendingAction === "retry" ? "重试中…" : "稍后重试"}</span>
-              </button>
+              </Button>
             </div>
           </div>
         )}
 
         {isTaskBot && persistentProfileSupported && (
           <div className="mt-5 flex flex-col items-center gap-3">
-            <div
-              role="radiogroup"
+            <TrailSegmented<"persistent" | "incognito">
               aria-label="登录状态"
-              className="inline-flex items-center rounded-full border border-border/70 bg-muted/65 p-0.5"
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={!incognito}
-                disabled={pending}
-                onClick={() => setIncognito(false)}
-                className={cn(
-                  "flex h-7 items-center gap-1.5 rounded-full px-3 text-xs transition-[color,background-color,box-shadow] duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
-                  !incognito
-                    ? "bg-card font-medium text-foreground shadow-2xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <KeyRoundIcon className="size-3.5" />
-                <span>保留登录态</span>
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={incognito}
-                disabled={pending}
-                onClick={() => {
+              layoutId="computer-use-profile-mode"
+              size="xs"
+              disabled={pending}
+              value={incognito ? "incognito" : "persistent"}
+              onValueChange={(next) => {
+                if (next === "incognito") {
                   setIncognito(true)
                   if (sharedLeaseBusy) onDismissSharedLeaseBusy?.()
-                }}
-                className={cn(
-                  "flex h-7 items-center gap-1.5 rounded-full px-3 text-xs transition-[color,background-color,box-shadow] duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
-                  incognito
-                    ? "bg-card font-medium text-foreground shadow-2xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <EyeOffIcon className="size-3.5" />
-                <span>无痕模式</span>
-              </button>
-            </div>
+                } else {
+                  setIncognito(false)
+                }
+              }}
+              options={[
+                { value: "persistent", label: "保留登录态", icon: <KeyRoundIcon /> },
+                { value: "incognito", label: "无痕模式", icon: <EyeOffIcon /> },
+              ]}
+            />
 
             {onClearBrowserState && (
               <ClearBrowserStateControl

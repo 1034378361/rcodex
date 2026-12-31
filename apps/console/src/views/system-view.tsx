@@ -251,7 +251,7 @@ export function SystemView({
     const accentLabel =
       accent === "custom"
         ? `自定义 ${customAccent.toUpperCase()}`
-        : THEME_ACCENT_OPTIONS.find((opt) => opt.id === accent)?.label ?? "极简石墨"
+        : THEME_ACCENT_OPTIONS.find((opt) => opt.id === accent)?.label ?? "山径朱砂"
     const rawVer = updatePresentation.currentVersion || fallbackVersion
     const ver = rawVer ? `v${rawVer.replace(/^v/, "")}` : ""
     return {
@@ -288,15 +288,21 @@ export function SystemView({
         highlightTarget={highlightTarget}
       >
         {section === "general" && (
-          <SettingsGeneralPanel
-            variant="dev"
-            showQuotaBar={showQuotaBar}
-            onToggleQuotaBar={handleToggleQuotaBar}
-            currentVersion={updatePresentation.currentVersion || fallbackVersion}
-            hasGatewayUpdate={updatePresentation.hasUpdateIndicator}
-            onOpenAbout={() => commitNavigation("about")}
-            hasUnsavedDraft={runtimeDirty}
-          />
+          <div className="flex flex-col gap-6">
+            <div data-settings-anchor="account-profile" className="rounded-2xl">
+              <h3 className="mb-2 px-1 text-xs font-medium text-muted-foreground">我的账号</h3>
+              <AccountProfileCard onLogout={onLogout} hideSectionTitle />
+            </div>
+            <SettingsGeneralPanel
+              variant="dev"
+              showQuotaBar={showQuotaBar}
+              onToggleQuotaBar={handleToggleQuotaBar}
+              currentVersion={updatePresentation.currentVersion || fallbackVersion}
+              hasGatewayUpdate={updatePresentation.hasUpdateIndicator}
+              onOpenAbout={() => commitNavigation("about")}
+              hasUnsavedDraft={runtimeDirty}
+            />
+          </div>
         )}
 
         {section === "appearance" && <SettingsAppearancePanel variant="dev" />}

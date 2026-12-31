@@ -22,6 +22,8 @@ test("extractOfficeTaskBotFileExt 与 isOfficeTaskBotPreviewable 覆盖 14 种�
     assert.equal(isOfficeTaskBotPreviewable(`file:///tmp/out/report.${ext}?v=1#L2`), true, ext)
   }
   assert.equal(extractOfficeTaskBotFileExt("file:///tmp/report.PPTX:12:3"), "pptx")
+  assert.equal(extractOfficeTaskBotFileExt("sandbox:/tmp/roles.PNG?v=1#L2"), "png")
+  assert.equal(extractOfficeTaskBotFileExt("sandbox://localhost/tmp/spec.MD"), "md")
   for (const ext of ["ts", "tsx", "py", "sh", "zip", "exe", "json"]) {
     assert.equal(isOfficeTaskBotPreviewable(`script.${ext}`), false, ext)
   }

@@ -6,7 +6,11 @@ import {
   type BotGroupMessage,
   type TaskBot,
 } from "@/lib/gateway-api"
-import { writeOfficePreviewPreference } from "@/office/lib/office-layout-state"
+import {
+  OFFICE_LAPTOP_MIN_VIEWPORT,
+  readOfficePreviewPreference,
+  writeOfficePreviewPreference,
+} from "@/office/lib/office-layout-state"
 import {
   fetchOfficeBotGroups,
   type OfficeBotGroupPublicItem,
@@ -34,7 +38,11 @@ export function useOfficeGroupsData(opts: {
   const [timelineLoading, setTimelineLoading] = React.useState(false)
   const [loading, setLoading] = React.useState(true)
 
-  const [previewExpanded, setPreviewExpanded] = React.useState(false)
+  const [previewExpanded, setPreviewExpanded] = React.useState<boolean>(() =>
+    typeof window !== "undefined" &&
+    window.innerWidth >= OFFICE_LAPTOP_MIN_VIEWPORT &&
+    readOfficePreviewPreference() === "expanded"
+  )
   const [mobilePreviewOpen, setMobilePreviewOpen] = React.useState(false)
 
   const [activeDocId, setActiveDocId] = React.useState("")
@@ -213,7 +221,11 @@ export function useOfficeGroupsData(opts: {
     const ac = new AbortController()
     groupAbortRef.current = ac
     const seq = ++groupReqSeqRef.current
-    setPreviewExpanded(false)
+    const keepExpanded =
+      typeof window !== "undefined" &&
+      window.innerWidth >= OFFICE_LAPTOP_MIN_VIEWPORT &&
+      readOfficePreviewPreference() === "expanded"
+    setPreviewExpanded(keepExpanded)
     setMobilePreviewOpen(false)
     onGroupSwitch?.()
     latestMsgSeqRef.current = 0

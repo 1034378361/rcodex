@@ -19,6 +19,11 @@ import {
 import { AccountUserAvatar } from "@/components/account-user-avatar"
 import { BotAvatar } from "@/components/bot-avatar"
 import { LiveElapsedText, useLiveTickNow } from "@/components/live-elapsed-text"
+import {
+  isWaitingLiveActivity,
+  resolveStableFocusBotId,
+  sortLiveActivitiesStably,
+} from "@/lib/live-elapsed-helpers"
 import { formatShortElapsedLabel } from "@/lib/live-elapsed-helpers"
 import { useAccountProfile } from "@/lib/account-profile-state"
 import { MarkdownContent } from "@/components/markdown-content"
@@ -789,6 +794,11 @@ export function BotGroupDelegationCards({
   const hasFailed = resolvedHandoffs.some(
     (item) => item.branchState === "failed" || item.branchState === "interrupted"
   )
+  const allFailed =
+    resolvedHandoffs.length > 0 &&
+    resolvedHandoffs.every(
+      (item) => item.branchState === "failed" || item.branchState === "interrupted"
+    )
   const hasSkipped = resolvedHandoffs.some((item) => item.branchState === "skipped")
 
   const [autoCollapsed, setAutoCollapsed] = React.useState<boolean>(() => allCompleted)
@@ -897,15 +907,8 @@ export function BotGroupDelegationCards({
 
   return (
     <div aria-label="协作委派" className="mt-1 flex flex-col">
-      {/* 单行接力摘要条：已完成自动收拢，支持直接跳转回复或无跳动展开任务详情 */}
-      <div
-        className={cn(
-          "group/relay flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs transition-colors",
-          isExpanded
-            ? "border-border/85 bg-muted/20 hover:bg-muted/35"
-            : "border-border/85 bg-muted/25 hover:border-border/85 hover:bg-muted/40"
-        )}
-      >
+      {/* 单行接力摘要条：方案 3 无底轻注行，悬停才浮出极淡圆角底，零外框 */}
+      <div className="group/relay flex min-h-[30px] w-full items-center justify-between gap-2 rounded-lg bg-transparent px-1.5 py-1 text-xs transition-colors hover:bg-foreground/[0.045] dark:hover:bg-white/[0.05] pointer-coarse:min-h-[40px]">
         <button
           type="button"
           onClick={() => setManualExpanded(!isExpanded)}
@@ -947,7 +950,9 @@ export function BotGroupDelegationCards({
           ) : hasQueued ? (
             <span className="font-medium text-muted-foreground">排队中</span>
           ) : hasFailed ? (
-            <span className="font-medium text-destructive">部分失败</span>
+            <span className="font-medium text-destructive">
+              {resolvedHandoffs.length <= 1 || allFailed ? "执行失败" : "部分失败"}
+            </span>
           ) : hasSkipped ? (
             <span className="font-medium text-muted-foreground">已跳过</span>
           ) : allCompleted ? (
@@ -1122,7 +1127,7 @@ export function BotGroupDelegationCards({
                     data-handoff-key={item.key}
                     data-state={item.branchState}
                     style={{ "--branch-index": index } as React.CSSProperties}
-                    className="rc-bg-handoff-card relative flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-xl border border-border/85 bg-card/90 px-3.5 py-2.5 shadow-2xs transition-[border-color,box-shadow] duration-[180ms] hover:border-foreground/20"
+                    className="rc-bg-handoff-card relative flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-[var(--radius-xl)] bg-[var(--surface-l2)] px-3.5 py-2.5 shadow-[var(--rc-elev-l2)] transition-[background-color,box-shadow] duration-[180ms] hover:shadow-[var(--rc-elev-l2-hover)]"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">
@@ -1313,6 +1318,47 @@ function LiveSteps({ activity }: { activity: BotGroupLiveActivity }) {
   )
 }
 
+const LIVE_STATUS_HOLD_MS = 300
+
+function useStabilizedCapsuleStatus(
+  key: string,
+  text: string,
+  streaming: boolean,
+  immediate: boolean
+): { text: string; streaming: boolean } {
+  const [shown, setShown] = React.useState({ key, text, streaming })
+  const lastCommitRef = React.useRef(Date.now())
+
+  React.useEffect(() => {
+    const keyChanged = shown.key !== key
+    const unchanged = shown.text === text && shown.streaming === streaming
+    if (keyChanged || immediate) {
+      if (keyChanged || !unchanged) {
+        lastCommitRef.current = Date.now()
+        setShown({ key, text, streaming })
+      }
+      return
+    }
+    if (unchanged) return
+    const waitMs = LIVE_STATUS_HOLD_MS - (Date.now() - lastCommitRef.current)
+    if (waitMs <= 0) {
+      lastCommitRef.current = Date.now()
+      setShown({ key, text, streaming })
+      return
+    }
+    const timer = window.setTimeout(() => {
+      lastCommitRef.current = Date.now()
+      setShown({ key, text, streaming })
+    }, waitMs)
+    return () => window.clearTimeout(timer)
+  }, [key, text, streaming, immediate, shown.key, shown.text, shown.streaming])
+
+  if (shown.key !== key || immediate) {
+    return { text, streaming }
+  }
+  return { text: shown.text, streaming: shown.streaming }
+}
+
 export function BotGroupLiveWorkCards({
   activities,
   members,
@@ -1343,6 +1389,49 @@ export function BotGroupLiveWorkCards({
   const [confirmInterrupt, setConfirmInterrupt] = React.useState(false)
   const [confirmInterruptBotId, setConfirmInterruptBotId] = React.useState<string | null>(null)
   const toggleBtnRef = React.useRef<HTMLButtonElement | null>(null)
+  const stickyFocusBotIdRef = React.useRef<string | null>(null)
+
+  const orderedActivities = React.useMemo(
+    () => sortLiveActivitiesStably(activities),
+    [activities]
+  )
+  const waitingActivities = React.useMemo(
+    () => orderedActivities.filter(isWaitingLiveActivity),
+    [orderedActivities]
+  )
+  const waitingCount = waitingActivities.length
+  const focusBotId = resolveStableFocusBotId(
+    orderedActivities,
+    selectedBotId,
+    stickyFocusBotIdRef.current
+  )
+  const focusActivity =
+    orderedActivities.find((a) => a.botId === focusBotId) ?? orderedActivities[0] ?? null
+  const focusIsWaiting = Boolean(focusActivity && isWaitingLiveActivity(focusActivity))
+  const focusIsStreamingInFeed = Boolean(
+    focusActivity &&
+      !focusIsWaiting &&
+      focusActivity.turnId &&
+      streamingTurnIds?.has(focusActivity.turnId)
+  )
+  const rawLeadStep = focusActivity
+    ? focusIsStreamingInFeed
+      ? "正在回复…"
+      : findLatestStepTitle(focusActivity.steps) ||
+        focusActivity.label ||
+        "正在协作处理…"
+    : ""
+  const statusKey = focusActivity ? `${focusActivity.botId}:${focusActivity.turnId ?? ""}` : ""
+  const stableStatus = useStabilizedCapsuleStatus(
+    statusKey,
+    rawLeadStep,
+    focusIsStreamingInFeed,
+    focusIsWaiting
+  )
+
+  React.useEffect(() => {
+    stickyFocusBotIdRef.current = focusActivity?.botId ?? null
+  }, [focusActivity?.botId])
 
   React.useEffect(() => {
     if (activities.length === 0) {
@@ -1399,50 +1488,18 @@ export function BotGroupLiveWorkCards({
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [isPanelExpanded, onClearExpanded])
 
-  if (activities.length === 0) return null
+  if (orderedActivities.length === 0 || !focusActivity) return null
 
   const memberById = new Map(members.map((m) => [m.botId, m]))
-  const waitingActivities = activities.filter(
-    (a) =>
-      a.status === "waiting_approval" ||
-      a.status === "waiting_input" ||
-      a.pendingInput?.status === "pending"
-  )
-  const waitingCount = waitingActivities.length
-
-  const focusActivity =
-    (waitingCount > 0
-      ? activities.find(
-          (a) =>
-            a.botId === selectedBotId &&
-            (a.status === "waiting_approval" ||
-              a.status === "waiting_input" ||
-              a.pendingInput?.status === "pending")
-        ) ?? waitingActivities[0]
-      : activities.find((a) => a.botId === selectedBotId)) ?? activities[0]!
-
-  const focusIsWaiting =
-    focusActivity.status === "waiting_approval" ||
-    focusActivity.status === "waiting_input" ||
-    focusActivity.pendingInput?.status === "pending"
-  const focusIsStreamingInFeed = Boolean(
-    !focusIsWaiting &&
-      focusActivity.turnId &&
-      streamingTurnIds?.has(focusActivity.turnId)
-  )
-  const leadStep = focusIsStreamingInFeed
-    ? "正在回复…"
-    : findLatestStepTitle(focusActivity.steps) ||
-      focusActivity.label ||
-      "正在协作处理…"
+  const leadStep = stableStatus.text
   const leadStepCount = focusActivity.steps?.length ?? 0
 
   const namesSummary =
-    activities.length === 1
-      ? activities[0]!.botName
-      : activities.length === 2
-        ? `${activities[0]!.botName} · ${activities[1]!.botName}`
-        : `${activities[0]!.botName} 等 ${activities.length} 位`
+    orderedActivities.length === 1
+      ? orderedActivities[0]!.botName
+      : orderedActivities.length === 2
+        ? `${orderedActivities[0]!.botName} · ${orderedActivities[1]!.botName}`
+        : `${orderedActivities[0]!.botName} 等 ${orderedActivities.length} 位`
 
   function handleToggleCapsule() {
     const next = !isPanelExpanded
@@ -1491,13 +1548,9 @@ export function BotGroupLiveWorkCards({
           }
         }}
         className={cn(
-          "rc-motion-capsule-panel absolute inset-x-0 bottom-2 z-30 flex flex-col-reverse overflow-hidden shadow-[var(--shadow-floating)] transition-[max-width,background-color,box-shadow] duration-[var(--rc-motion-standard)] ease-[var(--rc-ease-standard)] motion-reduce:transition-none",
-          waitingCount > 0 ? "bg-warning-soft" : "bg-popover",
-          isPanelExpanded
-            ? "w-full rounded-[var(--radius-2xl)]"
-            : waitingCount > 0
-              ? "w-full rounded-[var(--radius-xl)]"
-              : "w-fit max-w-full rounded-[var(--radius-xl)]"
+          "rc-motion-capsule-panel absolute inset-x-0 bottom-2 z-30 flex w-full flex-col-reverse overflow-hidden border-0 shadow-[var(--shadow-floating)] transition-[background-color,box-shadow,border-radius] duration-[var(--rc-motion-standard)] ease-[var(--rc-ease-standard)] motion-reduce:transition-none",
+          waitingCount > 0 ? "bg-[var(--warning-soft)]" : "bg-[var(--surface-l4)]",
+          isPanelExpanded ? "rounded-[var(--radius-2xl)]" : "rounded-[var(--radius-xl)]"
         )}
       >
         {/* 顶层单行灵动协作胶囊（在 flex-col-reverse 中锚定底边，展开时零垂直位移） */}
@@ -1511,12 +1564,9 @@ export function BotGroupLiveWorkCards({
           >
             {/* 叠放活跃成员头像（单层圆角去双环） */}
             <div className="flex shrink-0 items-center -space-x-1.5">
-              {activities.slice(0, 3).map((act) => {
+              {orderedActivities.slice(0, 3).map((act) => {
                 const m = memberById.get(act.botId)
-                const isWait =
-                  act.status === "waiting_approval" ||
-                  act.status === "waiting_input" ||
-                  act.pendingInput?.status === "pending"
+                const isWait = isWaitingLiveActivity(act)
                 return (
                   <BotAvatar
                     key={act.botId}
@@ -1525,35 +1575,46 @@ export function BotGroupLiveWorkCards({
                     size="xs"
                     preferStatic
                     className={cn(
-                      "relative size-5 rounded-md ring-1 ring-card",
-                      isWait && "ring-warning/80"
+                      "relative size-5 rounded-md",
+                      waitingCount > 0
+                        ? isWait
+                          ? "shadow-[0_0_0_1.5px_var(--warning)]"
+                          : "shadow-[0_0_0_1.5px_var(--warning-soft)]"
+                        : "shadow-[0_0_0_1.5px_var(--surface-l4)]"
                     )}
                   />
                 )
               })}
-              {activities.length > 3 && (
-                <span className="relative inline-flex size-5 items-center justify-center rounded-md bg-muted text-[10px] font-medium text-muted-foreground ring-1 ring-card">
-                  +{activities.length - 3}
+              {orderedActivities.length > 3 && (
+                <span
+                  className={cn(
+                    "relative inline-flex size-5 items-center justify-center rounded-md bg-muted text-[10px] font-medium text-muted-foreground",
+                    waitingCount > 0
+                      ? "shadow-[0_0_0_1.5px_var(--warning-soft)]"
+                      : "shadow-[0_0_0_1.5px_var(--surface-l4)]"
+                  )}
+                >
+                  +{orderedActivities.length - 3}
                 </span>
               )}
             </div>
 
             {waitingCount > 0 ? (
-              <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs font-medium text-warning-foreground">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs leading-5 font-medium text-warning-foreground">
                 <ShieldAlertIcon className="size-3.5 shrink-0" />
                 <span className="truncate">
                   敏感操作待你审批 · {waitingActivities.map((a) => a.botName).join(" · ")}
                 </span>
               </div>
             ) : (
-              <div className="flex min-w-0 flex-1 items-center gap-2 text-xs">
-                <span className="max-w-[55%] truncate font-medium text-foreground">{namesSummary}</span>
+              <div className="flex min-w-0 flex-1 items-center gap-2 text-xs leading-5">
+                <span className="max-w-[44%] shrink-0 truncate font-medium text-foreground">{namesSummary}</span>
                 <span aria-hidden="true" className="shrink-0 text-muted-meta">
                   ·
                 </span>
-                {focusIsStreamingInFeed ? (
-                  <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground">
-                    正在回复…
+                {stableStatus.streaming ? (
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                    {leadStep}
                   </span>
                 ) : !focusIsWaiting && focusActivityTimestamp ? (
                   <LiveElapsedText
@@ -1574,56 +1635,71 @@ export function BotGroupLiveWorkCards({
 
           <div className="flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground">
             {waitingCount === 0 && leadStepCount > 0 && (
-              <span className="hidden rounded-md bg-muted/70 px-1.5 py-0.5 tabular-nums sm:inline-block">
+              <span className="hidden h-5 min-w-[42px] shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-well)] px-1.5 text-[11px] font-medium text-muted-foreground tabular-nums sm:inline-flex">
                 {leadStepCount} 步
               </span>
             )}
             <LiveElapsedText
               startedAt={focusActivity.startedAt}
               running
-              format="short"
-              className="font-mono tabular-nums"
+              format="clock"
+              className="min-w-[42px] shrink-0 text-right font-mono text-[11px] leading-none text-muted-foreground tabular-nums whitespace-nowrap"
             />
 
             {isPanelExpanded && (
-              <Button
-                type="button"
-                size="icon-xs"
-                data-testid="botgroup-interrupt-all-button"
-                data-confirming={confirmInterrupt || undefined}
-                variant={confirmInterrupt ? "destructive" : "ghost"}
-                onClick={handleInterruptClick}
-                aria-label={
-                  confirmInterrupt
-                    ? "再次点击确认终止全部进行中协作"
-                    : activities.length > 1
-                      ? "全部打断"
-                      : "打断"
-                }
-                title={
-                  confirmInterrupt
-                    ? "再次点击确认终止全部进行中协作"
-                    : activities.length > 1
-                      ? "强制终止全部进行中成员（再次点击确认）"
-                      : "强制终止当前成员（再次点击确认）"
-                }
-                className={cn(
-                  "size-6 shrink-0",
-                  !confirmInterrupt && "text-muted-foreground hover:text-destructive"
-                )}
-              >
-                {activities.length > 1 ? (
-                  <CircleStopIcon className={cn("size-3.5", confirmInterrupt && "animate-pulse motion-reduce:animate-none")} />
-                ) : (
-                  <SquareIcon className={cn("size-3", confirmInterrupt && "fill-current animate-pulse motion-reduce:animate-none")} />
-                )}
-              </Button>
+              <span className="inline-flex shrink-0 items-center">
+                <Button
+                  type="button"
+                  size="xs"
+                  data-testid="botgroup-interrupt-all-button"
+                  data-confirming={confirmInterrupt || undefined}
+                  variant={confirmInterrupt ? "danger" : "danger-soft"}
+                  onClick={handleInterruptClick}
+                  aria-label={
+                    confirmInterrupt
+                      ? "再次点击确认终止全部进行中协作"
+                      : orderedActivities.length > 1
+                        ? "全部打断"
+                        : "打断"
+                  }
+                  title={
+                    confirmInterrupt
+                      ? "再次点击确认终止全部进行中协作"
+                      : orderedActivities.length > 1
+                        ? "强制终止全部进行中成员（再次点击确认）"
+                        : "强制终止当前成员（再次点击确认）"
+                  }
+                  className={cn(
+                    "h-6 shrink-0 gap-1 rounded-[var(--radius-md)] transition-[background-color,border-color,color,opacity] duration-[var(--rc-motion-micro)] motion-reduce:transition-none pointer-coarse:min-h-[34px] pointer-coarse:min-w-[34px]",
+                    confirmInterrupt
+                      ? "border border-transparent bg-[var(--danger-solid)] px-2 text-[var(--danger-solid-fg)] whitespace-nowrap shadow-xs hover:opacity-92 focus-visible:ring-2 focus-visible:ring-destructive/50"
+                      : "w-6 border border-destructive-border bg-destructive-soft px-0 text-destructive-foreground hover:border-destructive/55 hover:bg-destructive/15 focus-visible:ring-2 focus-visible:ring-destructive/40 sm:w-auto sm:px-1.5 dark:hover:bg-destructive/25"
+                  )}
+                >
+                  {orderedActivities.length > 1 ? (
+                    <CircleStopIcon className={cn("size-3.5", confirmInterrupt && "animate-pulse motion-reduce:animate-none")} />
+                  ) : (
+                    <SquareIcon className={cn("size-3", confirmInterrupt && "fill-current animate-pulse motion-reduce:animate-none")} />
+                  )}
+                  {confirmInterrupt ? (
+                    <span className="text-[11px] font-semibold leading-none">确认打断</span>
+                  ) : (
+                    <span className="hidden text-[11px] font-medium leading-none sm:inline">
+                      {orderedActivities.length > 1 ? "全部打断" : "打断"}
+                    </span>
+                  )}
+                </Button>
+                <span
+                  aria-hidden="true"
+                  className="mx-2 h-3 w-px shrink-0 bg-border/65 sm:mx-2.5"
+                />
+              </span>
             )}
 
             <button
               type="button"
               onClick={handleToggleCapsule}
-              className="inline-flex cursor-pointer items-center gap-0.5 font-medium text-primary hover:underline"
+              className="inline-flex w-[44px] shrink-0 cursor-pointer items-center justify-end gap-0.5 text-[11.5px] font-medium leading-none text-primary hover:underline"
             >
               <span>{isPanelExpanded ? "收起" : "详情"}</span>
               {isPanelExpanded ? (
@@ -1640,18 +1716,18 @@ export function BotGroupLiveWorkCards({
           <div className="rc-bg-collapse-inner" inert={!isPanelExpanded}>
             <div
               className={cn(
-                "mx-1 mt-1 flex max-h-[42dvh] min-w-0 flex-col overflow-hidden rounded-[var(--radius-xl)] bg-card transition-[opacity,transform] motion-reduce:transition-none",
+                "mx-1 mt-1 flex max-h-[42dvh] min-w-0 flex-col overflow-hidden rounded-[var(--radius-xl)] bg-[var(--surface-l2)] transition-[opacity,transform] motion-reduce:transition-none",
                 isPanelExpanded
                   ? "translate-y-0 opacity-100 duration-[var(--rc-motion-standard)] ease-[var(--rc-ease-out)]"
                   : "translate-y-1.5 opacity-0 duration-[var(--rc-motion-fast)] ease-[var(--rc-ease-exit)]"
               )}
             >
-              {activities.length > 1 && (
+              {orderedActivities.length > 1 && (
                 <div
                   data-testid="botgroup-live-agent-tabs"
                   className="flex max-h-[96px] shrink-0 flex-wrap items-center gap-1.5 overflow-y-auto border-b border-border/50 px-3 py-2"
                 >
-                  {activities.map((act) => {
+                  {orderedActivities.map((act) => {
                     const m = memberById.get(act.botId)
                     const isActiveTab = act.botId === focusActivity.botId
                     const isWait =
@@ -1808,7 +1884,7 @@ export function BotGroupLiveWorkCards({
                               <ListChecksIcon
                                 className={cn(
                                   "size-3.5 shrink-0",
-                                  focusPlanSummary.allDone ? "text-success" : "text-info"
+                                  focusPlanSummary.allDone ? "text-success" : "text-[var(--brand-dot)]"
                                 )}
                               />
                               <span>任务清单</span>
@@ -1876,14 +1952,12 @@ export function BotGroupDispatchStatusCapsule({
   return (
     <div
       data-testid="botgroup-dispatch-capsule"
-      className="mx-auto w-[calc(100%-40px)] max-w-[720px] shrink-0 pb-2"
+      className="relative z-20 mx-auto h-11 w-[calc(100%-40px)] max-w-[720px] shrink-0"
     >
       <div
         className={cn(
-          "flex items-center justify-between gap-2.5 rounded-2xl border px-3.5 py-2 transition-colors duration-200",
-          timedOut
-            ? "border-warning-border bg-warning-soft"
-            : "border-border/85 bg-card/96 shadow-xs dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]"
+          "absolute inset-x-0 bottom-2 flex h-9 w-full items-center justify-between gap-2.5 rounded-[var(--radius-xl)] border-0 px-3.5 shadow-[var(--shadow-floating)] transition-[background-color,box-shadow] duration-[var(--rc-motion-fast)] ease-[var(--rc-ease-out)] motion-reduce:transition-none",
+          timedOut ? "bg-[var(--warning-soft)]" : "bg-[var(--surface-l4)]"
         )}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2 text-xs">

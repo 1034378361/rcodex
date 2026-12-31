@@ -55,7 +55,7 @@ function BrandBranchMark({ size = 24 }: { size?: number }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <circle cx="40" cy="40" r="7.2" className="fill-[#D95D39] dark:fill-[#F06440]" />
+      <circle cx="40" cy="40" r="7.2" className="fill-[var(--brand-dot)]" />
     </svg>
   )
 }

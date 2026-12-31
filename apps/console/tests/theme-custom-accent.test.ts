@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import fs from "node:fs"
+import path from "node:path"
 import test from "node:test"
 import {
   DEFAULT_CUSTOM_ACCENT,
@@ -6,6 +8,8 @@ import {
   getRelativeLuminance,
   normalizeCustomAccentHex,
 } from "../src/lib/theme-color-utils.ts"
+
+const CONSOLE_ROOT = path.resolve(import.meta.dirname, "..")
 
 function parseHexRgb(hex: string): [number, number, number] {
   const clean = hex.slice(1)
@@ -17,11 +21,32 @@ function parseHexRgb(hex: string): [number, number, number] {
 }
 
 test("normalizeCustomAccentHex 支持大小写、省略井号与 3 位简写", () => {
-  assert.equal(normalizeCustomAccentHex("d94e2a"), "#D94E2A")
+  assert.equal(normalizeCustomAccentHex("b04e35"), "#B04E35")
   assert.equal(normalizeCustomAccentHex("#abc"), "#AABBCC")
   assert.equal(normalizeCustomAccentHex("  #0f172a "), "#0F172A")
   assert.equal(normalizeCustomAccentHex("not-a-color"), null)
-  assert.equal(DEFAULT_CUSTOM_ACCENT, "#D94E2A")
+  assert.equal(DEFAULT_CUSTOM_ACCENT, "#B04E35")
+})
+
+test("默认主题色 SSOT 为降饱和山径朱砂，极简石墨下沉为可选预设且零 dark-graphite 残留", () => {
+  const css = fs.readFileSync(path.join(CONSOLE_ROOT, "src/index.css"), "utf8")
+  const html = fs.readFileSync(path.join(CONSOLE_ROOT, "index.html"), "utf8")
+  const themeSrc = fs.readFileSync(path.join(CONSOLE_ROOT, "src/lib/theme.tsx"), "utf8")
+
+  // 默认 :root / .dark 主强调色与前景色对齐定稿
+  assert.match(css, /:root\s*\{[\s\S]*?--primary:\s*#B04E35;[\s\S]*?--primary-foreground:\s*#FFFDFB;/)
+  assert.match(css, /\.dark\s*\{[\s\S]*?--primary:\s*#DC785A;[\s\S]*?--primary-foreground:\s*#171210;/)
+  assert.match(css, /:root\[data-accent="graphite"\][\s\S]*?--primary:\s*#201F1C;[\s\S]*?--brand-dot:\s*#B04E35;/)
+  assert.match(css, /\.dark\[data-accent="graphite"\][\s\S]*?--primary:\s*#ECEAE4;[\s\S]*?--brand-dot:\s*#DC785A;/)
+  assert.doesNotMatch(css, /dark-graphite/)
+  assert.doesNotMatch(css, /rgba\(217,\s*78,\s*42/)
+  assert.doesNotMatch(css, /rgba\(240,\s*100,\s*64/)
+
+  // 默认 accent 为 vermilion，graphite 移至预设末尾
+  assert.match(themeSrc, /return "vermilion"/)
+  assert.ok(themeSrc.indexOf('id: "vermilion"') < themeSrc.indexOf('id: "graphite"'))
+  assert.match(html, /a !== "vermilion"/)
+  assert.match(html, /h = "B04E35"/)
 })
 
 test("deriveCustomAccentTokens 在暗色/浅色下自动做可见度护栏与 WCAG 前景反色", () => {

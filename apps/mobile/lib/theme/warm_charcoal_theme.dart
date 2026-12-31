@@ -41,17 +41,23 @@ abstract final class WarmCharcoalTheme {
       inversePrimary: const Color(0xFF2C2C2A),
       shadow: tokens.shadow,
     );
-    BoxDecoration composer(Color border, double opacity) => BoxDecoration(
+    BoxDecoration composer({
+      required Color border,
+      required double opacity,
+      required double blurRadius,
+      required Offset offset,
+    }) => BoxDecoration(
       color: tokens.surface,
       borderRadius: const BorderRadius.all(
         Radius.circular(AppLayoutTokens.radiusSheet),
       ),
-      border: Border.all(color: border),
+      border: Border.all(width: 1.0, color: border),
       boxShadow: [
         BoxShadow(
-          color: tokens.shadow.withValues(alpha: opacity),
-          blurRadius: 14,
-          offset: const Offset(0, 4),
+          color: Colors.black.withValues(alpha: opacity),
+          blurRadius: blurRadius,
+          spreadRadius: -2,
+          offset: offset,
         ),
       ],
     );
@@ -77,8 +83,18 @@ abstract final class WarmCharcoalTheme {
       extensions: [
         tokens,
         AppComposerTheme(
-          idle: composer(tokens.border.withValues(alpha: 0.72), 0.24),
-          focused: composer(tokens.primary.withValues(alpha: 0.30), 0.32),
+          idle: composer(
+            border: tokens.border.withValues(alpha: 0.68),
+            opacity: 0.22,
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+          focused: composer(
+            border: tokens.primary.withValues(alpha: 0.36),
+            opacity: 0.30,
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
         ),
       ],
       cardTheme: base.cardTheme.copyWith(

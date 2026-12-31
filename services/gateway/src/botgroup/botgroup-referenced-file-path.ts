@@ -547,22 +547,22 @@ function asNativeAbsolutePath(rawPath: string): string | undefined {
 export function parseAbsoluteFileReference(href: string): AbsoluteFileReference[] {
   const trimmed = href.trim();
   if (!trimmed || trimmed.length > MAX_REFERENCE_HREF_LENGTH || /[\r\n]/.test(trimmed)) return [];
-  const isFileUrl = /^file:/i.test(trimmed);
-  const fileUrl = isFileUrl
-    ? /^file:(?:\/\/(?:localhost)?(?=\/))?(\/(?![\\/])[^?#]*)(?:\?[^#]*)?(#.*)?$/i.exec(trimmed)
+  const isFileOrSandboxUrl = /^(?:file|sandbox):/i.test(trimmed);
+  const fileUrl = isFileOrSandboxUrl
+    ? /^(?:file|sandbox):(?:\/\/(?:localhost)?(?=\/))?(\/(?![\\/])[^?#]*)(?:\?[^#]*)?(#.*)?$/i.exec(trimmed)
     : null;
-  if (isFileUrl && !fileUrl) return [];
+  if (isFileOrSandboxUrl && !fileUrl) return [];
   let decoded: string;
   try {
     decoded = decodeURIComponent(fileUrl?.[1] ?? trimmed);
   } catch {
     return [];
   }
-  if (isFileUrl && process.platform === "win32") decoded = decoded.replace(/^\/(?=[a-z]:\/)/i, "");
+  if (isFileOrSandboxUrl && process.platform === "win32") decoded = decoded.replace(/^\/(?=[a-z]:\/)/i, "");
   const fragment = fileUrl?.[2];
   const location = fragment
     ? (/^#L/i.test(fragment) ? parseFileLocationSuffix("file" + fragment) : undefined)
-    : (!isFileUrl || /:[1-9]\d*-[1-9]\d*$/.test(decoded) ? parseFileLocationSuffix(decoded) : undefined);
+    : (!isFileOrSandboxUrl || /:[1-9]\d*-[1-9]\d*$/.test(decoded) ? parseFileLocationSuffix(decoded) : undefined);
   const exactPath = asNativeAbsolutePath(decoded);
   const candidates: AbsoluteFileReference[] = exactPath ? [{ absolutePath: exactPath }] : [];
   if (location) {

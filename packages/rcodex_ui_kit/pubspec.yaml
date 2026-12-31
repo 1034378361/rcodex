@@ -17,6 +17,7 @@ dev_dependencies:
 flutter:
   assets:
     - assets/model_brands/
+    - assets/trail/
     - assets/fonts/Geist-OFL.txt
     - assets/fonts/JetBrainsMono-OFL.txt
   fonts:

@@ -372,11 +372,25 @@ export interface CodexPermissionSettings {
   sandboxPolicy: CodexSandboxPolicy;
 }
 
+export interface CodexPermissionModeOptions {
+  writableRoots?: readonly string[];
+  enforceWorkspaceWrite?: boolean;
+}
+
 export function codexPermissionSettingsForMode(
   mode: SessionPermissionMode,
   workspacePath: string,
+  options?: CodexPermissionModeOptions,
 ): CodexPermissionSettings {
-  if (mode === "full") {
+  const dedupedRoots = Array.from(
+    new Set(
+      (options?.writableRoots ?? [])
+        .map((item) => item.trim())
+        .filter(Boolean),
+    ),
+  );
+  const enforceWorkspaceWrite = Boolean(options?.enforceWorkspaceWrite) && dedupedRoots.length > 0;
+  if (mode === "full" && !enforceWorkspaceWrite) {
     return {
       approvalPolicy: "never",
       approvalsReviewer: "user",
@@ -386,12 +400,12 @@ export function codexPermissionSettingsForMode(
   }
 
   return {
-    approvalPolicy: "on-request",
+    approvalPolicy: mode === "full" ? "never" : "on-request",
     approvalsReviewer: mode === "auto" ? "auto_review" : "user",
     sandbox: "workspace-write",
     sandboxPolicy: {
       type: "workspaceWrite",
-      writableRoots: [workspacePath],
+      writableRoots: dedupedRoots.length > 0 ? dedupedRoots : [workspacePath],
       networkAccess: false,
       excludeTmpdirEnvVar: false,
       excludeSlashTmp: false,

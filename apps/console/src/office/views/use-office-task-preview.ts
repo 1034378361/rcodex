@@ -10,6 +10,8 @@ import {
   type OfficeTaskBotFilePreviewRequest,
 } from "@/lib/office-taskbot-preview-helpers"
 import {
+  OFFICE_LAPTOP_MIN_VIEWPORT,
+  readOfficePreviewPreference,
   writeOfficePreviewPreference,
 } from "@/office/lib/office-layout-state"
 import type { OfficeTagCount } from "@/office/office-api"
@@ -57,7 +59,11 @@ export function useOfficeTaskPreview(opts: {
   const [activePreviewId, setActivePreviewId] = React.useState("")
   const [unreadIds, setUnreadIds] = React.useState<Set<string>>(() => new Set())
   const [newCollectedCount, setNewCollectedCount] = React.useState(0)
-  const [previewExpanded, setPreviewExpanded] = React.useState(false)
+  const [previewExpanded, setPreviewExpanded] = React.useState<boolean>(() =>
+    typeof window !== "undefined" &&
+    window.innerWidth >= OFFICE_LAPTOP_MIN_VIEWPORT &&
+    readOfficePreviewPreference() === "expanded"
+  )
   const [mobilePreviewOpen, setMobilePreviewOpen] = React.useState(false)
   const seenDeliverableIdsRef = React.useRef<Set<string>>(new Set())
 
@@ -89,7 +95,11 @@ export function useOfficeTaskPreview(opts: {
     setActivePreviewId("")
     setUnreadIds(new Set())
     setNewCollectedCount(0)
-    setPreviewExpanded(false)
+    const keepExpanded =
+      typeof window !== "undefined" &&
+      window.innerWidth >= OFFICE_LAPTOP_MIN_VIEWPORT &&
+      readOfficePreviewPreference() === "expanded"
+    setPreviewExpanded(keepExpanded)
     setMobilePreviewOpen(false)
   }, [])
 

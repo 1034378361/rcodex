@@ -604,8 +604,137 @@ mixin _GatewayApiWorkspaceFiles on _GatewayApiBase {
 
   Future<({String path, WorkspaceRootsModel roots})> addWorkspaceRoot(
     AuthConfig config,
+    String path, {
+    String? label,
+  }) => _addWorkspaceRoot(config, path, label: label);
+
+  /// 获取服务端快捷目录列表（`GET /filesystem/places`）。
+  Future<List<FilesystemPlaceModel>> fetchFilesystemPlaces(
+    AuthConfig config,
+  ) async {
+    final response = await _withResolvedConfig(
+      config,
+      (effectiveConfig) => _gatewayHttpClient.get(
+        GatewayEndpoint.buildHttpUri(effectiveConfig, '/filesystem/places'),
+        headers: _headers(effectiveConfig),
+      ),
+    );
+    if (response.statusCode == 404) return const [];
+    final json = _tryDecodeJsonObject(response.body);
+    if (response.statusCode != 200 || json == null) {
+      throw Exception(_friendlyErrorMessage(response, '加载快捷目录失败'));
+    }
+    final rawPlaces = json['places'] ?? json['items'];
+    if (rawPlaces is! List) return const [];
+    return rawPlaces
+        .whereType<Map>()
+        .map(
+          (item) => FilesystemPlaceModel.fromJson(item.cast<String, dynamic>()),
+        )
+        .where((item) => item.path.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  /// 从授权目录列表中移除快捷入口（不删除磁盘文件，`DELETE /filesystem/roots`）。
+  Future<WorkspaceRootsModel> removeWorkspaceRoot(
+    AuthConfig config,
     String path,
-  ) => _addWorkspaceRoot(config, path);
+  ) async {
+    final response = await _withResolvedConfig(
+      config,
+      (effectiveConfig) => _gatewayHttpClient.delete(
+        GatewayEndpoint.buildHttpUri(
+          effectiveConfig,
+          '/filesystem/roots',
+          queryParameters: {'path': path},
+        ),
+        headers: _headers(effectiveConfig),
+      ),
+      retryPrimaryOnFailure: false,
+    );
+    final json = _tryDecodeJsonObject(response.body);
+    if (response.statusCode != 200 || json == null) {
+      throw Exception(_friendlyErrorMessage(response, '移除目录入口失败'));
+    }
+    return WorkspaceRootsModel.fromJson(json);
+  }
+
+  /// 分页与排序浏览授权根目录内容（`GET /filesystem/workspace/list`）。
+  Future<WorkspaceDirectoryPageModel> listWorkspaceDirectoryPage(
+    AuthConfig config, {
+    required String workspacePath,
+    String path = '',
+    String sort = 'name',
+    int offset = 0,
+    int limit = 200,
+    bool refresh = false,
+  }) async {
+    final safeOffset = offset < 0 ? 0 : offset;
+    final safeLimit = limit.clamp(1, 500);
+    final response = await _withResolvedConfig(
+      config,
+      (effectiveConfig) => _gatewayHttpClient.get(
+        GatewayEndpoint.buildHttpUri(
+          effectiveConfig,
+          '/filesystem/workspace/list',
+          queryParameters: {
+            'workspacePath': workspacePath,
+            'path': path,
+            'sort': sort,
+            'offset': '$safeOffset',
+            'limit': '$safeLimit',
+            if (refresh) 'refresh': '1',
+          },
+        ),
+        headers: _headers(effectiveConfig),
+      ),
+    );
+    final json = _tryDecodeJsonObject(response.body);
+    if (response.statusCode == 404) {
+      throw Exception(ProtocolText.current('工作区文件浏览接口不存在，请升级 gateway。'));
+    }
+    if (response.statusCode != 200 || json == null) {
+      throw Exception(_friendlyErrorMessage(response, '加载工作区文件失败'));
+    }
+    return WorkspaceDirectoryPageModel.fromJson(
+      json,
+      fallbackPath: path,
+      fallbackOffset: safeOffset,
+      fallbackLimit: safeLimit,
+      fallbackSort: sort,
+    );
+  }
+
+  /// 流式下载本地工作区文件（`/filesystem/download`，兼容中继/E2EE）。
+  Future<DownloadedSessionFile> downloadWorkspaceFile(
+    AuthConfig config, {
+    String? namespaceId,
+    required String workspacePath,
+    required String path,
+    String? fileName,
+    SessionFileDownloadCancellation? cancellation,
+    void Function(int received, int? total)? onProgress,
+  }) {
+    final normalizedName = (fileName?.trim().isNotEmpty == true)
+        ? fileName!.trim()
+        : path.replaceAll('\\', '/').split('/').last;
+    return _downloadGatewayBinary(
+      config,
+      cache: fileCache(
+        config,
+        namespaceId,
+        false,
+        workspacePath,
+        'filesystem',
+        path,
+      ),
+      path: '/filesystem/download',
+      queryParameters: {'workspacePath': workspacePath, 'path': path},
+      fileName: normalizedName,
+      cancellation: cancellation,
+      onProgress: onProgress,
+    );
+  }
 
   Future<({String path, String? parentPath, List<DirectoryEntryModel> entries})>
   listWorkspaceDirectory(

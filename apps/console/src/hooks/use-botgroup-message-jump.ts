@@ -8,6 +8,7 @@ export interface MessageJumpTarget {
   id: number
   groupId: string
   seq: number
+  fallbackSeq?: number
 }
 
 interface JumpOptions {
@@ -56,6 +57,13 @@ export function useBotGroupMessageJump(options: JumpOptions) {
   React.useLayoutEffect(() => {
     if (!target) return
     const { id, groupId, seq } = target
+    const fallbackSeq =
+      typeof target.fallbackSeq === "number" &&
+      Number.isSafeInteger(target.fallbackSeq) &&
+      target.fallbackSeq > 0 &&
+      target.fallbackSeq !== seq
+        ? target.fallbackSeq
+        : undefined
     if (!active || selectedGroupId !== groupId) {
       latest.current.finish(id)
       return
@@ -67,6 +75,8 @@ export function useBotGroupMessageJump(options: JumpOptions) {
       latest.current.selectedGroupId === groupId
     let frame = 0
     let attempts = 0
+    let activeSeq = seq
+    let usingFallback = false
     let alignedAt: number | undefined
     let motion: { start: number; from: number } | undefined
     let stableFrames = 0
@@ -88,6 +98,38 @@ export function useBotGroupMessageJump(options: JumpOptions) {
         viewport.addEventListener(event, finish, { passive: true, signal: request.signal })
       }
     }
+    const triggerFallback = async (): Promise<void> => {
+      if (!current() || usingFallback || fallbackSeq === undefined) {
+        fail("目标消息已不存在")
+        return
+      }
+      usingFallback = true
+      activeSeq = fallbackSeq
+      attempts = 0
+      alignedAt = undefined
+      motion = undefined
+      stableFrames = 0
+      toast.add({ title: "最新进度暂不可见，已定位至原需求", type: "info" })
+      const api = latest.current
+      if (!api.messagesRef.current.some((msg) => msg.seq === activeSeq)) {
+        const page = await api.loadAround(groupId, activeSeq, request.signal)
+        if (!current()) return
+        if (page.targetFound === false || !page.messages?.some((m) => m.seq === activeSeq)) {
+          return fail("目标消息已不存在")
+        }
+        latest.current.mergePage(
+          page.messages,
+          page.hasMoreOlder ?? page.hasMore,
+          page.hasMoreNewer,
+          page.latestSeq
+        )
+      }
+      frame = window.requestAnimationFrame(locate)
+    }
+    const handleFallbackError = (err: unknown) => {
+      if (isAbortError(err)) finish()
+      else fail("未找到对应聊天消息")
+    }
     const locate = (time: number) => {
       if (!current()) return
       const api = latest.current
@@ -95,12 +137,18 @@ export function useBotGroupMessageJump(options: JumpOptions) {
       listen(viewport)
       if (alignedAt !== undefined && time - alignedAt >= 320) return finish()
       const el = viewport?.clientHeight
-        ? viewport.querySelector<HTMLElement>(`[data-bg-msg-seq="${seq}"]`)
+        ? viewport.querySelector<HTMLElement>(`[data-bg-msg-seq="${activeSeq}"]`)
         : null
       if (!viewport || !el) {
-        if (alignedAt === undefined && ++attempts >= 24) return fail("未找到对应聊天消息")
-        if (viewport?.clientHeight && api.messagesRef.current.some((msg) => msg.seq === seq)) {
-          api.mount(String(seq))
+        if (alignedAt === undefined && ++attempts >= 24) {
+          if (!usingFallback && fallbackSeq !== undefined) {
+            void triggerFallback().catch(handleFallbackError)
+            return
+          }
+          return fail("目标消息已不存在")
+        }
+        if (viewport?.clientHeight && api.messagesRef.current.some((msg) => msg.seq === activeSeq)) {
+          api.mount(String(activeSeq))
         }
         stableFrames = 0
       } else {
@@ -128,7 +176,7 @@ export function useBotGroupMessageJump(options: JumpOptions) {
           stableFrames = 0
           if (alignedAt === undefined) {
             alignedAt = time
-            setHighlight(target)
+            setHighlight(activeSeq === target.seq ? target : { ...target, seq: activeSeq })
           }
         } else if (++stableFrames >= 3) {
           return finish()
@@ -141,20 +189,22 @@ export function useBotGroupMessageJump(options: JumpOptions) {
       const api = latest.current
       api.suspendAutoScrollForJump(900)
       listen(api.viewportRef.current)
-      if (!api.messagesRef.current.some((msg) => msg.seq === seq)) {
-        toast.add({ title: "正在定位原消息…", type: "info" })
-        const page = await api.loadAround(groupId, seq, request.signal)
+      if (!api.messagesRef.current.some((msg) => msg.seq === activeSeq)) {
+        toast.add({ title: "正在定位消息…", type: "info" })
+        const page = await api.loadAround(groupId, activeSeq, request.signal)
         if (!current()) return
-        if (page.targetFound === false) return fail("原消息已不存在")
-        if (!page.messages?.some(m => m.seq === seq)) return fail("未找到对应聊天消息")
+        if (page.targetFound === false || !page.messages?.some((m) => m.seq === activeSeq)) {
+          if (!usingFallback && fallbackSeq !== undefined) {
+            await triggerFallback()
+            return
+          }
+          return fail(page.targetFound === false ? "目标消息已不存在" : "未找到对应聊天消息")
+        }
         latest.current.mergePage(page.messages, page.hasMoreOlder ?? page.hasMore, page.hasMoreNewer, page.latestSeq)
       }
       frame = window.requestAnimationFrame(locate)
     }
-    void start().catch((err) => {
-      if (isAbortError(err)) finish()
-      else fail("未找到对应聊天消息")
-    })
+    void start().catch(handleFallbackError)
     return () => {
       epoch.cancel()
       window.cancelAnimationFrame(frame)

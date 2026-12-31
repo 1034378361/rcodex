@@ -132,12 +132,12 @@ class _SessionInputAuraPainter extends CustomPainter {
 
   void _paintUltraAura(Canvas canvas, Rect rect, RRect rrect, double t) {
     final breath = 0.5 - 0.5 * math.cos(t * math.pi * 2);
-    // 底部轻柔紫韵呼吸微光，不遮挡输入文字对比度。
-    final glowAlpha = (isDark ? 0.11 : 0.065) + breath * (isDark ? 0.06 : 0.04);
+    // 底部轻柔紫韵呼吸微光，收敛半径贴底避免漫入输入正文区。
+    final glowAlpha = (isDark ? 0.065 : 0.035) + breath * (isDark ? 0.035 : 0.025);
     final glowPaint = Paint()
       ..shader = RadialGradient(
-        center: const Alignment(0, 0.95),
-        radius: 1.05,
+        center: const Alignment(0, 1.0),
+        radius: 0.78,
         colors: [
           _ultraColor.withValues(alpha: glowAlpha),
           _ultraColor.withValues(alpha: 0),

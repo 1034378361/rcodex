@@ -173,7 +173,7 @@ export function BotGroupAvatarStack({
         <span
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute -right-0.5 -bottom-0.5 animate-pulse rounded-full bg-primary ring-2 motion-reduce:animate-none dark-graphite:bg-info",
+            "pointer-events-none absolute -right-0.5 -bottom-0.5 animate-pulse rounded-full bg-[var(--brand-dot)] ring-2 motion-reduce:animate-none",
             dotSizeClass,
             dotRingClassName
           )}

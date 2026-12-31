@@ -45,7 +45,6 @@ import { Input } from "@/components/ui/input"
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetFooter,
   SheetHeader,
   SheetTitle,
@@ -149,7 +148,7 @@ export function TargetScheduleStatusStrip({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/25 px-4 py-1.5 text-xs">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--trail-drawer-hairline)] bg-[var(--surface-l1)]/75 px-4 py-1.5 text-xs">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {(runningCount > 0 || hbRunning) && (
           <StatusDot tone="success">
@@ -574,14 +573,12 @@ function ScheduleCard({
   return (
     <div
       className={cn(
-        "flex flex-col gap-2.5 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-4 shadow-[var(--rc-elev-l2)] transition-colors",
+        "flex flex-col gap-2.5 rounded-[var(--radius-xl)] p-4 transition-[background-color,box-shadow,opacity]",
         running
-          ? "bg-success-soft"
+          ? "bg-[color-mix(in_srgb,var(--success)_7%,var(--surface-l2))] shadow-[var(--rc-elev-l3)]"
           : item.status === "active"
-            ? "bg-card"
-            : item.status === "paused"
-              ? "bg-muted/60"
-              : "bg-muted/40"
+            ? "bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)] hover:shadow-[var(--rc-elev-l2-hover)]"
+            : "bg-[var(--surface-well)] opacity-85 shadow-[var(--rc-elev-well)]"
       )}
     >
       {/* L1：任务名称、状态 Badge、触发频率与快捷操作 */}
@@ -604,7 +601,7 @@ function ScheduleCard({
           ) : (
             <StatusDot tone="muted">已结束</StatusDot>
           )}
-          <span className="font-mono text-[11px] text-muted-foreground">
+          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
             {formatScheduleTrigger(item.trigger)}
           </span>
         </div>
@@ -684,7 +681,7 @@ function ScheduleCard({
       {(item.status === "active" ||
         Boolean(item.lastRunAt) ||
         Boolean(item.targetMentions && item.targetMentions.length > 0)) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[11.5px] text-muted-foreground tabular-nums">
           {item.status === "active" && (
             <span>下次执行：{formatScheduleTime(item.nextRunAt)}</span>
           )}
@@ -844,7 +841,7 @@ function ScheduleFormFields({
                   className={cn(
                     "inline-flex h-7 max-w-full cursor-pointer items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-1 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none",
                     active
-                      ? "bg-primary/12 text-primary ring-1 ring-inset ring-primary/30 hover:bg-primary/16"
+                      ? "bg-[color-mix(in_srgb,var(--brand-dot)_12%,var(--surface-l2))] text-foreground shadow-[var(--rc-elev-l2)] ring-1 ring-[var(--brand-dot)]/35"
                       : "bg-[var(--surface-well)]/75 text-foreground/85 hover:bg-[var(--surface-well)] hover:text-foreground"
                   )}
                 >
@@ -881,7 +878,7 @@ function ScheduleFormFields({
                   aria-pressed={active}
                   className={cn(
                     active
-                      ? "bg-primary/10 text-primary hover:bg-primary/15"
+                      ? "bg-[color-mix(in_srgb,var(--brand-dot)_12%,var(--surface-l2))] text-foreground shadow-[var(--rc-elev-l2)] ring-1 ring-[var(--brand-dot)]/35"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                   onClick={() =>
@@ -933,7 +930,7 @@ function ScheduleListBody({
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
-              className="flex flex-col gap-2.5 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-4 shadow-[var(--rc-elev-l2)]"
+              className="flex flex-col gap-2.5 rounded-[var(--radius-xl)] bg-[var(--surface-l2)] p-4 shadow-[var(--rc-elev-l2)]"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -948,8 +945,8 @@ function ScheduleListBody({
           ))}
         </div>
       ) : state.loadError ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-2xl bg-destructive-soft [overflow-wrap:anywhere] px-5 py-8 text-center">
-          <AlertCircleIcon className="size-5 text-destructive" />
+        <div className="flex flex-col items-center justify-center gap-3 rounded-[var(--radius-xl)] bg-destructive-soft [overflow-wrap:anywhere] px-5 py-8 text-center">
+          <AlertCircleIcon className="size-5 text-[var(--destructive-foreground)]" />
           <div className="flex flex-col gap-1">
             <div className="text-sm font-medium text-foreground">操作失败</div>
             <p className="text-xs text-muted-foreground">{state.loadError}</p>
@@ -965,7 +962,7 @@ function ScheduleListBody({
           </Button>
         </div>
       ) : state.schedules.length === 0 ? (
-        <Empty className="rounded-2xl border-0 bg-muted/60 py-10">
+        <Empty className="border-0 py-10">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <CalendarClockIcon />
@@ -984,7 +981,7 @@ function ScheduleListBody({
         <div className="flex flex-col gap-4">
           {state.runningItems.length > 0 && (
             <div className="flex flex-col gap-2.5">
-              <div className="text-xs font-medium text-success">
+              <div className="text-xs font-medium text-success tabular-nums">
                 正在运行 ({state.runningItems.length})
               </div>
               {state.runningItems.map((item) => (
@@ -1003,7 +1000,7 @@ function ScheduleListBody({
           )}
           {state.scheduledItems.length > 0 && (
             <div className="flex flex-col gap-2.5">
-              <div className="text-xs font-medium text-muted-foreground">
+              <div className="text-xs font-medium text-muted-foreground tabular-nums">
                 调度中 ({state.scheduledItems.length})
               </div>
               {state.scheduledItems.map((item) => (
@@ -1022,7 +1019,7 @@ function ScheduleListBody({
           )}
           {state.otherItems.length > 0 && (
             <div className="flex flex-col gap-2.5">
-              <div className="text-xs font-medium text-muted-foreground">
+              <div className="text-xs font-medium text-muted-foreground tabular-nums">
                 已暂停 / 已结束 ({state.otherItems.length})
               </div>
               {state.otherItems.map((item) => (
@@ -1231,7 +1228,7 @@ export function BotGroupSchedulesSheet({
   open,
   onOpenChange,
   groupId,
-  groupName,
+  groupName: _groupName,
   members,
   onChanged,
 }: {
@@ -1294,63 +1291,52 @@ export function BotGroupSchedulesSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-xl">
-        <SheetHeader className="shrink-0 px-5 py-3 pr-14">
+        <SheetHeader className="h-[52px] min-h-[52px] shrink-0 flex-row items-center justify-between gap-2 px-5 py-0 pr-14">
           {viewMode === "list" ? (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <SheetTitle>协作群定时任务</SheetTitle>
-                  {!state.loading && !state.loadError && (
-                    <MetaText>{formatSummaryLabel(state)}</MetaText>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="ghost"
-                    onClick={() => void state.load()}
-                    title="刷新定时任务"
-                    aria-label="刷新定时任务"
-                  >
-                    <RefreshCwIcon className="size-3.5" />
-                  </Button>
-                  {showHeaderCreate && (
-                    <Button type="button" size="xs" onClick={enterCreate}>
-                      <PlusIcon className="size-3.5" />
-                      新建定时任务
-                    </Button>
-                  )}
-                </div>
+              <div className="flex min-w-0 items-center gap-2">
+                <SheetTitle className="truncate">定时任务</SheetTitle>
+                {!state.loading && !state.loadError && (
+                  <MetaText className="shrink-0 tabular-nums">
+                    {formatSummaryLabel(state)}
+                  </MetaText>
+                )}
               </div>
-              <SheetDescription>
-                管理绑定到「{groupName}
-                」的定时任务，到期会自动唤醒群成员协作并回写群消息。
-              </SheetDescription>
-            </>
-          ) : (
-            <>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <Button
                   type="button"
                   size="icon-xs"
                   variant="ghost"
-                  onClick={closeForm}
-                  title="返回"
-                  aria-label="返回"
+                  onClick={() => void state.load()}
+                  title="刷新定时任务"
+                  aria-label="刷新定时任务"
                 >
-                  <ArrowLeftIcon className="size-3.5" />
+                  <RefreshCwIcon className="size-3.5" />
                 </Button>
-                <SheetTitle>
-                  {viewMode === "edit" ? "编辑定时任务" : "新建定时任务"}
-                </SheetTitle>
+                {showHeaderCreate && (
+                  <Button type="button" size="xs" onClick={enterCreate}>
+                    <PlusIcon className="size-3.5" />
+                    新建定时任务
+                  </Button>
+                )}
               </div>
-              <SheetDescription>
-                {viewMode === "edit"
-                  ? `修改「${state.editingSchedule?.name || "定时任务"}」的调度与执行配置`
-                  : `为协作群「${groupName}」新建定时任务`}
-              </SheetDescription>
             </>
+          ) : (
+            <div className="flex min-w-0 items-center gap-2">
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                onClick={closeForm}
+                title="返回"
+                aria-label="返回"
+              >
+                <ArrowLeftIcon className="size-3.5" />
+              </Button>
+              <SheetTitle className="truncate">
+                {viewMode === "edit" ? "编辑定时任务" : "新建定时任务"}
+              </SheetTitle>
+            </div>
           )}
         </SheetHeader>
 

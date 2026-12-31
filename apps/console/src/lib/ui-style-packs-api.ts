@@ -1,15 +1,15 @@
 import { requestJson } from "@/lib/gateway-api"
-import type { UiStylePackV1 } from "@/lib/ui-style-pack-schema"
+import type { UiStylePack } from "@/lib/ui-style-pack-schema"
 
 export interface UiStylePacksListResponse {
   ok: boolean
   activePackId: string
-  customPacks: UiStylePackV1[]
+  customPacks: UiStylePack[]
 }
 
 export interface UiStylePackImportResponse {
   ok: boolean
-  pack?: UiStylePackV1
+  pack?: UiStylePack
   warnings?: string[]
   userMessage?: string
 }
@@ -28,7 +28,7 @@ export const uiStylePacksApi = {
     })
   },
 
-  async importPack(pack: UiStylePackV1): Promise<UiStylePackImportResponse> {
+  async importPack(pack: UiStylePack): Promise<UiStylePackImportResponse> {
     return requestJson<UiStylePackImportResponse>("/ui-style-packs/import", {
       method: "POST",
       body: JSON.stringify(pack),

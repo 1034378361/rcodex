@@ -88,6 +88,43 @@ test("会话权限三档映射为 Codex 审批人与沙箱参数", () => {
     sandbox: "danger-full-access",
     sandboxPolicy: { type: "dangerFullAccess" },
   });
+  // 只读协作成员：即便 full 模式也强制锁在 workspace-write，仅放行去重后的群交付目录
+  assert.deepEqual(
+    codexPermissionSettingsForMode("full", "/data/project", {
+      writableRoots: ["/data/deliverables", "/data/deliverables", "  "],
+      enforceWorkspaceWrite: true,
+    }),
+    {
+      approvalPolicy: "never",
+      approvalsReviewer: "user",
+      sandbox: "workspace-write",
+      sandboxPolicy: {
+        type: "workspaceWrite",
+        writableRoots: ["/data/deliverables"],
+        networkAccess: false,
+        excludeTmpdirEnvVar: false,
+        excludeSlashTmp: false,
+      },
+    },
+  );
+  // 研发成员：auto 模式下合并代码工作树与交付目录并去重
+  assert.deepEqual(
+    codexPermissionSettingsForMode("auto", "/data/project", {
+      writableRoots: ["/data/project", "/data/deliverables", "/data/project"],
+    }),
+    {
+      approvalPolicy: "on-request",
+      approvalsReviewer: "auto_review",
+      sandbox: "workspace-write",
+      sandboxPolicy: {
+        type: "workspaceWrite",
+        writableRoots: ["/data/project", "/data/deliverables"],
+        networkAccess: false,
+        excludeTmpdirEnvVar: false,
+        excludeSlashTmp: false,
+      },
+    },
+  );
 });
 
 test("Codex 权限参数贯通线程生命周期和 turn/start", async () => {

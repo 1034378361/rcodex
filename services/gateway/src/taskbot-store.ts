@@ -371,20 +371,23 @@ export class TaskBotStore {
         return undefined;
       }
     });
-    const bots = views.filter((view): view is TaskBotPublicView => Boolean(view));
-    bots.sort((a, b) => {
-      if (a.pinnedAt && b.pinnedAt) {
-        const delta = Date.parse(b.pinnedAt) - Date.parse(a.pinnedAt);
-        if (delta) return delta;
-      } else if (a.pinnedAt || b.pinnedAt) {
-        return a.pinnedAt ? -1 : 1;
-      }
-      // 全渠道活跃度和配置更新时间不代表私聊。无有效消息时间统一按 0 排到有消息的助手之后。
-      const chatDelta = privateChatTime(b.lastMessageAt) - privateChatTime(a.lastMessageAt);
-      if (chatDelta) return chatDelta;
-      const createdDelta = (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0);
-      return createdDelta || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-    });
+    const bots = views
+      .filter((view): view is TaskBotPublicView => Boolean(view))
+      .map((bot) => ({
+        bot,
+        pinned: Number(Boolean(bot.pinnedAt)),
+        activity: taskBotActivityTime(bot),
+        pinTime: privateChatTime(bot.pinnedAt),
+        created: privateChatTime(bot.createdAt),
+      }))
+      .sort((a, b) =>
+        b.pinned - a.pinned
+        || b.activity - a.activity
+        || b.pinTime - a.pinTime
+        || b.created - a.created
+        || (a.bot.id < b.bot.id ? -1 : a.bot.id > b.bot.id ? 1 : 0),
+      )
+      .map((entry) => entry.bot);
     return bots;
   }
 
@@ -463,9 +466,20 @@ export class TaskBotStore {
       task: Math.max(0, Number(rawBySource?.task ?? 0)),
       heartbeat: Math.max(0, Number(rawBySource?.heartbeat ?? 0)),
     };
+    const rawDirectActiveAt =
+      saved?.lastDirectActiveAt
+      ?? (saved?.lastSource && saved.lastSource !== "group" ? saved.lastActiveAt : undefined);
+    const rawDirectSource =
+      saved?.lastDirectSource && saved.lastDirectSource !== ("group" as string)
+        ? saved.lastDirectSource
+        : saved?.lastSource && saved.lastSource !== "group"
+          ? saved.lastSource
+          : undefined;
     return {
       ...(saved?.lastActiveAt ? { lastActiveAt: saved.lastActiveAt } : {}),
       ...(saved?.lastSource ? { lastSource: saved.lastSource } : {}),
+      ...(rawDirectActiveAt ? { lastDirectActiveAt: rawDirectActiveAt } : {}),
+      ...(rawDirectSource ? { lastDirectSource: rawDirectSource } : {}),
       ...(saved?.lastSourceTitle ? { lastSourceTitle: saved.lastSourceTitle } : {}),
       todayDate,
       todayTotal,
@@ -600,7 +614,7 @@ export class TaskBotStore {
       heartbeat: publicTaskBotHeartbeatConfig(bot.heartbeat),
       heartbeatState,
       personaState,
-      ...(activitySummary.lastActiveAt ? { lastActiveAt: activitySummary.lastActiveAt } : {}),
+      ...(activitySummary.lastDirectActiveAt ? { lastActiveAt: activitySummary.lastDirectActiveAt } : {}),
       ...(chatMeta.lastMessagePreview ? { lastMessagePreview: chatMeta.lastMessagePreview } : {}),
       ...(chatMeta.lastMessageRole ? { lastMessageRole: chatMeta.lastMessageRole } : {}),
       ...(chatMeta.lastMessageAt ? { lastMessageAt: chatMeta.lastMessageAt } : {}),
@@ -1870,6 +1884,22 @@ function summarizeSingleLineText(raw: string | undefined, maxChars = 100): strin
 function privateChatTime(value?: string): number {
   const ms = value ? Date.parse(value) : NaN;
   return ms > 0 ? ms : 0;
+}
+
+/** 与前端侧栏统一：仅取私聊、非群聊直连活跃与巡检时间中的最新值（排除协作群活动）；缺失创建时间的旧数据兜底 updatedAt。 */
+function taskBotActivityTime(
+  bot: Pick<
+    TaskBotPublicView,
+    "lastMessageAt" | "lastActiveAt" | "heartbeatState" | "createdAt" | "updatedAt"
+  >,
+): number {
+  const latest = Math.max(
+    privateChatTime(bot.lastMessageAt),
+    privateChatTime(bot.lastActiveAt),
+    privateChatTime(bot.heartbeatState?.lastRunAt),
+  );
+  if (latest > 0) return latest;
+  return privateChatTime(bot.createdAt) ? 0 : privateChatTime(bot.updatedAt);
 }
 
 function formatChatMessagePreview(

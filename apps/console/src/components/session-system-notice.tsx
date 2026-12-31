@@ -19,9 +19,11 @@ export function SessionSystemNoticeBar({
       role="status"
       data-i18n-ignore="true"
       className={cn(
-        "flex items-center gap-2 border-l-2 py-1 pl-2.5 text-muted-foreground",
+        "flex items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-1.5",
         compact ? "text-[11px]" : "text-xs",
-        isWarning ? "border-warning-border text-warning-foreground" : "border-border"
+        isWarning
+          ? "bg-[var(--warning-soft)] text-[var(--warning-foreground)]"
+          : "bg-[var(--surface-well)] text-muted-foreground"
       )}
     >
       <Icon className="size-3.5 shrink-0 opacity-80" />

@@ -14,6 +14,25 @@ export function hasRunningAutomation(bot: TaskBot) {
     (bot.scheduleSummary?.runningCount ?? 0) > 0 || (bot.stats?.runningScheduleCount ?? 0) > 0)
 }
 
+/** 覆盖私聊、任务、主动巡检与定时任务的全量运行态文案；未启用或空闲时返回 undefined。 */
+export function taskBotRunningStatusLabel(bot: TaskBot, isEnglish: boolean): string | undefined {
+  if (!bot.enabled) return undefined
+  const stats = bot.stats ?? {}
+  if ((stats.runningChatCount ?? 0) > 0) {
+    return isEnglish ? "Replying in chat" : "对话回复中"
+  }
+  if ((stats.activeTasks ?? 0) > 0) {
+    return isEnglish ? "Working on task" : "任务执行中"
+  }
+  if (bot.heartbeatState?.running === true) {
+    return isEnglish ? "Patrol running" : "主动巡检运行中"
+  }
+  if ((bot.scheduleSummary?.runningCount ?? 0) > 0 || (stats.runningScheduleCount ?? 0) > 0) {
+    return isEnglish ? "Scheduled task running" : "定时任务运行中"
+  }
+  return undefined
+}
+
 export function taskBotSubtitle(bot: TaskBot, isEnglish: boolean) {
   const stats = bot.stats ?? {}
   const pending = (text: string) => ({ text, tone: "text-warning-foreground font-medium" })
@@ -42,7 +61,10 @@ export function taskBotSubtitle(bot: TaskBot, isEnglish: boolean) {
         else if (bot.heartbeatState?.running) text = isEnglish ? "Patrolling…" : "正在巡检…"
         else text = isEnglish ? "Running scheduled task…" : "正在执行定时任务…"
       }
-      return { text, tone: "text-primary font-medium" }
+      return {
+        text,
+        tone: "font-medium text-[color-mix(in_srgb,var(--brand-dot)_78%,var(--foreground))]",
+      }
     }
   }
   const preview = clean(bot.lastMessagePreview, isEnglish)

@@ -86,7 +86,7 @@ function laneTerminalMeta(
     const isErr = reason === "error_interrupted"
     return {
       label: getAttentionReasonLabel(reason),
-      dotClass: isErr ? "bg-destructive" : "bg-info",
+      dotClass: isErr ? "bg-destructive" : "bg-[var(--brand-dot)]",
       textClass: isErr ? "text-destructive-foreground" : undefined,
     }
   }
@@ -146,7 +146,7 @@ function StepPillButton({
           className="size-[26px]"
         />
       ) : (
-        <span className="size-1.5 rounded-full bg-info" />
+        <span className="size-1.5 rounded-full bg-[var(--brand-dot)]" />
       )}
       <span
         data-i18n-ignore="true"

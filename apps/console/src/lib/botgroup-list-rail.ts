@@ -428,3 +428,206 @@ export function buildActiveGroupStatsPatch(params: {
 
   return patch
 }
+
+const COMMON_GROUP_PREFIX_RE = /^(?:rcodex[-_\s]+|team[-_\s]+|group[-_\s]+)/i
+
+/** 剥离公共前缀（如 rCodex-）并提取两字简称，供折叠态顶栏与快切浮窗使用。 */
+export function extractBotGroupShortLabel(name: string): string {
+  const trimmed = name.trim()
+  if (!trimmed) return "群"
+  const stripped = trimmed.replace(COMMON_GROUP_PREFIX_RE, "").trim()
+  const base = stripped || trimmed
+  const chars = Array.from(base)
+  return chars.slice(0, 2).join("") || "群"
+}
+
+/** 基于群 ID 计算稳定的低饱和色板索引（0..5）。 */
+export function getBotGroupBadgeToneIndex(groupId: string): number {
+  let hash = 2166136261
+  for (let i = 0; i < groupId.length; i += 1) {
+    hash ^= groupId.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return Math.abs(hash) % 6
+}
+
+export interface BotGroupSwitcherEntry<Group> {
+  group: Group
+  shortLabel: string
+  toneIndex: number
+  kind: BotGroupRailBadge["kind"]
+  attentionCount: number
+  busyCount: number
+  subtitle: string
+  lastAt?: string
+}
+
+export interface BotGroupSwitcherPartition<Group> {
+  attention: BotGroupSwitcherEntry<Group>[]
+  running: BotGroupSwitcherEntry<Group>[]
+  others: BotGroupSwitcherEntry<Group>[]
+  ordered: BotGroupSwitcherEntry<Group>[]
+  otherAttentionCount: number
+  otherHasRunning: boolean
+}
+
+/** 顶栏快切浮窗筛选与三段优先级分组（待我处理 → 执勤中 → 全部协作群）。 */
+export function partitionBotGroupsForSwitcher<
+  Group extends {
+    id: string
+    name: string
+    description?: string
+    members?: ReadonlyArray<{ name?: string; handle?: string }>
+    scheduleSummary?: { runningCount?: number }
+    stats?: {
+      pendingAsk?: boolean
+      pendingAskCount?: number
+      pendingAskQuestion?: string
+      pendingApprovalCount?: number
+      pendingInputCount?: number
+      activeWorkerCount?: number
+      runningWorkerCount?: number
+      queuedWorkerCount?: number
+      activeWorkerSummary?: string
+      lastMessageSenderName?: string
+      lastMessagePreview?: string
+      lastMessageAt?: string
+    }
+  },
+>(params: {
+  groups: readonly Group[]
+  query: string
+  selectedGroupId: string | null
+  activePendingAskCount?: number
+  activeAskQuestion?: string
+  activeHasLive?: boolean
+  activeRunningCount?: number
+  activeWaitingCount?: number
+  activeWaitingInputCount?: number
+  activeQueuedCount?: number
+  activeLiveSummary?: string
+  activeLatestPreview?: string
+  activeLatestSenderName?: string
+  activeLatestAt?: string
+}): BotGroupSwitcherPartition<Group> {
+  const q = params.query.trim().toLowerCase()
+  const attention: BotGroupSwitcherEntry<Group>[] = []
+  const running: BotGroupSwitcherEntry<Group>[] = []
+  const others: BotGroupSwitcherEntry<Group>[] = []
+  let otherAttentionCount = 0
+  let otherHasRunning = false
+
+  for (const group of params.groups) {
+    const isActive = Boolean(params.selectedGroupId && group.id === params.selectedGroupId)
+    const useLive = isActive && Boolean(params.activeHasLive)
+    const stats = group.stats
+    const rawAsk =
+      useLive && params.activePendingAskCount !== undefined
+        ? params.activePendingAskCount
+        : typeof stats?.pendingAskCount === "number"
+          ? Math.max(0, stats.pendingAskCount)
+          : stats?.pendingAsk
+            ? 1
+            : 0
+    const waitingApproval = useLive
+      ? Math.max(0, params.activeWaitingCount ?? 0)
+      : Math.max(0, stats?.pendingApprovalCount ?? 0)
+    const waitingInput = useLive
+      ? Math.max(0, params.activeWaitingInputCount ?? 0)
+      : Math.max(0, stats?.pendingInputCount ?? 0)
+    const runningCount = useLive
+      ? Math.max(0, params.activeRunningCount ?? 0)
+      : Math.max(0, stats?.runningWorkerCount ?? stats?.activeWorkerCount ?? 0)
+    const queuedCount = useLive
+      ? Math.max(0, params.activeQueuedCount ?? 0)
+      : Math.max(0, stats?.queuedWorkerCount ?? 0)
+    const schedRunning = (group.scheduleSummary?.runningCount ?? 0) > 0
+    const badge = resolveBotGroupRailBadge({
+      askUserCount: rawAsk,
+      waitingApprovalCount: waitingApproval,
+      waitingInputCount: waitingInput,
+      runningCount,
+      queuedCount,
+      schedRunning,
+    })
+
+    if (!isActive) {
+      if (badge.kind === "attention") {
+        otherAttentionCount += badge.count
+      } else if (badge.kind === "running") {
+        otherHasRunning = true
+      }
+    }
+
+    const shortLabel = extractBotGroupShortLabel(group.name)
+    const askQuestion =
+      (useLive ? params.activeAskQuestion : undefined) || stats?.pendingAskQuestion || ""
+    const preview =
+      (useLive ? params.activeLatestPreview : undefined) || stats?.lastMessagePreview || ""
+    const sender =
+      (useLive ? params.activeLatestSenderName : undefined) || stats?.lastMessageSenderName || ""
+    const liveSummary =
+      (useLive ? params.activeLiveSummary : undefined) || stats?.activeWorkerSummary || ""
+    const lastAt =
+      (useLive ? params.activeLatestAt : undefined) || stats?.lastMessageAt
+
+    if (q) {
+      const haystacks = [
+        group.name,
+        shortLabel,
+        group.description ?? "",
+        askQuestion,
+        preview,
+        ...(group.members ?? []).flatMap((m) => [m.name ?? "", m.handle ?? ""]),
+      ]
+      if (!haystacks.some((h) => h.toLowerCase().includes(q))) {
+        continue
+      }
+    }
+
+    const subtitle =
+      rawAsk > 0
+        ? askQuestion
+          ? `待拍板：${askQuestion}`
+          : "待你拍板"
+        : waitingApproval > 0
+          ? `待审批（${waitingApproval} 项）`
+          : waitingInput > 0
+            ? `待回答（${waitingInput} 项）`
+            : badge.kind === "running"
+              ? liveSummary || (runningCount > 0 ? `${runningCount} 人执勤中` : "运行中")
+              : badge.kind === "queued"
+                ? liveSummary || "排队中"
+                : preview
+                  ? `${sender ? `${sender}：` : ""}${preview}`
+                  : group.description?.trim() || `${group.members?.length ?? 0} 位成员待命`
+
+    const entry: BotGroupSwitcherEntry<Group> = {
+      group,
+      shortLabel,
+      toneIndex: getBotGroupBadgeToneIndex(group.id),
+      kind: badge.kind,
+      attentionCount: badge.kind === "attention" ? badge.count : 0,
+      busyCount: badge.kind === "running" ? runningCount : 0,
+      subtitle,
+      lastAt,
+    }
+
+    if (badge.kind === "attention") {
+      attention.push(entry)
+    } else if (badge.kind === "running") {
+      running.push(entry)
+    } else {
+      others.push(entry)
+    }
+  }
+
+  return {
+    attention,
+    running,
+    others,
+    ordered: [...attention, ...running, ...others],
+    otherAttentionCount,
+    otherHasRunning,
+  }
+}

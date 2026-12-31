@@ -14,6 +14,10 @@ export function buildMacApplicationMenuTemplate({
           click: () => onOpenPreferences(),
         },
         { type: "separator" },
+        { role: "hide", label: `隐藏 ${appName}` },
+        { role: "hideOthers", label: "隐藏其他" },
+        { role: "unhide", label: "全部显示" },
+        { type: "separator" },
         {
           id: "quit",
           label: `退出 ${appName}`,
@@ -32,6 +36,13 @@ export function buildMacApplicationMenuTemplate({
         { role: "copy", label: "复制" },
         { role: "paste", label: "粘贴" },
         { role: "selectAll", label: "全选" },
+      ],
+    },
+    {
+      label: "窗口",
+      submenu: [
+        { role: "minimize", label: "最小化" },
+        { role: "close", label: "关闭" },
       ],
     },
   ];

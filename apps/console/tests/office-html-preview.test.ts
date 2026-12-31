@@ -22,6 +22,9 @@ test("办公 HTML 链接识别及格式隔离", () => {
   for (const href of [
     "workspace/global-needs-input-prototype.html",
     "page.HTM#L2",
+    "sandbox:/data/group/proto.html",
+    "sandbox:///data/group/proto.html",
+    "sandbox://localhost/data/group/proto.html",
   ]) {
     assert.ok(isOfficeTaskBotPreviewable(href))
     assert.ok(officeHtmlFileName(href))
@@ -30,6 +33,10 @@ test("办公 HTML 链接识别及格式隔离", () => {
     "javascript:1.html",
     "//host/x.htm",
     "https://host/x.htm",
+    "sandbox://evil.com/x.html",
+    "sandbox:../x.html",
+    "sandbox:/a/../x.html",
+    "sandbox:javascript:x.html",
     "a.html.md",
     "a.txt",
   ])

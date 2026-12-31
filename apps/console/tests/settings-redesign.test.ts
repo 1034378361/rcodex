@@ -125,4 +125,13 @@ test("设置中心大改工程与视觉红线静态守卫（零毛玻璃、单�
   assert.ok(!systemView.includes("loadAll"))
   assert.ok(officeSettingsView.includes("LazyConnectionPanel"))
   assert.ok(officeSettingsView.includes("LazyNetworkProxyPanel"))
+
+  // 研发态「常规」内直接展示「我的账号」卡片（保留 #system/account 深链兼容）
+  const generalBlock = systemView.slice(
+    systemView.indexOf('{section === "general" &&'),
+    systemView.indexOf('{section === "appearance" &&')
+  )
+  assert.ok(generalBlock.includes("我的账号"))
+  assert.ok(generalBlock.includes("AccountProfileCard"))
+  assert.ok(generalBlock.includes('data-settings-anchor="account-profile"'))
 })

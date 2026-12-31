@@ -671,7 +671,7 @@ export function AutomationView() {
                           className={cn(
                             "size-2 shrink-0 rounded-full",
                             running
-                              ? "animate-pulse bg-success"
+                              ? "animate-pulse bg-[var(--brand-dot)]"
                               : isActive
                                 ? "bg-success/80"
                                 : "bg-muted-foreground/40"
@@ -686,7 +686,7 @@ export function AutomationView() {
                                 running
                                 stageKey={s.id}
                                 label="运行中"
-                                className="shrink-0 text-[10px] font-medium text-success"
+                                className="shrink-0 text-[10px] font-medium text-[var(--brand-dot)]"
                               />
                             )}
                           </div>

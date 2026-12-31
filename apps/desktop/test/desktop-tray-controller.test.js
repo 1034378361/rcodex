@@ -153,10 +153,22 @@ test("macOS 挂载最小原生应用菜单，非 macOS 保持 Menu.setApplicatio
   assert.ok(macMenu);
   const template = buildMacApplicationMenuTemplate();
   assert.equal(template[0].label, "rCodex");
-  assert.equal(template[0].submenu[0].accelerator, "Command+,");
-  assert.equal(template[0].submenu[2].accelerator, "Command+Q");
+  const appSubmenu = template[0].submenu;
+  const prefItem = appSubmenu.find((item) => item.id === "preferences");
+  const quitItem = appSubmenu.find((item) => item.id === "quit");
+  assert.equal(prefItem?.accelerator, "Command+,");
+  assert.equal(quitItem?.accelerator, "Command+Q");
+  assert.deepEqual(
+    appSubmenu.filter((item) => item.role).map((item) => item.role),
+    ["hide", "hideOthers", "unhide"],
+  );
   assert.equal(template[1].label, "编辑");
-  macMenu.template[0].submenu[0].click();
-  macMenu.template[0].submenu[2].click();
+  assert.equal(template[2].label, "窗口");
+  assert.deepEqual(
+    template[2].submenu.map((item) => item.role),
+    ["minimize", "close"],
+  );
+  macMenu.template[0].submenu.find((item) => item.id === "preferences").click();
+  macMenu.template[0].submenu.find((item) => item.id === "quit").click();
   assert.deepEqual(calls, ["pref", "quit"]);
 });

@@ -58,11 +58,11 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
+import { MetaText } from "@/components/ui/tag-meta"
 import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { toast } from "@/components/ui/toast"
@@ -600,94 +600,106 @@ export function EntityFilesSheet<TScope extends string>({
 
   // 群文件工作台提供外层 Sheet，关闭时仍须遵守目录上传保护。
   React.useImperativeHandle(embeddedCloseGuard, () => upload.canClose, [upload.canClose])
+  const toolbarControls = (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {scopes.length > 1 && (
+        <TrailSegmented<TScope>
+          aria-label="文件范围"
+          layoutId="entity-files-scope"
+          size="xs"
+          value={scope}
+          onValueChange={(next) => {
+            if (scopes.some((s) => s.value === next)) {
+              pendingInitialFileRef.current = null
+              revokeImageUrl()
+              setSelectedFile(null)
+              setTextContent(null)
+              setPreviewMode(null)
+              setFileError("")
+              setScope(next)
+            }
+          }}
+          options={scopes.map((tab) => {
+            const TabIcon = tab.icon
+            return {
+              value: tab.value,
+              label: tab.label,
+              icon: <TabIcon />,
+            }
+          })}
+        />
+      )}
+
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label={treeCollapsed ? "展开文件列表" : "收起文件列表"}
+              onClick={() => setTreeCollapsed((v) => !v)}
+            />
+          }
+        >
+          {treeCollapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
+        </TooltipTrigger>
+        <TooltipContent side="bottom">
+          {treeCollapsed ? "展开文件列表" : "收起文件列表"}
+        </TooltipContent>
+      </Tooltip>
+
+      {upload.button}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              disabled={tree.isRefreshing}
+              aria-label="刷新目录"
+              onClick={() => {
+                tree.refresh()
+                if (selectedFile) void openFile(selectedFile)
+              }}
+            />
+          }
+        >
+          {tree.isRefreshing ? <Spinner /> : <RefreshCwIcon />}
+        </TooltipTrigger>
+        <TooltipContent side="bottom">刷新目录</TooltipContent>
+      </Tooltip>
+    </div>
+  )
   const body = (
       <>
-        <SheetHeader className="shrink-0 gap-2 px-5 py-3 pr-14">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              {!embeddedCloseGuard && <SheetTitle className="truncate text-sm">{title}</SheetTitle>}
-              <Badge variant="default" className="max-w-44 truncate">
-                {entityName}
-              </Badge>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {scopes.length > 1 && (
-                <TrailSegmented<TScope>
-                  aria-label="文件范围"
-                  layoutId="entity-files-scope"
-                  size="xs"
-                  value={scope}
-                  onValueChange={(next) => {
-                    if (scopes.some((s) => s.value === next)) {
-                      pendingInitialFileRef.current = null
-                      revokeImageUrl()
-                      setSelectedFile(null)
-                      setTextContent(null)
-                      setPreviewMode(null)
-                      setFileError("")
-                      setScope(next)
-                    }
-                  }}
-                  options={scopes.map((tab) => {
-                    const TabIcon = tab.icon
-                    return {
-                      value: tab.value,
-                      label: tab.label,
-                      icon: <TabIcon />,
-                    }
-                  })}
-                />
+        {embeddedCloseGuard ? (
+          <div className="shrink-0 bg-[var(--trail-drawer-rail-bg)] px-4">
+            <div className="flex h-11 items-center justify-between gap-2">
+              {activeScopeMeta?.description ? (
+                <MetaText className="min-w-0 truncate font-mono text-[11px]">
+                  {activeScopeMeta.description}
+                </MetaText>
+              ) : (
+                <span />
               )}
-
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      type="button"
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label={treeCollapsed ? "展开文件列表" : "收起文件列表"}
-                      onClick={() => setTreeCollapsed((v) => !v)}
-                    />
-                  }
-                >
-                  {treeCollapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  {treeCollapsed ? "展开文件列表" : "收起文件列表"}
-                </TooltipContent>
-              </Tooltip>
-
-              {upload.button}
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      type="button"
-                      size="icon-sm"
-                      variant="ghost"
-                      disabled={tree.isRefreshing}
-                      aria-label="刷新目录"
-                      onClick={() => {
-                        tree.refresh()
-                        if (selectedFile) void openFile(selectedFile)
-                      }}
-                    />
-                  }
-                >
-                  {tree.isRefreshing ? <Spinner /> : <RefreshCwIcon />}
-                </TooltipTrigger>
-                <TooltipContent side="bottom">刷新目录</TooltipContent>
-              </Tooltip>
+              {toolbarControls}
             </div>
+            {upload.panel}
           </div>
-
-          <SheetDescription className="truncate font-mono text-xs">
-            {activeScopeMeta?.description || ""}
-          </SheetDescription>
-          {upload.panel}
-        </SheetHeader>
+        ) : (
+          <SheetHeader className="min-h-[52px] shrink-0 justify-center gap-1 px-5 py-2 pr-14">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <SheetTitle className="truncate text-[15px] font-semibold">{title}</SheetTitle>
+                <MetaText className="max-w-44 truncate">{entityName}</MetaText>
+              </div>
+              {toolbarControls}
+            </div>
+            {upload.panel}
+          </SheetHeader>
+        )}
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {!treeCollapsed && (
@@ -889,7 +901,7 @@ export function EntityFilesSheet<TScope extends string>({
             </aside>
           )}
 
-          <section className={cn("min-h-0 min-w-0 flex-1 flex-col bg-background",treeCollapsed ? "flex" : "hidden sm:flex")}>
+          <section className={cn("min-h-0 min-w-0 flex-1 flex-col bg-[var(--surface-l0)]",treeCollapsed ? "flex" : "hidden sm:flex")}>
             {!selectedFile ? (
               <Empty className="m-auto max-w-md border-0">
                 <EmptyHeader>
@@ -1190,7 +1202,7 @@ export function EntityFilesSheet<TScope extends string>({
                       <img
                         src={imageUrl}
                         alt={activeDisplayName}
-                        className="max-h-[72vh] max-w-full rounded-lg border border-border/85 object-contain"
+                        className="max-h-[72vh] max-w-full rounded-[var(--radius-xl)] object-contain shadow-[var(--rc-elev-l2)]"
                       />
                     </div>
                   ) : previewMode === "binary" ? (

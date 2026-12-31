@@ -12,6 +12,8 @@ enum {
     PX_SHADOW = 0x06070A,
     PX_BORDER = 0x262A34,
     PX_BORDER_HI = 0x2F3441,
+    PX_BEVEL_HI = 0x3A4050,
+    PX_CORNER = 0x566076,
     PX_DIVIDER = 0x1C1F26,
     PX_TEXT_1 = 0xF4F5F7,
     PX_TEXT_2 = 0x9CA3B2,
@@ -52,6 +54,8 @@ typedef struct {
     int page, filter;
     lv_obj_t *clock;
     lv_obj_t *scan_bar;
+    lv_obj_t *edge_top;
+    lv_obj_t *edge_bot;
     lv_obj_t *eq_bars;
     lv_obj_t *beacons[FX_MAX_BEACONS];
     int beacon_count;
@@ -72,6 +76,8 @@ lv_obj_t *px_button(lv_obj_t *p, px_view_t *v, int action, int x, int y, int w, 
 void px_mark(lv_obj_t *p, int x, int y, int scale);
 void px_icon(lv_obj_t *p, int x, int y, int kind, int color);
 void px_accent_bar(lv_obj_t *p, int h, int color);
+void px_corners(lv_obj_t *p, int w, int h, int len, int color);
+void px_bevel(lv_obj_t *p, int w, int h);
 void px_track_beacon(px_view_t *v, lv_obj_t *beacon);
 void px_track_row_dots(px_view_t *v, lv_obj_t *dots);
 lv_obj_t *px_clock(lv_obj_t *p, const char *time);

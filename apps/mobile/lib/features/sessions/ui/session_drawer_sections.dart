@@ -185,9 +185,11 @@ Widget drawerCreateAction(
                 borderRadius: BorderRadius.circular(999),
                 boxShadow: [
                   BoxShadow(
-                    color: tokens.shadow.withValues(alpha: .14),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
+                    color: (tokens.night ? Colors.black : tokens.shadow)
+                        .withValues(alpha: tokens.night ? 0.18 : 0.07),
+                    blurRadius: 5,
+                    spreadRadius: -1,
+                    offset: const Offset(0, 1.5),
                   ),
                 ],
               ),

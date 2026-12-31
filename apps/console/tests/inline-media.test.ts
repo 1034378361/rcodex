@@ -24,6 +24,26 @@ test("保护代码、流式半截、外链、SVG", () => {
     "`[a](b.png)`\n~~~\n![a](b.jpg)\n~~~\n[a](a.svg) [a](https://a/b.png) [a](data:a.png) ![a](b.jpg"
   assert.deepEqual(mediaBlocks(s), [s])
 })
+test("sandbox:/ 图片链接仅放行合法绝对路径并拒绝恶意/穿越链接", () => {
+  assert.deepEqual(mediaBlocks("![图](sandbox:/data/group/roles.png)"), [
+    ["sandbox:/data/group/roles.png"],
+  ])
+  assert.deepEqual(mediaBlocks("![图](sandbox:///data/group/roles.png)"), [
+    ["sandbox:///data/group/roles.png"],
+  ])
+  assert.deepEqual(mediaBlocks("![图](sandbox://localhost/data/group/roles.png)"), [
+    ["sandbox://localhost/data/group/roles.png"],
+  ])
+  for (const bad of [
+    "![坏](sandbox://evil.com/a.png)",
+    "![坏](sandbox:../a.png)",
+    "![坏](sandbox:/a/../b.png)",
+    "![坏](sandbox:relative.png)",
+    "![坏](sandbox:javascript:alert(1).png)",
+  ]) {
+    assert.deepEqual(mediaBlocks(bad), [bad], bad)
+  }
+})
 test("最多四个任务，取消不抢占名额", async () => {
   let peak = 0,
     count = 0

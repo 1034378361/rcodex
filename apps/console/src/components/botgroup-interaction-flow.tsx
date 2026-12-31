@@ -25,6 +25,7 @@ import { useAccountProfile } from "@/lib/account-profile-state"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import {
   buildInteractionFlowRounds,
   collectInteractionFlowRelatedPath,
@@ -44,7 +45,7 @@ const STATUS_STYLES = {
   queued: {
     label: "排队",
     marker: "bg-muted-foreground/65",
-    pill: "border-border/80 bg-muted/75",
+    pill: "bg-[var(--surface-well)]",
     text: "text-muted-foreground",
   },
   running: {
@@ -62,10 +63,10 @@ const STATUS_STYLES = {
   waiting: {
     label: "待拍板",
     marker: "border border-warning bg-warning/20",
-    pill: "border-dashed border-warning/50 bg-warning/10",
+    pill: "bg-[var(--warning-soft)]",
     text: "text-warning-foreground",
   },
-  skipped: { label: "跳过", marker: "bg-muted-foreground", pill: "border-border bg-muted", text: "text-muted-foreground" },
+  skipped: { label: "跳过", marker: "bg-muted-foreground", pill: "bg-[var(--surface-well)]", text: "text-muted-foreground" },
 } satisfies Record<InteractionFlowNodeStatus, { label: string; marker: string; pill: string; text: string }>
 
 function getRoundStatus(round: InteractionFlowRound): InteractionFlowNodeStatus {
@@ -111,25 +112,25 @@ function getCardStatusClasses(
   kind: InteractionFlowNode["kind"]
 ): string {
   if (kind === "root") {
-    return "border-foreground/15 bg-card/95"
+    return "bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)] hover:shadow-[var(--rc-elev-l2-hover)]"
   }
   if (kind === "decision") {
-    return "border-primary/35 bg-primary/5 shadow-xs"
+    return "bg-[var(--surface-l3)] shadow-[var(--rc-elev-l3)]"
   }
   if (kind === "folded" && status === "completed") {
-    return "border-dashed border-border bg-muted/45"
+    return "bg-[var(--surface-well)] shadow-[var(--rc-elev-well)] opacity-85"
   }
   switch (status) {
     case "running":
-      return "border-info-border bg-info-soft/20 shadow-xs ring-1 ring-info/15"
+      return "bg-[color-mix(in_srgb,var(--info)_7%,var(--surface-l2))] shadow-[var(--rc-elev-l3)]"
     case "queued":
-      return "border-dashed border-border/90 bg-muted/45 text-muted-foreground"
+      return "bg-[var(--surface-well)] text-muted-foreground shadow-[var(--rc-elev-well)] opacity-80"
     case "waiting":
-      return "border-dashed border-warning/50 bg-warning/5"
+      return "bg-[var(--warning-soft)] shadow-[var(--rc-elev-l2)]"
     case "skipped":
-      return "border-dashed border-border/80 bg-card/75 opacity-75"
+      return "bg-[var(--surface-well)] shadow-[var(--rc-elev-well)] opacity-75"
     default:
-      return "border-border bg-card"
+      return "bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)] hover:shadow-[var(--rc-elev-l2-hover)]"
   }
 }
 
@@ -751,49 +752,41 @@ export function BotGroupInteractionFlowPanel({
         <div className="min-h-0 overflow-hidden">
           <div className="pointer-events-auto flex max-h-[58vh] flex-col overflow-hidden rounded-[var(--radius-xl)] bg-[var(--surface-l4)] shadow-[var(--rc-elev-l4)]">
             {/* 顶部控制栏：最近 5 轮切换 + 概览 + 视口控制 + 收尾 */}
-            <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/35 px-3 py-1.5">
-              <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
+            <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-[var(--trail-drawer-hairline)] bg-[var(--surface-l1)]/80 px-3 py-1.5">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                 {rounds.length > 0 ? (
-                  <div
-                    role="tablist"
+                  <TrailSegmented<string>
                     aria-label="最近协作轮次"
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border/85 bg-muted/70 p-0.5"
-                  >
-                    {rounds.map((round) => {
+                    layoutId="botgroup-interaction-round"
+                    size="xs"
+                    className="flex-wrap"
+                    value={activeRound?.id ?? ""}
+                    onValueChange={(nextId) => {
+                      setFloatingCard(null)
+                      setHoveredNodeId(null)
+                      setSelectedRoundId(nextId)
+                    }}
+                    options={rounds.map((round) => {
                       const active = round.id === activeRound?.id
                       const showUnreadPulse = round.isLatest && !active && hasUnreadLatest
-                      return (
-                        <button
-                          key={round.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          title={`${round.title}${round.durationLabel ? ` · ${round.durationLabel}` : ""}`}
-                          onClick={() => {
-                            setFloatingCard(null)
-                            setHoveredNodeId(null)
-                            setSelectedRoundId(round.id)
-                          }}
-                          className={cn(
-                            "inline-flex h-6.5 items-center gap-1.5 rounded-[var(--radius-sm)] px-2 text-xs font-medium transition-[color,background-color,box-shadow] duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
-                            active
-                              ? "bg-card text-foreground shadow-2xs"
-                              : "text-muted-foreground hover:text-foreground"
-                          )}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={cn(
-                              "size-1.5 shrink-0 rounded-full",
-                              STATUS_STYLES[getRoundStatus(round)].marker,
-                              showUnreadPulse && "animate-ping"
-                            )}
-                          />
-                          <span className="max-w-[118px] truncate">{round.tabLabel}</span>
-                        </button>
-                      )
+                      return {
+                        value: round.id,
+                        label: (
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "size-1.5 shrink-0 rounded-full",
+                                STATUS_STYLES[getRoundStatus(round)].marker,
+                                showUnreadPulse && "animate-ping motion-reduce:animate-none"
+                              )}
+                            />
+                            <span className="max-w-[118px] truncate">{round.tabLabel}</span>
+                          </span>
+                        ),
+                      }
                     })}
-                  </div>
+                  />
                 ) : (
                   <span className="text-xs font-medium text-muted-foreground">交互流</span>
                 )}
@@ -908,7 +901,7 @@ export function BotGroupInteractionFlowPanel({
                       transformOrigin: "0 0",
                       ["--max-col" as string]: String(layout.maxCol),
                     }}
-                    className="rc-flow-stage relative transition-transform duration-200"
+                    className="rc-flow-stage relative transition-transform duration-[var(--rc-motion-spatial)] ease-[var(--rc-ease-out)] motion-reduce:transition-none"
                   >
                     {/* 阶段列标题 */}
                     {activeRound.colTitles.map((title, colIdx) => {
@@ -1051,10 +1044,10 @@ export function BotGroupInteractionFlowPanel({
                               }}
                               onKeyDown={(ev) => handleNodeKeyDown(ev, node)}
                               className={cn(
-                                "rc-flow-node-card absolute flex flex-col justify-between rounded-xl border px-3 py-2.5 text-left shadow-xs transition-[border-color,box-shadow,opacity] hover:z-10 hover:border-foreground/25 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                                "rc-flow-node-card absolute flex flex-col justify-between rounded-[var(--radius-xl)] px-3 py-2.5 text-left transition-[background-color,box-shadow,opacity] hover:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                                 getCardStatusClasses(node.status, node.kind),
-                                isSelected && "z-10 border-primary ring-2 ring-primary/25",
-                                isSameMemberPeer && "ring-1 ring-dashed ring-primary/55"
+                                isSelected && "z-10 ring-2 ring-[var(--brand-dot)]/55 shadow-[var(--rc-elev-l3)]",
+                                isSameMemberPeer && "ring-1 ring-[var(--brand-dot)]/45"
                               )}
                             >
                               {/* 顶行：头像 + 昵称 + 状态微标 */}
@@ -1164,7 +1157,7 @@ export function BotGroupInteractionFlowPanel({
                       behavior: reducedMotion ? "auto" : "smooth",
                     })
                   }}
-                  className="absolute inset-y-2 left-2 z-10 flex w-7 items-center justify-center rounded-lg border border-border/70 bg-card/95 text-muted-foreground shadow-sm transition-colors hover:text-foreground"
+                  className="absolute inset-y-2 left-2 z-10 flex w-7 items-center justify-center rounded-[var(--radius-lg)] bg-[var(--surface-l4)] text-muted-foreground shadow-[var(--rc-elev-l4)] transition-colors hover:text-foreground"
                 >
                   <ChevronLeftIcon className="size-4" />
                 </button>
@@ -1179,7 +1172,7 @@ export function BotGroupInteractionFlowPanel({
                       behavior: reducedMotion ? "auto" : "smooth",
                     })
                   }}
-                  className="absolute inset-y-2 right-2 z-10 flex w-7 items-center justify-center rounded-lg border border-border/70 bg-card/95 text-muted-foreground shadow-sm transition-colors hover:text-foreground"
+                  className="absolute inset-y-2 right-2 z-10 flex w-7 items-center justify-center rounded-[var(--radius-lg)] bg-[var(--surface-l4)] text-muted-foreground shadow-[var(--rc-elev-l4)] transition-colors hover:text-foreground"
                 >
                   <ChevronRightIcon className="size-4" />
                 </button>
@@ -1187,7 +1180,7 @@ export function BotGroupInteractionFlowPanel({
             </div>
 
             {/* 底栏图例与快捷提示 */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-card px-3 py-1.5 text-[11px] text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--trail-drawer-hairline)] bg-[var(--surface-l1)]/80 px-3 py-1.5 text-[11px] text-muted-foreground">
               <div className="flex flex-wrap items-center gap-3">
                 <span className="inline-flex items-center gap-1.5">
                   <span className={cn("h-0.5 w-3.5 rounded-full", STATUS_STYLES.running.marker)} />
@@ -1230,7 +1223,7 @@ export function BotGroupInteractionFlowPanel({
               floatingCard.locked ? "pointer-events-auto select-text" : "pointer-events-none"
             )}
           >
-            <div className="mb-2 flex items-center justify-between gap-2 border-b border-border/70 pb-2">
+            <div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--trail-drawer-hairline)] pb-2">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="truncate text-xs font-semibold">{floatingCard.node.name}</span>
                 {floatingCard.node.seq != null && (
@@ -1269,7 +1262,7 @@ export function BotGroupInteractionFlowPanel({
                   {floatingCard.node.foldedItems.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-2 rounded-md bg-muted/50 px-2 py-1 text-[11px]"
+                      className="flex items-center justify-between gap-2 rounded-[var(--radius-md)] bg-[var(--surface-well)] px-2 py-1 text-[11px]"
                     >
                       <span className="truncate font-medium">{item.name}</span>
                       {item.seq != null && floatingCard.locked && (
@@ -1310,7 +1303,7 @@ export function BotGroupInteractionFlowPanel({
             )}
 
             {floatingCard.locked && floatingCard.node.kind !== "folded" && (
-              <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5 border-t border-border/70 pt-2">
+              <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5 border-t border-[var(--trail-drawer-hairline)] pt-2">
                 {floatingCard.node.isVirtual ? (
                   <>
                     {floatingCard.node.dispatchSeq != null && (

@@ -89,7 +89,11 @@ function symlinkForbidden(): BotGroupValidationError {
 }
 
 function forbiddenPath(): BotGroupValidationError {
-  return new BotGroupValidationError("文件不在允许访问范围内", "botgroup_external_forbidden", 403);
+  return new BotGroupValidationError(
+    "该文件位于群交付目录与授权访问范围之外（如模型沙箱私有路径），当前未开放访问；请让成员保存到群「交付物」目录后再预览",
+    "botgroup_external_forbidden",
+    403,
+  );
 }
 
 export async function openVerifiedGroupFile(realPath: string, etag: string): Promise<OpenedGroupFile> {

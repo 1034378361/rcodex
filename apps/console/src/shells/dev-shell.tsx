@@ -223,6 +223,7 @@ function DevConsoleRoot({
     groupId: string
     missingSkills: BlueprintMissingSkillNotice[]
     targetSeq?: number
+    targetFallbackSeq?: number
   } | null>(null)
   const [taskBoardInitialGroupId, setTaskBoardInitialGroupId] = React.useState<string | null>(null)
   const [pendingSelectBot, setPendingSelectBot] = React.useState<{
@@ -1005,8 +1006,13 @@ function DevConsoleRoot({
   )
 
   const handleJumpToGroupMessageFromBoard = React.useCallback(
-    (groupId: string, seq: number) => {
-      setPendingSelectGroup({ groupId, missingSkills: [], targetSeq: seq })
+    (groupId: string, seq: number, fallbackSeq?: number) => {
+      setPendingSelectGroup({
+        groupId,
+        missingSkills: [],
+        targetSeq: seq,
+        ...(fallbackSeq !== undefined ? { targetFallbackSeq: fallbackSeq } : {}),
+      })
       handleSelectView("botgroups")
     },
     [handleSelectView]

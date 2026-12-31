@@ -17,8 +17,10 @@ import {
 } from "lucide-react"
 import { HtmlSandboxPreviewBody } from "@/components/html-preview-canvas"
 import { MarkdownContent } from "@/components/markdown-content"
+import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { copyTextToClipboard } from "@/lib/clipboard-files"
 import { gatewayApi, GatewayApiError } from "@/lib/gateway-api"
 import { loadBotGroupHtmlPreviewBundle } from "@/lib/botgroup-html-preview-client"
@@ -41,7 +43,6 @@ import {
   OfficeDeliverablePreviewStage,
   type OfficePreviewTabItem,
 } from "@/office/preview/office-deliverable-preview-stage"
-import { cn } from "@/lib/utils"
 
 const SLOW_LOADING_ESCAPE_MS = 8_000
 
@@ -302,54 +303,56 @@ export function BotGroupCuratedFileStage({
     if (!toolbar) return null
     const mode = html ? htmlMode : mdMode
     const setMode = html ? setHtmlMode : setMdMode
-    const button =
-      "inline-flex size-7 items-center justify-center gap-1 rounded-md text-xs aria-pressed:bg-card aria-pressed:shadow-sm hover:bg-muted max-sm:size-11"
     return createPortal(
       <>
         {toggle && (
-          <div className="flex rounded-lg bg-muted/80 p-0.5">
-            {(["preview", "source"] as const).map((value) => {
+          <TrailSegmented<"preview" | "source">
+            aria-label={t(html ? "预览模式" : "阅读模式")}
+            layoutId="curated-stage-mode"
+            size="xs"
+            value={mode}
+            onValueChange={setMode}
+            options={(["preview", "source"] as const).map((value) => {
               const Icon = value === "preview" ? EyeIcon : Code2Icon
               const label = t(value === "source" ? "源码" : html ? "预览" : "阅读")
-              return (
-                <button
-                  key={value}
-                  aria-label={label}
-                  title={label}
-                  aria-pressed={mode === value}
-                  className={cn(button, "xl:w-auto xl:px-2")}
-                  onClick={() => setMode(value)}
-                >
-                  <Icon className="size-3.5" />
-                  <span className="hidden xl:inline">{label}</span>
-                </button>
-              )
+              return {
+                value,
+                ariaLabel: label,
+                icon: <Icon className="size-3.5" />,
+                label: <span className="hidden xl:inline">{label}</span>,
+              }
             })}
-          </div>
+          />
         )}
         {html && mode === "preview" && (
-          <div className="flex rounded-lg bg-muted/80 p-0.5">
-            {(["desktop", "mobile"] as const).map((value) => {
+          <TrailSegmented<"desktop" | "mobile">
+            aria-label={t("预览视口")}
+            layoutId="curated-stage-viewport"
+            size="xs"
+            value={htmlViewport}
+            onValueChange={setHtmlViewport}
+            options={(["desktop", "mobile"] as const).map((value) => {
               const Icon = value === "desktop" ? MonitorIcon : SmartphoneIcon
               const label = t(value === "desktop" ? "桌面视口" : "手机视口")
-              return (
-                <button
-                  key={value}
-                  aria-label={label}
-                  title={label}
-                  aria-pressed={htmlViewport === value}
-                  className={button}
-                  onClick={() => setHtmlViewport(value)}
-                >
-                  <Icon className="size-3.5" />
-                </button>
-              )
+              return {
+                value,
+                ariaLabel: label,
+                label: <Icon className="size-3.5" />,
+              }
             })}
-          </div>
+          />
         )}
-        <button className={button} aria-label={t("复制全文")} title={t("复制全文")} onClick={handleCopyText}>
-          {copied ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
-        </button>
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost"
+          className="max-sm:size-11"
+          aria-label={t("复制全文")}
+          title={t("复制全文")}
+          onClick={handleCopyText}
+        >
+          {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+        </Button>
       </>,
       toolbar
     )
@@ -359,7 +362,7 @@ export function BotGroupCuratedFileStage({
   if (item.tooLargeForPreview) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-6">
-        <div className="flex w-full max-w-[400px] flex-col items-center gap-4 rounded-[var(--rc-radius-card)] bg-card p-6 text-center shadow-[var(--surface-shadow)]">
+        <div className="flex w-full max-w-[400px] flex-col items-center gap-4 rounded-[var(--rc-radius-card)] bg-[var(--surface-l2)] p-6 text-center shadow-[var(--rc-elev-l2)]">
           <div className="flex size-11 items-center justify-center rounded-full bg-[var(--warning-soft)] text-[var(--warning-foreground)]">
             <FileWarningIcon className="size-5" />
           </div>
@@ -400,8 +403,8 @@ export function BotGroupCuratedFileStage({
       .join(" · ")
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-6">
-        <div className="flex w-full max-w-[400px] flex-col items-center gap-4 rounded-[var(--rc-radius-card)] bg-card p-6 text-center shadow-[var(--surface-shadow)]">
-          <div className="flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
+        <div className="flex w-full max-w-[400px] flex-col items-center gap-4 rounded-[var(--rc-radius-card)] bg-[var(--surface-l2)] p-6 text-center shadow-[var(--rc-elev-l2)]">
+          <div className="flex size-11 items-center justify-center rounded-full bg-[var(--surface-well)] text-muted-foreground shadow-[var(--rc-elev-well)]">
             <FileIcon className="size-5" />
           </div>
           <div className="flex max-w-full flex-col gap-1">
@@ -435,7 +438,7 @@ export function BotGroupCuratedFileStage({
   if (errorState && !loading) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-6">
-        <div className="flex w-full max-w-[400px] flex-col items-center gap-4 rounded-[var(--rc-radius-card)] bg-card p-6 text-center shadow-[var(--surface-shadow)]">
+        <div className="flex w-full max-w-[400px] flex-col items-center gap-4 rounded-[var(--rc-radius-card)] bg-[var(--surface-l2)] p-6 text-center shadow-[var(--rc-elev-l2)]">
           <div className="flex size-11 items-center justify-center rounded-full bg-[var(--warning-soft)] text-[var(--warning-foreground)]">
             <AlertCircleIcon className="size-5" />
           </div>
@@ -491,7 +494,7 @@ export function BotGroupCuratedFileStage({
           <span className="text-xs text-muted-foreground">正在准备预览…</span>
         </div>
         {slowEscapeVisible && (
-          <div className="mt-2 flex items-center gap-3 rounded-xl bg-muted px-3.5 py-2.5 text-xs text-muted-foreground transition-opacity duration-150">
+          <div className="mt-2 flex items-center gap-3 rounded-[var(--radius-xl)] bg-[var(--surface-well)] px-3.5 py-2.5 text-xs text-muted-foreground shadow-[var(--rc-elev-well)] transition-opacity duration-150">
             <span>耗时较长，可直接下载查看</span>
             <button
               type="button"
@@ -541,7 +544,7 @@ export function BotGroupCuratedFileStage({
   if (isImage && imageUrl) {
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-5">
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto rounded-[var(--rc-radius-card)] bg-card p-4 shadow-[var(--surface-shadow)]">
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto rounded-[var(--rc-radius-card)] bg-[var(--surface-l2)] p-4 shadow-[var(--rc-elev-l2)]">
           <img
             src={imageUrl}
             alt={item.fileName}
@@ -597,7 +600,7 @@ export function BotGroupCuratedFileStage({
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {tools(false, isMarkdown)}
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
-          <div className="mx-auto max-w-3xl rounded-[var(--rc-radius-card)] bg-card p-5 shadow-[var(--surface-shadow)]">
+          <div className="mx-auto max-w-3xl rounded-[var(--rc-radius-card)] bg-[var(--surface-l2)] p-5 shadow-[var(--rc-elev-l2)]">
             {isMarkdown && mdMode === "preview" ? (
               <MarkdownContent content={textContent} />
             ) : (

@@ -169,6 +169,8 @@ export interface SessionManagerContext {
     browserToolsEnabled?: boolean;
     browserContext?: BrowserToolScopeContext;
     hiddenInstructions?: string;
+    sandboxWritableRoots?: string[];
+    sandboxEnforceWorkspaceWrite?: boolean;
   }) => Promise<CodexExecutionContext>;
   applyMemoryModeBestEffort: (
     threadId: string,

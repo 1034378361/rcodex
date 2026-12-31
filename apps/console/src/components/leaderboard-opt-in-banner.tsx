@@ -67,11 +67,7 @@ export function LeaderboardOptInBanner({
   }
   return (
     <>
-      <div className="relative flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-xl bg-card px-4 py-3 pl-4.5 shadow-[var(--surface-shadow)]">
-        <span
-          aria-hidden="true"
-          className="absolute inset-y-0 left-0 w-[2.5px] bg-[var(--brand-dot)]"
-        />
+      <div className="relative flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-xl bg-card px-4 py-3 shadow-[var(--surface-shadow)]">
         <div className="flex min-w-0 flex-1 basis-60 items-center gap-2.5 text-sm">
           <TrophyIcon
             aria-hidden="true"

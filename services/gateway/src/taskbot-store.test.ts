@@ -463,6 +463,104 @@ test("列表按置顶、私聊、创建时间和 ID 排序，群回传进入私�
   });
 });
 
+test("列表与前端侧栏统一按最近活跃时间倒序（含置顶区内的群活动与巡检时间）", async () => {
+  await withTempStore(async (_, root) => {
+    let now = Date.parse("2026-12-20T01:00:00.000Z");
+    const store = new TaskBotStore(root, () => new Date(now));
+    const ids = async () => (await store.listBots()).map((bot) => bot.id);
+
+    await store.createBot({ id: "pin-old", name: "置顶较早活跃" });
+    now += 1000;
+    await store.createBot({ id: "pin-new", name: "置顶较新活跃" });
+    now += 1000;
+    await store.createBot({ id: "chat-old", name: "私聊较旧" });
+    now += 1000;
+    await store.createBot({ id: "group-latest", name: "群协作最新" });
+    now += 1000;
+    await store.createBot({ id: "patrol-mid", name: "巡检居中" });
+
+    // 先置顶 pin-new，再置顶 pin-old；两者均无活动时 pin-old 的 pinnedAt 更新，排在前面。
+    await store.setBotPinned("pin-new", true);
+    now += 1000;
+    await store.setBotPinned("pin-old", true);
+
+    // 仅群聊活动不刷新列表活跃时间与排序；巡检/私聊/任务（直连）才参与倒序。
+    const chatOldAt = "2026-12-20T02:00:00.000Z";
+    const thread = await store.getOrCreatePrimaryChatThread("chat-old");
+    await store.updateChatThread("chat-old", thread.id, (current) => ({
+      ...current,
+      messages: [
+        ...current.messages,
+        { id: "m1", role: "user", content: "hi", createdAt: chatOldAt },
+      ],
+    }));
+
+    const groupLatestAt = "2026-12-20T04:00:00.000Z";
+    await fs.writeFile(
+      path.join(store.botDir("group-latest"), "activity-state.json"),
+      JSON.stringify({
+        lastActiveAt: groupLatestAt,
+        lastSource: "group",
+        todayDate: "2026-12-20",
+        todayTotal: 1,
+        todayFailed: 0,
+        todayDurationMs: 100,
+        bySource: { group: 1, chat: 0, task: 0, heartbeat: 0 },
+      }),
+    );
+
+    const patrolMidAt = "2026-12-20T03:00:00.000Z";
+    await store.updateHeartbeatState("patrol-mid", (current) => ({
+      ...current,
+      lastRunAt: patrolMidAt,
+    }));
+
+    // 置顶区内 pin-new 只有群协作记录（历史无 lastDirectActiveAt），不得挤到 pin-old 前面。
+    await fs.writeFile(
+      path.join(store.botDir("pin-new"), "activity-state.json"),
+      JSON.stringify({
+        lastActiveAt: "2026-12-20T05:00:00.000Z",
+        lastSource: "group",
+        todayDate: "2026-12-20",
+        todayTotal: 1,
+        todayFailed: 0,
+        todayDurationMs: 100,
+        bySource: { group: 1, chat: 0, task: 0, heartbeat: 0 },
+      }),
+    );
+
+    assert.deepEqual(await ids(), [
+      "pin-old",
+      "pin-new",
+      "patrol-mid",
+      "chat-old",
+      "group-latest",
+    ]);
+
+    // 旧格式 activity-state.json 中 lastSource === "task"（无 lastDirectActiveAt）仍可正常回退并参与排序
+    await fs.writeFile(
+      path.join(store.botDir("group-latest"), "activity-state.json"),
+      JSON.stringify({
+        lastActiveAt: groupLatestAt,
+        lastSource: "task",
+        todayDate: "2026-12-20",
+        todayTotal: 1,
+        todayFailed: 0,
+        todayDurationMs: 100,
+        bySource: { group: 0, chat: 0, task: 1, heartbeat: 0 },
+      }),
+    );
+
+    assert.deepEqual(await ids(), [
+      "pin-old",
+      "pin-new",
+      "group-latest",
+      "patrol-mid",
+      "chat-old",
+    ]);
+  });
+});
+
 test("旧索引回填缓存随清空和删除失效，空线程不借用更新时间", async () => {
   await withTempStore(async (_, root) => {
     const store = new TaskBotStore(root, () => new Date("2026-12-17T01:00:00Z"));

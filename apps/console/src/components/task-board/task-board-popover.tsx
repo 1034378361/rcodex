@@ -5,6 +5,7 @@ import {
   ArrowRightIcon,
   ArrowUpRightIcon,
   CheckIcon,
+  CornerUpLeftIcon,
   EyeOffIcon,
   GitMergeIcon,
   RotateCcwIcon,
@@ -17,6 +18,7 @@ import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
+import { useI18n } from "@/lib/i18n"
 import {
   type BoardTaskStep,
   type BotGroupBoardMergeGroup,
@@ -31,6 +33,9 @@ import {
   getAttentionReasonLabel,
   getMergeablePrimaryTargets,
   getTaskLastExecutedAt,
+  hasTaskLaterProgress,
+  resolveStepJump,
+  resolveTaskPrimaryJump,
 } from "@/lib/task-board-model"
 
 export type TaskBoardPopoverTarget =
@@ -115,8 +120,9 @@ export function TaskBoardDetailPopover({
   onSettleTask?: (task: BotGroupBoardTask) => Promise<boolean>
   onMergeTasks: (groupId: string, primaryTaskId: string, secondaryTaskId: string) => Promise<void>
   onUnmerge: (groupId: string, mergeId: string, taskId?: string) => Promise<void>
-  onJumpToMessage: (groupId: string, seq: number) => void
+  onJumpToMessage: (groupId: string, seq: number, fallbackSeq?: number) => void
 }) {
+  const { t } = useI18n()
   const [mergePickerOpen, setMergePickerOpen] = React.useState(false)
   const [mergingTargetId, setMergingTargetId] = React.useState<string | null>(null)
   const [unmergingId, setUnmergingId] = React.useState<string | null>(null)
@@ -152,21 +158,44 @@ export function TaskBoardDetailPopover({
           const settleEligible = Boolean(onSettleTask && canManualSettleTask?.(task))
           const relaySteps = boardSteps(task).slice(0, 6)
           const relTime = formatTaskBoardRelativeTime(getTaskLastExecutedAt(task))
+          const hasLaterProgress = hasTaskLaterProgress(task)
+          const primaryJump = resolveTaskPrimaryJump(task)
+          const primaryJumpLabel = primaryJump.kind === "latest" ? "跳至最新进度" : "跳至原需求"
 
           return (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                   <Badge variant={statusBadge.variant} className="h-5 px-2 text-[11px]">
                     {statusBadge.label}
                   </Badge>
                   {!hideGroupBadge && (
-                    <Badge variant="default" className="h-5 px-2 text-[11px] font-normal">
-                      <span data-i18n-ignore="true">{task.groupName}</span>
+                    <Badge variant="default" className="h-5 max-w-[116px] px-2 text-[11px] font-normal">
+                      <span data-i18n-ignore="true" title={task.groupName} className="truncate">
+                        {task.groupName}
+                      </span>
                     </Badge>
                   )}
                 </div>
-                <span className="text-[11px] text-muted-foreground tabular-nums">{relTime}</span>
+                <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                  {hasLaterProgress && (
+                    <button
+                      type="button"
+                      title={t("回看原需求")}
+                      aria-label={`${t("回看原需求")} #${task.rootSeq}`}
+                      onClick={() => {
+                        onJumpToMessage(task.groupId, task.rootSeq)
+                        onOpenChange(false)
+                      }}
+                      className="relative inline-flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] px-1.5 text-[11px] font-medium text-muted-foreground tabular-nums transition-[color,background-color,transform] duration-[var(--rc-motion-micro)] ease-[var(--rc-ease-out)] motion-reduce:transition-none after:absolute after:-inset-x-0.5 after:-inset-y-1.5 after:content-[''] hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.07] active:scale-[0.975] motion-reduce:active:scale-100 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    >
+                      <CornerUpLeftIcon className="size-3 shrink-0 opacity-75" aria-hidden="true" />
+                      <span>原需求</span>
+                      <span data-i18n-ignore="true" className="font-mono">#{task.rootSeq}</span>
+                    </button>
+                  )}
+                  <span className="text-[11px] text-muted-foreground tabular-nums">{relTime}</span>
+                </div>
               </div>
 
               <p
@@ -190,7 +219,7 @@ export function TaskBoardDetailPopover({
                       <span
                         data-i18n-ignore="true"
                         title={step.name || step.roleLabel}
-                        className="rounded bg-muted/60 px-1.5 py-0.5 text-foreground/85"
+                        className="rounded bg-[var(--surface-well)] px-1.5 py-0.5 text-foreground/85"
                       >
                         {formatShortBotLabel(step.name || step.roleLabel)}
                       </span>
@@ -201,7 +230,7 @@ export function TaskBoardDetailPopover({
 
               {task.dispatchedFrom && <CallbackActions task={task} />}
               {(task.summary || task.artifact) && (
-                <div className="flex flex-col gap-1.5 rounded-lg bg-muted/45 px-2.5 py-2 text-xs">
+                <div className="flex flex-col gap-1.5 rounded-[var(--radius-lg)] bg-[var(--surface-well)] px-2.5 py-2 text-xs">
                   {task.summary && (
                     <p data-i18n-ignore="true" className="leading-relaxed text-foreground/90">
                       {task.summary}
@@ -219,7 +248,7 @@ export function TaskBoardDetailPopover({
               )}
 
               {mergePickerOpen && mergeCandidates.length > 0 && (
-                <div className="flex flex-col gap-1 rounded-lg border border-border/70 bg-muted/35 p-2">
+                <div className="flex flex-col gap-1 rounded-[var(--radius-lg)] bg-[var(--surface-well)] p-2 shadow-[var(--rc-elev-well)]">
                   <span className="text-[11px] font-medium text-muted-foreground">
                     选择要并入的主线需求
                   </span>
@@ -369,11 +398,11 @@ export function TaskBoardDetailPopover({
                     size="xs"
                     variant="secondary"
                     onClick={() => {
-                      onJumpToMessage(task.groupId, task.rootSeq)
+                      onJumpToMessage(task.groupId, primaryJump.seq, primaryJump.fallbackSeq)
                       onOpenChange(false)
                     }}
                   >
-                    跳至原消息
+                    {primaryJumpLabel}
                     <ArrowUpRightIcon data-icon="inline-end" className="size-3" />
                   </Button>
                 </div>
@@ -386,7 +415,13 @@ export function TaskBoardDetailPopover({
           const { task, step } = target
           const stateMeta = getStepStateLabel(step.state)
           const duration = formatTaskBoardStepDuration(step.durationMs)
-          const targetSeq = step.seq ?? task.rootSeq
+          const stepJump = resolveStepJump(task, step)
+          const stepJumpLabel =
+            stepJump.kind === "step"
+              ? "跳至该步发言"
+              : stepJump.kind === "latest"
+                ? "跳至最新进度"
+                : "跳至原需求"
           return (
             <>
               <div className="flex items-center justify-between gap-2">
@@ -418,7 +453,7 @@ export function TaskBoardDetailPopover({
                 </div>
               </div>
 
-              <div className="rounded-lg bg-muted/45 px-2.5 py-2 text-xs">
+              <div className="rounded-[var(--radius-lg)] bg-[var(--surface-well)] px-2.5 py-2 text-xs">
                 <p data-i18n-ignore="true" className="leading-relaxed text-foreground/90">
                   {step.summary || task.title}
                 </p>
@@ -438,11 +473,11 @@ export function TaskBoardDetailPopover({
                   size="xs"
                   variant="secondary"
                   onClick={() => {
-                    onJumpToMessage(task.groupId, targetSeq)
+                    onJumpToMessage(task.groupId, stepJump.seq, stepJump.fallbackSeq)
                     onOpenChange(false)
                   }}
                 >
-                  {step.seq ? "跳至该步发言" : "跳至原消息"}
+                  {stepJumpLabel}
                   <ArrowUpRightIcon data-icon="inline-end" className="size-3" />
                 </Button>
               </div>
@@ -476,10 +511,14 @@ export function TaskBoardDetailPopover({
               <div className="flex flex-col gap-1.5">
                 {mergedList.map((branchTask) => {
                   const isPrimary = branchTask.id === mergeGroup.primaryTaskId
+                  const branchJump = resolveTaskPrimaryJump(branchTask)
+                  const branchJumpLabel = t(
+                    branchJump.kind === "latest" ? "跳至最新进度" : "跳至原需求"
+                  )
                   return (
                     <div
                       key={branchTask.id}
-                      className="flex items-center justify-between gap-2 rounded-lg bg-muted/45 px-2.5 py-1.5 text-xs"
+                      className="flex items-center justify-between gap-2 rounded-[var(--radius-lg)] bg-[var(--surface-well)] px-2.5 py-1.5 text-xs"
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-1.5">
                         {isPrimary && (
@@ -494,9 +533,14 @@ export function TaskBoardDetailPopover({
                       <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
-                          aria-label="跳至原消息"
+                          aria-label={branchJumpLabel}
+                          title={branchJumpLabel}
                           onClick={() => {
-                            onJumpToMessage(branchTask.groupId, branchTask.rootSeq)
+                            onJumpToMessage(
+                              branchTask.groupId,
+                              branchJump.seq,
+                              branchJump.fallbackSeq
+                            )
                             onOpenChange(false)
                           }}
                           className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground"
@@ -562,8 +606,9 @@ export function IgnoredTasksPopover({
 }: {
   tasks: readonly BotGroupBoardTask[]
   onRestore: (task: BotGroupBoardTask) => Promise<void>
-  onJumpToMessage: (groupId: string, seq: number) => void
+  onJumpToMessage: (groupId: string, seq: number, fallbackSeq?: number) => void
 }) {
+  const { t } = useI18n()
   const [open, setOpen] = React.useState(false)
   const [restoringId, setRestoringId] = React.useState<string | null>(null)
 
@@ -592,40 +637,47 @@ export function IgnoredTasksPopover({
         className="w-[min(320px,calc(100vw-24px))] max-h-[320px] gap-2 overflow-y-auto rounded-[var(--radius-xl)] p-2.5"
       >
         <div className="flex flex-col gap-1.5">
-          {tasks.map((task) => (
-            <div
-              key={task.id}
-              className="flex items-center justify-between gap-2 rounded-lg bg-muted/45 px-2.5 py-2 text-xs"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  onJumpToMessage(task.groupId, task.rootSeq)
-                  setOpen(false)
-                }}
-                className="min-w-0 flex-1 text-left"
+          {tasks.map((task) => {
+            const taskJump = resolveTaskPrimaryJump(task)
+            const taskJumpLabel = t(
+              taskJump.kind === "latest" ? "跳至最新进度" : "跳至原需求"
+            )
+            return (
+              <div
+                key={task.id}
+                className="flex items-center justify-between gap-2 rounded-[var(--radius-lg)] bg-[var(--surface-well)] px-2.5 py-2 text-xs"
               >
-                <p data-i18n-ignore="true" className="truncate font-medium text-foreground">
-                  {task.title}
-                </p>
-                <span data-i18n-ignore="true" className="text-[11px] text-muted-foreground">
-                  {task.groupName}
-                </span>
-              </button>
-              <Button
-                type="button"
-                size="xs"
-                variant="secondary"
-                disabled={restoringId === task.id}
-                onClick={() => {
-                  setRestoringId(task.id)
-                  void onRestore(task).finally(() => setRestoringId(null))
-                }}
-              >
-                {restoringId === task.id ? <Spinner className="size-3" /> : "恢复追踪"}
-              </Button>
-            </div>
-          ))}
+                <button
+                  type="button"
+                  title={taskJumpLabel}
+                  onClick={() => {
+                    onJumpToMessage(task.groupId, taskJump.seq, taskJump.fallbackSeq)
+                    setOpen(false)
+                  }}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <p data-i18n-ignore="true" className="truncate font-medium text-foreground">
+                    {task.title}
+                  </p>
+                  <span data-i18n-ignore="true" className="text-[11px] text-muted-foreground">
+                    {task.groupName}
+                  </span>
+                </button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="secondary"
+                  disabled={restoringId === task.id}
+                  onClick={() => {
+                    setRestoringId(task.id)
+                    void onRestore(task).finally(() => setRestoringId(null))
+                  }}
+                >
+                  {restoringId === task.id ? <Spinner className="size-3" /> : "恢复追踪"}
+                </Button>
+              </div>
+            )
+          })}
         </div>
       </PopoverContent>
     </Popover>

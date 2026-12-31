@@ -208,3 +208,146 @@ class OfficeVoiceSummaryScriptResult {
     return OfficeVoiceSummaryScriptResult(points: points, segments: segments);
   }
 }
+
+/// 本地语音组件快照模型（对齐 `/console-api/system/components` 的 `components.localVoice`）。
+class LocalVoiceComponentSnapshotModel {
+  const LocalVoiceComponentSnapshotModel({
+    this.source = 'default',
+    this.enabled = false,
+    this.baseUrl = 'http://127.0.0.1:8789',
+    this.hasApiKey = false,
+    this.apiKeyMasked = '',
+    this.asrModel = 'sensevoice-small',
+    this.ttsModel = 'tts-1',
+    this.bindAsr = true,
+    this.bindTts = true,
+    this.reachable = false,
+    this.ok = false,
+    this.asrReady = false,
+    this.ttsReady = false,
+    this.latencyMs,
+    this.error,
+  });
+
+  final String source;
+  final bool enabled;
+  final String baseUrl;
+  final bool hasApiKey;
+  final String apiKeyMasked;
+  final String asrModel;
+  final String ttsModel;
+  final bool bindAsr;
+  final bool bindTts;
+  final bool reachable;
+  final bool ok;
+  final bool asrReady;
+  final bool ttsReady;
+  final int? latencyMs;
+  final String? error;
+
+  factory LocalVoiceComponentSnapshotModel.fromJson(Map<String, dynamic> json) {
+    final cfg = json['config'] is Map
+        ? Map<String, dynamic>.from(json['config'] as Map)
+        : const <String, dynamic>{};
+    final status = json['status'] is Map
+        ? Map<String, dynamic>.from(json['status'] as Map)
+        : const <String, dynamic>{};
+    return LocalVoiceComponentSnapshotModel(
+      source: json['source']?.toString().trim() ?? 'default',
+      enabled: cfg['enabled'] == true,
+      baseUrl: cfg['baseUrl']?.toString().trim().isNotEmpty == true
+          ? cfg['baseUrl'].toString().trim()
+          : 'http://127.0.0.1:8789',
+      hasApiKey: cfg['hasApiKey'] == true,
+      apiKeyMasked: cfg['apiKeyMasked']?.toString().trim() ?? '',
+      asrModel: cfg['asrModel']?.toString().trim() ?? 'sensevoice-small',
+      ttsModel: cfg['ttsModel']?.toString().trim() ?? 'tts-1',
+      bindAsr: cfg['bindAsr'] != false,
+      bindTts: cfg['bindTts'] != false,
+      reachable: status['reachable'] == true,
+      ok: status['ok'] == true,
+      asrReady: status['asrReady'] == true,
+      ttsReady: status['ttsReady'] == true,
+      latencyMs: status['latencyMs'] is num
+          ? (status['latencyMs'] as num).round()
+          : null,
+      error: status['error']?.toString().trim(),
+    );
+  }
+}
+
+class LocalVoiceInstallPresetsModel {
+  const LocalVoiceInstallPresetsModel({
+    this.host = '127.0.0.1',
+    this.port = 8789,
+    this.installDir = '~/.rcodex/local-voice',
+    this.asrModel = 'sensevoice-small',
+    this.ttsModel = 'tts-1',
+    this.estimatedDiskMb = 300,
+    this.estimatedRamMb = 500,
+    this.platformHint = '',
+    this.localScriptAvailable = false,
+  });
+
+  final String host;
+  final int port;
+  final String installDir;
+  final String asrModel;
+  final String ttsModel;
+  final int estimatedDiskMb;
+  final int estimatedRamMb;
+  final String platformHint;
+  final bool localScriptAvailable;
+
+  factory LocalVoiceInstallPresetsModel.fromJson(Map<String, dynamic> json) {
+    final d = json['defaults'] is Map
+        ? Map<String, dynamic>.from(json['defaults'] as Map)
+        : const <String, dynamic>{};
+    return LocalVoiceInstallPresetsModel(
+      host: d['host']?.toString().trim() ?? '127.0.0.1',
+      port: d['port'] is num ? (d['port'] as num).round() : 8789,
+      installDir: d['installDir']?.toString().trim() ?? '~/.rcodex/local-voice',
+      asrModel: d['asrModel']?.toString().trim() ?? 'sensevoice-small',
+      ttsModel: d['ttsModel']?.toString().trim() ?? 'tts-1',
+      estimatedDiskMb: d['estimatedDiskMb'] is num
+          ? (d['estimatedDiskMb'] as num).round()
+          : 300,
+      estimatedRamMb: d['estimatedRamMb'] is num
+          ? (d['estimatedRamMb'] as num).round()
+          : 500,
+      platformHint: json['platformHint']?.toString().trim() ?? '',
+      localScriptAvailable: json['localScriptPath']?.toString().trim().isNotEmpty == true,
+    );
+  }
+}
+
+class LocalVoiceTestResultModel {
+  const LocalVoiceTestResultModel({
+    required this.ok,
+    this.reachable = false,
+    this.asrReady = false,
+    this.ttsReady = false,
+    this.latencyMs,
+    this.error,
+  });
+
+  final bool ok;
+  final bool reachable;
+  final bool asrReady;
+  final bool ttsReady;
+  final int? latencyMs;
+  final String? error;
+
+  factory LocalVoiceTestResultModel.fromJson(Map<String, dynamic> json) =>
+      LocalVoiceTestResultModel(
+        ok: json['ok'] == true,
+        reachable: json['reachable'] == true,
+        asrReady: json['asrReady'] == true,
+        ttsReady: json['ttsReady'] == true,
+        latencyMs: json['latencyMs'] is num
+            ? (json['latencyMs'] as num).round()
+            : null,
+        error: json['error']?.toString().trim(),
+      );
+}
+

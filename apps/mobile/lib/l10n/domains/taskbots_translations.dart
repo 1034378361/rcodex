@@ -1,5 +1,6 @@
 const taskbotsEnglish = <String, String>{
   '主题强调色': 'Accent color',
+  '山径朱砂': 'Trail Vermilion',
   '极简石墨': 'Graphite',
   '品牌蓝': 'Brand Blue',
   '翡翠绿': 'Emerald',

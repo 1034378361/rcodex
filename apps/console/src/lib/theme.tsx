@@ -10,7 +10,7 @@ import {
 } from "@/lib/ui-style-pack-runtime"
 
 export type ThemeMode = "light" | "dark" | "system"
-export type ThemeAccent = "graphite" | "blue" | "emerald" | "violet" | "amber" | "custom"
+export type ThemeAccent = "vermilion" | "blue" | "emerald" | "violet" | "amber" | "graphite" | "custom"
 
 export const THEME_ACCENT_OPTIONS: ReadonlyArray<{
   id: Exclude<ThemeAccent, "custom">
@@ -18,11 +18,12 @@ export const THEME_ACCENT_OPTIONS: ReadonlyArray<{
   swatch: string
   darkSwatch?: string
 }> = [
-  { id: "graphite", label: "极简石墨", swatch: "oklch(0.32 0.005 90)", darkSwatch: "#8D94A1" },
+  { id: "vermilion", label: "山径朱砂", swatch: "#B04E35", darkSwatch: "#DC785A" },
   { id: "blue", label: "品牌蓝", swatch: "oklch(0.56 0.21 262)" },
   { id: "emerald", label: "翡翠绿", swatch: "oklch(0.58 0.15 162)" },
   { id: "violet", label: "星云紫", swatch: "oklch(0.58 0.2 288)" },
   { id: "amber", label: "暖琥珀", swatch: "oklch(0.65 0.16 62)" },
+  { id: "graphite", label: "极简石墨", swatch: "oklch(0.32 0.005 90)", darkSwatch: "#8D94A1" },
 ]
 
 const THEME_STORAGE_KEY = "rcodexConsoleTheme"
@@ -66,6 +67,7 @@ function readInitialAccent(): ThemeAccent {
   try {
     const saved = window.localStorage.getItem(ACCENT_STORAGE_KEY)
     if (
+      saved === "vermilion" ||
       saved === "graphite" ||
       saved === "blue" ||
       saved === "emerald" ||
@@ -78,7 +80,7 @@ function readInitialAccent(): ThemeAccent {
   } catch {
     // 忽略存储异常
   }
-  return "graphite"
+  return "vermilion"
 }
 
 function readInitialCustomAccent(): string {
@@ -124,7 +126,7 @@ function applyThemeToDom(
   // 与 Desktop 壳子 console-theme-preload.cjs 严格对齐：同时写入 data-theme-mode 与 data-resolved-theme
   root.dataset.themeMode = mode
   root.dataset.resolvedTheme = resolved
-  if (accent === "graphite") {
+  if (accent === "vermilion") {
     delete root.dataset.accent
     clearCustomAccentVars(root)
   } else if (accent === "custom") {

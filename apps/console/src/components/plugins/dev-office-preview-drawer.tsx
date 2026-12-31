@@ -1,5 +1,6 @@
 import * as React from "react"
 import { AlertCircleIcon, ChevronLeftIcon, RefreshCwIcon, XIcon } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import {
   Sheet,
   SheetContent,
@@ -227,7 +228,7 @@ export default function DevOfficePreviewDrawer({
         disableBlur
         side="right"
         showCloseButton={false}
-        className="flex w-full flex-col bg-[var(--office-bg,var(--background))] p-4 text-[var(--office-fg,var(--foreground))] sm:max-w-[780px]"
+        className="flex w-full flex-col bg-[var(--trail-drawer-bg)] p-4 text-[var(--office-fg,var(--foreground))] sm:max-w-[780px]"
       >
         <SheetHeader className="sr-only">
           <SheetTitle>{previewItem?.title || request?.fileName || "文件预览与标记"}</SheetTitle>
@@ -235,23 +236,25 @@ export default function DevOfficePreviewDrawer({
         </SheetHeader>
         {request?.sourceKind === "botgroup" && onOpenAllGroupFiles && (
           <div className="mb-2 flex shrink-0 items-center justify-between">
-            <button
+            <Button
               type="button"
+              size="xs"
+              variant="ghost"
               onClick={() => {
                 const name = request.fileName
                 handleClose()
                 onOpenAllGroupFiles(name)
               }}
-              className="inline-flex h-8 items-center gap-1 rounded-[9px] px-2 text-xs font-medium text-[var(--office-fg-secondary,var(--muted-foreground))] transition-colors hover:bg-[var(--office-muted,var(--muted))] hover:text-[var(--office-fg,var(--foreground))] max-sm:min-h-[44px]"
+              className="gap-1 max-sm:min-h-[44px]"
             >
               <ChevronLeftIcon className="size-4" />
               <span>全部文件</span>
-            </button>
+            </Button>
           </div>
         )}
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {errorMessage && !loading && !previewItem ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-4 rounded-2xl bg-[var(--office-card,var(--card))] p-6 text-center">
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 rounded-[var(--radius-xl)] bg-[var(--surface-l2)] p-6 text-center shadow-[var(--rc-elev-l2)]">
               <div className="flex size-11 items-center justify-center rounded-full bg-[var(--warning-soft)] text-[var(--warning-foreground)]">
                 <AlertCircleIcon className="size-5" />
               </div>
@@ -264,22 +267,25 @@ export default function DevOfficePreviewDrawer({
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <button
+                <Button
                   type="button"
+                  size="sm"
                   onClick={() => setRetryNonce((n) => n + 1)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--office-primary,var(--primary))] px-4 text-xs font-semibold text-[var(--office-primary-fg,var(--primary-foreground))] transition-opacity hover:opacity-90 max-sm:min-h-[44px]"
+                  className="gap-1.5 rounded-full px-4 font-semibold max-sm:min-h-[44px]"
                 >
                   <RefreshCwIcon className="size-3.5" />
                   <span>重试</span>
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  size="sm"
+                  variant="secondary"
                   onClick={handleClose}
-                  className="inline-flex h-9 items-center gap-1 rounded-[10px] bg-[var(--office-secondary,var(--secondary))] px-4 text-xs font-medium text-[var(--office-fg,var(--foreground))] transition-colors hover:bg-[var(--office-hover,var(--accent))] max-sm:min-h-[44px]"
+                  className="gap-1 px-4 max-sm:min-h-[44px]"
                 >
                   <XIcon className="size-3.5" />
                   <span>关闭</span>
-                </button>
+                </Button>
               </div>
             </div>
           ) : (

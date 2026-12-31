@@ -1,8 +1,12 @@
 import * as React from "react"
 import {
+  ActivityIcon,
+  AlertCircleIcon,
   ArrowUpRightIcon,
+  CheckCircle2Icon,
   ChevronDownIcon,
   ChevronRightIcon,
+  ClockIcon,
   KanbanIcon,
   XIcon,
 } from "lucide-react"
@@ -54,7 +58,7 @@ export function TaskBoardGroupDrawer({
   refreshSignal?: number
   onClose: () => void
   onOpenGlobalBoard?: (groupId: string) => void
-  onJumpToMessage: (seq: number) => void
+  onJumpToMessage: (seq: number, fallbackSeq?: number) => void
   onBadgeSync?: () => void
 }) {
   const [range, setRange] =
@@ -65,6 +69,27 @@ export function TaskBoardGroupDrawer({
   const [drillTarget, setDrillTarget] =
     React.useState<TaskBoardPopoverTarget | null>(null)
   const [settleDialogOpen, setSettleDialogOpen] = React.useState(false)
+  const openerRef = React.useRef<HTMLElement | null>(null)
+  const prevOpenRef = React.useRef(false)
+
+  React.useEffect(() => {
+    if (open && !prevOpenRef.current) {
+      const active = document.activeElement
+      openerRef.current = active instanceof HTMLElement ? active : null
+    } else if (!open && prevOpenRef.current) {
+      const target = openerRef.current
+      openerRef.current = null
+      if (target && target.isConnected) {
+        requestAnimationFrame(() => {
+          const active = document.activeElement
+          if (!active || active === document.body) {
+            target.focus()
+          }
+        })
+      }
+    }
+    prevOpenRef.current = open
+  }, [open])
 
   const {
     data,
@@ -148,44 +173,54 @@ export function TaskBoardGroupDrawer({
       key: "attention",
       title: "待拍板与异常",
       items: columns.attention,
-      dotClass: "bg-warning-foreground",
+      icon: AlertCircleIcon,
+      iconClass: "text-warning-foreground",
       highlightCount: true,
     },
     {
       key: "running",
       title: "进行中",
       items: columns.running,
-      dotClass: "bg-info",
+      icon: ActivityIcon,
+      iconClass: "text-[var(--brand-dot)]",
       highlightCount: false,
     },
     {
       key: "unclaimed",
       title: "待认领",
       items: columns.unclaimed,
-      dotClass: "bg-muted-foreground",
+      icon: ClockIcon,
+      iconClass: "text-muted-foreground",
       highlightCount: false,
     },
     {
       key: "done",
       title: "已完成",
       items: columns.done,
-      dotClass: "bg-success",
+      icon: CheckCircle2Icon,
+      iconClass: "text-success-foreground",
       highlightCount: false,
     },
   ]
 
-  const handleDrawerJump = (_targetGroupId: string, seq: number) => {
-    onJumpToMessage(seq)
+  const handleDrawerJump = (_targetGroupId: string, seq: number, fallbackSeq?: number) => {
+    onJumpToMessage(seq, fallbackSeq)
     if (window.innerWidth < 1280) {
       onClose()
     }
   }
 
   return (
-    <aside
-      aria-label="本群任务看板"
-      className="tb-drawer flex h-full w-[min(380px,100vw)] shrink-0 flex-col border-l border-[var(--trail-drawer-hairline)] max-xl:fixed max-xl:inset-y-2 max-xl:right-2 max-xl:z-40 max-xl:h-auto max-xl:rounded-[18px] max-xl:border-0 max-xl:bg-[var(--surface-l0)] max-xl:shadow-[var(--trail-drawer-shadow)] max-md:inset-0 max-md:w-full max-md:rounded-none"
-    >
+    <>
+      <div
+        aria-hidden="true"
+        onClick={onClose}
+        className="fixed inset-0 z-30 hidden bg-[var(--trail-drawer-scrim)] max-xl:block"
+      />
+      <aside
+        aria-label="本群任务看板"
+        className="tb-drawer flex h-full w-[min(380px,100vw)] shrink-0 flex-col border-l border-[var(--trail-drawer-hairline)] max-xl:fixed max-xl:inset-y-2 max-xl:right-2 max-xl:z-40 max-xl:h-auto max-xl:rounded-[18px] max-xl:border-0 max-xl:bg-[var(--trail-drawer-bg)] max-xl:shadow-[var(--trail-drawer-shadow)] max-md:inset-0 max-md:w-full max-md:rounded-none"
+      >
       <div className="flex h-[52px] shrink-0 items-center justify-between gap-2 px-4">
         <div className="flex min-w-0 items-center gap-2">
           <KanbanIcon className="size-4 shrink-0 text-muted-foreground" />
@@ -266,42 +301,44 @@ export function TaskBoardGroupDrawer({
           ) : (
             sections.map((section) => {
               const collapsed = collapsedSections.has(section.key)
+              const SectionIcon = section.icon
+              const isEmpty = section.items.length === 0
               return (
-                <div key={section.key} className="flex flex-col gap-1.5">
+                <div key={section.key} className="flex flex-col gap-2">
                   <button
                     type="button"
                     aria-expanded={!collapsed}
                     onClick={() => toggleSection(section.key)}
-                    className="flex items-center justify-between gap-2 rounded-md px-1 py-1 text-left text-xs font-semibold text-foreground hover:bg-muted/50"
+                    className={
+                      isEmpty
+                        ? "flex items-center gap-1.5 rounded-md px-1 py-1 text-left text-[13px] font-semibold text-foreground opacity-70 transition-colors hover:bg-muted/50 hover:opacity-100"
+                        : "flex items-center gap-1.5 rounded-md px-1 py-1 text-left text-[13px] font-semibold text-foreground transition-colors hover:bg-muted/50"
+                    }
                   >
-                    <span className="flex items-center gap-1.5">
-                      {collapsed ? (
-                        <ChevronRightIcon className="size-3.5 text-muted-foreground" />
-                      ) : (
-                        <ChevronDownIcon className="size-3.5 text-muted-foreground" />
-                      )}
-                      <span
-                        className={`size-1.5 shrink-0 rounded-full ${section.dotClass}`}
-                      />
-                      <span>{section.title}</span>
-                    </span>
-                    <Badge
-                      variant={
-                        section.highlightCount && section.items.length > 0
-                          ? "warning"
-                          : "default"
-                      }
-                      className={
-                        section.highlightCount && section.items.length > 0
-                          ? "h-4.5 px-1.5 text-[11px] tabular-nums"
-                          : "h-4.5 px-1.5 text-[11px] text-muted-foreground tabular-nums"
-                      }
-                    >
-                      {section.items.length}
-                    </Badge>
+                    <SectionIcon
+                      className={`size-3.5 shrink-0 ${section.iconClass}`}
+                    />
+                    <span className="truncate">{section.title}</span>
+                    {section.highlightCount && section.items.length > 0 ? (
+                      <Badge
+                        variant="warning"
+                        className="ml-auto h-4.5 px-1.5 font-mono text-[11px] tabular-nums"
+                      >
+                        {section.items.length}
+                      </Badge>
+                    ) : (
+                      <span className="ml-auto font-mono text-[12px] font-medium text-muted-foreground tabular-nums">
+                        {section.items.length}
+                      </span>
+                    )}
+                    {collapsed ? (
+                      <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                    )}
                   </button>
                   {!collapsed && (
-                    <div className="flex flex-col gap-2">
+                    <div className="flex flex-col gap-2.5">
                       {section.key === "attention" && (
                         <SettleInterruptedBanner
                           count={settle.eligibleEntries.length}
@@ -381,6 +418,7 @@ export function TaskBoardGroupDrawer({
         onOpenChange={setSettleDialogOpen}
         onConfirm={settle.settleBatch}
       />
-    </aside>
+      </aside>
+    </>
   )
 }

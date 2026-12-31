@@ -12,7 +12,9 @@ import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
 import { InitialLoadErrorCard } from "@/components/ui/stale-cache-banner"
+import { MetaText } from "@/components/ui/tag-meta"
 import { Textarea } from "@/components/ui/textarea"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { gatewayApi } from "@/lib/gateway-api"
 import { useI18n } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
@@ -238,15 +240,15 @@ export function BotGroupPendingAsksDrawer({
         className="flex w-[min(460px,92vw)] flex-col gap-0 border-0 bg-[var(--trail-drawer-bg)] p-0 shadow-[var(--trail-drawer-shadow)]"
       >
         {/* 顶栏 */}
-        <div className="flex items-center justify-between gap-2 px-5 pt-5 pb-3 pr-12">
-          <div className="flex items-center gap-2">
-            <SheetTitle className="text-[15px] font-semibold text-foreground">
+        <div className="flex h-[52px] shrink-0 items-center justify-between gap-2 px-5 pr-14">
+          <div className="flex min-w-0 items-center gap-2">
+            <SheetTitle className="truncate text-[15px] font-semibold text-foreground">
               {isEnglish ? "Pending decisions" : "待拍板"}
             </SheetTitle>
             {items.length > 0 && (
-              <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground tabular-nums">
+              <MetaText className="shrink-0 font-mono text-[11px] tabular-nums">
                 {safeIndex + 1} / {items.length}
-              </span>
+              </MetaText>
             )}
           </div>
           {items.length > 1 && (
@@ -269,25 +271,25 @@ export function BotGroupPendingAsksDrawer({
               <CompactFilter label={t("协作群")} disabled={submitting} value={current?.groupId ?? null}
                 options={groupBuckets.map(g => ({ value: g.groupId, label: g.groupName + " (" + g.count + ")" }))}
                 onChange={switchGroup} />
-            ) : groupBuckets.map((bucket) => {
-              const active = current?.groupId === bucket.groupId
-              return (
-                <button
-                  key={bucket.groupId}
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => switchGroup(bucket.groupId)}
-                  className={cn(
-                    "max-w-[160px] max-md:min-h-11 shrink-0 truncate rounded-full px-2.5 py-1 text-xs transition-colors tabular-nums",
-                    active
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {bucket.groupName} ({bucket.count})
-                </button>
-              )
-            })}
+            ) : (
+              <TrailSegmented<string>
+                aria-label={t("协作群")}
+                layoutId="pending-asks-group-switch"
+                size="xs"
+                fullWidth
+                disabled={submitting}
+                value={current?.groupId ?? ""}
+                onValueChange={switchGroup}
+                options={groupBuckets.map((bucket) => ({
+                  value: bucket.groupId,
+                  label: (
+                    <span className="truncate tabular-nums">
+                      {bucket.groupName} ({bucket.count})
+                    </span>
+                  ),
+                }))}
+              />
+            )}
           </div>
         )}
 
@@ -315,7 +317,7 @@ export function BotGroupPendingAsksDrawer({
         )}
 
         {/* 主体区 */}
-        <div className="flex-1 overflow-y-auto px-5 pb-4">
+        <div className="flex-1 overflow-y-auto bg-[var(--surface-l0)] px-5 py-4">
           {loading && items.length === 0 ? (
             <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
               <Spinner />
@@ -341,7 +343,7 @@ export function BotGroupPendingAsksDrawer({
               className="space-y-4 transition-opacity motion-reduce:transition-none"
             >
               {/* 上下文定位条 */}
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/55 px-3 py-2">
+              <div className="flex items-center justify-between gap-2 rounded-[var(--radius-xl)] bg-[var(--surface-well)] px-3 py-2 shadow-[var(--rc-elev-well)]">
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] font-medium text-foreground">
                     {current.groupName}
@@ -383,10 +385,10 @@ export function BotGroupPendingAsksDrawer({
                         disabled={submitting}
                         onClick={() => setSelectedOption(idx)}
                         className={cn(
-                          "flex min-h-[48px] w-full items-start gap-2.5 rounded-2xl px-3.5 py-3 text-left text-[13px] leading-relaxed transition-colors",
+                          "flex min-h-[48px] w-full items-start gap-2.5 rounded-[var(--radius-xl)] px-3.5 py-3 text-left text-[13px] leading-relaxed transition-[background-color,box-shadow]",
                           active
-                            ? "bg-card text-foreground ring-1 ring-primary/45"
-                            : "bg-muted/60 text-foreground hover:bg-muted",
+                            ? "bg-[var(--surface-l3)] bg-[image:var(--surface-l3-bg)] text-foreground shadow-[var(--rc-elev-l3)] ring-1 ring-[var(--brand-dot)]/50"
+                            : "bg-[var(--surface-l2)] text-foreground shadow-[var(--rc-elev-l2)] hover:shadow-[var(--rc-elev-l2-hover)]",
                         )}
                       >
                         <span
@@ -420,13 +422,13 @@ export function BotGroupPendingAsksDrawer({
                       setCustomMode(true)
                       setSelectedOption(null)
                     }}
-                    className="flex min-h-[48px] w-full items-center gap-2 rounded-2xl bg-muted/45 px-3.5 py-3 text-left text-[13px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    className="flex min-h-[48px] w-full items-center gap-2 rounded-[var(--radius-xl)] bg-[var(--surface-well)] px-3.5 py-3 text-left text-[13px] text-muted-foreground shadow-[var(--rc-elev-well)] transition-colors hover:text-foreground"
                   >
                     <PlusIcon className="size-4 shrink-0" />
                     <span>{isEnglish ? "Custom reply" : "自定义回复"}</span>
                   </button>
                 ) : (
-                  <div className="space-y-2 rounded-2xl bg-muted/45 p-3">
+                  <div className="space-y-2 rounded-[var(--radius-xl)] bg-[var(--surface-well)] p-3 shadow-[var(--rc-elev-well)]">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-medium text-foreground">
                         {isEnglish ? "Custom reply" : "自定义回复"}
@@ -458,7 +460,7 @@ export function BotGroupPendingAsksDrawer({
 
         {/* 底部操作栏 */}
         {current && !allCleared && (
-          <div className="flex items-center justify-between gap-2 bg-muted/35 px-5 py-3.5">
+          <div className="flex items-center justify-between gap-2 border-t border-[var(--trail-drawer-hairline)] bg-[var(--trail-drawer-bg)] px-5 py-3.5">
             <Button
               type="button"
               variant="ghost"

@@ -1,5 +1,6 @@
 import * as React from "react"
 import { TrailEmptyWatermark } from "@/components/trail-empty-scenery"
+import { useAccountProfile } from "@/lib/account-profile-state"
 import {
   UnifiedDemandLauncher,
   type SessionCreatePermissionOption,
@@ -98,6 +99,7 @@ export function SessionCreateDraft({
   onRefreshGroups?: () => void
 }) {
   const [files, setFiles] = React.useState<File[]>([])
+  const { displayName } = useAccountProfile()
   // 保留守卫标识引用，实际画布水印与 max-w-[740px] 由 UnifiedDemandLauncher 统一渲染
   void TrailEmptyWatermark
   return (
@@ -106,6 +108,7 @@ export function SessionCreateDraft({
       onModeChange={() => {}}
       layoutIdPrefix="sessions-launcher"
       allowTargetModes={false}
+      greetingName={displayName}
       catalog={catalog}
       catalogLoaded={catalogLoaded}
       onOpenProviders={onOpenProviders}

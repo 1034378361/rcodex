@@ -616,6 +616,8 @@ export interface TaskBotActivityBySource {
 export interface TaskBotActivityState {
   lastActiveAt?: string;
   lastSource?: TaskBotActivitySource;
+  lastDirectActiveAt?: string;
+  lastDirectSource?: Exclude<TaskBotActivitySource, "group">;
   lastSourceTitle?: string;
   lastStatus?: TaskBotWorklogStatus;
   todayDate: string;
@@ -628,6 +630,8 @@ export interface TaskBotActivityState {
 export interface TaskBotActivitySummary {
   lastActiveAt?: string;
   lastSource?: TaskBotActivitySource;
+  lastDirectActiveAt?: string;
+  lastDirectSource?: Exclude<TaskBotActivitySource, "group">;
   lastSourceTitle?: string;
   todayDate: string;
   todayTotal: number;

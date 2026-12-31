@@ -63,13 +63,17 @@ export function mediaBlocks(text: string): MediaBlock[] {
       if (ticks) continue
       cursor = m.index + m[0].length
       const href = m[1].trim().replace(/^<|>$/g, "").split(/[?#]/)[0]
+      const isValidSandboxAbs =
+        /^sandbox:(?:\/\/(?:localhost)?(?=\/))?\/(?![\\/])[^?#]*$/i.test(href) &&
+        !/[\x00-\x1f\x7f]/.test(href)
       if (
         !/\.(png|jpe?g|webp|gif)$/i.test(href) ||
-        /^(?:\/\/|\\\\|(?!(?:file:\/\/\/|[a-z]:[\\/]))[\w+.-]+:)/i.test(href)
+        (!isValidSandboxAbs &&
+          /^(?:\/\/|\\\\|(?!(?:file:\/\/\/|[a-z]:[\\/]))[\w+.-]+:)/i.test(href))
       )
         continue
       let key = href
-        .replace(/^file:\/\//i, "")
+        .replace(/^(?:file|sandbox):(?:\/\/(?:localhost)?(?=\/))?/i, "")
         .replaceAll("\\", "/")
         .replace(/^(\.\/)+/, "")
       try {
@@ -77,6 +81,7 @@ export function mediaBlocks(text: string): MediaBlock[] {
       } catch {
         continue
       }
+      if (key.split("/").includes("..")) continue
       found.push({ href, key, start: m.index, end: cursor })
     }
     scan(line.length)

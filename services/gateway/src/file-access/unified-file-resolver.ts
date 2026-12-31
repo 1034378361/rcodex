@@ -97,29 +97,50 @@ export function parseSessionFileLinkHref(input: {
   const windowsDrivePath = /^[A-Za-z]:[\\/]/.test(href);
   const location = parseFileLocationSuffix(href);
   const schemeMatch = href.match(/^([A-Za-z][A-Za-z\d+.-]*):/);
-  if (schemeMatch && schemeMatch[1].toLowerCase() !== "file" && !windowsDrivePath && !location) {
+  const lowerScheme = schemeMatch?.[1].toLowerCase();
+  if (
+    lowerScheme &&
+    lowerScheme !== "file" &&
+    lowerScheme !== "sandbox" &&
+    !windowsDrivePath &&
+    !location
+  ) {
     throw new Error("session_file_link_external");
   }
 
-  if (schemeMatch?.[1].toLowerCase() === "file") {
-    let fileUrl: URL;
-    try {
-      fileUrl = new URL(href);
-    } catch {
-      throw new Error("session_file_link_invalid");
+  if (lowerScheme === "file" || lowerScheme === "sandbox") {
+    let rawPathname: string;
+    let rawHash = "";
+    if (lowerScheme === "file") {
+      let fileUrl: URL;
+      try {
+        fileUrl = new URL(href);
+      } catch {
+        throw new Error("session_file_link_invalid");
+      }
+      if (fileUrl.hostname && fileUrl.hostname !== "localhost") {
+        throw new Error("session_file_link_invalid");
+      }
+      rawPathname = fileUrl.pathname;
+      rawHash = fileUrl.hash;
+    } else {
+      // 仅放行 sandbox:/abs、sandbox:///abs、sandbox://localhost/abs；严拒非 localhost 主机、相对路径与非法控制字符
+      const sandboxMatch = /^sandbox:(?:\/\/(?:localhost)?(?=\/))?(\/(?![\\/])[^?#]*)(?:\?[^#]*)?(#.*)?$/i.exec(href);
+      if (!sandboxMatch || /[\x00-\x1f\x7f]/.test(sandboxMatch[1])) {
+        throw new Error("session_file_link_invalid");
+      }
+      rawPathname = sandboxMatch[1];
+      rawHash = sandboxMatch[2] ?? "";
     }
-    if (fileUrl.hostname && fileUrl.hostname !== "localhost") {
-      throw new Error("session_file_link_invalid");
-    }
-    let filePath = decodeSessionFileHrefPath(fileUrl.pathname);
+    let filePath = decodeSessionFileHrefPath(rawPathname);
     if (pathStyle === "win32" && /^\/[A-Za-z]:\//.test(filePath)) {
       filePath = filePath.slice(1);
     }
-    const fragmentLocation = /^#L/i.test(fileUrl.hash)
-      ? parseFileLocationSuffix("file" + fileUrl.hash)
+    const fragmentLocation = /^#L/i.test(rawHash)
+      ? parseFileLocationSuffix("file" + rawHash)
       : undefined;
     const suffix =
-      !fileUrl.hash && /:[1-9]\d*-[1-9]\d*$/.test(filePath) ? parseFileLocationSuffix(filePath) : undefined;
+      !rawHash && /:[1-9]\d*-[1-9]\d*$/.test(filePath) ? parseFileLocationSuffix(filePath) : undefined;
     const relativePath = toWorkspaceRelativeFilePath({
       workspacePath: input.workspacePath,
       filePath,

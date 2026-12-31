@@ -5,6 +5,7 @@ import {
 } from "@/components/model-picker-popover"
 import type { PendingImagePreviewPayload } from "@/components/pending-attachments-strip"
 import { UnifiedDemandLauncher } from "@/components/unified-demand-launcher"
+import { useAccountProfile } from "@/lib/account-profile-state"
 import {
   Dialog,
   DialogContent,
@@ -82,6 +83,7 @@ export function UnifiedLauncherView({
   onSentToBotGroup: (groupId: string) => void
 }) {
   const { t } = useI18n()
+  const { displayName } = useAccountProfile()
   const { catalog, loaded: catalogLoaded } = useModelCatalogState()
   const [previewImage, setPreviewImage] = React.useState<PendingImagePreviewPayload | null>(null)
 
@@ -113,6 +115,7 @@ export function UnifiedLauncherView({
       <UnifiedDemandLauncher
         mode={draft.mode}
         onModeChange={(mode) => onPatchDraft({ mode })}
+        greetingName={displayName}
         catalog={catalog}
         catalogLoaded={catalogLoaded}
         onOpenProviders={onOpenProviders}

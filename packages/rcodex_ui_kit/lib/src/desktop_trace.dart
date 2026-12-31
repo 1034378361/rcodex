@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'desktop_code_block.dart';
 import 'desktop_icon.dart';
+import 'desktop_motion.dart';
 import 'desktop_primitives.dart';
 import 'desktop_theme.dart';
 import 'desktop_tokens.dart';
@@ -112,6 +113,11 @@ final class _DesktopTraceBlockState extends State<DesktopTraceBlock> {
   @override
   void initState() {
     super.initState();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
     _syncTicker();
   }
 
@@ -123,7 +129,7 @@ final class _DesktopTraceBlockState extends State<DesktopTraceBlock> {
   }
 
   void _syncTicker() {
-    if (_hasRunning) {
+    if (_hasRunning && DesktopMotion.shouldRunAmbientLoop(context)) {
       _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() => _now = DateTime.now());
       });
@@ -184,7 +190,9 @@ final class _DesktopTraceBlockState extends State<DesktopTraceBlock> {
                   vertical: 6,
                 ),
                 decoration: BoxDecoration(
-                  color: tokens.muted.withValues(alpha: _hovered ? 0.55 : 0.35),
+                  color: _hovered
+                      ? Color.alphaBlend(tokens.hover, tokens.surfaceWell)
+                      : tokens.surfaceWell,
                   borderRadius: BorderRadius.circular(DesktopRadius.pill),
                 ),
                 child: Row(
@@ -246,9 +254,10 @@ final class _DesktopTraceBlockState extends State<DesktopTraceBlock> {
                     const SizedBox(width: 6),
                     AnimatedRotation(
                       turns: _open ? 0.25 : 0,
-                      duration: MediaQuery.disableAnimationsOf(context)
-                          ? Duration.zero
-                          : const Duration(milliseconds: 160),
+                      duration: DesktopMotion.resolve(
+                        context,
+                        DesktopMotion.standard,
+                      ),
                       child: DesktopIcon(
                         DesktopGlyph.chevronRight,
                         size: 13,
@@ -266,10 +275,7 @@ final class _DesktopTraceBlockState extends State<DesktopTraceBlock> {
               padding: const EdgeInsets.only(left: 16, right: 4),
               decoration: BoxDecoration(
                 border: Border(
-                  left: BorderSide(
-                    color: tokens.border.withValues(alpha: 0.85),
-                    width: 1.5,
-                  ),
+                  left: BorderSide(color: tokens.drawerHairline, width: 1.5),
                 ),
               ),
               child: Column(
@@ -372,9 +378,7 @@ final class _DesktopTraceStepItemState extends State<DesktopTraceStepItem> {
           const SizedBox(width: 4),
           AnimatedRotation(
             turns: _expanded ? 0.25 : 0,
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 140),
+            duration: DesktopMotion.resolve(context, DesktopMotion.fast),
             child: DesktopIcon(
               DesktopGlyph.chevronRight,
               size: 12,
@@ -409,10 +413,7 @@ final class _DesktopTraceStepItemState extends State<DesktopTraceStepItem> {
             padding: const EdgeInsets.only(left: 12),
             decoration: BoxDecoration(
               border: Border(
-                left: BorderSide(
-                  color: tokens.border.withValues(alpha: 0.75),
-                  width: 1.5,
-                ),
+                left: BorderSide(color: tokens.drawerHairline, width: 1.5),
               ),
             ),
             child: isReasoning
@@ -561,8 +562,7 @@ final class _TraceShimmerTextState extends State<_TraceShimmerText>
   }
 
   void _syncAnimation() {
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    if (!widget.active || reduce) {
+    if (!widget.active || !DesktopMotion.shouldRunAmbientLoop(context)) {
       _controller?.dispose();
       _controller = null;
       return;

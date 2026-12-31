@@ -713,4 +713,46 @@ extension BotGroupsGatewayApi on GatewayApi {
     );
     return BotGroupCrossGroupPendingAsksResponse.fromJson(data);
   }
+
+  /// 协作群右侧需求导轨分页查询（对齐 `GET /botgroups/:groupId/demand-anchors`）。
+  Future<BotGroupDemandAnchorsPageModel> fetchBotGroupDemandAnchors(
+    AuthConfig config,
+    String groupId, {
+    int? beforeSeq,
+    int limit = 50,
+    bool includeDecisions = false,
+  }) async {
+    final encoded = Uri.encodeComponent(groupId.trim());
+    final data = await _botGroupRequest(
+      config,
+      '/botgroups/$encoded/demand-anchors',
+      query: {
+        if (beforeSeq != null && beforeSeq > 0) 'beforeSeq': '$beforeSeq',
+        'limit': '${limit.clamp(1, 100)}',
+        if (includeDecisions) 'includeDecisions': 'true',
+      },
+    );
+    return BotGroupDemandAnchorsPageModel.fromJson(data);
+  }
+
+  /// 协作群成员会话审计摘要列表（对齐 `GET /botgroups/:groupId/sessions`）。
+  Future<List<BotGroupSessionItemModel>> fetchBotGroupSessions(
+    AuthConfig config,
+    String groupId,
+  ) async {
+    final encoded = Uri.encodeComponent(groupId.trim());
+    final data = await _botGroupRequest(
+      config,
+      '/botgroups/$encoded/sessions',
+    );
+    final raw = data['sessions'] ?? data['items'];
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map(
+          (e) => BotGroupSessionItemModel.fromJson(e.cast<String, dynamic>()),
+        )
+        .where((s) => s.sessionId.isNotEmpty)
+        .toList(growable: false);
+  }
 }

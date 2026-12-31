@@ -202,4 +202,128 @@ extension GatewayApiVoice on GatewayApi {
       return http.Response.fromStream(streamed).timeout(timeout);
     }, retryPrimaryOnFailure: false);
   }
+
+  /// 更新办公云语音配置（PUT /office/voice/config）。
+  Future<OfficeVoiceConfigSnapshot> updateOfficeVoiceConfig(
+    AuthConfig config,
+    Map<String, dynamic> patch,
+  ) async {
+    final response = await _withResolvedConfig(
+      config,
+      (effective) => _gatewayHttpClient.put(
+        GatewayEndpoint.buildHttpUri(effective, '/office/voice/config'),
+        headers: _headers(effective),
+        body: jsonEncode(patch),
+      ),
+      retryPrimaryOnFailure: false,
+      timeout: const Duration(seconds: 10),
+    );
+    if (response.statusCode != 200) {
+      throw _responseException(response, '保存语音配置失败');
+    }
+    final decoded = _tryDecodeJsonObject(utf8.decode(response.bodyBytes));
+    final raw = decoded?['config'] is Map
+        ? Map<String, dynamic>.from(decoded!['config'] as Map)
+        : (decoded ?? const <String, dynamic>{});
+    return OfficeVoiceConfigSnapshot.fromJson(raw);
+  }
+
+  /// 获取本地语音组件快照（若服务端未启用则返回 null，供面板只读降级）。
+  Future<LocalVoiceComponentSnapshotModel?> fetchLocalVoiceComponent(
+    AuthConfig config, {
+    bool probe = false,
+  }) async {
+    final response = await _withResolvedConfig(
+      config,
+      (effective) => _gatewayHttpClient.get(
+        GatewayEndpoint.buildHttpUri(
+          effective,
+          '/console-api/system/components',
+          queryParameters: {'probe': probe ? '1' : '0'},
+        ),
+        headers: _headers(effective),
+      ),
+      retryPrimaryOnFailure: true,
+      timeout: const Duration(seconds: 8),
+    );
+    if (response.statusCode != 200) return null;
+    final decoded = _tryDecodeJsonObject(utf8.decode(response.bodyBytes));
+    final comps = decoded?['components'];
+    if (comps is! Map || comps['localVoice'] is! Map) return null;
+    return LocalVoiceComponentSnapshotModel.fromJson(
+      Map<String, dynamic>.from(comps['localVoice'] as Map),
+    );
+  }
+
+  Future<LocalVoiceInstallPresetsModel?> fetchLocalVoiceInstallPresets(
+    AuthConfig config,
+  ) async {
+    final response = await _withResolvedConfig(
+      config,
+      (effective) => _gatewayHttpClient.get(
+        GatewayEndpoint.buildHttpUri(
+          effective,
+          '/console-api/system/components/local-voice/install-presets',
+        ),
+        headers: _headers(effective),
+      ),
+      retryPrimaryOnFailure: true,
+      timeout: const Duration(seconds: 8),
+    );
+    if (response.statusCode != 200) return null;
+    final decoded = _tryDecodeJsonObject(utf8.decode(response.bodyBytes));
+    if (decoded == null) return null;
+    return LocalVoiceInstallPresetsModel.fromJson(decoded);
+  }
+
+  Future<LocalVoiceTestResultModel> testLocalVoiceComponent(
+    AuthConfig config,
+    Map<String, dynamic> payload,
+  ) async {
+    final response = await _withResolvedConfig(
+      config,
+      (effective) => _gatewayHttpClient.post(
+        GatewayEndpoint.buildHttpUri(
+          effective,
+          '/console-api/system/components/local-voice/test',
+        ),
+        headers: _headers(effective),
+        body: jsonEncode(payload),
+      ),
+      retryPrimaryOnFailure: false,
+      timeout: const Duration(seconds: 12),
+    );
+    if (response.statusCode != 200) {
+      throw _responseException(response, '检测本地语音服务失败');
+    }
+    final decoded = _tryDecodeJsonObject(utf8.decode(response.bodyBytes)) ?? const {};
+    return LocalVoiceTestResultModel.fromJson(decoded);
+  }
+
+  Future<LocalVoiceComponentSnapshotModel> updateLocalVoiceComponent(
+    AuthConfig config,
+    Map<String, dynamic> payload,
+  ) async {
+    final response = await _withResolvedConfig(
+      config,
+      (effective) => _gatewayHttpClient.put(
+        GatewayEndpoint.buildHttpUri(
+          effective,
+          '/console-api/system/components/local-voice',
+        ),
+        headers: _headers(effective),
+        body: jsonEncode(payload),
+      ),
+      retryPrimaryOnFailure: false,
+      timeout: const Duration(seconds: 12),
+    );
+    if (response.statusCode != 200) {
+      throw _responseException(response, '保存本地语音配置失败');
+    }
+    final decoded = _tryDecodeJsonObject(utf8.decode(response.bodyBytes)) ?? const {};
+    final comp = decoded['component'] is Map
+        ? Map<String, dynamic>.from(decoded['component'] as Map)
+        : decoded;
+    return LocalVoiceComponentSnapshotModel.fromJson(comp);
+  }
 }

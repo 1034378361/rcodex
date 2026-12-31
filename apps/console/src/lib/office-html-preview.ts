@@ -50,13 +50,28 @@ export type OfficeHtmlSource = {
 export function officeHtmlFileName(href: string) {
   href = href.trim()
   if (!isHtmlFileName(href) || href.startsWith("//")) return ""
+  const sandboxMatch =
+    /^sandbox:(?:\/\/(?:localhost)?(?=\/))?(\/(?![\\/])[^?#]*)(?:\?[^#]*)?(?:#.*)?$/i.exec(href)
+  const isValidSandbox = Boolean(
+    sandboxMatch &&
+      !/[\x00-\x1f\x7f]/.test(sandboxMatch[1]) &&
+      !(() => {
+        try {
+          return decodeURIComponent(sandboxMatch[1]).split(/[\\/]/).includes("..")
+        } catch {
+          return true
+        }
+      })()
+  )
   if (
     /^[a-z][\w+.-]*:/i.test(href) &&
+    !isValidSandbox &&
     !/^(?:file:\/\/|[a-z]:[\\/])/i.test(href)
   )
     return ""
   return (
     href
+      .replace(/^(?:file|sandbox):(?:\/\/(?:localhost)?(?=\/))?/i, "")
       .split(/[?#]/)[0]
       .replace(/:\d+(?::\d+)?$/, "")
       .split(/[\\/]/)

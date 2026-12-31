@@ -168,6 +168,14 @@ import {
   type BotGroupSchedulingMetrics,
 } from "./botgroup-scheduling-coalesce.js";
 import { detectStandaloneUpstreamErrorText } from "../session/session-upstream-error.js";
+import {
+  detectSessionTurnLimitExceeded,
+  evaluateSessionTurnLimitRecovery,
+  extractRawFailureDetail,
+  formatBotGroupUserFacingFailure,
+  resolveMemberSessionMaxTurns,
+  type SessionTurnLimitRecoveryDecision,
+} from "./botgroup-session-turn-limit.js";
 import { BotGroupLiveStreamStore } from "./botgroup-live-stream.js";
 import {
   applyServerMessageToLiveActivity,
@@ -246,7 +254,6 @@ import {
   BOTGROUP_PAUSE_EXTENSION_MAX_HOPS,
   BOTGROUP_PAUSE_EXTENSION_MAX_PINGPONG,
   BOTGROUP_MAX_INPUT_BYTES,
-  BOTGROUP_MEMBER_SESSION_MAX_TURNS,
   BOTGROUP_REBUILD_DETAIL_MAX_CHARS,
   BOTGROUP_SESSION_EVENT_DEFAULT_LIMIT,
   BOTGROUP_SESSION_EVENT_MAX_LIMIT,
@@ -478,6 +485,9 @@ interface RunBotTurnInput {
   resolved: ResolvedGroupBot;
   stage: "chat";
   workspacePath: string;
+  deliverablesDir?: string;
+  sandboxWritableRoots?: string[];
+  sandboxEnforceWorkspaceWrite?: boolean;
   isCodeRepo?: boolean;
   workspaceBranch?: string;
   planOnly?: boolean;
@@ -573,6 +583,16 @@ interface ActiveSessionBinding {
 class GroupFailoverAbort extends Error {
   constructor(readonly decision: Extract<BotTurnFailoverDecision, { matched: true }>) {
     super(decision.message);
+  }
+}
+
+class GroupTurnLimitAbort extends Error {
+  constructor(
+    readonly decision: Extract<SessionTurnLimitRecoveryDecision, { action: "abort" }>,
+    readonly rawFailureDetail?: string,
+  ) {
+    super(decision.message);
+    this.name = "GroupTurnLimitAbort";
   }
 }
 
@@ -5583,6 +5603,14 @@ export class BotGroupService {
       const nativeModelCompatible = !resolvedModelTrimmed || !nativeModelTrimmed || nativeModelTrimmed === resolvedModelTrimmed;
       // 重启/断连后恢复续跑时，若底层原生会话不是干净 completed 状态（如断连失败/僵尸 running），强制走 startSession 重建句柄
       const existingNativeCleanForResume = !(item.supplement && existingNative && existingNative.status !== "completed");
+      const memberProviderType = resolved.bot.providerConfigId
+        ? this.providers?.get?.(resolved.bot.providerConfigId)?.type
+        : undefined;
+      const memberSessionMaxTurns = resolveMemberSessionMaxTurns({
+        provider: resolved.bot.provider,
+        providerType: memberProviderType,
+        model: resolved.bot.model,
+      });
       const canContinue = Boolean(
         !ephemeralTurn
         && prevBinding
@@ -5592,7 +5620,7 @@ export class BotGroupService {
         && prevBinding.provider === resolved.bot.provider
         && (prevBinding.providerConfigId ?? undefined) === (resolved.bot.providerConfigId ?? undefined)
         && (prevBinding.workspacePath ?? undefined) === effectiveWorkspace
-        && prevBinding.turnCount < BOTGROUP_MEMBER_SESSION_MAX_TURNS
+        && prevBinding.turnCount < memberSessionMaxTurns
         && existingNative
         && existingNative.provider === resolved.bot.provider
         && (existingNative.providerConfigId ?? undefined) === (resolved.bot.providerConfigId ?? undefined)
@@ -5637,9 +5665,9 @@ export class BotGroupService {
         } else if (prevBinding.bootstrapHash !== bootstrapHash) {
           plannedRebuildReason = "bootstrap_changed";
           plannedRebuildDetail = "人设、群配置或模型参数变更";
-        } else if (prevBinding.turnCount >= BOTGROUP_MEMBER_SESSION_MAX_TURNS) {
+        } else if (prevBinding.turnCount >= memberSessionMaxTurns) {
           plannedRebuildReason = "max_turns";
-          plannedRebuildDetail = `已达连续 ${BOTGROUP_MEMBER_SESSION_MAX_TURNS} 轮上限，开启轻量新会话`;
+          plannedRebuildDetail = `已达连续 ${memberSessionMaxTurns} 轮上限，开启轻量新会话`;
         } else if (!existingNative) {
           plannedRebuildReason = "session_missing";
           plannedRebuildDetail = "底层原生会话已不在运行或已清理";
@@ -5956,6 +5984,17 @@ export class BotGroupService {
       }
 
       let claimedToolCalls: MemoryToolCallTrace[] = [];
+      const hasCodeWriteCap = resolvedMemberCapsForBootstrap.effectiveCapabilities.has("code.write");
+      const hasArtifactWriteCap = resolvedMemberCapsForBootstrap.effectiveCapabilities.has("artifact.write");
+      const sandboxWritableRoots = (() => {
+        if (!deliverablesDir) return undefined;
+        if (!hasCodeWriteCap && hasArtifactWriteCap) return [deliverablesDir];
+        if (hasCodeWriteCap) {
+          return Array.from(new Set([effectiveWorkspace, deliverablesDir]));
+        }
+        return undefined;
+      })();
+      const sandboxEnforceWorkspaceWrite = !hasCodeWriteCap && hasArtifactWriteCap && Boolean(deliverablesDir);
       let turn: Awaited<ReturnType<BotGroupService["runBotTurn"]>>;
       try {
         const invoke = (attempt:number) => this.runBotTurn({
@@ -5971,6 +6010,8 @@ export class BotGroupService {
           resolved,
           stage: "chat",
           workspacePath: effectiveWorkspace,
+          ...(sandboxWritableRoots ? { sandboxWritableRoots } : {}),
+          ...(sandboxEnforceWorkspaceWrite ? { sandboxEnforceWorkspaceWrite: true } : {}),
           isCodeRepo: Boolean(boundWorkspace),
           ...(worktreeInfo?.branch ? { workspaceBranch: worktreeInfo.branch } : {}),
           planOnly: item.todo?.planOnly,
@@ -6053,7 +6094,7 @@ export class BotGroupService {
             }
             break;
           } catch (error) {
-            if (!retryContext || isTurnCancelled() || attempt>=2 || error instanceof BotGroupValidationError || error instanceof GroupFailoverAbort) throw error;
+            if (!retryContext || isTurnCancelled() || attempt>=2 || error instanceof BotGroupValidationError || error instanceof GroupFailoverAbort || error instanceof GroupTurnLimitAbort) throw error;
             progress();
             this.synthesisMetrics.synthesisRetryCount++;
             await new Promise(resolve => setTimeout(resolve, 250 * 2 ** attempt));
@@ -6201,7 +6242,8 @@ export class BotGroupService {
         });
         const interrupted = Boolean(targetTurn.failureReason);
         if (interrupted) {
-          const interruptNotice = `\n\n> ⚠️ 本轮底层执行已中断（status=${targetTurn.terminalStatus}）：${targetTurn.failureReason}。请管理员确认状态后重试。`;
+          const displayFailure = formatBotGroupUserFacingFailure(targetTurn.failureReason, resolved.bot.name);
+          const interruptNotice = `\n\n> ⚠️ 本轮底层执行已中断（status=${targetTurn.terminalStatus}）：${displayFailure}。请管理员确认状态后重试。`;
           nextParsed.cleanContent = `${nextParsed.cleanContent}${interruptNotice}`;
         }
         // 普通人工群聊中允许群成员创建/管理属于本群的定时任务，定时触发轮次或中断轮次仅剥离不执行以防递归或半截副作用。
@@ -6483,6 +6525,8 @@ export class BotGroupService {
               resolved,
               stage: "chat",
               workspacePath: effectiveWorkspace,
+              ...(sandboxWritableRoots ? { sandboxWritableRoots } : {}),
+              ...(sandboxEnforceWorkspaceWrite ? { sandboxEnforceWorkspaceWrite: true } : {}),
               isCodeRepo: Boolean(boundWorkspace),
               ...(worktreeInfo?.branch ? { workspaceBranch: worktreeInfo.branch } : {}),
               planOnly: item.todo?.planOnly,
@@ -7011,6 +7055,9 @@ export class BotGroupService {
         meta.interrupted = true;
         if (turn.terminalStatus) meta.terminalStatus = turn.terminalStatus;
         if (turn.failureReason) meta.failureReason = turn.failureReason;
+      }
+      if (turn.turnLimitRecovered) {
+        meta.turnLimitRecovered = true;
       }
       if (selfContinueCount > 0) {
         meta.selfContinueCount = selfContinueCount;
@@ -7651,12 +7698,20 @@ export class BotGroupService {
         }
         return;
       }
+      const isTurnLimitAbort = error instanceof GroupTurnLimitAbort;
+      const isPreformattedAbort = error instanceof GroupFailoverAbort || isTurnLimitAbort;
+      const formattedFailure = isPreformattedAbort
+        ? failure
+        : formatBotGroupUserFacingFailure(failure, resolved.bot.name);
+      const rawFailureDetail = isTurnLimitAbort
+        ? error.rawFailureDetail
+        : (formattedFailure !== failure ? extractRawFailureDetail(failure) : undefined);
       if (this.worklog) {
         void this.worklog.record(resolved.bot.id, {
           source: "group",
           sourceId: group.id,
           sourceTitle: group.name,
-          summary: `群内处理失败：${failure}`,
+          summary: `群内处理失败：${formattedFailure}`,
           status: "failed",
           durationMs: Math.max(0, this.now().getTime() - turnStartedAtMs),
           model: resolved.bot.model || resolved.bot.provider,
@@ -7667,10 +7722,13 @@ export class BotGroupService {
       const recovery = branches && scope ? {taskId:scope.taskId,waveKey:scope.waveKey,
         branchSeqs:branches.flatMap(b=>b.resultSeq ? [b.resultSeq] : [])} : undefined;
       const failureReason = recovery && failure !== "synthesis_branch_missing" ? "synthesis_failed" : failure;
-      const normalizedFailure = failure.replace(/\s+/g, " ").trim();
+      const normalizedFailure = formattedFailure.replace(/\s+/g, " ").trim();
       const failureDetail = failureReason === "synthesis_failed" && normalizedFailure && normalizedFailure !== "synthesis_failed"
         ? normalizedFailure.slice(0, 240)
         : undefined;
+      const effectiveMetaFailureReason = isTurnLimitAbort
+        ? "turn_limit_exceeded"
+        : (failureReason === "synthesis_failed" ? "synthesis_failed" : (rawFailureDetail ? formattedFailure : failureReason));
       const failureMessage=await this.appendAndBroadcastMessage(group.id, {
         senderType: "system",
         senderName: "群聊调度",
@@ -7679,17 +7737,30 @@ export class BotGroupService {
           ? (failureDetail
               ? `${branches.length} 位专家已完成任务，汇总暂未完成（${failureDetail}），执行结果已保留。`
               : `${branches.length} 位专家已完成任务，汇总暂未完成，执行结果已保留。`)
-          : error instanceof GroupFailoverAbort ? failure : `${resolved.bot.name} 回复失败：${failure}`,
+          : isPreformattedAbort
+            ? formattedFailure
+            : formattedFailure.startsWith(resolved.bot.name)
+              ? formattedFailure
+              : `${resolved.bot.name} 回复失败：${formattedFailure}`,
         meta: {
           botId: resolved.bot.id,
           ...(scope?{taskId:scope.taskId,waveKey:scope.waveKey}:{}),
           ...(recovery ? {synthesisRecovery:recovery} : {}),
           handoffTerminal: "failed",
           ...(error instanceof GroupFailoverAbort ? { failover: error.decision.failoverPayload } : {}),
+          ...(isTurnLimitAbort
+            ? {
+                turnLimitAbort: error.decision.reason,
+                ...(error.decision.irreversibleReasons?.length
+                  ? { irreversibleReasons: error.decision.irreversibleReasons }
+                  : {}),
+              }
+            : {}),
           ...(sourceMessageSeqs.length > 0 ? { sourceMessageSeqs } : {}),
           ...(parallelWaveIds.length > 0 ? { parallelWaveIds } : {}),
-          failureReason,
+          failureReason: effectiveMetaFailureReason,
           ...(failureDetail ? { failureDetail } : {}),
+          ...(rawFailureDetail ? { rawFailureDetail } : {}),
         },
       });
       if (scope && ledger && currentTurnId) await ledger.update(scope.taskId, undefined, (t) => {
@@ -8195,6 +8266,7 @@ export class BotGroupService {
     };
     terminalStatus?: string;
     failureReason?: string;
+    turnLimitRecovered?: boolean;
     toolCallCount?: number;
     plan?: PlanSnapshot;
   }> {
@@ -8574,7 +8646,37 @@ export class BotGroupService {
 
       let forceFreshSession = false;
       let checkpoint = "";
-      for (let attempt = 0; attempt <= MAX_FAILOVER_RETRIES_PER_TURN; attempt += 1) {
+      let turnLimitRecovered = false;
+      let forcedRebuildReason: BotGroupSessionRebuildReason | undefined;
+      let maxAttempts = MAX_FAILOVER_RETRIES_PER_TURN;
+      const applyTurnLimitRecovery = async (
+        decision: SessionTurnLimitRecoveryDecision,
+        rawDetailSource: string,
+        unbindSessionId?: string,
+      ): Promise<boolean> => {
+        if (unbindSessionId) {
+          this.interrupts.unbind(unbindSessionId, activityKey);
+          sessionId = undefined;
+        }
+        if (decision.action === "abort") {
+          await this.store.clearMemberSessions(group.id, resolved.bot.id).catch(() => undefined);
+          throw new GroupTurnLimitAbort(decision, extractRawFailureDetail(rawDetailSource));
+        }
+        turnLimitRecovered = true;
+        maxAttempts = Math.max(maxAttempts, Math.min(MAX_FAILOVER_RETRIES_PER_TURN + 1, maxAttempts + 1));
+        forceFreshSession = true;
+        forcedRebuildReason = "turn_limit_exceeded";
+        continueFailDetail = decision.liveStepSummary;
+        checkpoint = decision.checkpoint;
+        const liveForRecovery = this.liveActivitiesByGroup.get(group.id)?.get(activityKey);
+        if (liveForRecovery) {
+          liveForRecovery.label = decision.liveStepSummary;
+          liveForRecovery.updatedAt = this.nowIso();
+          this.scheduleLiveBroadcast(group.id);
+        }
+        return true;
+      };
+      for (let attempt = 0; attempt <= maxAttempts; attempt += 1) {
         if (isCancelled()) {
           return { sessionId: "", text: "", cancelled: true };
         }
@@ -8612,6 +8714,8 @@ export class BotGroupService {
               prompt: input.prompt,
               internalOrigin: "botgroup",
               approvalDelegationPolicy: input.planOnly ? "patrol-readonly" : "bot-delegated",
+              ...(input.sandboxWritableRoots?.length ? { sandboxWritableRoots: input.sandboxWritableRoots } : {}),
+              ...(input.sandboxEnforceWorkspaceWrite ? { sandboxEnforceWorkspaceWrite: true } : {}),
               ...(input.memoryToolsEnabled !== undefined ? { memoryToolsEnabled: input.memoryToolsEnabled } : {}),
               ...(input.memoryContext ? { memoryContext: input.memoryContext } : {}),
               runtimeConfig: {
@@ -8652,6 +8756,18 @@ export class BotGroupService {
               if (failoverDecision.action === "abort") throw new GroupFailoverAbort(failoverDecision);
               forceFreshSession = true;
               continueFailDetail = "账号额度受限自动切号重建";
+              continue;
+            }
+            const errText = err instanceof Error ? err.message : String(err ?? "");
+            if (detectSessionTurnLimitExceeded({ errorText: errText })) {
+              const recovery = evaluateSessionTurnLimitRecovery({
+                botName: resolved.bot.name,
+                turnEvents: [],
+                alreadyRecovered: turnLimitRecovered,
+              });
+              await applyTurnLimitRecovery(recovery, errText);
+              priorTailEntry = undefined;
+              priorEventCount = 0;
               continue;
             }
             // 原底层会话失效或不可续聊时，无缝回落到带完整近期背景的 startSession。
@@ -8708,6 +8824,8 @@ export class BotGroupService {
               approvalDelegationPolicy: input.planOnly ? "patrol-readonly" : "bot-delegated",
               internalOrigin: "botgroup",
               hiddenInstructions: input.hiddenInstructions,
+              ...(input.sandboxWritableRoots?.length ? { sandboxWritableRoots: input.sandboxWritableRoots } : {}),
+              ...(input.sandboxEnforceWorkspaceWrite ? { sandboxEnforceWorkspaceWrite: true } : {}),
             });
           } catch (startErr) {
             const failoverDecision = await evaluateBotTurnRateLimitFailover({
@@ -8727,6 +8845,19 @@ export class BotGroupService {
               forceFreshSession = true;
               continueFailDetail = "账号额度受限自动切号重建";
               continue;
+            }
+            const startErrText = startErr instanceof Error ? startErr.message : String(startErr ?? "");
+            if (detectSessionTurnLimitExceeded({ errorText: startErrText })) {
+              const recovery = evaluateSessionTurnLimitRecovery({
+                botName: resolved.bot.name,
+                turnEvents: [],
+                alreadyRecovered: turnLimitRecovered,
+              });
+              await applyTurnLimitRecovery(recovery, startErrText);
+              continue;
+            }
+            if (forcedRebuildReason === "turn_limit_exceeded") {
+              await this.store.clearMemberSessions(group.id, resolved.bot.id).catch(() => undefined);
             }
             throw startErr;
           }
@@ -8796,15 +8927,15 @@ export class BotGroupService {
         const currentTurnCount = reusedSession ? (input.turnCountHint ?? 1) : 1;
         const effectiveRebuildReason: BotGroupSessionRebuildReason | undefined = reusedSession
           ? undefined
-          : input.reuseSessionId
-            ? "continue_failed"
-            : input.rebuildReason;
+          : forcedRebuildReason ?? (input.reuseSessionId ? "continue_failed" : input.rebuildReason);
         const effectiveRebuildDetail = reusedSession
           ? undefined
           : clampRebuildDetailText(
-              input.reuseSessionId
-                ? (continueFailDetail || "原底层会话续聊失败，回落重建")
-                : input.rebuildDetail,
+              forcedRebuildReason
+                ? (continueFailDetail || "原会话已达到使用上限，已自动开启新会话接续")
+                : input.reuseSessionId
+                  ? (continueFailDetail || "原底层会话续聊失败，回落重建")
+                  : input.rebuildDetail,
             );
         const effectiveCapsuleChars = reusedSession
           ? undefined
@@ -8932,7 +9063,33 @@ export class BotGroupService {
             continue;
           }
         }
+        if (terminal.status === "failed" || standaloneUpstreamErr.code === "session_turn_limit_exceeded") {
+          const rawTurnErrorText = standaloneUpstreamErr.matched
+            ? text
+            : (terminal.resumeFailureReason || failureReason || "");
+          const isTurnLimit =
+            standaloneUpstreamErr.code === "session_turn_limit_exceeded"
+            || detectSessionTurnLimitExceeded({
+              errorText: rawTurnErrorText,
+              turnEvents,
+              partialText: text,
+              standaloneError: standaloneUpstreamErr,
+            });
+          if (isTurnLimit) {
+            const recovery = evaluateSessionTurnLimitRecovery({
+              botName: resolved.bot.name,
+              turnEvents,
+              partialText: text,
+              alreadyRecovered: turnLimitRecovered,
+            });
+            await applyTurnLimitRecovery(recovery, rawTurnErrorText || text, session.id);
+            continue;
+          }
+        }
         if (failureReason && !text) {
+          if (forcedRebuildReason === "turn_limit_exceeded") {
+            await this.store.clearMemberSessions(group.id, resolved.bot.id).catch(() => undefined);
+          }
           throw new Error(failureReason);
         }
 
@@ -9002,6 +9159,11 @@ export class BotGroupService {
           updatedAt: finishIso,
         });
 
+        const finalRebuildDetail = reusedSession
+          ? undefined
+          : forcedRebuildReason === "turn_limit_exceeded" && terminalStatus === "completed"
+            ? clampRebuildDetailText("原会话已达到使用上限，已自动开启新会话接续")
+            : effectiveRebuildDetail;
         await this.store.recordMemberSessionHistory(group.id, {
           sessionId: session.id,
           botId: resolved.bot.id,
@@ -9016,7 +9178,7 @@ export class BotGroupService {
           ...(turnMetrics ? turnMetrics : {}),
           ...(usage ? { deltaUsage: usage } : {}),
           ...(effectiveRebuildReason ? { rebuildReason: effectiveRebuildReason } : {}),
-          ...(effectiveRebuildDetail ? { rebuildDetail: effectiveRebuildDetail } : {}),
+          ...(finalRebuildDetail ? { rebuildDetail: finalRebuildDetail } : {}),
           ...(effectiveCapsuleChars !== undefined ? { handoverCapsuleChars: effectiveCapsuleChars } : {}),
           updatedAt: finishIso,
         }).catch(() => undefined);
@@ -9031,11 +9193,12 @@ export class BotGroupService {
           ...(usage ? { usage } : {}),
           ...(turnMetrics ? { turnMetrics } : {}),
           ...(effectiveRebuildReason ? { rebuildReason: effectiveRebuildReason } : {}),
-          ...(effectiveRebuildDetail ? { rebuildDetail: effectiveRebuildDetail } : {}),
+          ...(finalRebuildDetail ? { rebuildDetail: finalRebuildDetail } : {}),
           ...(effectiveCapsuleChars !== undefined ? { handoverCapsuleChars: effectiveCapsuleChars } : {}),
           handoverCapsule,
           terminalStatus,
           ...(failureReason ? { failureReason } : {}),
+          ...(turnLimitRecovered && terminalStatus === "completed" ? { turnLimitRecovered: true } : {}),
           toolCallCount: bindingSnapshot?.toolCallCount ?? 0,
           ...(finalizedPlan ? { plan: finalizedPlan } : {}),
         };

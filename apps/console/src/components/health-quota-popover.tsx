@@ -37,7 +37,7 @@ export function AgentHealthRow({active,memory,onManage}:{active:boolean;memory?:
   if (!active || !snapshot || snapshot.stale || !resourceWarning(snapshot,memory)) return null
   const {runningCount,idleCount,releasableRssBytes}=snapshot.summary
   return <div className="flex items-center justify-between gap-1 text-xs">
-    <span className="text-warning-foreground">{t("运行中")} {runningCount} · {t("空闲")} {idleCount} {releasableRssBytes!=null && formatDiskBytes(releasableRssBytes)}</span>
+    <span className="text-warning-foreground">{t("运行中")} {runningCount} · {t("空闲")} {idleCount}{releasableRssBytes != null && <> · {formatDiskBytes(releasableRssBytes)}</>}</span>
     <a className="font-medium text-primary hover:underline" href="#system/resources" onClick={onManage}>去释放</a>
   </div>
 }

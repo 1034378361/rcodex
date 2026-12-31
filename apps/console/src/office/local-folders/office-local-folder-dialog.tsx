@@ -818,7 +818,7 @@ export function OfficeLocalFolderDialog({
                         className={cn(
                           "group relative flex min-h-[40px] cursor-pointer items-center justify-between gap-2 rounded-[10px] px-2.5 transition-colors select-none max-sm:min-h-[48px]",
                           selected
-                            ? "bg-[var(--office-vermilion-tint)] text-[var(--office-fg)] shadow-[inset_2.5px_0_0_var(--office-vermilion)]"
+                            ? "bg-[var(--office-vermilion-tint)] text-[var(--office-fg)]"
                             : "text-[var(--office-fg)] hover:bg-[var(--office-muted)]/75"
                         )}
                       >

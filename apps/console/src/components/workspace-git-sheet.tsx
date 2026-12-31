@@ -38,12 +38,12 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { MetaText } from "@/components/ui/tag-meta"
+import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { toast } from "@/components/ui/toast"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useRequestEpoch } from "@/hooks/use-request-epoch"
@@ -658,29 +658,40 @@ export function WorkspaceGitSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-[min(96vw,90rem)] gap-0 p-0 sm:max-w-[90rem]">
-        {/* 紧凑单区顶栏：分支、Tab 与图标工具栏合一，消除顶部无效空间 */}
-        <SheetHeader className="shrink-0 gap-2 px-5 py-3 pr-14">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <GitBranchIcon className="size-4 shrink-0 text-primary" />
-              <SheetTitle className="truncate text-sm">
-                {status?.branch
-                  ? status.branch
-                  : status?.detached
-                    ? `HEAD (${status.commit?.shortHash || "detached"})`
-                    : "工作区 Git"}
-              </SheetTitle>
-              {status?.commit?.shortHash && (
-                <Badge variant="default" className="h-5 font-mono text-[10px]">
-                  {status.commit.shortHash}
-                </Badge>
-              )}
-              {readOnly && (
-                <Badge variant="default" className="h-5 text-[10px]">
-                  只读
-                </Badge>
-              )}
-            </div>
+        {/* 单行 52px 顶栏：分支、TrailSegmented 与工具栏合一 */}
+        <SheetHeader className="min-h-[52px] shrink-0 flex-row flex-wrap items-center justify-between gap-2 px-5 py-2 pr-14 sm:h-[52px] sm:flex-nowrap sm:py-0">
+          <div className="flex min-w-0 items-center gap-2" title={workspacePath}>
+            <GitBranchIcon className="size-4 shrink-0 text-primary" />
+            <SheetTitle className="truncate text-[15px] font-semibold">
+              {status?.branch
+                ? status.branch
+                : status?.detached
+                  ? `HEAD (${status.commit?.shortHash || "detached"})`
+                  : "工作区 Git"}
+            </SheetTitle>
+            {status?.commit?.shortHash && (
+              <MetaText className="hidden shrink-0 font-mono sm:inline">
+                {status.commit.shortHash}
+              </MetaText>
+            )}
+            {readOnly && (
+              <MetaText className="hidden shrink-0 sm:inline">只读</MetaText>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <TrailSegmented<GitTab>
+              aria-label="Git 视图"
+              layoutId="workspace-git-tab"
+              size="xs"
+              value={tab}
+              onValueChange={setTab}
+              options={[
+                { value: "changes", label: <span className="inline-flex items-center gap-1"><span>变更</span><span className="font-mono text-[10.5px] opacity-75 tabular-nums">{totalChanges}</span></span> },
+                { value: "branches", label: "分支" },
+                { value: "history", label: "历史" },
+              ]}
+            />
 
             <div className="flex shrink-0 items-center gap-0.5">
               <Tooltip>
@@ -754,19 +765,6 @@ export function WorkspaceGitSheet({
               </Tooltip>
             </div>
           </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Tabs value={tab} onValueChange={(v) => setTab(v as GitTab)}>
-              <TabsList>
-                <TabsTrigger value="changes">变更 ({totalChanges})</TabsTrigger>
-                <TabsTrigger value="branches">分支</TabsTrigger>
-                <TabsTrigger value="history">历史</TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <SheetDescription className="min-w-0 truncate font-mono text-xs">
-              {workspacePath}
-            </SheetDescription>
-          </div>
         </SheetHeader>
 
         <ConsoleErrorBoundary
@@ -805,6 +803,14 @@ export function WorkspaceGitSheet({
                 listCollapsed ? "hidden" : activeDiff ? "hidden md:flex" : "flex"
               )}
             >
+              {workspacePath && (
+                <div
+                  title={workspacePath}
+                  className="shrink-0 truncate px-3 pt-2.5 pb-1 font-mono text-[11px] text-muted-foreground"
+                >
+                  {workspacePath}
+                </div>
+              )}
               {tab === "changes" && (
                 <ScrollArea className="min-h-0 flex-1 p-2">
                   {loadingStatus && !status ? (
@@ -856,10 +862,10 @@ export function WorkspaceGitSheet({
                                     })
                                   }
                                   className={cn(
-                                    "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors",
+                                    "flex w-full items-center gap-2 rounded-[var(--radius-lg)] px-2 py-1.5 text-left text-xs transition-[background-color,box-shadow,color]",
                                     selected
-                                      ? "bg-accent font-medium text-accent-foreground"
-                                      : "hover:bg-accent/55"
+                                      ? "bg-[var(--surface-l2)] font-medium text-foreground shadow-[var(--rc-elev-l2)]"
+                                      : "hover:bg-foreground/[0.045] dark:hover:bg-white/[0.055]"
                                   )}
                                 >
                                   <span
@@ -920,11 +926,11 @@ export function WorkspaceGitSheet({
                               disabled={!canSwitch || b.current || b.occupied || Boolean(switchingRef)}
                               onClick={() => handleSwitchBranch(b)}
                               className={cn(
-                                "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
+                                "flex w-full items-center justify-between gap-2 rounded-[var(--radius-lg)] px-2.5 py-2 text-left text-xs transition-[background-color,box-shadow,color]",
                                 b.current
-                                  ? "bg-accent font-medium text-accent-foreground"
+                                  ? "bg-[var(--surface-l2)] font-medium text-foreground shadow-[var(--rc-elev-l2)]"
                                   : canSwitch
-                                    ? "hover:bg-accent/55 disabled:opacity-55"
+                                    ? "hover:bg-foreground/[0.045] disabled:opacity-55 dark:hover:bg-white/[0.055]"
                                     : "cursor-default text-foreground/85"
                               )}
                             >
@@ -978,13 +984,15 @@ export function WorkspaceGitSheet({
                               type="button"
                               onClick={() => toggleCommitExpand(c.hash)}
                               className={cn(
-                                "flex w-full items-start gap-1.5 rounded-lg px-2 py-2 text-left text-xs transition-colors",
-                                expanded ? "bg-accent/70" : "hover:bg-accent/45"
+                                "flex w-full items-start gap-1.5 rounded-[var(--radius-lg)] px-2 py-2 text-left text-xs transition-[background-color,box-shadow,color]",
+                                expanded
+                                  ? "bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]"
+                                  : "hover:bg-foreground/[0.045] dark:hover:bg-white/[0.055]"
                               )}
                             >
                               <ChevronRightIcon
                                 className={cn(
-                                  "mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform",
+                                  "mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
                                   expanded && "rotate-90"
                                 )}
                               />
@@ -992,7 +1000,7 @@ export function WorkspaceGitSheet({
                                 <div className="line-clamp-2 font-medium text-foreground">
                                   {c.subject}
                                 </div>
-                                <div className="mt-0.5 flex items-center gap-2 font-mono text-[10px] text-muted-foreground">
+                                <div className="mt-0.5 flex items-center gap-2 font-mono text-[10px] text-muted-foreground tabular-nums">
                                   <span>{c.shortHash}</span>
                                   {c.committedAt && <span>{formatCommitDate(c.committedAt)}</span>}
                                 </div>
@@ -1000,7 +1008,7 @@ export function WorkspaceGitSheet({
                             </button>
 
                             {expanded && (
-                              <div className="ml-4 flex flex-col gap-0.5 border-l border-border/85 pl-2">
+                              <div className="ml-3 flex flex-col gap-0.5 border-l border-[var(--trail-drawer-hairline)] pl-2.5">
                                 {loadingCommitFiles === c.hash ? (
                                   <div className="py-2 text-[11px] text-muted-foreground">
                                     读取提交文件…
@@ -1027,10 +1035,10 @@ export function WorkspaceGitSheet({
                                           })
                                         }
                                         className={cn(
-                                          "flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11px] transition-colors",
+                                          "flex w-full items-center gap-1.5 rounded-[var(--radius-lg)] px-2 py-1 text-left text-[11px] transition-[background-color,box-shadow,color]",
                                           selected
-                                            ? "bg-accent font-medium text-accent-foreground"
-                                            : "hover:bg-accent/55"
+                                            ? "bg-[var(--surface-l2)] font-medium text-foreground shadow-[var(--rc-elev-l2)]"
+                                            : "hover:bg-foreground/[0.045] dark:hover:bg-white/[0.055]"
                                         )}
                                       >
                                         <span
@@ -1076,7 +1084,7 @@ export function WorkspaceGitSheet({
             {/* 右列：完整宽度 Unified Diff 预览区（支持横纵双滚动与图标翻页） */}
             <div
               className={cn(
-                "min-h-0 min-w-0 flex-col bg-muted/20",
+                "min-h-0 min-w-0 flex-col bg-[var(--surface-l0)]",
                 activeDiff || listCollapsed ? "flex" : "hidden md:flex"
               )}
             >
@@ -1104,7 +1112,7 @@ export function WorkspaceGitSheet({
                 </Empty>
               ) : (
                 <>
-                  <div className="flex shrink-0 items-center justify-between gap-2 bg-[var(--trail-drawer-surface)] px-3 py-2">
+                  <div className="flex shrink-0 items-center justify-between gap-2 bg-[var(--surface-l1)]/75 px-3 py-2">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <Tooltip>
                         <TooltipTrigger

@@ -625,6 +625,7 @@ export const BOTGROUP_SESSION_REBUILD_REASONS = [
   "initial",
   "continue_failed",
   "max_turns",
+  "turn_limit_exceeded",
   "bootstrap_changed",
   "provider_changed",
   "workspace_changed",
@@ -959,6 +960,10 @@ export interface BotGroupMessageMeta extends Record<string, unknown>, BotGroupTu
   crossGroupCallback?: BotGroupCrossGroupCallbackMeta;
   /** 汇总或调度失败时保留的结构化原因明细（与 failureReason 错误码分离，便于看板与消息可读展示）。 */
   failureDetail?: string;
+  /** 原始脱敏后的上游报错详情（公屏正文仅展示友好中文摘要）。 */
+  rawFailureDetail?: string;
+  /** 本轮是否在触发 session_turn_limit_exceeded 后经自动重建接续完成。 */
+  turnLimitRecovered?: boolean;
   /** 本轮正文已正常发出但自动交棒被降级暂停时的原因码（如 botgroup_ledger_full）。 */
   dispatchPausedReason?: string;
   dispatchPausedDetail?: string;

@@ -32,26 +32,31 @@ void main() {
       );
       expect(
         material.color,
-        brightness == Brightness.dark ? const Color(0xff2a2d32) : Colors.white,
+        brightness == Brightness.dark ? const Color(0xff2a2a31) : Colors.white,
       );
       final footer = tester.widget<Container>(
         find
             .ancestor(of: find.text('底部'), matching: find.byType(Container))
             .first,
       );
-      expect(
-        (footer.decoration as BoxDecoration).color,
-        tokens.canvas.withValues(alpha: .8),
+      expect((footer.decoration as BoxDecoration).color, tokens.surfaceL4);
+      final surface = find.descendant(
+        of: shell,
+        matching: find.byType(DesktopSurface),
       );
       for (final width in [600.0, 639.0, 640.0, 1440.0]) {
         tester.view.physicalSize = Size(width, 700);
         await tester.pumpAndSettle();
-        expect(tester.getSize(shell).width, width < 640 ? width : 400);
+        expect(tester.getSize(surface.first).width, width < 640 ? width : 400);
+        expect(
+          tester.getSize(shell).width,
+          width < 640 ? width : (width >= 768 ? 424 : 400),
+        );
       }
     });
   }
 
-  testWidgets('全窗遮罩、Esc 与关闭按钮共享关闭请求，拒绝后保留正文', (tester) async {
+  testWidgets('全窗遮罩无毛玻璃、Esc 与关闭按钮共享关闭请求，拒绝后保留正文', (tester) async {
     var requests = 0;
     void close() => requests++;
     await tester.pumpWidget(
@@ -74,9 +79,17 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.byType(BackdropFilter), findsNothing);
     expect(
-      tester.getSize(find.byType(DesktopSheetShell)),
-      const Size(400, 600),
+      tester.getSize(
+        find
+            .descendant(
+              of: find.byType(DesktopSheetShell),
+              matching: find.byType(DesktopSurface),
+            )
+            .first,
+      ),
+      const Size(400, 576),
     );
     await tester.tapAt(const Offset(20, 100));
     await tester.pump();

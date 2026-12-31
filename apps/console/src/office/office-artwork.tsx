@@ -112,8 +112,8 @@ export function DevWorldArt({ className }: { className?: string }) {
         strokeWidth="8"
         strokeLinecap="round"
       />
-      <circle cx="132" cy="112" r="7.5" fill="#F06440" />
-      <circle cx="192" cy="68" r="3" fill="#F06440" />
+      <circle cx="132" cy="112" r="7.5" fill="var(--brand-dot)" />
+      <circle cx="192" cy="68" r="3" fill="var(--brand-dot)" />
     </svg>
   )
 }

@@ -75,6 +75,7 @@ export type TaskBotCreateDiscardAction =
   | { type: "close" }
   | { type: "switchBot"; botId: string }
   | { type: "openBrowser" }
+  | { type: "openFiles" }
 
 type TaskBotAiPhase = "idle" | "generating" | "creating" | "commit_failed"
 
@@ -642,7 +643,9 @@ export function TaskBotCreateDrawer({
       ? { title: "当前新建内容尚未创建，切换将丢失已编辑内容", confirmLabel: "放弃并切换" }
       : pendingDiscardAction.type === "openBrowser"
         ? { title: "当前新建内容尚未创建，打开浏览器将丢失已编辑内容", confirmLabel: "放弃并打开" }
-        : { title: "当前新建内容尚未创建，是否放弃？", confirmLabel: "放弃改动" }
+        : pendingDiscardAction.type === "openFiles"
+          ? { title: "当前新建内容尚未创建，打开文件将丢失已编辑内容", confirmLabel: "放弃并打开" }
+          : { title: "当前新建内容尚未创建，是否放弃？", confirmLabel: "放弃改动" }
     : null
 
   const canStartAiCreate =
@@ -894,7 +897,7 @@ export function TaskBotCreateDrawer({
                         ]}
                       />
 
-                      <InputGroup className="h-7 min-w-[140px] flex-1 bg-card sm:max-w-[180px]">
+                      <InputGroup className="h-7 min-w-[140px] flex-1 sm:max-w-[180px]">
                         <InputGroupAddon align="inline-start">
                           <SearchIcon className="size-3.5" />
                         </InputGroupAddon>
@@ -968,7 +971,7 @@ export function TaskBotCreateDrawer({
                             type="button"
                             size="xs"
                             variant="secondary"
-                            className="border-warning-border bg-card text-foreground"
+                            className="text-foreground"
                             onClick={() => applyRoleTemplateToForm(pendingOverwriteRole)}
                           >
                             确认覆盖
@@ -986,12 +989,8 @@ export function TaskBotCreateDrawer({
                             .map((item) => (
                               <Badge
                                 key={item.id}
-                                variant="default"
-                                className={
-                                  item.status === "installable"
-                                    ? "h-4 border-dashed border-primary/45 px-1.5 font-mono text-[10px] text-primary"
-                                    : "h-4 border-dashed px-1.5 font-mono text-[10px]"
-                                }
+                                variant={item.status === "installable" ? "info" : "default"}
+                                className="h-4.5 px-1.5 font-mono text-[10.5px]"
                               >
                                 {item.label}
                               </Badge>
@@ -1020,7 +1019,7 @@ export function TaskBotCreateDrawer({
 
                 <FieldGroup className="tonal-surface gap-3.5 rounded-xl p-4">
                   {form.avatar && (
-                    <div className="flex items-center justify-between gap-2.5 rounded-[var(--radius-md)] bg-muted px-3 py-2">
+                    <div className="flex items-center justify-between gap-2.5 rounded-[var(--radius-lg)] bg-[var(--surface-well)] px-3 py-2 shadow-[var(--rc-elev-well)]">
                       <div className="flex min-w-0 items-center gap-2.5">
                         <BotAvatar
                           avatar={form.avatar as TaskBotAvatar}
@@ -1058,7 +1057,7 @@ export function TaskBotCreateDrawer({
                       }}
                       placeholder="例如：前端体验架构师"
                       required
-                      className="h-8.5 bg-card text-xs"
+                      className="h-8.5 text-xs"
                     />
                   </Field>
 
@@ -1101,7 +1100,7 @@ export function TaskBotCreateDrawer({
                         setForm((prev) => ({ ...prev, description: e.target.value }))
                       }}
                       placeholder="描述该智能体的擅长领域与协作规范"
-                      className="bg-card text-xs leading-relaxed"
+                      className="text-xs leading-relaxed"
                     />
                   </Field>
 
@@ -1143,7 +1142,7 @@ export function TaskBotCreateDrawer({
                             setForm((prev) => ({ ...prev, identity: e.target.value }))
                           }}
                           placeholder="定位、能力专长与回复边界"
-                          className="bg-card text-xs leading-relaxed"
+                          className="text-xs leading-relaxed"
                         />
                       </Field>
                       <Field className="gap-1.5">
@@ -1159,7 +1158,7 @@ export function TaskBotCreateDrawer({
                             setForm((prev) => ({ ...prev, soul: e.target.value }))
                           }}
                           placeholder="协作习惯、安全红线与执行风格"
-                          className="bg-card text-xs leading-relaxed"
+                          className="text-xs leading-relaxed"
                         />
                       </Field>
                     </AccordionContent>

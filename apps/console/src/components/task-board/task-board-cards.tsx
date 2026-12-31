@@ -1,9 +1,12 @@
 import * as React from "react"
 import { CallbackActions } from "@/components/botgroup-callback-dialog"
 import {
+  ActivityIcon,
   ArchiveXIcon,
   ArrowUpRightIcon,
   CheckIcon,
+  ChevronDownIcon,
+  ClockIcon,
   GitMergeIcon,
 } from "lucide-react"
 
@@ -13,15 +16,49 @@ import "./task-board.css"
 import { Spinner } from "@/components/ui/spinner"
 import { type BotGroupBoardTask } from "@/lib/gateway-api"
 import {
+  TASK_BOARD_MAX_COLLAPSED_PARTICIPANTS,
   boardProgress,
+  buildTaskProgressSegments,
   formatTaskBoardStepDuration,
   formatTaskBoardRelativeTime,
   getAttentionReasonLabel,
   getTaskLastExecutedAt,
+  resolveTaskPrimaryJump,
+  summarizeTaskParticipants,
+  type TaskBoardParticipant,
 } from "@/lib/task-board-model"
 import { cn } from "@/lib/utils"
 
-/** shadcn base-nova 极简任务短卡（全局看板与单群轻抽屉共用，严格 ≤3 处信息，零副标题/日志）。 */
+function ParticipantAvatar({
+  participant,
+  sizePx,
+}: {
+  participant: TaskBoardParticipant
+  sizePx: 22 | 30
+}) {
+  const isActive = participant.state === "running"
+  return (
+    <span
+      className="tb-participant-avatar-wrap"
+      data-active={isActive ? "true" : undefined}
+    >
+      <BotAvatar
+        title={participant.name}
+        avatar={participant.avatar}
+        seed={participant.botId || participant.name}
+        size={sizePx === 22 ? "sm" : "md"}
+        preferStatic
+        className={cn(
+          "rounded-full",
+          sizePx === 22 ? "size-[22px]" : "size-[30px]"
+        )}
+      />
+      {isActive && <span aria-hidden="true" className="tb-participant-live-dot" />}
+    </span>
+  )
+}
+
+/** Trail UI 多人协作任务短卡（全局看板与单群轻抽屉共用：主区看进度详情，底部支持卡内原地展开全员分工）。 */
 export function TaskBoardMiniCard({
   task,
   hideGroupBadge = false,
@@ -43,17 +80,25 @@ export function TaskBoardMiniCard({
   onSelect: (anchorEl: HTMLElement, task: BotGroupBoardTask) => void
   onQuickMarkDone?: (task: BotGroupBoardTask) => void
   onQuickSettle?: (task: BotGroupBoardTask) => void
-  onJumpToMessage?: (groupId: string, seq: number) => void
+  onJumpToMessage?: (groupId: string, seq: number, fallbackSeq?: number) => void
 }) {
   const isAttention = task.effectiveStatus === "attention"
   const isRunning = task.effectiveStatus === "running"
-
+  const isDone = task.effectiveStatus === "done"
   const isErr = task.attentionReason === "error_interrupted"
   const relTime = formatTaskBoardRelativeTime(getTaskLastExecutedAt(task))
 
   const { t } = useI18n()
-  const { done, total, duration, running, percent } = boardProgress(task)
-  const owner = running || task.owner
+  const { done, total, duration, running } = boardProgress(task)
+  const segments = React.useMemo(() => buildTaskProgressSegments(task), [task])
+  const participants = React.useMemo(() => summarizeTaskParticipants(task), [task])
+  const lastRunningSegIdx = React.useMemo(() => {
+    for (let i = segments.length - 1; i >= 0; i -= 1) {
+      if (segments[i] === "running") return i
+    }
+    return -1
+  }, [segments])
+
   const track = isRunning
     ? "running"
     : isAttention && task.attentionReason !== "unclaimed"
@@ -62,7 +107,14 @@ export function TaskBoardMiniCard({
         : "waiting"
       : undefined
   const detail = running?.summary || task.summary
+  const metaTime = formatTaskBoardStepDuration(duration) || relTime
+
+  const [participantsExpanded, setParticipantsExpanded] = React.useState(false)
+  const cardRef = React.useRef<HTMLDivElement>(null)
+  const toggleBtnRef = React.useRef<HTMLButtonElement>(null)
+  const timelineRef = React.useRef<HTMLDivElement>(null)
   const fill = React.useRef<HTMLSpanElement>(null)
+
   React.useEffect(() => {
     const el = fill.current
     if (!el || !isRunning || lowPowerFlow || typeof el.animate !== "function")
@@ -73,9 +125,9 @@ export function TaskBoardMiniCard({
       motion?.cancel()
       if (!media.matches)
         motion = el?.animate(
-          percent === undefined
+          segments.length === 0
             ? { transform: ["translateX(0)", "translateX(194%)"] }
-            : { opacity: [0.58, 1] },
+            : { opacity: [0.5, 1] },
           {
             duration: 1200,
             iterations: Infinity,
@@ -90,107 +142,324 @@ export function TaskBoardMiniCard({
       motion?.cancel()
       media.removeEventListener("change", sync)
     }
-  }, [isRunning, lowPowerFlow, percent])
+  }, [isRunning, lowPowerFlow, segments.length, lastRunningSegIdx])
+
+  const handleToggleParticipants = () => {
+    setParticipantsExpanded((prev) => {
+      const next = !prev
+      if (next) {
+        requestAnimationFrame(() => {
+          const reduced = window.matchMedia(
+            "(prefers-reduced-motion: reduce)"
+          ).matches
+          timelineRef.current?.scrollIntoView({
+            block: "nearest",
+            behavior: reduced ? "auto" : "smooth",
+          })
+        })
+      }
+      return next
+    })
+  }
+
+  const handleCardKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape" && participantsExpanded) {
+      e.preventDefault()
+      e.stopPropagation()
+      setParticipantsExpanded(false)
+      toggleBtnRef.current?.focus()
+    }
+  }
+
+  const visibleCollapsed = participants.slice(
+    0,
+    TASK_BOARD_MAX_COLLAPSED_PARTICIPANTS
+  )
+  const overflowCount = Math.max(
+    0,
+    participants.length - visibleCollapsed.length
+  )
+  const activeParticipant = participants.find((p) => p.state === "running")
+  const toggleAriaLabel = participantsExpanded
+    ? `${t("收起分工")} · ${participants.length} ${t("人参与")}`
+    : `${t("展开分工")} · ${participants.length} ${t("人参与")}${activeParticipant ? ` · ${activeParticipant.shortRole} ${t("执行中")}` : ""}`
+
   return (
     <div
+      ref={cardRef}
+      data-status={track}
+      onKeyDown={handleCardKeyDown}
       className={cn(
-        "tb-card group/card relative",
-        selected && "ring-[1.5px] ring-foreground/22 shadow-sm dark:ring-foreground/28",
+        "tb-card group/card relative flex flex-col",
+        participants.length > 0 ? "pb-2" : "pb-3",
+        selected &&
+          "ring-[1.5px] ring-foreground/22 shadow-sm dark:ring-foreground/28",
         busy && "pointer-events-none opacity-65"
       )}
     >
       <button
         type="button"
         disabled={busy}
-        onClick={(e) => onSelect(e.currentTarget, task)}
-        className="flex w-full min-w-0 flex-col gap-2 text-left"
+        onClick={(e) => onSelect(cardRef.current ?? e.currentTarget, task)}
+        className="group/main flex w-full min-w-0 flex-col gap-2 text-left"
       >
-        <span className="flex min-h-6 w-full min-w-0 items-center gap-1.5">
-          <span className="shrink-0 font-mono text-[11px] font-medium text-muted-foreground/85 tabular-nums">
+        <span className="flex w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="shrink-0 font-mono font-medium tabular-nums">
             #{task.rootSeq}
           </span>
-          {owner && (
-            <span className="inline-flex min-w-0 flex-1 items-center gap-1.5">
-              <BotAvatar
-                title={owner.name}
-                avatar={
-                  owner.avatar ??
-                  (owner.botId && owner.botId === task.owner?.botId
-                    ? task.owner.avatar
-                    : undefined)
-                }
-                seed={owner.botId || owner.name}
-                size="sm"
-                preferStatic
-                className="shrink-0 rounded-[6px]"
-              />
-              <span
-                data-i18n-ignore="true"
-                title={owner.name}
-                className="truncate font-sans text-[12px] font-medium text-foreground/85"
-              >
-                {owner.name}
+          {metaTime && (
+            <>
+              <span aria-hidden="true" className="opacity-45">
+                ·
               </span>
-            </span>
+              <span className="inline-flex shrink-0 items-center gap-1 font-mono tabular-nums">
+                <ClockIcon className="size-3 shrink-0 opacity-75" />
+                {metaTime}
+              </span>
+            </>
           )}
-          <span className="ml-auto inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-muted-foreground tabular-nums">
-            {task.mergeGroupId && (
-              <GitMergeIcon
-                aria-label={t("已合并")}
-                className="size-3 shrink-0"
-              />
-            )}
-            {formatTaskBoardStepDuration(duration) || relTime}
-          </span>
-        </span>
-        <strong
-          data-i18n-ignore="true"
-          className="line-clamp-2 text-[13px] leading-snug font-semibold"
-        >
-          {task.title}
-        </strong>
-        {(detail ||
-          (isAttention && task.attentionReason !== "unclaimed") ||
-          isRunning) && (
-          <span className="w-full truncate" data-tone={track}>
-            {isAttention && task.attentionReason !== "unclaimed"
-              ? t(getAttentionReasonLabel(task.attentionReason))
-              : detail || t("进行中")}
-          </span>
-        )}
-        {track && (
-          <span className="tb-track" data-tone={track}>
-            <span
-              ref={fill}
-              style={{
-                width: isRunning
-                  ? percent === undefined
-                    ? "34%"
-                    : percent + "%"
-                  : "100%",
-              }}
-              data-indefinite={percent === undefined && isRunning}
+          {task.mergeGroupId && (
+            <GitMergeIcon
+              aria-label={t("已合并")}
+              className="size-3 shrink-0 opacity-80"
             />
-          </span>
-        )}
-        <span className="flex w-full items-center gap-1.5">
+          )}
           {total > 0 && (
-            <span className="shrink-0 font-mono">
+            <span
+              className={cn(
+                "ml-auto inline-flex shrink-0 items-center gap-1 font-mono font-medium tabular-nums",
+                isDone ? "text-success-foreground" : "text-muted-foreground"
+              )}
+            >
+              {isDone && <CheckIcon className="size-3 shrink-0" />}
               {done}/{total} {t("步")}
             </span>
           )}
-          {!hideGroupBadge && (
-            <span data-i18n-ignore="true" className="tb-group truncate">
-              {task.groupName}
-            </span>
-          )}
         </span>
+
+        {!hideGroupBadge && (
+          <span
+            data-i18n-ignore="true"
+            className="tb-group truncate text-xs font-medium text-muted-foreground"
+          >
+            {task.groupName}
+          </span>
+        )}
+
+        <strong
+          data-i18n-ignore="true"
+          className="line-clamp-2 text-[14px] leading-[1.45] font-semibold tracking-[-0.01em] text-foreground group-hover/main:underline group-hover/main:decoration-foreground/25 group-hover/main:underline-offset-2"
+        >
+          {task.title}
+        </strong>
+
+        {(detail ||
+          (isAttention && task.attentionReason !== "unclaimed") ||
+          isRunning) && (
+          <span
+            className="flex w-full min-w-0 items-center gap-1.5 text-[12px] leading-[1.45]"
+            data-tone={track}
+          >
+            {isRunning && <ActivityIcon className="size-3.5 shrink-0" />}
+            <span className="truncate">
+              {isAttention && task.attentionReason !== "unclaimed"
+                ? t(getAttentionReasonLabel(task.attentionReason))
+                : detail || t("进行中")}
+            </span>
+          </span>
+        )}
+
+        {track && (
+          <span
+            className="tb-track"
+            data-tone={track}
+            data-segmented={segments.length > 0 ? "true" : undefined}
+          >
+            {segments.length > 0 ? (
+              segments.map((seg, idx) => (
+                <span
+                  key={idx}
+                  data-seg={seg}
+                  ref={
+                    isRunning && idx === lastRunningSegIdx ? fill : undefined
+                  }
+                />
+              ))
+            ) : (
+              <span
+                ref={fill}
+                style={{ width: isRunning ? "34%" : "100%" }}
+                data-indefinite={isRunning}
+              />
+            )}
+          </span>
+        )}
       </button>
+
       {task.dispatchedFrom && (
-        <div className="pr-14">
+        <div className="mt-2">
           <CallbackActions task={task} />
         </div>
       )}
+
+      {participants.length > 0 && (
+        <div className="mt-2 border-t border-[var(--tb-hairline)] pt-1">
+          <button
+            ref={toggleBtnRef}
+            type="button"
+            disabled={busy}
+            aria-expanded={participantsExpanded}
+            aria-label={toggleAriaLabel}
+            onClick={handleToggleParticipants}
+            className="-mx-1.5 flex min-h-[36px] w-[calc(100%+12px)] items-center gap-2 rounded-[var(--radius-lg)] px-1.5 py-1.5 text-left transition-colors duration-150 hover:bg-foreground/[0.045] active:scale-[0.985] pointer-coarse:min-h-[44px]"
+          >
+            {participantsExpanded ? (
+              <span className="flex-1 text-[12px] font-medium text-muted-foreground tabular-nums">
+                {participants.length} {t("人参与")}
+              </span>
+            ) : (
+              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1.5">
+                {visibleCollapsed.map((participant) => {
+                  const active = participant.state === "running"
+                  return (
+                    <span
+                      key={participant.key}
+                      className="inline-flex min-w-0 items-center gap-1.5"
+                    >
+                      <ParticipantAvatar participant={participant} sizePx={22} />
+                      <span
+                        data-i18n-ignore="true"
+                        data-tone={active ? "running" : undefined}
+                        className={cn(
+                          "max-w-[72px] truncate text-[12px] leading-none",
+                          active
+                            ? "font-semibold"
+                            : "font-medium text-foreground/80"
+                        )}
+                      >
+                        {participant.shortRole}
+                      </span>
+                    </span>
+                  )
+                })}
+                {overflowCount > 0 && (
+                  <span className="inline-flex h-[20px] items-center rounded-full bg-foreground/[0.06] px-1.5 font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
+                    +{overflowCount}
+                  </span>
+                )}
+              </span>
+            )}
+            <ChevronDownIcon
+              className={cn(
+                "size-3.5 shrink-0 text-muted-foreground transition-transform duration-150",
+                participantsExpanded && "rotate-180"
+              )}
+            />
+          </button>
+
+          {participantsExpanded && (
+            <div ref={timelineRef} className="flex flex-col pt-1.5 pb-1">
+              {participants.map((participant, idx) => {
+                const isLast = idx === participants.length - 1
+                const pRunning = participant.state === "running"
+                const pWaiting = participant.state === "waiting"
+                const pError = participant.state === "error"
+                const pDone = participant.state === "done"
+                const showSubName =
+                  participant.name &&
+                  participant.name !== participant.shortRole
+                return (
+                  <div
+                    key={participant.key}
+                    className={cn("flex gap-2.5", !isLast && "pb-3")}
+                  >
+                    <div className="flex w-[30px] shrink-0 flex-col items-center">
+                      <ParticipantAvatar participant={participant} sizePx={30} />
+                      {!isLast && (
+                        <span
+                          aria-hidden="true"
+                          className="tb-timeline-line"
+                        />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1 pt-0.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-baseline gap-1.5">
+                          <span
+                            data-i18n-ignore="true"
+                            className="shrink-0 text-[12.5px] leading-snug font-semibold text-foreground"
+                          >
+                            {participant.shortRole}
+                          </span>
+                          {showSubName && (
+                            <span
+                              data-i18n-ignore="true"
+                              title={participant.name}
+                              className="truncate text-xs leading-snug text-muted-foreground"
+                            >
+                              {participant.name}
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          data-tone={
+                            pRunning
+                              ? "running"
+                              : pWaiting
+                                ? "waiting"
+                                : pError
+                                  ? "error"
+                                  : undefined
+                          }
+                          className={cn(
+                            "inline-flex shrink-0 items-center gap-1 font-mono text-xs leading-snug font-medium tabular-nums",
+                            pDone
+                              ? "text-success-foreground"
+                              : !pRunning && !pWaiting && !pError
+                                ? "text-muted-foreground"
+                                : ""
+                          )}
+                        >
+                          {pRunning ? (
+                            <>
+                              <ActivityIcon className="size-3 shrink-0" />
+                              {t("执行中")}
+                            </>
+                          ) : pWaiting ? (
+                            t("待拍板")
+                          ) : pError ? (
+                            t("已中断")
+                          ) : pDone && participant.stepCount > 0 ? (
+                            <>
+                              <CheckIcon className="size-3 shrink-0" />
+                              {participant.stepCount} {t("步")}
+                            </>
+                          ) : participant.stepCount > 0 ? (
+                            `${participant.stepCount} ${t("步")}`
+                          ) : null}
+                        </span>
+                      </div>
+                      {participant.summary && (
+                        <p
+                          data-i18n-ignore="true"
+                          data-tone={pRunning ? "running" : undefined}
+                          className={cn(
+                            "mt-0.5 line-clamp-2 text-[12px] leading-[1.55]",
+                            !pRunning && "text-muted-foreground"
+                          )}
+                        >
+                          {participant.summary}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       <BoardActions
         {...{
           task,
@@ -213,9 +482,12 @@ export function BoardActions({
   onQuickSettle,
   onJumpToMessage,
 }: Omit<React.ComponentProps<typeof TaskBoardMiniCard>, "onSelect">) {
+  const { t } = useI18n()
   const isDone = task.effectiveStatus === "done"
+  const jump = resolveTaskPrimaryJump(task)
+  const jumpLabel = t(jump.kind === "latest" ? "跳至最新进度" : "跳至原需求")
   return (
-    <div className="tb-actions flex items-center gap-1 rounded-md pl-1 opacity-0 transition-opacity duration-150 group-hover/card:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+    <div className="tb-actions flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/card:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
       {busy ? (
         <Spinner className="size-3.5 text-muted-foreground" />
       ) : (
@@ -229,7 +501,7 @@ export function BoardActions({
                 e.stopPropagation()
                 onQuickSettle(task)
               }}
-              className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <ArchiveXIcon className="size-3.5" />
             </button>
@@ -251,11 +523,11 @@ export function BoardActions({
           {onJumpToMessage && (
             <button
               type="button"
-              aria-label="跳至原消息"
-              title="跳至原消息"
+              aria-label={jumpLabel}
+              title={jumpLabel}
               onClick={(e) => {
                 e.stopPropagation()
-                onJumpToMessage(task.groupId, task.rootSeq)
+                onJumpToMessage(task.groupId, jump.seq, jump.fallbackSeq)
               }}
               className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >

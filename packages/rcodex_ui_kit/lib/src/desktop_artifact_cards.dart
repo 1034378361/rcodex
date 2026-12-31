@@ -48,92 +48,96 @@ final class DesktopFileArtifactCard extends StatelessWidget {
         onSecondaryTapDown: onSecondaryTapDown,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: tokens.card.withValues(alpha: 0.85),
-          borderRadius: BorderRadius.circular(DesktopRadius.md),
-          border: Border.all(color: tokens.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            InkWell(
-              onTap: busy ? null : primaryTap,
-              borderRadius: BorderRadius.circular(DesktopRadius.sm),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (busy)
-                    const DesktopSpinner(size: 13)
-                  else
-                    DesktopIcon(
-                      DesktopGlyph.fileDiff,
-                      size: 14,
-                      color: tokens.textMuted,
-                    ),
-                  const SizedBox(width: 6),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 176),
-                    child: Text(
-                      fileName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: DesktopType.caption.copyWith(
-                        fontWeight: FontWeight.w500,
-                        color: tokens.textPrimary,
-                      ),
-                    ),
-                  ),
-                  if (sizeLabel.isNotEmpty) ...[
-                    const SizedBox(width: 6),
-                    Text(
-                      sizeLabel,
-                      style: DesktopType.micro.copyWith(
-                        color: tokens.textMuted,
-                        fontFeatures: DesktopType.figures,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (onPreview != null) ...[
-              const SizedBox(width: 8),
-              DesktopButton(
-                height: 24,
-                kind: DesktopButtonKind.outline,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                onPressed: busy ? null : onPreview,
-                child: const Text('预览', style: DesktopType.micro),
-              ),
-            ],
-            if (onDownload != null) ...[
-              const SizedBox(width: 4),
-              DesktopButton(
-                height: 24,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                onPressed: busy ? null : onDownload,
+          decoration: BoxDecoration(
+            color: tokens.surfaceWell,
+            borderRadius: BorderRadius.circular(DesktopRadius.md),
+          ),
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            runSpacing: 4,
+            children: [
+              InkWell(
+                onTap: busy ? null : primaryTap,
+                borderRadius: BorderRadius.circular(DesktopRadius.sm),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    DesktopIcon(
-                      DesktopGlyph.download,
-                      size: 12,
-                      color: tokens.textMuted,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '下载',
-                      style: DesktopType.micro.copyWith(
+                    if (busy)
+                      const DesktopSpinner(size: 13)
+                    else
+                      DesktopIcon(
+                        DesktopGlyph.fileDiff,
+                        size: 14,
                         color: tokens.textMuted,
                       ),
+                    const SizedBox(width: 6),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.sizeOf(context).width <= 1100
+                            ? 100
+                            : 176,
+                      ),
+                      child: Text(
+                        fileName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: DesktopType.caption.copyWith(
+                          fontWeight: FontWeight.w500,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
                     ),
+                    if (sizeLabel.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        sizeLabel,
+                        style: DesktopType.micro.copyWith(
+                          color: tokens.textMuted,
+                          fontFeatures: DesktopType.figures,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
+              if (onPreview != null) ...[
+                const SizedBox(width: 8),
+                DesktopButton(
+                  height: 24,
+                  kind: DesktopButtonKind.ghost,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  onPressed: busy ? null : onPreview,
+                  child: const Text('预览', style: DesktopType.micro),
+                ),
+              ],
+              if (onDownload != null) ...[
+                const SizedBox(width: 4),
+                DesktopButton(
+                  height: 24,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  onPressed: busy ? null : onDownload,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DesktopIcon(
+                        DesktopGlyph.download,
+                        size: 12,
+                        color: tokens.textMuted,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '下载',
+                        style: DesktopType.micro.copyWith(
+                          color: tokens.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -214,7 +218,7 @@ final class DesktopHtmlArtifactCard extends StatelessWidget {
             const SizedBox(width: 8),
             DesktopButton(
               height: 26,
-              kind: DesktopButtonKind.outline,
+              kind: DesktopButtonKind.secondary,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               onPressed: onPreview,
               child: const Text('沙箱预览', style: DesktopType.micro),
@@ -595,7 +599,7 @@ final class _DesktopSessionErrorCardState extends State<DesktopSessionErrorCard>
                 const SizedBox(width: 6),
                 DesktopButton(
                   height: 26,
-                  kind: DesktopButtonKind.outline,
+                  kind: DesktopButtonKind.secondary,
                   onPressed: widget.retrying
                       ? null
                       : () => widget.onRetry!(cleanPrompt),

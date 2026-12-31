@@ -12,6 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
+import { MetaText } from "@/components/ui/tag-meta"
 import { Textarea } from "@/components/ui/textarea"
 import type {
   BotGroupPendingNewBotDraft,
@@ -81,20 +82,17 @@ export function BotGroupAiNewBotsSection({
       className={cn(
         "flex flex-col gap-2.5",
         embedded
-          ? "border-t border-border/70 pt-3"
-          : "rounded-xl border border-border/75 bg-card p-3"
+          ? "border-t border-[var(--trail-drawer-hairline)] pt-3"
+          : "rounded-[var(--radius-xl)] tonal-surface p-3"
       )}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <span className="text-xs font-semibold text-foreground">待新建成员</span>
-          <Badge variant="default" className="h-4.5 px-1.5 text-[11px] tabular-nums">
+          <MetaText className="font-mono text-[11px] tabular-nums">
             {includedCount}/{pendingNewBots.length}
-          </Badge>
-          <Badge
-            variant="default"
-            className="h-4.5 border-primary/40 bg-primary/10 px-1.5 text-[10px] font-medium text-primary"
-          >
+          </MetaText>
+          <Badge variant="info" className="h-4.5 px-1.5 text-[10px] font-medium">
             新建
           </Badge>
         </div>
@@ -109,7 +107,7 @@ export function BotGroupAiNewBotsSection({
             catalog={modelCatalog}
             value={defaultModel}
             onChange={onChangeDefaultModel}
-            triggerVariant="outline"
+            triggerVariant="field"
             showRuntimeControls={true}
             showServiceTier={false}
             placeholder="选择默认执行模型"
@@ -131,10 +129,10 @@ export function BotGroupAiNewBotsSection({
             <div
               key={item.tempId}
               className={cn(
-                "rounded-lg border transition-colors",
+                "rounded-[var(--radius-lg)] transition-[background-color,box-shadow,opacity]",
                 item.included
-                  ? "border-border/80 bg-background/80"
-                  : "border-border/85 bg-muted/35 opacity-70"
+                  ? "bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]"
+                  : "bg-[var(--surface-well)] opacity-70"
               )}
             >
               <div className="flex items-center gap-2 px-2.5 py-2">
@@ -177,7 +175,7 @@ export function BotGroupAiNewBotsSection({
                 >
                   <ChevronDownIcon
                     className={cn(
-                      "size-3.5 transition-transform duration-150",
+                      "size-3.5 transition-transform duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
                       isExpanded && "rotate-180"
                     )}
                   />
@@ -191,14 +189,14 @@ export function BotGroupAiNewBotsSection({
               )}
 
               {isExpanded && (
-                <div className="flex flex-col gap-2.5 border-t border-border/70 px-2.5 py-2.5">
+                <div className="flex flex-col gap-2.5 border-t border-[var(--trail-drawer-hairline)] px-2.5 py-2.5">
                   <Field className="gap-1">
                     <FieldLabel className="text-[11px] text-muted-foreground">名称</FieldLabel>
                     <Input
                       value={item.bot.name}
                       onChange={(e) => onUpdateBotItem(item.tempId, { name: e.target.value })}
                       placeholder="成员名称"
-                      className="h-8 bg-card text-xs"
+                      className="h-8 text-xs"
                     />
                   </Field>
 
@@ -211,11 +209,11 @@ export function BotGroupAiNewBotsSection({
                       maxLength={300}
                       onChange={(e) => onUpdateBotItem(item.tempId, { focus: e.target.value })}
                       placeholder="成员分工与专注方向"
-                      className="h-8 bg-card text-xs"
+                      className="h-8 text-xs"
                     />
                   </Field>
 
-                  <div className="flex flex-col gap-1.5 rounded-md border border-border/85 bg-card/70 px-2.5 py-2">
+                  <div className="flex flex-col gap-2 rounded-[var(--radius-lg)] bg-[var(--surface-well)] px-2.5 py-2 shadow-[var(--rc-elev-well)]">
                     <label className="flex cursor-pointer items-center justify-between gap-2 text-xs">
                       <span>设为群负责人</span>
                       <Switch
@@ -227,7 +225,7 @@ export function BotGroupAiNewBotsSection({
                       />
                     </label>
                     {hasWorkspace && (
-                      <label className="flex cursor-pointer items-center justify-between gap-2 border-t border-border/70 pt-1.5 text-xs">
+                      <label className="flex cursor-pointer items-center justify-between gap-2 text-xs">
                         <span>允许修改工作区文件</span>
                         <Switch
                           checked={isWritable}
@@ -260,7 +258,7 @@ export function BotGroupAiNewBotsSection({
                       catalog={modelCatalog}
                       value={effectiveModel}
                       onChange={(next) => onUpdateBotItem(item.tempId, { modelOverride: next })}
-                      triggerVariant="outline"
+                      triggerVariant="field"
                       showRuntimeControls={true}
                       showServiceTier={false}
                       placeholder="跟随统一默认模型"
@@ -277,7 +275,7 @@ export function BotGroupAiNewBotsSection({
                       onChange={(e) =>
                         onUpdateBotItem(item.tempId, { identity: e.target.value })
                       }
-                      className="bg-card text-xs leading-relaxed"
+                      className="text-xs leading-relaxed"
                     />
                   </Field>
 
@@ -289,7 +287,7 @@ export function BotGroupAiNewBotsSection({
                       rows={2}
                       value={item.bot.soul || ""}
                       onChange={(e) => onUpdateBotItem(item.tempId, { soul: e.target.value })}
-                      className="bg-card text-xs leading-relaxed"
+                      className="text-xs leading-relaxed"
                     />
                   </Field>
                 </div>

@@ -1,4 +1,5 @@
 import type {
+  BoardStepState,
   BoardTaskAttentionReason,
   BoardTaskColumnStatus,
   BoardTaskStep,
@@ -6,9 +7,54 @@ import type {
   BotGroupBoardTask,
   TaskBoardActiveMember,
   TaskBoardRange,
+  TaskBotAvatar,
 } from "./gateway-api"
 
 export type TaskBoardViewMode = "board" | "flow"
+
+export type TaskJumpKind = "latest" | "root" | "step"
+
+export interface TaskJumpResolution {
+  seq: number
+  kind: TaskJumpKind
+  fallbackSeq?: number
+}
+
+/** 任务是否存在晚于原始需求的后续进度消息 */
+export function hasTaskLaterProgress(
+  task: Pick<BotGroupBoardTask, "rootSeq" | "latestSeq">
+): boolean {
+  return (
+    typeof task.latestSeq === "number" &&
+    Number.isSafeInteger(task.latestSeq) &&
+    task.latestSeq > task.rootSeq
+  )
+}
+
+/** 解析任务级主跳转目标（有进展直达 latestSeq 并带 rootSeq 兜底，无进展跳 rootSeq） */
+export function resolveTaskPrimaryJump(
+  task: Pick<BotGroupBoardTask, "rootSeq" | "latestSeq">
+): TaskJumpResolution {
+  if (hasTaskLaterProgress(task)) {
+    return { seq: task.latestSeq, kind: "latest", fallbackSeq: task.rootSeq }
+  }
+  return { seq: task.rootSeq, kind: "root" }
+}
+
+/** 解析步骤级跳转目标（有 step.seq 精准跳该步；live 无 seq 步骤回退至任务最新进度而非最早起点） */
+export function resolveStepJump(
+  task: Pick<BotGroupBoardTask, "rootSeq" | "latestSeq">,
+  step: Pick<BoardTaskStep, "seq">
+): TaskJumpResolution {
+  if (
+    typeof step.seq === "number" &&
+    Number.isSafeInteger(step.seq) &&
+    step.seq > 0
+  ) {
+    return { seq: step.seq, kind: "step", fallbackSeq: task.rootSeq }
+  }
+  return resolveTaskPrimaryJump(task)
+}
 
 export const TASK_BOARD_VIEW_MODE_STORAGE_KEY =
   "rcodex.console.taskBoard.viewMode"
@@ -626,6 +672,204 @@ export function writeTaskBoardRange(range: TaskBoardRange): void {
 // 占位步不是实际执行记录，过滤后再统计、搜索和构造轨道。
 export function boardSteps(task: BotGroupBoardTask) {
   return task.steps.filter((step) => step.state !== "unclaimed" || step.botId)
+}
+
+export type TaskBoardProgressSegmentState =
+  | "done"
+  | "running"
+  | "waiting"
+  | "error"
+  | "pending"
+
+export interface TaskBoardParticipant {
+  key: string
+  botId?: string
+  name: string
+  shortRole: string
+  avatar?: TaskBotAvatar
+  state: BoardStepState
+  stepCount: number
+  doneCount: number
+  summary: string
+}
+
+export const TASK_BOARD_MAX_PROGRESS_SEGMENTS = 12
+export const TASK_BOARD_MAX_COLLAPSED_PARTICIPANTS = 8
+
+const PARTICIPANT_STATE_PRIORITY: Record<BoardStepState, number> = {
+  running: 0,
+  error: 1,
+  waiting: 2,
+  done: 3,
+  queued: 4,
+  unclaimed: 5,
+}
+
+const SEGMENT_STATE_PRIORITY: Record<TaskBoardProgressSegmentState, number> = {
+  running: 0,
+  error: 1,
+  waiting: 2,
+  done: 3,
+  pending: 4,
+}
+
+/** 提取卡片参与角色用的 2–4 字紧凑简称（保留自定义人名，避免误伤昵称）。 */
+function formatCompactRoleLabel(roleLabel?: string, name?: string): string {
+  const roleTrimmed = roleLabel?.trim()
+  if (roleTrimmed && roleTrimmed.length <= 4 && !/[·\-]/.test(roleTrimmed)) {
+    return roleTrimmed
+  }
+  const source = roleTrimmed || name?.trim() || ""
+  if (!source) return ""
+  let label = formatShortBotLabel(source)
+  // 仅对典型岗位前缀/后缀做精简，避免截断自定义昵称
+  if (label.length > 2) {
+    const withoutPrefix = label.replace(/^(?:资深|高级|初级|首席)/, "").trim()
+    if (withoutPrefix.length >= 2) label = withoutPrefix
+  }
+  if (label.length > 2) {
+    const withoutSuffix = label
+      .replace(/(?:体验专家|系统专家|设计专家|工程师|设计师|专家|经理)$/, "")
+      .trim()
+    if (withoutSuffix.length >= 2) label = withoutSuffix
+  }
+  // 类似「UX 交互」取中文核心词
+  const pureCjk = label.match(/^[A-Za-z]{1,4}\s+([\u4e00-\u9fff]{2,6})$/)
+  if (pureCjk?.[1]) label = pureCjk[1]
+  return label
+}
+
+function mapOwnerFallbackState(task: BotGroupBoardTask): BoardStepState {
+  if (task.effectiveStatus === "running") return "running"
+  if (task.effectiveStatus === "done") return "done"
+  if (task.effectiveStatus === "attention") {
+    if (task.attentionReason === "error_interrupted") return "error"
+    if (task.attentionReason === "unclaimed") return "unclaimed"
+    return "waiting"
+  }
+  return "queued"
+}
+
+/** 按首次参与顺序归并任务全员参与角色、步骤计数与当前摘要（无有效步骤时回退 owner）。 */
+export function summarizeTaskParticipants(
+  task: BotGroupBoardTask
+): TaskBoardParticipant[] {
+  const steps = boardSteps(task)
+  if (steps.length === 0) {
+    const ownerName = task.owner?.name?.trim() || ""
+    const ownerBotId = task.owner?.botId?.trim() || undefined
+    if (!ownerName && !ownerBotId) return []
+    const displayName = ownerName || ownerBotId || ""
+    return [
+      {
+        key: ownerBotId || displayName,
+        botId: ownerBotId,
+        name: displayName,
+        shortRole: formatCompactRoleLabel(undefined, displayName),
+        avatar: task.owner?.avatar,
+        state: mapOwnerFallbackState(task),
+        stepCount: 0,
+        doneCount: 0,
+        summary: task.summary?.trim() || "",
+      },
+    ]
+  }
+
+  const map = new Map<
+    string,
+    TaskBoardParticipant & { summaryPriority: number }
+  >()
+  for (const step of steps) {
+    const stepName = step.name?.trim() || ""
+    const stepBotId = step.botId?.trim() || undefined
+    const key = stepBotId || stepName
+    if (!key) continue
+    const summaryText = step.summary?.trim() || ""
+    const stepPriority = PARTICIPANT_STATE_PRIORITY[step.state] ?? 5
+    const avatar =
+      step.avatar ??
+      (stepBotId && stepBotId === task.owner?.botId
+        ? task.owner.avatar
+        : undefined)
+    const shortRole = formatCompactRoleLabel(step.roleLabel, stepName)
+    const existing = map.get(key)
+    if (!existing) {
+      map.set(key, {
+        key,
+        botId: stepBotId,
+        name: stepName || key,
+        shortRole: shortRole || stepName || key,
+        avatar,
+        state: step.state,
+        stepCount: 1,
+        doneCount: step.state === "done" ? 1 : 0,
+        summary: summaryText,
+        summaryPriority: summaryText ? stepPriority : 99,
+      })
+      continue
+    }
+    existing.stepCount += 1
+    if (step.state === "done") existing.doneCount += 1
+    if (!existing.avatar && avatar) existing.avatar = avatar
+    if (stepName && existing.name === existing.key) existing.name = stepName
+    if (shortRole && (!existing.shortRole || existing.shortRole === existing.name)) {
+      existing.shortRole = shortRole
+    }
+    if (stepPriority < (PARTICIPANT_STATE_PRIORITY[existing.state] ?? 5)) {
+      existing.state = step.state
+    }
+    if (summaryText) {
+      const isUrgent = stepPriority <= 2
+      const existingUrgent = existing.summaryPriority <= 2
+      if (
+        (isUrgent && (!existingUrgent || stepPriority <= existing.summaryPriority)) ||
+        (!isUrgent && !existingUrgent)
+      ) {
+        existing.summary = summaryText
+        existing.summaryPriority = stepPriority
+      }
+    }
+  }
+
+  return Array.from(map.values()).map(({ summaryPriority: _ignored, ...item }) => item)
+}
+
+function mapStepToSegmentState(
+  state: BoardStepState
+): TaskBoardProgressSegmentState {
+  if (state === "done") return "done"
+  if (state === "running") return "running"
+  if (state === "waiting") return "waiting"
+  if (state === "error") return "error"
+  return "pending"
+}
+
+/** 按步骤顺序生成分段进度状态数组（超过 12 步按比例折叠并保留各段最高优先级状态）。 */
+export function buildTaskProgressSegments(
+  task: BotGroupBoardTask
+): TaskBoardProgressSegmentState[] {
+  const steps = boardSteps(task)
+  if (steps.length === 0) return []
+  const raw = steps.map((step) => mapStepToSegmentState(step.state))
+  if (raw.length <= TASK_BOARD_MAX_PROGRESS_SEGMENTS) return raw
+
+  const result: TaskBoardProgressSegmentState[] = []
+  for (let i = 0; i < TASK_BOARD_MAX_PROGRESS_SEGMENTS; i += 1) {
+    const start = Math.floor((i * raw.length) / TASK_BOARD_MAX_PROGRESS_SEGMENTS)
+    const end = Math.max(
+      start + 1,
+      Math.floor(((i + 1) * raw.length) / TASK_BOARD_MAX_PROGRESS_SEGMENTS)
+    )
+    let picked: TaskBoardProgressSegmentState = raw[start]!
+    for (let j = start + 1; j < end && j < raw.length; j += 1) {
+      const candidate = raw[j]!
+      if (SEGMENT_STATE_PRIORITY[candidate] < SEGMENT_STATE_PRIORITY[picked]) {
+        picked = candidate
+      }
+    }
+    result.push(picked)
+  }
+  return result
 }
 
 export function matchesBoardTask(

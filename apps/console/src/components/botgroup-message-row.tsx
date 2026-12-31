@@ -615,13 +615,13 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                   align={isUser ? "end" : "start"}
                   className={cn(
                     !isUser && "max-w-full",
-                    dispatched && "min-w-0 max-w-[min(100%,46rem)] rounded-xl border-l-2 border-primary/40 bg-card px-4 py-3 shadow-[var(--surface-shadow)]",
+                    dispatched && "min-w-0 max-w-[min(100%,46rem)] rounded-xl bg-card px-4 py-3 shadow-[var(--surface-shadow)]",
                     isProgress &&
-                      "rounded-2xl border border-border/85 bg-muted/30 px-3 py-2 text-[13px] text-foreground/90",
+                      "rounded-2xl bg-[var(--surface-l1)] px-3.5 py-2 text-[13px] text-foreground/90",
                     askUserPendingFallback &&
                       !isUser &&
                       !hasAskUserCard &&
-                      "rounded-l-none border-l-[3px] border-l-warning bg-warning-soft/50 px-3.5 py-2.5"
+                      "rounded-xl bg-warning-soft/50 px-3.5 py-2.5"
                   )}
                 >
                   <BubbleContent className={cn((!isUser || dispatched) && "w-full min-w-0", "flex flex-col gap-2")}>

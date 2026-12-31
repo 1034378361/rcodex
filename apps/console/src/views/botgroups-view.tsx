@@ -1,3 +1,9 @@
+import {
+  readBotGroupRightDrawerPref,
+  resolveBotGroupRestoredRightDrawer,
+  shouldKeepBotGroupRightDrawerOnSwitch,
+  writeBotGroupRightDrawerPref,
+} from "@/lib/botgroup-right-drawer-pref"
 import type { FileLinkContext } from "@/lib/session-returned-attachments"
 import {
   InitialLoadErrorCard,
@@ -40,6 +46,7 @@ import {
   KanbanIcon,
   ListChevronsDownUpIcon,
   ListChevronsUpDownIcon,
+  ListTodoIcon,
   MessageSquareTextIcon,
   MoreHorizontalIcon,
   PaperclipIcon,
@@ -59,14 +66,21 @@ import {
   resolveGroupPlanFocusState,
 } from "@/lib/plan-display-state"
 import "./trail-groups.css"
+import { BotGroupHeaderSwitcher } from "@/components/botgroup-header-switcher"
 import { BotGroupListSidebar } from "@/components/botgroup-list-sidebar"
+import { useSidebar } from "@/components/ui/sidebar"
 import { BotGroupWorkspaceBadge } from "@/components/botgroup-workspace-badge"
 import { TrailEmptyScenery } from "@/components/trail-empty-scenery"
 import {
   buildActiveGroupStatsPatch,
+  extractBotGroupMessagePreview,
   mergeBotGroupPendingAsks,
+  readBotGroupListCollapsed,
+  resolveEffectiveBotGroupRailCollapsed,
   resolveNextBotGroupIdAfterDelete,
   resolveNextFocusedPendingAskSeq,
+  summarizeBotGroupLiveWorkers,
+  writeBotGroupListCollapsed,
   type BotGroupAskUserSummary,
   type BotGroupStatsSnapshot,
 } from "@/lib/botgroup-list-rail"
@@ -124,7 +138,6 @@ import {
   BotGroupTransferDialog,
   type BotGroupTransferSource,
 } from "@/components/botgroup-transfer-dialog"
-import { useNeedsInbox } from "@/components/global-needs-input"
 import { MessageQuoteDraftBar } from "@/components/message-quote-widgets"
 import {
   clearQuoteDraftForTarget,
@@ -143,7 +156,8 @@ import {
 } from "@/components/botgroup-pause-status-bar"
 import type { BotGroupSelectedFileTarget } from "@/components/botgroup-files-sheet"
 import { BotGroupSessionsSheet } from "@/components/botgroup-sessions-sheet"
-import { BotGroupTodoDrawer, TodoBadge, type TodoEditor } from "@/components/botgroup-todo-drawer"
+import { BotGroupTodoDrawer, type TodoEditor } from "@/components/botgroup-todo-drawer"
+import { MetaText } from "@/components/ui/tag-meta"
 import type { Change } from "@/lib/botgroup-todo"
 import { TaskBoardGroupDrawer } from "@/components/task-board/task-board-drawer"
 import { BlueprintApplyDialog } from "@/components/templates/blueprint-apply-dialog"
@@ -370,6 +384,7 @@ export function BotGroupsView({
     groupId: string
     missingSkills: BlueprintMissingSkillNotice[]
     targetSeq?: number
+    targetFallbackSeq?: number
   } | null
   onConsumePendingSelectGroup?: () => void
   taskBoardByGroup?: TaskBoardBadgeResponse["byGroup"]
@@ -435,7 +450,6 @@ export function BotGroupsView({
     React.useState<PendingAskReplyTarget | null>(null)
   const [transferSource, setTransferSource] =
     React.useState<BotGroupTransferSource | null>(null)
-  const openNeedsInbox = useNeedsInbox()
   const handleTransferMessageForRow = React.useCallback((msg: BotGroupMessage) => {
     const grp = activeGroupRef.current
     if (!grp) return
@@ -547,6 +561,30 @@ export function BotGroupsView({
   const interactionFlowTriggerRef = React.useRef<HTMLButtonElement | null>(null)
   const interactionFlowReceivingTimerRef = React.useRef<number | null>(null)
 
+  const { isMobile } = useSidebar()
+  const [groupsCollapsed, setGroupsCollapsed] = React.useState<boolean>(() =>
+    readBotGroupListCollapsed()
+  )
+  const toggleGroupsCollapsed = React.useCallback(() => {
+    setGroupsCollapsed((prev) => {
+      const next = !prev
+      writeBotGroupListCollapsed(next)
+      return next
+    })
+  }, [])
+  const setGroupsExpanded = React.useCallback(() => {
+    setGroupsCollapsed(false)
+    writeBotGroupListCollapsed(false)
+  }, [])
+  const railCollapsed =
+    !groupError &&
+    resolveEffectiveBotGroupRailCollapsed({
+      isMobile,
+      collapsedPreference: groupsCollapsed,
+      loadingGroups,
+      groupCount: groups.length,
+    })
+
   const [processExpanded, setProcessExpanded] = React.useState<boolean>(() => {
     try {
       return window.localStorage.getItem("rcodexConsoleBotGroupExpandProcess") === "true"
@@ -653,8 +691,16 @@ export function BotGroupsView({
   const mentionLastPointerRef = React.useRef<{ x: number; y: number } | null>(null)
 
   React.useEffect(() => {
+    const keepRightDrawer =
+      typeof window !== "undefined" &&
+      shouldKeepBotGroupRightDrawerOnSwitch(window.innerWidth)
     setPreviewImage((prev) => (prev?.pendingFile ? null : prev))
-    setFilesSheetOpen(false)
+    if (!keepRightDrawer) {
+      setFilesSheetOpen(false)
+      setSchedulesSheetOpen(false)
+      setTodoOpen(false)
+      setTaskBoardDrawerOpen(false)
+    }
     const nextGroupPause =
       groups.find((g) => g.id === selectedGroupId)?.stats?.pauseState ?? null
     setPauseState(nextGroupPause)
@@ -663,10 +709,8 @@ export function BotGroupsView({
     )
     setResumedPauseSuccess(false)
     setResumePauseError("")
-    setSchedulesSheetOpen(false)
-    setTodoOpen(false)
-    setTaskBoardDrawerOpen(false)
     setFilesInitialTarget(null)
+    setCuratedInitialTarget(null)
     setPreferQueueInsteadOfSteer(false)
     htmlPreviewEpoch.cancel()
     setHtmlPreview((prev) => (prev.open ? { ...prev, open: false, loading: false } : prev))
@@ -754,9 +798,16 @@ export function BotGroupsView({
   }, [])
   const jumpIdRef = React.useRef(0)
   const [pendingJumpTarget, setPendingJumpTarget] = React.useState<MessageJumpTarget | null>(null)
-  const handleJumpToMessage = React.useCallback((seq: number) => {
+  const handleJumpToMessage = React.useCallback((seq: number, fallbackSeq?: number) => {
     const groupId = selectedGroupIdRef.current
-    if (groupId) setPendingJumpTarget({ id: ++jumpIdRef.current, groupId, seq })
+    if (groupId) {
+      setPendingJumpTarget({
+        id: ++jumpIdRef.current,
+        groupId,
+        seq,
+        ...(fallbackSeq !== undefined ? { fallbackSeq } : {}),
+      })
+    }
   }, [])
   React.useEffect(() => {
     if (!pendingSelectGroup || !active) return
@@ -771,6 +822,11 @@ export function BotGroupsView({
         id: ++jumpIdRef.current,
         groupId: pendingSelectGroup.groupId,
         seq: pendingSelectGroup.targetSeq,
+        ...(typeof pendingSelectGroup.targetFallbackSeq === "number" &&
+        Number.isFinite(pendingSelectGroup.targetFallbackSeq) &&
+        pendingSelectGroup.targetFallbackSeq > 0
+          ? { fallbackSeq: pendingSelectGroup.targetFallbackSeq }
+          : {}),
       })
     }
     if (pendingSelectGroup.missingSkills.length > 0) {
@@ -817,7 +873,12 @@ export function BotGroupsView({
     [activeGroup?.id]
   )
   React.useEffect(() => {
-    setGitSheetOpen(false)
+    const keepRightDrawer =
+      typeof window !== "undefined" &&
+      shouldKeepBotGroupRightDrawerOnSwitch(window.innerWidth)
+    if (!keepRightDrawer) {
+      setGitSheetOpen(false)
+    }
     setGitInitialSelection(null)
     pendingGitSelectionRef.current = null
   }, [activeGroup?.id])
@@ -901,15 +962,32 @@ export function BotGroupsView({
     if(v?.groupId!==selectedGroupIdRef.current||!v.counts)return
     setTodoChange(old=>old?.groupId===v.groupId&&old.revision>v.revision?old:v)
   },[])
+  const closeAllRightDrawers = React.useCallback(
+    (
+      except?:
+        | "todo"
+        | "taskBoard"
+        | "files"
+        | "git"
+        | "sessions"
+        | "schedules"
+        | "editor"
+    ) => {
+      if (except !== "editor") setGroupEditorMode(null)
+      if (except !== "todo") setTodoOpen(false)
+      if (except !== "taskBoard") setTaskBoardDrawerOpen(false)
+      if (except !== "files") setFilesSheetOpen(false)
+      if (except !== "git") setGitSheetOpen(false)
+      if (except !== "sessions") setSessionsSheetOpen(false)
+      if (except !== "schedules") setSchedulesSheetOpen(false)
+    },
+    []
+  )
   function openTodos(discard=false){
     if(!discard&&isDrawerDirty){setPendingDiscardAction({type:"openTodos"});return}
-    setGroupEditorMode(null)
-    setFilesSheetOpen(false)
-    setGitSheetOpen(false)
-    setSessionsSheetOpen(false)
-    setSchedulesSheetOpen(false)
-    setTaskBoardDrawerOpen(false)
+    closeAllRightDrawers("todo")
     setTodoOpen(true)
+    writeBotGroupRightDrawerPref("todo")
   }
   const [taskBoardDrawerOpen, setTaskBoardDrawerOpen] = React.useState(false)
   const [taskBoardRefreshSignal, setTaskBoardRefreshSignal] = React.useState(0)
@@ -1251,13 +1329,12 @@ export function BotGroupsView({
       setPendingDiscardAction({ type: "openFiles" })
       return
     }
-    setGroupEditorMode(null)
     setPendingDiscardAction(null)
-    setSchedulesSheetOpen(false)
     setFilesInitialTarget(target)
-    setTodoOpen(false)
+    closeAllRightDrawers("files")
     setFilesSheetOpen(true)
-  }, [])
+    writeBotGroupRightDrawerPref("files")
+  }, [closeAllRightDrawers])
 
   const createGroupHrefSource = React.useCallback((groupId: string, href: string, label: string, context?: FileLinkContext) =>
     createBotGroupFileLink(groupId, href, label, locateGroupFile, context?.messageSeq), [locateGroupFile])
@@ -1817,7 +1894,12 @@ export function BotGroupsView({
     setLoadingOlderMessages(false)
     setOlderLoadError(false)
     setInteractionFlowOpen(false)
-    setSessionsSheetOpen(false)
+    if (
+      typeof window === "undefined" ||
+      !shouldKeepBotGroupRightDrawerOnSwitch(window.innerWidth)
+    ) {
+      setSessionsSheetOpen(false)
+    }
     setSessionsInitialId(null)
     dispatchGroupPlan({ type: "reset" })
     setLiveWorkCardsExpanded(false)
@@ -3126,13 +3208,10 @@ export function BotGroupsView({
     isDrawerDirtyRef.current = false
     lastDrawerSyncedRef.current = { groupId: "", key: "" }
     setGroupCommitError("")
-    setFilesSheetOpen(false)
-    setSchedulesSheetOpen(false)
-    setGitSheetOpen(false)
     setPendingDiscardAction(null)
     setDrawerDraft(empty)
     setDrawerBaseline(empty)
-    setTodoOpen(false)
+    closeAllRightDrawers("editor")
     setGroupEditorMode("create")
     void loadRouteSelectorOptions()
   }
@@ -3153,9 +3232,6 @@ export function BotGroupsView({
     if (!activeGroup) return
     const nextDraft = buildBotGroupDraftFromGroup(activeGroup, allBots, modelCatalog)
     setGroupCommitError("")
-    setFilesSheetOpen(false)
-    setSchedulesSheetOpen(false)
-    setGitSheetOpen(false)
     setPendingDiscardAction(null)
     isDrawerDirtyRef.current = false
     lastDrawerSyncedRef.current = {
@@ -3164,8 +3240,9 @@ export function BotGroupsView({
     }
     setDrawerDraft(nextDraft)
     setDrawerBaseline(nextDraft)
-    setTodoOpen(false)
+    closeAllRightDrawers("editor")
     setGroupEditorMode("edit")
+    writeBotGroupRightDrawerPref("edit")
     void loadRouteSelectorOptions()
   }
 
@@ -3175,9 +3252,11 @@ export function BotGroupsView({
       setPendingDiscardAction({ type: "close" })
       return
     }
+    const wasEdit = groupEditorMode === "edit"
     setPendingDiscardAction(null)
     setGroupCommitError("")
     setGroupEditorMode(null)
+    if (wasEdit) writeBotGroupRightDrawerPref(null)
   }
 
   function handleDiscardDrawerEdits() {
@@ -3209,14 +3288,11 @@ export function BotGroupsView({
       setPendingDiscardAction({ type: "openFiles" })
       return
     }
-    setGroupEditorMode(null)
     setPendingDiscardAction(null)
-    setSchedulesSheetOpen(false)
-    setSessionsSheetOpen(false)
-    setGitSheetOpen(false)
     setFilesInitialTarget(null)
-    setTodoOpen(false)
+    closeAllRightDrawers("files")
     setFilesSheetOpen(true)
+    writeBotGroupRightDrawerPref("files")
   }
 
   function openSchedulesSheetWithGuard() {
@@ -3224,13 +3300,10 @@ export function BotGroupsView({
       setPendingDiscardAction({ type: "openSchedules" })
       return
     }
-    setGroupEditorMode(null)
     setPendingDiscardAction(null)
-    setFilesSheetOpen(false)
-    setSessionsSheetOpen(false)
-    setGitSheetOpen(false)
-    setTodoOpen(false)
+    closeAllRightDrawers("schedules")
     setSchedulesSheetOpen(true)
+    writeBotGroupRightDrawerPref("schedules")
   }
 
   function openSessionsSheetWithGuard(sessionId?: string) {
@@ -3239,14 +3312,11 @@ export function BotGroupsView({
       setPendingDiscardAction({ type: "openSessions" })
       return
     }
-    setGroupEditorMode(null)
     setPendingDiscardAction(null)
-    setFilesSheetOpen(false)
-    setSchedulesSheetOpen(false)
-    setGitSheetOpen(false)
     setSessionsInitialId(sessionId ?? null)
-    setTodoOpen(false)
+    closeAllRightDrawers("sessions")
     setSessionsSheetOpen(true)
+    writeBotGroupRightDrawerPref("sessions")
   }
 
   function openGitSheetWithGuard(selection?: BotGroupGitInitialSelection | null) {
@@ -3256,15 +3326,59 @@ export function BotGroupsView({
       setPendingDiscardAction({ type: "openGit" })
       return
     }
-    setGroupEditorMode(null)
     setPendingDiscardAction(null)
-    setFilesSheetOpen(false)
-    setSchedulesSheetOpen(false)
-    setSessionsSheetOpen(false)
     setGitInitialSelection(selection ?? null)
-    setTodoOpen(false)
+    closeAllRightDrawers("git")
     setGitSheetOpen(true)
+    writeBotGroupRightDrawerPref("git")
   }
+
+  function toggleTaskBoardDrawer() {
+    if (taskBoardDrawerOpen) {
+      setTaskBoardDrawerOpen(false)
+      writeBotGroupRightDrawerPref(null)
+      return
+    }
+    if (groupEditorMode !== null && isDrawerDirty) {
+      setPendingDiscardAction({ type: "openTaskBoard" })
+      return
+    }
+    setPendingDiscardAction(null)
+    closeAllRightDrawers("taskBoard")
+    setTaskBoardDrawerOpen(true)
+    writeBotGroupRightDrawerPref("taskBoard")
+  }
+
+  // 刷新后仅在桌面推入式宽屏（>= 1280px）一次性恢复用户上次打开的常驻右侧栏，避免移动端弹窗遮屏。
+  const rightDrawerRestoredRef = React.useRef(false)
+  const toggleEditGroupDrawerRef = React.useRef(toggleEditGroupDrawer)
+  toggleEditGroupDrawerRef.current = toggleEditGroupDrawer
+  React.useEffect(() => {
+    if (!active || !activeGroup || rightDrawerRestoredRef.current) return
+    rightDrawerRestoredRef.current = true
+    const restored = resolveBotGroupRestoredRightDrawer({
+      pref: readBotGroupRightDrawerPref(),
+      viewportWidth: typeof window !== "undefined" ? window.innerWidth : 0,
+      hasWorkspacePath: Boolean(activeGroup.workspacePath?.trim()),
+      hasGitApi: Boolean(botGroupGitApi),
+    })
+    if (!restored) return
+    if (restored === "todo") {
+      setTodoOpen(true)
+    } else if (restored === "taskBoard") {
+      setTaskBoardDrawerOpen(true)
+    } else if (restored === "files") {
+      setFilesSheetOpen(true)
+    } else if (restored === "schedules") {
+      setSchedulesSheetOpen(true)
+    } else if (restored === "sessions") {
+      setSessionsSheetOpen(true)
+    } else if (restored === "git") {
+      setGitSheetOpen(true)
+    } else if (restored === "edit") {
+      toggleEditGroupDrawerRef.current()
+    }
+  }, [active, activeGroup, botGroupGitApi])
 
   const openSessionsSheetWithGuardRef = React.useRef(openSessionsSheetWithGuard)
   openSessionsSheetWithGuardRef.current = openSessionsSheetWithGuard
@@ -3308,18 +3422,17 @@ export function BotGroupsView({
     setPreviewImage({ url, name })
   }, [])
   const handleLocateAttachmentForRow = React.useCallback((att: BotGroupAttachment) => {
-    setGroupEditorMode(null)
     setPendingDiscardAction(null)
-    setSchedulesSheetOpen(false)
     setFilesInitialTarget({
       scope: "attachments",
       path: att.originalName,
       displayName: att.originalName,
       size: att.size,
     })
-    setTodoOpen(false)
+    closeAllRightDrawers("files")
     setFilesSheetOpen(true)
-  }, [])
+    writeBotGroupRightDrawerPref("files")
+  }, [closeAllRightDrawers])
   const handleSelectLiveBotForRow = React.useCallback((botId: string) => {
     setExpandedLiveBotId(botId)
   }, [])
@@ -3340,6 +3453,7 @@ export function BotGroupsView({
 
     switch (action.type) {
       case "close":
+        if (groupEditorMode === "edit") writeBotGroupRightDrawerPref(null)
         setGroupEditorMode(null)
         break
       case "switchGroup":
@@ -3355,43 +3469,36 @@ export function BotGroupsView({
       case "openTodos":
         openTodos(true)
         break
+      case "openTaskBoard":
+        closeAllRightDrawers("taskBoard")
+        setTaskBoardDrawerOpen(true)
+        writeBotGroupRightDrawerPref("taskBoard")
+        break
       case "openFiles":
-        setGroupEditorMode(null)
-        setSchedulesSheetOpen(false)
-        setSessionsSheetOpen(false)
-        setGitSheetOpen(false)
         setFilesInitialTarget(pendingFileTargetRef.current)
         pendingFileTargetRef.current = null
-        setTodoOpen(false)
+        closeAllRightDrawers("files")
         setFilesSheetOpen(true)
+        writeBotGroupRightDrawerPref("files")
         break
       case "openSchedules":
-        setGroupEditorMode(null)
-        setFilesSheetOpen(false)
-        setSessionsSheetOpen(false)
-        setGitSheetOpen(false)
-        setTodoOpen(false)
+        closeAllRightDrawers("schedules")
         setSchedulesSheetOpen(true)
+        writeBotGroupRightDrawerPref("schedules")
         break
       case "openSessions":
-        setGroupEditorMode(null)
-        setFilesSheetOpen(false)
-        setSchedulesSheetOpen(false)
-        setGitSheetOpen(false)
         setSessionsInitialId(pendingSessionIdRef.current)
         pendingSessionIdRef.current = null
-        setTodoOpen(false)
+        closeAllRightDrawers("sessions")
         setSessionsSheetOpen(true)
+        writeBotGroupRightDrawerPref("sessions")
         break
       case "openGit":
-        setGroupEditorMode(null)
-        setFilesSheetOpen(false)
-        setSchedulesSheetOpen(false)
-        setSessionsSheetOpen(false)
         setGitInitialSelection(pendingGitSelectionRef.current)
         pendingGitSelectionRef.current = null
-        setTodoOpen(false)
+        closeAllRightDrawers("git")
         setGitSheetOpen(true)
+        writeBotGroupRightDrawerPref("git")
         break
     }
   }
@@ -3940,7 +4047,8 @@ export function BotGroupsView({
         activeAskUserSummary={activeAskUserSummary}
         onSelectGroup={handleSelectGroupWithGuard}
         onOpenCreateGroup={openCreateGroupDrawer}
-        onOpenPendingAsksInbox={openNeedsInbox}
+        collapsed={groupsCollapsed}
+        onToggleCollapsed={toggleGroupsCollapsed}
         onOpenTemplateLibrary={
           onOpenTemplatesView ? () => onOpenTemplatesView({ tab: "blueprints" }) : undefined
         }
@@ -4009,9 +4117,43 @@ export function BotGroupsView({
                 >
                   <ArrowLeftIcon />
                 </Button>
+                {railCollapsed && (() => {
+                  const activeLiveStats =
+                    loadedGroupId === activeGroup.id
+                      ? summarizeBotGroupLiveWorkers(liveActivities, activeGroup.members)
+                      : undefined
+                  return (
+                    <BotGroupHeaderSwitcher
+                      groups={groups}
+                      activeGroup={activeGroup}
+                      activeFeedLoaded={loadedGroupId === activeGroup.id}
+                      activeLatestMsg={activeLatestMsg}
+                      activeLatestPreview={
+                        activeLatestMsg ? extractBotGroupMessagePreview(activeLatestMsg) : undefined
+                      }
+                      activeAskUserSummary={activeAskUserSummary}
+                      activeRunningCount={activeLiveStats?.runningWorkerCount}
+                      activeWaitingCount={activeLiveStats?.pendingApprovalCount}
+                      activeWaitingInputCount={activeLiveStats?.pendingInputCount}
+                      activeQueuedCount={activeLiveStats?.queuedWorkerCount}
+                      activeLiveSummary={activeLiveStats?.activeWorkerSummary}
+                      onSelectGroup={handleSelectGroupWithGuard}
+                      onExpandSidebar={setGroupsExpanded}
+                      onOpenCreateGroup={openCreateGroupDrawer}
+                      onOpenTemplateLibrary={
+                        onOpenTemplatesView
+                          ? () => onOpenTemplatesView({ tab: "blueprints" })
+                          : undefined
+                      }
+                    />
+                  )
+                })()}
                 <h2
                   title={activeGroup.name}
-                  className="min-w-0 shrink truncate text-[15px] leading-tight font-semibold tracking-[-0.01em]"
+                  className={cn(
+                    "min-w-0 shrink truncate text-[15px] leading-tight font-semibold tracking-[-0.01em]",
+                    railCollapsed && "md:hidden"
+                  )}
                 >
                   {activeGroup.name}
                 </h2>
@@ -4304,7 +4446,7 @@ export function BotGroupsView({
                   <TooltipTrigger render={
                     <Button className="relative hidden lg:inline-flex" variant={taskBoardDrawerOpen ? "secondary" : "ghost"}
                       size="icon-sm" aria-label="任务看板" aria-expanded={taskBoardDrawerOpen}
-                      onClick={() => { setTodoOpen(false); setTaskBoardDrawerOpen(prev => !prev) }}>
+                      onClick={toggleTaskBoardDrawer}>
                       <KanbanIcon />
                       {(taskBoardByGroup?.[activeGroup.id]?.attentionCount ?? 0) > 0 && <span className="trail-dot" />}
                     </Button>
@@ -4330,11 +4472,31 @@ export function BotGroupsView({
                     </DropdownMenuCheckboxItem>
                     <DropdownMenuItem onClick={() => openSessionsSheetWithGuard()}>
                       <MessageSquareTextIcon />
-                      关联会话
-                      {liveActivities.length > 0 && <span className="ml-auto tabular-nums">{liveActivities.length}</span>}
+                      <span>关联会话</span>
+                      {liveActivities.length > 0 && (
+                        <MetaText className="ml-auto font-mono text-[11px] tabular-nums">
+                          {liveActivities.length}
+                        </MetaText>
+                      )}
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => openTodos()}>
-                      <TodoBadge change={todoBadge} />待办池
+                      <ListTodoIcon />
+                      <span>待办池</span>
+                      {(!!todoBadge?.counts.ready || !!todoBadge?.counts.interrupted) && (
+                        <span className="ml-auto flex items-center gap-1.5">
+                          {!!todoBadge?.counts.ready && (
+                            <MetaText className="font-mono text-[11px] tabular-nums">
+                              {todoBadge.counts.ready}
+                            </MetaText>
+                          )}
+                          {!!todoBadge?.counts.interrupted && (
+                            <span
+                              aria-label="已中断"
+                              className="size-1.5 rounded-full bg-warning"
+                            />
+                          )}
+                        </span>
+                      )}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     {activeGroup.workspacePath?.trim() && (
@@ -4347,18 +4509,15 @@ export function BotGroupsView({
                       <CalendarClockIcon />
                       <span>定时</span>
                       {(activeGroup.scheduleSummary?.runningCount ?? 0) > 0 ? (
-                        <span className="ml-auto size-1.5 animate-pulse rounded-full bg-success motion-reduce:animate-none" />
+                        <span className="ml-auto size-1.5 animate-pulse rounded-full bg-[var(--brand-dot)] motion-reduce:animate-none" />
                       ) : (activeGroup.scheduleSummary?.activeCount ?? 0) > 0 ? (
-                        <Badge
-                          variant="default"
-                          className="ml-auto h-4 px-1 text-[10px] tabular-nums"
-                        >
+                        <MetaText className="ml-auto font-mono text-[11px] tabular-nums">
                           {activeGroup.scheduleSummary?.activeCount}
-                        </Badge>
+                        </MetaText>
                       ) : null}
                     </DropdownMenuItem>
                     <DropdownMenuItem className="lg:hidden"
-                      onClick={() => { setTodoOpen(false); setTaskBoardDrawerOpen((prev) => !prev) }}
+                      onClick={toggleTaskBoardDrawer}
                     >
                       <KanbanIcon />
                       <span>任务看板</span>
@@ -4371,11 +4530,7 @@ export function BotGroupsView({
                         </Badge>
                       )}
                     </DropdownMenuItem>
-                    <WorkspacePluginPanelTriggers inMenu onBeforeOpen={() => {
-                      setFilesSheetOpen(false)
-                      setSchedulesSheetOpen(false)
-                      setSessionsSheetOpen(false)
-                    }} />
+                    <WorkspacePluginPanelTriggers inMenu onBeforeOpen={() => closeAllRightDrawers()} />
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onClick={toggleEditGroupDrawer}>
                       <AnimatedSettingsIcon />
@@ -4962,7 +5117,9 @@ export function BotGroupsView({
                           onClick={() => insertMention(item.insertLabel)}
                           className={cn(
                             "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors",
-                            activeItem ? "bg-accent text-accent-foreground" : "hover:bg-accent/60"
+                            activeItem
+                              ? "bg-[color-mix(in_srgb,var(--primary)_12%,var(--surface-l4))] text-foreground shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary)_28%,transparent)] dark:bg-[color-mix(in_srgb,var(--primary)_18%,var(--surface-l4))] dark:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary)_38%,transparent)]"
+                              : "text-foreground/90 hover:bg-foreground/[0.06] dark:hover:bg-white/[0.08]"
                           )}
                         >
                           {item.id !== "__all__" ? (
@@ -4980,12 +5137,22 @@ export function BotGroupsView({
                           <div className="flex min-w-0 flex-1 items-center gap-1.5">
                             <span className="truncate font-medium">{item.name}</span>
                             {item.role && (
-                              <span className="shrink-0 text-[11px] text-muted-foreground">
+                              <span
+                                className={cn(
+                                  "shrink-0 text-[11px]",
+                                  activeItem ? "text-foreground/75" : "text-muted-foreground"
+                                )}
+                              >
                                 {item.role}
                               </span>
                             )}
                             {(item.model || item.provider) && (
-                              <span className="hidden min-w-0 items-center gap-1 truncate text-[11px] text-muted-foreground sm:inline-flex">
+                              <span
+                                className={cn(
+                                  "hidden min-w-0 items-center gap-1 truncate text-[11px] sm:inline-flex",
+                                  activeItem ? "text-foreground/75" : "text-muted-foreground"
+                                )}
+                              >
                                 <ModelBrandIcon
                                   provider={item.provider}
                                   modelId={item.model}
@@ -5318,19 +5485,23 @@ export function BotGroupsView({
       </section>
 
       {activeGroup && active && <BotGroupTodoDrawer key={activeGroup.id} group={activeGroup.id} drafts={todoDrafts} open={todoOpen}
-        signal={todoRefresh} change={todoBadge} publish={publishTodo} close={()=>setTodoOpen(false)} settings={toggleEditGroupDrawer} jump={handleJumpToMessage}/>}
+        signal={todoRefresh} change={todoBadge} publish={publishTodo} close={()=>{setTodoOpen(false);writeBotGroupRightDrawerPref(null)}} settings={toggleEditGroupDrawer} jump={handleJumpToMessage}/>}
       {activeGroup && (
         <TaskBoardGroupDrawer
           open={taskBoardDrawerOpen}
           groupId={activeGroup.id}
           refreshSignal={taskBoardRefreshSignal}
-          onClose={() => setTaskBoardDrawerOpen(false)}
+          onClose={() => {
+            setTaskBoardDrawerOpen(false)
+            writeBotGroupRightDrawerPref(null)
+          }}
           onOpenGlobalBoard={(gid) => {
             setTaskBoardDrawerOpen(false)
+            writeBotGroupRightDrawerPref(null)
             onOpenGlobalTaskBoard?.(gid)
           }}
-          onJumpToMessage={(seq) => {
-            void handleJumpToMessage(seq)
+          onJumpToMessage={(seq, fallbackSeq) => {
+            void handleJumpToMessage(seq, fallbackSeq)
           }}
           onBadgeSync={() => onTaskBoardBadgeSyncRef.current?.()}
         />
@@ -5342,7 +5513,10 @@ export function BotGroupsView({
           open={filesSheetOpen}
           onOpenChange={(nextOpen) => {
             setFilesSheetOpen(nextOpen)
-            if (!nextOpen) setCuratedInitialTarget(null)
+            if (!nextOpen) {
+              setCuratedInitialTarget(null)
+              writeBotGroupRightDrawerPref(null)
+            }
           }}
           groupId={activeGroup.id}
           groupName={activeGroup.name}
@@ -5359,7 +5533,10 @@ export function BotGroupsView({
       {activeGroup && (
         <BotGroupSchedulesSheet
           open={schedulesSheetOpen}
-          onOpenChange={setSchedulesSheetOpen}
+          onOpenChange={(nextOpen) => {
+            setSchedulesSheetOpen(nextOpen)
+            if (!nextOpen) writeBotGroupRightDrawerPref(null)
+          }}
           groupId={activeGroup.id}
           groupName={activeGroup.name}
           members={activeGroup.members}
@@ -5373,7 +5550,10 @@ export function BotGroupsView({
       {activeGroup && (
         <BotGroupSessionsSheet
           open={sessionsSheetOpen}
-          onOpenChange={setSessionsSheetOpen}
+          onOpenChange={(nextOpen) => {
+            setSessionsSheetOpen(nextOpen)
+            if (!nextOpen) writeBotGroupRightDrawerPref(null)
+          }}
           groupId={activeGroup.id}
           groupName={activeGroup.name}
           members={activeGroup.members}
@@ -5386,7 +5566,10 @@ export function BotGroupsView({
       {activeGroup?.workspacePath?.trim() && botGroupGitApi && (
         <WorkspaceGitSheet
           open={gitSheetOpen}
-          onOpenChange={setGitSheetOpen}
+          onOpenChange={(nextOpen) => {
+            setGitSheetOpen(nextOpen)
+            if (!nextOpen) writeBotGroupRightDrawerPref(null)
+          }}
           workspacePath={activeGroup.workspacePath.trim()}
           gitApi={botGroupGitApi}
           readOnly
@@ -5529,9 +5712,12 @@ export function BotGroupsView({
         sourceKind="botgroup"
         sourceId={activeGroup?.id}
         onOpenAllGroupFiles={(fileName) => {
+          setPendingDiscardAction(null)
           setFilesInitialTarget(null)
           setCuratedInitialTarget({ fileName })
+          closeAllRightDrawers("files")
           setFilesSheetOpen(true)
+          writeBotGroupRightDrawerPref("files")
         }}
         onApplyPrecisionEdit={({ prompt }) => {
           setDraft((prev) => (prev.trim() ? `${prev.trim()}\n${prompt}` : prompt))

@@ -307,13 +307,10 @@ export function OfficePromptLibraryModal({
                       aria-selected={selected}
                       onClick={() => { setGuardOpen(false); setSelectedId(tpl.id) }}
                       className={cn(
-                        "relative flex flex-col gap-0.5 rounded-[10px] py-[9px] pr-2.5 pl-[13px] text-left transition-colors",
+                        "relative flex flex-col gap-0.5 rounded-[10px] px-2.5 py-[9px] text-left transition-colors",
                         selected ? "bg-[var(--office-vermilion-tint)]" : "hover:bg-[var(--office-muted)]"
                       )}
                     >
-                      {selected && (
-                        <span aria-hidden="true" className="absolute top-2 bottom-2 left-0 w-[3px] rounded-r-full bg-[var(--office-vermilion)]" />
-                      )}
                       <div className="flex items-center gap-2">
                         <PromptCategoryBadge category={tpl.category} size="md" />
                         <span className={cn("min-w-0 truncate text-[13px] text-[var(--office-fg)]", selected ? "font-semibold" : "font-medium")}>

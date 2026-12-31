@@ -14,7 +14,7 @@ export function SettingsModeMiniPreview({
   mode: SettingsShellVariant
   accentColor?: string
 }) {
-  const accent = accentColor || (mode === "office" ? "var(--office-vermilion)" : "#3B82F6")
+  const accent = accentColor || (mode === "office" ? "var(--office-vermilion)" : "var(--primary)")
 
   if (mode === "office") {
     return (

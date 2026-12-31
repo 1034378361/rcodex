@@ -1,15 +1,15 @@
 part of 'app_theme_tokens.dart';
 
 enum AppAccentPreset {
-  graphite(
-    '极简石墨',
-    0xFF32312E,
-    0xFF8D94A1,
-    0xFFB23718,
-    0xFF232220,
-    0xFF141413,
-    .13,
-    .16,
+  vermilion(
+    '山径朱砂',
+    0xFFB04E35, // light swatch
+    0xFFDC785A, // dark swatch
+    0xFF9E422B, // light text
+    0xFFB04E35, // light solid
+    0xFF171210, // dark ink on solid
+    .11,
+    .15,
   ),
   blue(
     '品牌蓝',
@@ -50,6 +50,16 @@ enum AppAccentPreset {
     0xFF1F160A,
     .15,
     .19,
+  ),
+  graphite(
+    '极简石墨',
+    0xFF32312E,
+    0xFF8D94A1,
+    0xFF9E422B,
+    0xFF232220,
+    0xFF141413,
+    .13,
+    .16,
   );
 
   const AppAccentPreset(
@@ -67,12 +77,103 @@ enum AppAccentPreset {
   final double glow, nightGlow;
   Color swatch(bool night) => Color(night ? dark : light);
 
-  ThemeData apply(ThemeData theme) => theme.copyWith(
-    extensions: [
+  ThemeData apply(ThemeData theme) {
+    final night = theme.brightness == Brightness.dark;
+    final isGraphite = this == AppAccentPreset.graphite;
+    final nextPrimary = isGraphite
+        ? Color(night ? 0xFFECECE8 : 0xFF20201E)
+        : Color(night ? dark : solid);
+    final nextOnPrimary = isGraphite
+        ? Color(night ? 0xFF141413 : 0xFFFFFFFF)
+        : (night ? Color(ink) : Colors.white);
+    final nextPrimarySoft = isGraphite
+        ? Color(night ? 0xFF2C2C29 : 0xFFEEEDE8)
+        : nextPrimary.withValues(alpha: night ? 0.16 : 0.11);
+    final baseTokens = theme.extension<AppThemeTokens>();
+
+    // 同步主题令牌、输入框聚焦描边与 ColorScheme，保证切色即时生效。
+    final nextExtensions = <ThemeExtension<dynamic>>[
       for (final e in theme.extensions.values)
-        e is AppThemeTokens ? e.copyWith(accentPreset: this) : e,
-    ],
-  );
+        if (e is AppThemeTokens)
+          e.copyWith(
+            accentPreset: this,
+            primary: nextPrimary,
+            primarySoft: nextPrimarySoft,
+            onDarkAction: nextOnPrimary,
+          )
+        else if (e is AppComposerTheme)
+          e.copyWith(
+            focused: e.focused.copyWith(
+              border: Border.all(
+                width: 1.0,
+                color: nextPrimary.withValues(alpha: night ? 0.36 : 0.24),
+              ),
+            ),
+          )
+        else
+          e,
+    ];
+
+    final nextScheme = theme.colorScheme.copyWith(
+      primary: nextPrimary,
+      onPrimary: nextOnPrimary,
+      primaryContainer: nextPrimarySoft,
+      onPrimaryContainer: nextPrimary,
+    );
+
+    return theme.copyWith(
+      colorScheme: nextScheme,
+      extensions: nextExtensions,
+      filledButtonTheme: FilledButtonThemeData(
+        style: theme.filledButtonTheme.style?.copyWith(
+          backgroundColor: WidgetStatePropertyAll(nextPrimary),
+          foregroundColor: WidgetStatePropertyAll(nextOnPrimary),
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return baseTokens != null
+                ? (night
+                      ? baseTokens.textMuted.withValues(alpha: 0.5)
+                      : baseTokens.surfaceRaised.withValues(alpha: 0.72))
+                : theme.colorScheme.onSurfaceVariant;
+          }
+          if (states.contains(WidgetState.selected)) {
+            return nextOnPrimary;
+          }
+          return baseTokens != null
+              ? (night ? baseTokens.textSecondary : baseTokens.surface)
+              : theme.colorScheme.onSurfaceVariant;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return nextPrimary;
+          }
+          return baseTokens?.neutralSoft ??
+              theme.colorScheme.surfaceContainerHighest;
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return nextPrimary.withValues(alpha: night ? 0.22 : 0.16);
+          }
+          return baseTokens != null
+              ? (night
+                    ? baseTokens.border
+                    : baseTokens.border.withValues(alpha: 0.82))
+              : theme.colorScheme.outline;
+        }),
+      ),
+      textSelectionTheme: theme.textSelectionTheme.copyWith(
+        cursorColor: nextPrimary,
+        selectionColor: nextPrimary.withValues(alpha: night ? 0.20 : 0.12),
+        selectionHandleColor: nextPrimary,
+      ),
+      navigationBarTheme: theme.navigationBarTheme.copyWith(
+        indicatorColor: nextPrimarySoft,
+      ),
+    );
+  }
 }
 
 extension DrawerPalette on AppThemeTokens {
@@ -80,7 +181,7 @@ extension DrawerPalette on AppThemeTokens {
       ThemeData.estimateBrightnessForColor(pageBackground) == Brightness.dark;
   bool get _graphite => accentPreset == AppAccentPreset.graphite;
   Color get brandAccent => _graphite
-      ? Color(night ? 0xFFF06440 : 0xFFD94E2A)
+      ? Color(night ? 0xFFDC785A : 0xFFB04E35)
       : accentPreset.swatch(night);
   Color get brandAccentText => night ? brandAccent : Color(accentPreset.text);
   Color get brandAccentSoft => brandAccent.withValues(
@@ -100,20 +201,21 @@ extension DrawerPalette on AppThemeTokens {
   BoxDecoration drawerTile(bool selected, Color background) => BoxDecoration(
     color: selected ? paper : background,
     borderRadius: BorderRadius.circular(13),
-    border: selected && night
-        ? Border.all(color: Colors.white.withValues(alpha: .07), width: .8)
+    border: selected
+        ? Border.all(
+            color: night
+                ? Colors.white.withValues(alpha: 0.08)
+                : border.withValues(alpha: 0.60),
+            width: 0.8,
+          )
         : null,
     boxShadow: selected && !night
         ? [
             BoxShadow(
-              color: shadow.withValues(alpha: .05),
-              blurRadius: 3,
+              color: shadow.withValues(alpha: 0.045),
+              blurRadius: 4,
+              spreadRadius: -1,
               offset: const Offset(0, 1),
-            ),
-            BoxShadow(
-              color: shadow.withValues(alpha: .04),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
             ),
           ]
         : null,

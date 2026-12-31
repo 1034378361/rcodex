@@ -1,7 +1,6 @@
 import "@/trail-shell.css"
 import { GlobalNeedsInputDrawer, NeedsEntry } from "@/components/global-needs-input"
 import { deriveTaskBoardNavIndicator } from "@/lib/nav-activity"
-import { DiskStatusProvider, DiskWarning } from "@/components/disk-warning"
 import * as React from "react"
 import { useReducedMotion } from "motion/react"
 import { cn } from "@/lib/utils"
@@ -533,7 +532,7 @@ export function AppShell({
                   ? "bg-destructive"
                   : group.items.some((item) => item.dot && item.dotTone === "primary")
                     ? "bg-primary"
-                    : "bg-info"
+                    : "bg-[var(--brand-dot)]"
             return (
             <React.Fragment key={group.id}>
               {idx > 0 && (
@@ -602,7 +601,7 @@ export function AppShell({
                         item.dotTone === "primary"
                           ? "bg-primary"
                           : item.dotTone === "info"
-                            ? "bg-info"
+                            ? "bg-[var(--brand-dot)]"
                             : item.dotTone === "destructive"
                               ? "bg-destructive"
                               : "bg-warning-foreground"
@@ -863,11 +862,8 @@ export function AppShell({
               <NeedsEntry compact />
             </div>
           </div>
-          <DiskStatusProvider>
           <ActiveRemoteNodeBanner />
-          <DiskWarning global />
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
-          </DiskStatusProvider>
         </SidebarInset>
       </div>
       <ConsoleErrorBoundary

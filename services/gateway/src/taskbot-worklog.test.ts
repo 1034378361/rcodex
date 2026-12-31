@@ -25,7 +25,7 @@ test("computeTaskBotLoadLevel: matches idle / normal / busy / heavy thresholds",
   assert.equal(computeTaskBotLoadLevel(1, 120 * 60_000), "heavy");
 });
 
-test("TaskBotWorklogService: records 4 channels, isolates MEMORY.md, keeps private chat order, and resets daily bucket across days", async () => {
+test("TaskBotWorklogService: records 4 channels, isolates MEMORY.md, updates activity order, and resets daily bucket across days", async () => {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-worklog-"));
   let currentNow = new Date(2026, 11, 3, 10, 0, 0);
   const store = new TaskBotStore(tempDir, () => currentNow);
@@ -50,6 +50,13 @@ test("TaskBotWorklogService: records 4 channels, isolates MEMORY.md, keeps priva
       status: "completed",
       durationMs: 120_000,
     });
+
+    // 仅群聊活动不刷新智能体列表活跃时间与排序，但仍写入工作流水与全渠道统计
+    listed = await store.listBots();
+    assert.deepEqual(listed.map((b) => b.id), ["bot-b", "bot-a"]);
+    assert.equal(listed[1]!.lastActiveAt, undefined);
+    assert.equal(listed[1]!.activitySummary?.lastDirectActiveAt, undefined);
+    assert.equal(listed[1]!.activitySummary?.lastSource, "group");
 
     currentNow = new Date(2026, 11, 3, 10, 20, 0);
     await worklog.record("bot-a", {
@@ -79,34 +86,49 @@ test("TaskBotWorklogService: records 4 channels, isolates MEMORY.md, keeps priva
       durationMs: 5_000,
     });
 
-    // 即使流水来源为 chat，也只有真实写入私聊线程的消息才影响排序。
+    // 再写入一条更新的群协作记录：工作流水与全渠道时间推进到 10:50，但列表活跃时间必须停留在 10:40（heartbeat）
+    currentNow = new Date(2026, 11, 3, 10, 50, 0);
+    await worklog.record("bot-a", {
+      source: "group",
+      sourceId: "grp-2",
+      sourceTitle: "产品评审群",
+      summary: "补充了群内评审意见",
+      status: "completed",
+      durationMs: 10_000,
+    });
+
+    // 列表与前端侧栏统一按非群聊最近活跃时间倒序，但不冒充私聊时间 lastMessageAt。
     listed = await store.listBots();
-    assert.deepEqual(listed.map((b) => b.id), ["bot-b", "bot-a"]);
-    const botA = listed[1]!;
+    assert.deepEqual(listed.map((b) => b.id), ["bot-a", "bot-b"]);
+    const botA = listed[0]!;
     assert.equal(botA.lastMessageAt, undefined);
-    assert.equal(botA.activitySummary?.lastActiveAt, botA.lastActiveAt);
     assert.equal(botA.lastActiveAt, new Date(2026, 11, 3, 10, 40, 0).toISOString());
-    assert.equal(botA.activitySummary?.lastSource, "heartbeat");
-    assert.equal(botA.activitySummary?.todayTotal, 4);
+    assert.equal(botA.activitySummary?.lastDirectActiveAt, new Date(2026, 11, 3, 10, 40, 0).toISOString());
+    assert.equal(botA.activitySummary?.lastDirectSource, "heartbeat");
+    assert.equal(botA.activitySummary?.lastActiveAt, new Date(2026, 11, 3, 10, 50, 0).toISOString());
+    assert.equal(botA.activitySummary?.lastSource, "group");
+    assert.equal(botA.activitySummary?.todayTotal, 5);
     assert.equal(botA.activitySummary?.todayFailed, 1);
     assert.equal(botA.activitySummary?.loadLevel, "busy");
-    assert.deepEqual(botA.activitySummary?.bySource, { group: 1, chat: 1, task: 1, heartbeat: 1 });
+    assert.deepEqual(botA.activitySummary?.bySource, { group: 2, chat: 1, task: 1, heartbeat: 1 });
 
     // 流水账与 MEMORY.md 严格隔离，且敏感内容与内部指令块被剥离
     const core = await store.readCoreFiles("bot-a");
     assert.doesNotMatch(core.memory, /研发协作群|工作日报前端页面/);
     const queried = await worklog.queryWorklogs("bot-a", { date: "2026-12-03", source: "group" });
-    assert.equal(queried.entries.length, 1);
-    assert.doesNotMatch(queried.entries[0]!.summary, /botgroup-action|sk-1234567890/);
-    assert.match(queried.entries[0]!.summary, /完成了工作日报前端页面开发/);
+    assert.equal(queried.entries.length, 2);
+    assert.match(queried.entries[0]!.summary, /补充了群内评审意见/);
+    assert.doesNotMatch(queried.entries[1]!.summary, /botgroup-action|sk-1234567890/);
+    assert.match(queried.entries[1]!.summary, /完成了工作日报前端页面开发/);
 
-    // 跨天之后：todayTotal 与 loadLevel 自动归零，但保留 lastActiveAt
+    // 跨天之后：todayTotal 与 loadLevel 自动归零，但保留直连 lastActiveAt 与全渠道 lastActiveAt
     currentNow = new Date(2026, 11, 4, 8, 0, 0);
     const nextDayBotA = await store.getBotPublicView("bot-a");
     assert.equal(nextDayBotA?.activitySummary?.todayDate, "2026-12-04");
     assert.equal(nextDayBotA?.activitySummary?.todayTotal, 0);
     assert.equal(nextDayBotA?.activitySummary?.loadLevel, "idle");
     assert.equal(nextDayBotA?.lastActiveAt, new Date(2026, 11, 3, 10, 40, 0).toISOString());
+    assert.equal(nextDayBotA?.activitySummary?.lastActiveAt, new Date(2026, 11, 3, 10, 50, 0).toISOString());
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true });
   }
@@ -168,8 +190,11 @@ test("TaskBotService: worklog 活动落盘后广播 activity 更新", async () =
     const [bot] = await store.listBots();
     const [snapshot] = await service.getWidgetBotSnapshots();
     assert.equal(bot?.lastMessageAt, undefined);
-    assert.ok(bot?.lastActiveAt);
-    assert.equal(snapshot?.lastActivityAt, bot.lastActiveAt);
+    assert.equal(bot?.lastActiveAt, undefined);
+    assert.equal(bot?.activitySummary?.lastDirectActiveAt, undefined);
+    assert.ok(bot?.activitySummary?.lastActiveAt);
+    assert.equal(snapshot?.lastActivityAt, bot.activitySummary.lastActiveAt);
+    assert.equal(snapshot?.groupOnly, true);
   } finally {
     unsubscribe();
     service.close();

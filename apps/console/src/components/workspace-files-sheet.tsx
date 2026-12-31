@@ -49,11 +49,11 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
+import { MetaText } from "@/components/ui/tag-meta"
 import { TrailSegmented } from "@/components/ui/trail-segmented"
 import { toast } from "@/components/ui/toast"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -420,16 +420,16 @@ export function WorkspaceFilesSheet({
   return (
     <Sheet open={open} onOpenChange={next => { if (next || upload.canClose()) onOpenChange(next) }}>
       <SheetContent {...upload.dropProps} className="data-[side=right]:w-[min(96vw,72rem)] gap-0 p-0 sm:max-w-5xl">
-        {/* 紧凑单区顶栏：标题与图标工具栏，避免顶部无效空间预留 */}
-        <SheetHeader className="shrink-0 gap-1.5 px-5 py-3 pr-14">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* 单行 52px 顶栏：标题、统计与工具栏齐平 */}
+        <SheetHeader className="h-[52px] min-h-[52px] shrink-0 justify-center px-5 py-0 pr-14">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <FolderOpenIcon className="size-4 shrink-0 text-primary" />
-              <SheetTitle className="truncate text-sm">工作区文件</SheetTitle>
+              <SheetTitle className="truncate">工作区文件</SheetTitle>
               {tree.rootEntries.length > 0 && (
-                <Badge variant="default" className="h-5 px-1.5 text-[10px] tabular-nums">
+                <MetaText className="shrink-0 font-mono text-[11px] tabular-nums">
                   {dirCount} 目录 · {fileCount} 文件
-                </Badge>
+                </MetaText>
               )}
             </div>
 
@@ -538,12 +538,8 @@ export function WorkspaceFilesSheet({
               </Tooltip>
             </div>
           </div>
-
-          <SheetDescription title={workspacePath} className="truncate font-mono text-xs">
-            {workspacePath}
-          </SheetDescription>
-          {upload.panel}
         </SheetHeader>
+        {upload.panel}
 
         {/* 主体区：左侧原地展开文件树 + 右侧完整代码阅读区 */}
         <div
@@ -559,6 +555,14 @@ export function WorkspaceFilesSheet({
               treeCollapsed ? "hidden" : selectedFilePath ? "hidden md:flex" : "flex"
             )}
           >
+            {workspacePath && (
+              <div
+                title={workspacePath}
+                className="flex h-9 shrink-0 items-center truncate px-3 font-mono text-[11px] text-muted-foreground"
+              >
+                {workspacePath}
+              </div>
+            )}
             <ScrollArea className="min-h-0 flex-1 p-2">
               {tree.rootLoading && tree.rootEntries.length === 0 ? (
                 <div className="flex items-center justify-center py-12">
@@ -667,12 +671,12 @@ export function WorkspaceFilesSheet({
           {/* 右列：完整代码内容预览（带行号与横纵双滚动，避免截断或挤压） */}
           <div
             className={cn(
-              "min-h-0 min-w-0 flex-col bg-muted/20",
+              "min-h-0 min-w-0 flex-col bg-[var(--surface-l0)]",
               selectedFilePath || treeCollapsed ? "flex" : "hidden md:flex"
             )}
           >
             {selectedFilePath && (
-              <div className="flex shrink-0 items-center justify-between gap-2 bg-[var(--trail-drawer-surface)] px-3 py-2">
+              <div className="flex shrink-0 items-center justify-between gap-2 bg-[var(--surface-l1)]/75 px-3 py-2">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <Tooltip>
                     <TooltipTrigger
@@ -883,7 +887,7 @@ export function WorkspaceFilesSheet({
                     <div
                       key={idx}
                       className={cn(
-                        "flex items-start px-3 hover:bg-muted/60",
+                        "flex items-start px-3 hover:bg-foreground/[0.04] dark:hover:bg-white/[0.045]",
                         wrapLines ? "w-full min-w-0" : "w-max min-w-full"
                       )}
                     >

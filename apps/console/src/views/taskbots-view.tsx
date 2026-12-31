@@ -17,7 +17,7 @@ import {
   formatModelSavedToastTitle,
 } from "@/lib/model-switch-notice"
 import { appendQuotedPath, recordRecentChatTarget, usePendingChatQuote } from "@/lib/pending-chat-quote"
-import { hasRunningAutomation, taskBotSubtitle } from "@/lib/taskbot-subtitle"
+import { taskBotRunningStatusLabel, taskBotSubtitle } from "@/lib/taskbot-subtitle"
 import { DispatchPolicyEditor, policyDraft } from "@/components/taskbot-dispatch-policy"
 import {
   CopyMessageAction,
@@ -47,8 +47,9 @@ import {
 import { MetaText, StatusDot } from "@/components/ui/tag-meta"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import {
+  formatTaskBotActivitySourceLabel,
   isBotPinned,
-  resolveTaskBotPrivateChatAt,
+  resolveTaskBotDisplayActivity,
   sortPinnedBots,
   splitSidebarBots,
   type BotPin,
@@ -61,6 +62,7 @@ import {
   ArrowRightIcon,
   ArrowUpIcon,
   BookmarkPlusIcon,
+  CalendarClockIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -68,8 +70,6 @@ import {
   EyeIcon,
   MessageSquareIcon,
   FolderGit2Icon,
-  LayersIcon,
-  ListIcon,
   PaperclipIcon,
   PencilIcon,
   QuoteIcon,
@@ -80,6 +80,7 @@ import {
   PlusIcon,
   RotateCcwIcon,
   SaveIcon,
+  SearchIcon,
   SendIcon,
   SquareIcon,
   StoreIcon,
@@ -207,7 +208,10 @@ function toTaskBotModelPickerValue(bot: {
     reasoningEffort: bot.reasoningEffort || "",
   }
 }
-import { TaskBotSidebarFilter } from "@/components/taskbot-sidebar-filter"
+import {
+  TaskBotSidebarFilter,
+  TaskBotSidebarTagFilterButton,
+} from "@/components/taskbot-sidebar-filter"
 import { TaskBotProjectPickerPopover } from "@/components/taskbot-project-picker-popover"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
@@ -331,6 +335,7 @@ import { cn } from "@/lib/utils"
 import {
   AiShimmerStatus,
   AnimatedFolderOpenIcon,
+  AnimatedSettingsIcon,
   AnimatedRefreshIcon,
   AnimatedTrashIcon,
   AttentionListItem,
@@ -637,6 +642,10 @@ export function TaskBotsView({
     readTaskBotCollapsedGroups()
   )
   const [sidebarSearchQuery, setSidebarSearchQuery] = React.useState("")
+  const [sidebarSearchOpen, setSidebarSearchOpen] = React.useState(false)
+  const sidebarSearchInputRef = React.useRef<HTMLInputElement | null>(null)
+  const sidebarSearchButtonRef = React.useRef<HTMLButtonElement | null>(null)
+  const sidebarTagFilterButtonRef = React.useRef<HTMLButtonElement | null>(null)
   const [activeTagFilter, setActiveTagFilter] = React.useState("")
   const [optimisticTagsByBotId, setOptimisticTagsByBotId] = React.useState<
     Record<string, string[]>
@@ -873,6 +882,24 @@ export function TaskBotsView({
     () => sidebarBots.find((b) => b.id === selectedBotId) ?? null,
     [sidebarBots, selectedBotId]
   )
+
+  const openFilesSheet = React.useCallback(() => {
+    if (filesSheetOpen) {
+      setFilesSheetOpen(false)
+      return
+    }
+    if (createOpen) {
+      if (createDirty) {
+        setCreateDiscardAction({ type: "openFiles" })
+        return
+      }
+      setCreateDiscardAction(null)
+      setCreateOpen(false)
+    }
+    setBrowserOpen(false)
+    setFilesInitialTarget(null)
+    setFilesSheetOpen(true)
+  }, [filesSheetOpen, createOpen, createDirty])
 
   const openBrowserPanel = React.useCallback(() => {
     setFilesSheetOpen(false)
@@ -2028,6 +2055,10 @@ export function TaskBotsView({
     } else if (action.type === "openBrowser") {
       setFilesSheetOpen(false)
       setBrowserOpen(true)
+    } else if (action.type === "openFiles") {
+      setBrowserOpen(false)
+      setFilesInitialTarget(null)
+      setFilesSheetOpen(true)
     }
   }
 
@@ -2656,6 +2687,28 @@ export function TaskBotsView({
   const activeTodayTotal = activeSummary?.todayTotal ?? 0
   const activeTodayDuration = activeSummary?.todayDurationMs ?? 0
 
+  const sidebarSearchVisible =
+    sidebarBots.length > 0 && (sidebarSearchOpen || sidebarSearchQuery.trim().length > 0)
+
+  React.useEffect(() => {
+    if (sidebarBots.length === 0) setSidebarSearchOpen(false)
+  }, [sidebarBots.length])
+
+  React.useEffect(() => {
+    if (sidebarSearchOpen && sidebarBots.length > 0) {
+      sidebarSearchInputRef.current?.focus()
+    }
+  }, [sidebarBots.length, sidebarSearchOpen])
+
+  const handleToggleSidebarSearch = React.useCallback(() => {
+    if (sidebarSearchVisible) {
+      setSidebarSearchQuery("")
+      setSidebarSearchOpen(false)
+    } else {
+      setSidebarSearchOpen(true)
+    }
+  }, [sidebarSearchVisible])
+
   const handleToggleSidebarViewMode = React.useCallback(() => {
     setSidebarViewMode((prev) => {
       const next: TaskBotSidebarViewMode = prev === "grouped" ? "flat" : "grouped"
@@ -2821,6 +2874,46 @@ export function TaskBotsView({
             </h1>
           </div>
           <div className="flex items-center gap-0.5">
+            {sidebarBots.length > 0 && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      ref={sidebarSearchButtonRef}
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      className={cn(
+                        "max-sm:size-11",
+                        sidebarSearchVisible
+                          ? "bg-foreground/[0.06] text-foreground dark:bg-white/[0.07]"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                      onClick={handleToggleSidebarSearch}
+                      aria-label="搜索智能体"
+                      aria-expanded={sidebarSearchVisible}
+                    >
+                      <SearchIcon className="size-4" />
+                    </Button>
+                  }
+                />
+                <TooltipContent side="bottom" sideOffset={6}>
+                  搜索智能体
+                </TooltipContent>
+              </Tooltip>
+            )}
+            {sidebarBots.length > 0 && hasSidebarTags && (
+              <TaskBotSidebarTagFilterButton
+                active={effectiveTagFilter}
+                onSelect={setActiveTagFilter}
+                tags={existingSidebarTagPool}
+                total={sidebarBots.length}
+                ungrouped={ungroupedCount}
+                viewMode={sidebarViewMode}
+                onToggleViewMode={handleToggleSidebarViewMode}
+                triggerRef={sidebarTagFilterButtonRef}
+              />
+            )}
             {!officeProfileOnly && onOpenTemplatesView && (
               <Tooltip>
                 <TooltipTrigger
@@ -2872,41 +2965,18 @@ export function TaskBotsView({
           </div>
         </div>
 
-        {(sidebarBots.length > 5 || hasSidebarTags || sidebarSearchQuery) && (
+        {sidebarBots.length > 0 && (
           <TaskBotSidebarFilter
             query={sidebarSearchQuery}
             onQueryChange={setSidebarSearchQuery}
             active={effectiveTagFilter}
             onSelect={setActiveTagFilter}
             tags={existingSidebarTagPool}
-            total={sidebarBots.length}
-            ungrouped={ungroupedCount}
-            trailing={
-              hasSidebarTags ? (
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        className="size-8 shrink-0 rounded-[var(--radius-lg)] bg-foreground/5 text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground max-md:size-11"
-                        onClick={handleToggleSidebarViewMode}
-                        aria-label={sidebarViewMode === "grouped" ? "按活跃排序" : "按分组显示"}
-                      >
-                        {sidebarViewMode === "grouped" ? (
-                          <ListIcon className="size-4" />
-                        ) : (
-                          <LayersIcon className="size-4" />
-                        )}
-                      </Button>
-                    }
-                  />
-                  <TooltipContent side="bottom" sideOffset={6}>
-                    {sidebarViewMode === "grouped" ? "切换为按活跃" : "切换为按分组"}
-                  </TooltipContent>
-                </Tooltip>
-              ) : undefined
-            }
+            searchOpen={sidebarSearchOpen}
+            onSearchClose={() => setSidebarSearchOpen(false)}
+            searchInputRef={sidebarSearchInputRef}
+            searchButtonRef={sidebarSearchButtonRef}
+            filterButtonRef={sidebarTagFilterButtonRef}
           />
         )}
 
@@ -2992,7 +3062,8 @@ export function TaskBotsView({
           ) : (() => {
             const renderBotSidebarRow = (bot: TaskBot) => {
               const active = bot.id === selectedBotId
-              const chatAt = resolveTaskBotPrivateChatAt(bot)
+              const displayActivity = resolveTaskBotDisplayActivity(bot)
+              const runningLabel = taskBotRunningStatusLabel(bot, isEnglish)
               const subtitle = taskBotSubtitle(bot, isEnglish)
               const hasPendingConfirm = bot.enabled && (bot.stats?.awaitingConfirmation ?? 0) > 0
               const hasPendingInput = bot.enabled && (bot.stats?.pendingInputCount ?? 0) > 0
@@ -3016,7 +3087,18 @@ export function TaskBotsView({
                     >
                       <div className="relative shrink-0">
                         <BotAvatar avatar={bot.avatar} seed={bot.id} size="md" />
-                        {pinned && (
+                        {runningLabel ? (
+                          <span
+                            role="status"
+                            data-testid={`sidebar-taskbot-running-${bot.id}`}
+                            title={runningLabel}
+                            aria-label={runningLabel}
+                            className={cn(
+                              "absolute -right-0.5 -bottom-0.5 size-2.5 animate-pulse rounded-full bg-[var(--brand-dot)] ring-2 motion-reduce:animate-none",
+                              active ? "ring-card dark:ring-secondary" : "ring-sidebar-rail"
+                            )}
+                          />
+                        ) : pinned ? (
                           <span
                             className={cn(
                               "pointer-events-none absolute -right-0.5 -bottom-0.5 flex size-[15px] items-center justify-center rounded-full bg-background text-primary ring-2",
@@ -3025,7 +3107,7 @@ export function TaskBotsView({
                           >
                             <PinIcon aria-hidden="true" className="size-2.5 fill-current" />
                           </span>
-                        )}
+                        ) : null}
                       </div>
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <div className="flex items-center justify-between gap-1.5 pointer-fine:group-hover/pin:pr-6 pointer-fine:group-focus-within/pin:pr-6">
@@ -3040,12 +3122,6 @@ export function TaskBotsView({
                             >
                               {bot.name}
                             </span>
-                            {hasRunningAutomation(bot) && (
-                              <span
-                                className="size-2 shrink-0 animate-pulse rounded-full bg-success"
-                                title={isEnglish ? "Scheduled task or patrol running" : "定时任务或主动巡检运行中"}
-                              />
-                            )}
                             {hasPendingInput ? (
                               <Badge
                                 variant="warning"
@@ -3063,12 +3139,15 @@ export function TaskBotsView({
                               )
                             )}
                           </div>
-                          {chatAt && (
+                          {displayActivity && (
                             <span
                               className="shrink-0 text-[11px] text-muted-foreground tabular-nums"
-                              title={(isEnglish ? "Last chat: " : "上次私聊：") + new Date(chatAt).toLocaleString(getConsoleDateLocale())}
+                              title={
+                                formatTaskBotActivitySourceLabel(displayActivity.source, isEnglish) +
+                                new Date(displayActivity.at).toLocaleString(getConsoleDateLocale())
+                              }
                             >
-                              {formatRelativeActiveTime(chatAt, sidebarNowMs)}
+                              {formatRelativeActiveTime(displayActivity.at, sidebarNowMs)}
                             </span>
                           )}
                         </div>
@@ -3194,7 +3273,7 @@ export function TaskBotsView({
                             )}
                             {group.runningCount > 0 && (
                               <span
-                                className="size-2 shrink-0 animate-pulse rounded-full bg-success"
+                                className="size-2 shrink-0 animate-pulse rounded-full bg-[var(--brand-dot)] motion-reduce:animate-none"
                                 title="组内有智能体运行中"
                               />
                             )}
@@ -3404,8 +3483,9 @@ export function TaskBotsView({
                 )}
                 <Tooltip>
                   <TooltipTrigger render={
-                    <Button variant="ghost" size="icon-sm" aria-label="文件"
-                      onClick={() => { setFilesInitialTarget(null); setFilesSheetOpen(true) }} />
+                    <Button variant={filesSheetOpen ? "secondary" : "ghost"} size="icon-sm" aria-label="文件"
+                      aria-expanded={filesSheetOpen}
+                      onClick={openFilesSheet} />
                   }>
                     <AnimatedFolderOpenIcon />
                   </TooltipTrigger>
@@ -3428,14 +3508,18 @@ export function TaskBotsView({
                   <DropdownMenuContent align="end">
                     <DropdownMenuGroup>
                       <DropdownMenuItem onClick={() => setSubTab("automation")}>
-                        巡检与定时
+                        <CalendarClockIcon />
+                        <span>巡检与定时</span>
                         {automationRunning ? (
-                          <span className="size-1.5 animate-pulse rounded-full bg-success" />
+                          <span className="ml-auto size-1.5 animate-pulse rounded-full bg-[var(--brand-dot)] motion-reduce:animate-none" />
                         ) : automationBadgeCount > 0 ? (
-                          <MetaText>{automationBadgeCount}</MetaText>
+                          <MetaText className="ml-auto font-mono text-[11px] tabular-nums">{automationBadgeCount}</MetaText>
                         ) : null}
                       </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => setSubTab("settings")}>配置</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => setSubTab("settings")}>
+                        <AnimatedSettingsIcon />
+                        <span>配置</span>
+                      </DropdownMenuItem>
                       <DropdownMenuItem onClick={() => setSaveRoleTarget({
                         kind: "role", botId: activeBot.id, botName: activeBot.name,
                       })}>

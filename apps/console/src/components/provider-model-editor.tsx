@@ -397,7 +397,6 @@ export function ProviderModelEditor({
     <div className="flex min-w-0 flex-col gap-2.5">
       {models.length > 0 && (defaultModel || allowEmptyDefault) && (
         <div className="relative flex min-h-[42px] items-center gap-2 overflow-hidden rounded-[10px] bg-card px-2.5 shadow-(shadow:--surface-shadow)">
-          <span className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-(--brand-dot)" />
           <button type="button" title={defaultModel || t("跟随 CLI 默认")}
             className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default"
             disabled={!models.includes(defaultModel)}
@@ -521,7 +520,6 @@ export function ProviderModelEditor({
                 selection.pick && checked && "ring-1 ring-primary",
                 selection.pick && !checked && locked && "opacity-50"
               )}>
-              {current && <span className="absolute inset-y-2 left-0 w-[2.5px] rounded-r-full bg-(--brand-dot)" />}
               {selection.pick && (
                 <Checkbox checked={checked} disabled={locked} aria-label={id}
                   className="static size-[15px] after:inset-0 after:z-10 after:cursor-pointer"

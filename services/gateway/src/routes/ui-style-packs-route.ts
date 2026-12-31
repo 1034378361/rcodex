@@ -67,7 +67,7 @@ export async function handleUiStylePacksRoutes(
     if ((pathname === "/ui-style-packs" || pathname === "/ui-style-packs/import") && method === "POST") {
       let raw: unknown;
       try {
-        // 允许 24 KB 传输开销，再由 validateUiStylePackV1 严卡单包 16 KB
+        // 允许 24 KB 传输开销，再由 validateUiStylePack 严卡单包 16 KB
         raw = await request.readBody(UI_STYLE_PACK_MAX_BYTES + 8 * 1024);
       } catch (err) {
         const msg = err instanceof Error ? err.message.toLowerCase() : "";

@@ -19,6 +19,22 @@ import {
 const EXTERNAL_PROTOCOL_RE = /^(https?:|mailto:|tel:)/i
 const BLOCKED_PROTOCOL_RE = /^(javascript:|vbscript:|data:)/i
 const SCHEME_PREFIX_RE = /^([a-zA-Z][a-zA-Z0-9+.-]*):/
+const SANDBOX_FILE_HREF_RE =
+  /^sandbox:(?:\/\/(?:localhost)?(?=\/))?(\/(?![\\/])[^?#]*)(?:\?[^#]*)?(#.*)?$/i
+
+function isValidSandboxFileHref(href: string): boolean {
+  const match = SANDBOX_FILE_HREF_RE.exec(href.trim())
+  if (!match) return false
+  const rawPath = match[1]
+  if (/[\x00-\x1f\x7f]/.test(rawPath)) return false
+  let decoded = rawPath
+  try {
+    decoded = decodeURIComponent(rawPath)
+  } catch {
+    return false
+  }
+  return !decoded.split(/[\\/]/).includes("..")
+}
 
 function isExternalHref(href: string): boolean {
   return EXTERNAL_PROTOCOL_RE.test(href)
@@ -29,6 +45,7 @@ function isLocalFileHref(href: string): boolean {
   if (!trimmed || trimmed.startsWith("#")) return false
   if (isExternalHref(trimmed) || BLOCKED_PROTOCOL_RE.test(trimmed)) return false
   if (/^file:/i.test(trimmed)) return true
+  if (/^sandbox:/i.test(trimmed)) return isValidSandboxFileHref(trimmed)
   if (/^[a-zA-Z]:[\\/]/.test(trimmed)) return true
   const scheme = trimmed.match(SCHEME_PREFIX_RE)
   // 排除其他未知协议（如 custom://），但保留 `file.ts:12` 这类带行号的相对路径
@@ -214,6 +231,27 @@ export const MarkdownContent = React.memo(function MarkdownContent({
     () => ({
       img({src, alt, title}: React.ComponentPropsWithoutRef<"img">) {
         if (disableImageRequests || typeof src !== "string" || !src) return <span>{alt}</span>
+        if (isValidSandboxFileHref(src)) {
+          const label = alt?.trim() || fileName(src)
+          if (openFile) {
+            return (
+              <button
+                type="button"
+                title={label}
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  openFile(src, label)
+                }}
+                className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left font-medium text-primary underline decoration-primary/40 underline-offset-2 transition-colors hover:bg-primary/10 hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <FileIcon className="size-3.5 shrink-0 opacity-80" />
+                <span className="break-all">{label}</span>
+              </button>
+            )
+          }
+          return <span>{label}</span>
+        }
         if ((imageGroupId || imageBotId) && !/^(?:https?:)?\/\//i.test(src)) {
           // 未被白名单接管的本地图片不可交给浏览器自行下载。
           return <span>{fileName(src)}</span>

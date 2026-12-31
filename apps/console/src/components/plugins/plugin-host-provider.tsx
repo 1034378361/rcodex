@@ -156,6 +156,43 @@ export function PluginHostProvider({
 
   const { isEnglish } = useI18n()
   const [drawerOpen, setDrawerOpen] = React.useState(false)
+  const drawerOpenerRef = React.useRef<HTMLElement | null>(null)
+  const prevDrawerOpenRef = React.useRef(false)
+  const drawerOpenRef = React.useRef(false)
+
+  // 抽屉关闭后若焦点落回 body 或已 inert 的抽屉内部，安全归还至触发元素
+  React.useEffect(() => {
+    drawerOpenRef.current = drawerOpen
+    if (drawerOpen && !prevDrawerOpenRef.current) {
+      if (!drawerOpenerRef.current && typeof document !== "undefined") {
+        const active = document.activeElement
+        if (active instanceof HTMLElement && active !== document.body) {
+          drawerOpenerRef.current = active
+        }
+      }
+    } else if (!drawerOpen && prevDrawerOpenRef.current) {
+      const target = drawerOpenerRef.current
+      drawerOpenerRef.current = null
+      if (target && target.isConnected && typeof document !== "undefined") {
+        requestAnimationFrame(() => {
+          const active = document.activeElement
+          const lostFocus =
+            !active ||
+            active === document.body ||
+            Boolean(active.closest("[inert]"))
+          if (
+            lostFocus &&
+            target.isConnected &&
+            !target.closest("[inert]") &&
+            typeof target.focus === "function"
+          ) {
+            target.focus()
+          }
+        })
+      }
+    }
+    prevDrawerOpenRef.current = drawerOpen
+  }, [drawerOpen])
   const [aliveDrawerKeys, setAliveDrawerKeys] = React.useState<string[]>([])
   const [activeDrawerKey, setActiveDrawerKey] = React.useState<string | null>(null)
   const [drawerWidth, setDrawerWidth] = React.useState(460)
@@ -361,6 +398,11 @@ export function PluginHostProvider({
         return
       }
       setPopoverSlotKey(null)
+      if (!drawerOpenRef.current && typeof document !== "undefined") {
+        const active = document.activeElement
+        drawerOpenerRef.current =
+          active instanceof HTMLElement && active !== document.body ? active : null
+      }
       setDrawerOpen(true)
       setActiveDrawerKey(key)
       setAliveDrawerKeys((prev) => touchLruSlotKeys(prev, key, MAX_DRAWER_ALIVE_IFRAMES).nextKeys)
@@ -733,10 +775,11 @@ export function PluginHostProvider({
       {aliveDrawerKeys.length > 0 && (
         <aside
           aria-hidden={!drawerOpen}
+          inert={!drawerOpen ? true : undefined}
           style={{ "--plugin-drawer-w": `${drawerWidth}px` } as React.CSSProperties}
           className={cn(
-            "fixed inset-y-0 right-0 z-40 flex w-full flex-col border-0 bg-[var(--surface-l4)] shadow-[var(--rc-elev-l4)] transition-transform duration-200 motion-reduce:transition-none md:w-[var(--plugin-drawer-w)] md:max-w-[calc(100vw-32px)]",
-            drawerOpen ? "translate-x-0" : "pointer-events-none translate-x-full"
+            "fixed inset-y-0 right-0 z-40 flex w-full flex-col overflow-hidden border-0 bg-[var(--trail-drawer-bg)] shadow-[var(--trail-drawer-shadow)] transition-[translate,opacity] duration-[var(--rc-motion-spatial)] ease-[var(--rc-ease-out)] motion-reduce:transition-none md:inset-y-3 md:right-3 md:h-auto md:w-[var(--plugin-drawer-w)] md:max-w-[calc(100vw-32px)] md:rounded-[var(--radius-2xl)]",
+            drawerOpen ? "translate-x-0 opacity-100" : "pointer-events-none translate-x-6 opacity-0"
           )}
         >
           {/* 左边缘拖拽条 */}
@@ -749,8 +792,8 @@ export function PluginHostProvider({
           />
 
           {/* 抽屉顶栏：保活 Tab 条（最多 3 个） + 刷新 / 弹窗放大 / 关闭 */}
-          <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3">
-            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+          <div className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-[var(--trail-drawer-hairline)] px-4">
+            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
               {drawerKeys.map((key) => {
                 const s = slotByKey.get(key)
                 if (!s) return null
@@ -759,10 +802,10 @@ export function PluginHostProvider({
                   <div
                     key={key}
                     className={cn(
-                      "group flex max-w-44 shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors",
+                      "group flex min-w-0 max-w-44 items-center gap-1 rounded-[var(--radius-lg)] px-2.5 py-1 text-xs transition-[background-color,color,box-shadow]",
                       isActive
-                        ? "bg-accent font-medium text-accent-foreground"
-                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                        ? "bg-[var(--surface-l3)] bg-[image:var(--surface-l3-bg)] font-semibold text-foreground shadow-[var(--rc-elev-l3)]"
+                        : "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground dark:hover:bg-white/[0.055]"
                     )}
                   >
                     <button
@@ -947,7 +990,7 @@ export function PluginHostProvider({
           aria-label={activePopoverSlot.panel.title || activePopoverSlot.plugin.name}
           className="fixed right-4 bottom-9 z-40 flex h-[min(600px,80vh)] w-[440px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[var(--radius-xl)] border-0 bg-[var(--surface-l4)] shadow-[var(--rc-elev-l4)]"
         >
-          <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3">
+          <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--trail-drawer-hairline)] px-3">
             <div className="flex min-w-0 items-center gap-2">
               <PluginSlotIcon
                 logo={activePopoverSlot.logoSrc}
@@ -1034,7 +1077,7 @@ export function PluginHostProvider({
           showCloseButton={false}
           className="top-[22%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-lg"
         >
-          <div className="flex items-center gap-2 border-b border-border/70 px-3">
+          <div className="flex items-center gap-2 border-b border-[var(--trail-drawer-hairline)] px-3">
             <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
             <Input
               autoFocus
@@ -1060,7 +1103,7 @@ export function PluginHostProvider({
               aria-label="全局命令搜索"
               className="h-11 rounded-none border-0 bg-transparent px-0 text-sm shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
             />
-            <kbd className="shrink-0 rounded border border-border/70 bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+            <kbd className="shrink-0 rounded-[var(--radius-sm)] bg-[var(--surface-well)] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
               Esc
             </kbd>
           </div>
@@ -1133,7 +1176,7 @@ export function PluginHostProvider({
                               {slot.plugin.name || slot.plugin.id}
                             </Badge>
                             {slot.command.shortcut && (
-                              <kbd className="rounded border border-border/70 bg-muted/50 px-1 py-0.5 font-mono text-[10px] text-muted-foreground">
+                              <kbd className="rounded-[var(--radius-sm)] bg-[var(--surface-well)] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
                                 {slot.command.shortcut}
                               </kbd>
                             )}

@@ -332,7 +332,7 @@ export function ModelPickerPopover({
   showRuntimeControls?: boolean
   showServiceTier?: boolean
   inlineRuntimeControls?: boolean
-  triggerVariant?: "ghost" | "outline" | "field"
+  triggerVariant?: "ghost" | "outline" | "secondary" | "field"
   triggerClassName?: string
   onChange: (next: ModelPickerValue) => void
 }) {
@@ -662,12 +662,16 @@ export function ModelPickerPopover({
           render={
             <Button
               type="button"
-              size={triggerVariant === "outline" ? "sm" : "xs"}
+              size={
+                triggerVariant === "outline" || triggerVariant === "secondary"
+                  ? "sm"
+                  : "xs"
+              }
               variant={triggerVariant}
               disabled={disabled}
               className={cn(
                 "max-w-full min-w-0 overflow-hidden gap-1.5 font-normal",
-                triggerVariant === "outline"
+                triggerVariant === "outline" || triggerVariant === "secondary"
                   ? "h-9 justify-between px-3 text-foreground"
                   : "max-w-72 text-muted-foreground hover:text-foreground",
                 triggerClassName
@@ -678,7 +682,9 @@ export function ModelPickerPopover({
           <span
             className={cn(
               "flex min-w-0 items-center gap-1.5",
-              triggerVariant === "outline" && "flex-1"
+              (triggerVariant === "outline" ||
+                triggerVariant === "secondary") &&
+                "flex-1"
             )}
           >
             {!isUnset && (
@@ -700,7 +706,10 @@ export function ModelPickerPopover({
             </span>
           </span>
           <span className="flex shrink-0 items-center gap-1.5">
-            {!isUnset && triggerVariant === "outline" && activeProvider?.label && (
+            {!isUnset &&
+              (triggerVariant === "outline" ||
+                triggerVariant === "secondary") &&
+              activeProvider?.label && (
               <Badge
                 variant="default"
                 className="h-4 max-w-24 shrink-0 truncate px-1.5 text-[10px] font-normal"

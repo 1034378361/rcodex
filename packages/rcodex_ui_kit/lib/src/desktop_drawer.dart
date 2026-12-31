@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
-import 'desktop_controls.dart';
-import 'desktop_icon.dart';
+import 'desktop_sheet_shell.dart';
+
 import 'desktop_theme.dart';
 import 'desktop_tokens.dart';
 
-/// 桌面端统一的侧向表单容器。
+/// 桌面端统一的侧向表单容器（对齐 Console Trail UI L4 无框抽屉规范）。
 ///
 /// 内容区独立滚动，操作区固定在底部，避免长表单把提交按钮推出窗口。
 final class DesktopFormDrawer extends StatelessWidget {
@@ -33,96 +33,45 @@ final class DesktopFormDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = RcodexDesktopTokens.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.card,
-        border: Border(left: BorderSide(color: tokens.borderSubtle)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: tokens.dark ? 0.32 : 0.08),
-            blurRadius: 20,
-            offset: const Offset(-4, 0),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: width),
-          child: SafeArea(
+    return DesktopSheetShell(
+      width: width,
+      onClose: onClose,
+      header: Row(
+        children: [
+          Expanded(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(
-                  height: DesktopMetrics.header,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 12, 0),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: DesktopType.title,
-                              ),
-                              if (subtitle?.trim().isNotEmpty ?? false)
-                                Text(
-                                  subtitle!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: DesktopType.caption.copyWith(
-                                    color: tokens.textMuted,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        ...headerActions,
-                        if (onClose != null)
-                          DesktopButton(
-                            tooltip: '关闭',
-                            height: DesktopMetrics.controlCompact,
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            onPressed: onClose,
-                            child: const DesktopIcon(DesktopGlyph.close, size: 16),
-                          ),
-                      ],
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: DesktopType.title.copyWith(fontSize: 15),
+                ),
+                if (subtitle?.trim().isNotEmpty ?? false)
+                  Text(
+                    subtitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: DesktopType.caption.copyWith(
+                      color: tokens.textMuted,
                     ),
                   ),
-                ),
-                Divider(height: 1, color: tokens.borderSubtle),
-                Expanded(
-                  child: SingleChildScrollView(padding: padding, child: child),
-                ),
-                if (actions.isNotEmpty) ...[
-                  Divider(height: 1, color: tokens.borderSubtle),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        for (
-                          var actionIndex = 0;
-                          actionIndex < actions.length;
-                          actionIndex++
-                        ) ...[
-                          if (actionIndex > 0) const SizedBox(width: 8),
-                          actions[actionIndex],
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
-        ),
+          ...headerActions,
+        ],
       ),
+      body: SingleChildScrollView(padding: padding, child: child),
+      footer: actions.isEmpty
+          ? null
+          : Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              spacing: 8,
+              children: actions,
+            ),
     );
   }
 }

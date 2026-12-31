@@ -256,7 +256,10 @@ export type BotGroupFileLink = FileActionSource & {
 }
 
 export function createBotGroupFileLink(groupId: string, href: string, label: string, onLocate?: LocateGroupFile, messageSeq?: number): BotGroupFileLink {
-  const cleanPath = href.replace(/^file:\/\//i, "").replace(/#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$/i, "").replace(/:\d+(?::\d+)?(?:-\d+)?$/, "")
+  const cleanPath = href
+    .replace(/^(?:file|sandbox):(?:\/\/(?:localhost)?(?=\/))?/i, "")
+    .replace(/#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$/i, "")
+    .replace(/:\d+(?::\d+)?(?:-\d+)?$/, "")
   const baseName = cleanPath.split(/[/\\]/).pop() || label || href
   let fileName = baseName
   try { fileName = decodeURIComponent(baseName) } catch { /* 非 URL 编码的文件名原样展示。 */ }

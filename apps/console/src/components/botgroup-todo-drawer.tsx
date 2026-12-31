@@ -691,56 +691,54 @@ export function BotGroupTodoDrawer({
           </div>
         </div>
       </div>
-      {/* 单行高信噪比筛选条：左横滑状态 Tab，右固定分类筛选 */}
-      <div className="flex min-w-0 items-center gap-1.5">
-        <div className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <div
-            role="radiogroup"
-            aria-label={t("状态")}
-            className="flex w-max items-center gap-0.5 py-0.5"
-          >
-            {[
-              "all",
-              ...(data?.counts.interrupted || filter === "interrupted"
-                ? ["interrupted"]
-                : []),
-              "ready",
-              "note",
-              "in_progress",
-              "done",
-            ].map((key) => {
-              const active = filter === key
-              const count =
-                key === "all"
-                  ? filtered.length
-                  : filtered.filter((x) => x.status === key).length
-              return (
-                <button
-                  type="button"
-                  role="radio"
-                  key={key}
-                  aria-checked={active}
-                  onClick={() => filterBy(key)}
+      {/* 紧凑筛选条：状态标签自然折行（禁横滚），右固定分类筛选 */}
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <div
+          role="radiogroup"
+          aria-label={t("状态")}
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-1 py-0.5"
+        >
+          {[
+            "all",
+            ...(data?.counts.interrupted || filter === "interrupted"
+              ? ["interrupted"]
+              : []),
+            "ready",
+            "note",
+            "in_progress",
+            "done",
+          ].map((key) => {
+            const active = filter === key
+            const count =
+              key === "all"
+                ? filtered.length
+                : filtered.filter((x) => x.status === key).length
+            return (
+              <button
+                type="button"
+                role="radio"
+                key={key}
+                aria-checked={active}
+                onClick={() => filterBy(key)}
+                className={cn(
+                  "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-[var(--radius-lg)] px-2 text-xs font-medium whitespace-nowrap tabular-nums transition-[background-color,color,box-shadow,transform] duration-[var(--rc-motion-micro)] active:scale-[0.975] motion-reduce:transition-none motion-reduce:active:scale-100 max-md:min-h-9",
+                  active
+                    ? "bg-[var(--surface-l3)] bg-[image:var(--surface-l3-bg)] font-semibold text-foreground shadow-[var(--rc-elev-l3)]"
+                    : "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground dark:hover:bg-white/[0.055]"
+                )}
+              >
+                {key === "all" ? t("全部") : labels[key as Todo["status"]]}
+                <span
                   className={cn(
-                    "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-[var(--radius-lg)] px-2 text-xs font-medium whitespace-nowrap tabular-nums transition-[background-color,color,box-shadow,transform] duration-[var(--rc-motion-micro)] active:scale-[0.975] motion-reduce:transition-none motion-reduce:active:scale-100 max-md:min-h-9",
-                    active
-                      ? "bg-[var(--surface-l3)] bg-[image:var(--surface-l3-bg)] font-semibold text-foreground shadow-[var(--rc-elev-l3)]"
-                      : "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground dark:hover:bg-white/[0.055]"
+                    "font-mono text-[11px] tabular-nums",
+                    count === 0 ? "opacity-45" : "text-muted-foreground"
                   )}
                 >
-                  {key === "all" ? t("全部") : labels[key as Todo["status"]]}
-                  <span
-                    className={cn(
-                      "font-mono text-[11px] tabular-nums",
-                      count === 0 ? "opacity-45" : "text-muted-foreground"
-                    )}
-                  >
-                    {count}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
+                  {count}
+                </span>
+              </button>
+            )
+          })}
         </div>
         <Select
           items={types}

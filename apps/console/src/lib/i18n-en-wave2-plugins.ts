@@ -71,6 +71,8 @@ export const WAVE2_PLUGINS_EXACT_MESSAGES: Record<string, string> = {
   "导入自定义风格": "Import custom theme",
   "导入风格": "Import theme",
   "导入风格失败，请检查内容后重试": "Failed to import theme. Check the content and try again.",
+  "背景与卡片底色过于接近，建议拉开明度差或配置独立侧栏色以增强层次感":
+    "Canvas and card colors are too close — increase contrast or set a distinct sidebar color.",
   "导出模板": "Export template",
   "将「": "Restore \"",
   "展开其余": "Show remaining",

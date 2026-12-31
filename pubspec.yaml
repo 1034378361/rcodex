@@ -4,6 +4,8 @@ environment:
   sdk: ^3.12.0
 workspace:
   - apps/mobile
+  - apps/desktop_flutter
   - packages/rcodex_protocol
   - packages/rcodex_core
   - packages/rcodex_ui_kit
+  - packages/rcodex_desktop_host

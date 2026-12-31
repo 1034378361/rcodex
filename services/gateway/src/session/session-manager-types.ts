@@ -126,6 +126,10 @@ export interface StartSessionRequest {
   officePlanMode?: boolean;
   /** 显式禁用动态 Skill 提示词注入（用于一次性只读 AI 草稿等防污染场景）。 */
   disableDynamicSkills?: boolean;
+  /** 仅 Gateway 内部透传：Codex workspace-write 沙箱额外/限定可写根目录（如群交付目录）。 */
+  sandboxWritableRoots?: string[];
+  /** 仅 Gateway 内部透传：即便权限模式为 full，也强制锁在 workspace-write 沙箱内。 */
+  sandboxEnforceWorkspaceWrite?: boolean;
   /** Gateway 内部 Skill 运行时上下文，用于按 botId/groupId/projectId 精准解析 Scoped Skill。 */
   skillContext?: {
     botId?: string;
@@ -151,6 +155,10 @@ export interface ContinueSessionRequest {
   internalOrigin?: SessionInternalOrigin;
   /** 允许 Bot 复用旧会话时同步补齐/更新托管审批策略。 */
   approvalDelegationPolicy?: SessionApprovalDelegationPolicy;
+  /** 仅 Gateway 内部透传：Codex workspace-write 沙箱额外/限定可写根目录（如群交付目录）。 */
+  sandboxWritableRoots?: string[];
+  /** 仅 Gateway 内部透传：即便权限模式为 full，也强制锁在 workspace-write 沙箱内。 */
+  sandboxEnforceWorkspaceWrite?: boolean;
   /** 办公模式单轮瞬态「先出方案」开关（默认 false，绝不持久化到会话长期配置）。 */
   officePlanMode?: boolean;
 }

@@ -61,36 +61,12 @@ class TokenUsageDrawerSummary extends StatelessWidget {
         : '${context.tr('今日用量')}，${context.tr('查看个人统计')}';
     return DecoratedBox(
       decoration: BoxDecoration(
+        color: cardColor,
         borderRadius: radius,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.alphaBlend(
-              tokens.brandAccent.withValues(alpha: dark ? .11 : .065),
-              tokens.drawerGlass.withValues(alpha: dark ? .78 : .88),
-            ),
-            dark
-                ? tokens.drawerEnd.withValues(alpha: .68)
-                : Colors.white.withValues(alpha: .70),
-          ],
-        ),
         border: Border.all(
           width: .8,
-          color: Colors.white.withValues(alpha: dark ? .11 : .86),
+          color: tokens.border.withValues(alpha: dark ? .55 : .72),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: tokens.shadow.withValues(alpha: dark ? .24 : .04),
-            blurRadius: dark ? 6 : 2,
-            offset: const Offset(0, 1),
-          ),
-          BoxShadow(
-            color: tokens.shadow.withValues(alpha: dark ? .28 : .055),
-            blurRadius: dark ? 22 : 18,
-            offset: Offset(0, dark ? 8 : 6),
-          ),
-        ],
       ),
       child: Material(
         color: Colors.transparent,

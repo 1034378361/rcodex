@@ -1,3 +1,6 @@
+import 'package:flutter/material.dart';
+import 'package:remote_vibecoding_mobile/theme/app_composer_theme.dart';
+import 'package:remote_vibecoding_mobile/theme/app_theme_factory.dart';
 import 'package:remote_vibecoding_mobile/theme/app_theme_tokens.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:remote_vibecoding_mobile/di/service_registry.dart';
@@ -10,13 +13,79 @@ void main() {
     SharedPreferences.setMockInitialValues({'app_accent_preset': 'other'});
     final service = AppAppearanceSettingsService();
     await service.initialize();
-    expect(service.accentPreset, AppAccentPreset.graphite);
+    expect(service.accentPreset, AppAccentPreset.vermilion);
     for (final preset in AppAccentPreset.values) {
       await service.saveAccent(preset);
       final restored = AppAppearanceSettingsService();
       await restored.initialize();
       expect(restored.accentPreset, preset);
     }
+  });
+
+  test('AppAccentPreset.apply 同步更新 tokens、ColorScheme 与输入框聚焦描边', () {
+    final lightBase = AppThemeFactory.warmPaper();
+    final darkBase = AppThemeFactory.warmCharcoal();
+
+    expect(AppAccentPreset.values.first, AppAccentPreset.vermilion);
+    expect(AppAccentPreset.values.last, AppAccentPreset.graphite);
+
+    for (final preset in AppAccentPreset.values) {
+      final appliedLight = preset.apply(lightBase);
+      final lightTokens = appliedLight.extension<AppThemeTokens>()!;
+      final lightComposer = appliedLight.extension<AppComposerTheme>()!;
+      final expectedLightPrimary = preset == AppAccentPreset.graphite
+          ? const Color(0xFF20201E)
+          : Color(preset.solid);
+      expect(lightTokens.accentPreset, preset);
+      expect(lightTokens.primary, expectedLightPrimary);
+      expect(appliedLight.colorScheme.primary, expectedLightPrimary);
+      expect(
+        (lightComposer.focused.border as Border).top.color,
+        expectedLightPrimary.withValues(alpha: 0.24),
+      );
+
+      final appliedDark = preset.apply(darkBase);
+      final darkTokens = appliedDark.extension<AppThemeTokens>()!;
+      final darkComposer = appliedDark.extension<AppComposerTheme>()!;
+      final expectedDarkPrimary = preset == AppAccentPreset.graphite
+          ? const Color(0xFFECECE8)
+          : Color(preset.dark);
+      expect(darkTokens.accentPreset, preset);
+      expect(darkTokens.primary, expectedDarkPrimary);
+      expect(appliedDark.colorScheme.primary, expectedDarkPrimary);
+      expect(
+        (darkComposer.focused.border as Border).top.color,
+        expectedDarkPrimary.withValues(alpha: 0.36),
+      );
+    }
+
+    // 校验默认山径朱砂与极简石墨回退点睛色值
+    final vermilionLight = AppAccentPreset.vermilion.apply(lightBase);
+    final vermilionDark = AppAccentPreset.vermilion.apply(darkBase);
+    expect(vermilionLight.colorScheme.primary, const Color(0xFFB04E35));
+    expect(vermilionDark.colorScheme.primary, const Color(0xFFDC785A));
+    expect(
+      AppAccentPreset.graphite
+          .apply(lightBase)
+          .extension<AppThemeTokens>()!
+          .brandAccent,
+      const Color(0xFFB04E35),
+    );
+    expect(
+      AppAccentPreset.graphite
+          .apply(darkBase)
+          .extension<AppThemeTokens>()!
+          .brandAccent,
+      const Color(0xFFDC785A),
+    );
+    // 切换品牌蓝后 tokens.primary 实时变蓝
+    expect(
+      AppAccentPreset.blue
+          .apply(lightBase)
+          .extension<AppThemeTokens>()!
+          .primary,
+      const Color(0xFF2563EB),
+    );
   });
 
   test('旧主题升级保留原选择，新旧存储值均可恢复', () async {

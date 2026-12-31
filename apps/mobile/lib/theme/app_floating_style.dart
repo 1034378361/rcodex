@@ -47,73 +47,77 @@ abstract final class AppFloatingStyle {
     if (!isDark && !hasWallpaper) {
       bgAlpha = focused ? 0.99 : 0.97;
       borderColor = focused
-          ? tokens.primary.withValues(alpha: 0.28)
-          : tokens.border.withValues(alpha: 0.88);
+          ? tokens.primary.withValues(alpha: 0.26)
+          : tokens.border.withValues(alpha: 0.85);
       shadows = [
         BoxShadow(
-          color: tokens.shadow.withValues(alpha: focused ? 0.08 : 0.06),
-          blurRadius: focused ? 6 : 4,
+          color: tokens.shadow.withValues(alpha: focused ? 0.06 : 0.045),
+          blurRadius: focused ? 4 : 3,
           spreadRadius: -1,
-          offset: const Offset(0, 2),
+          offset: const Offset(0, 1),
         ),
         BoxShadow(
-          color: tokens.shadow.withValues(alpha: focused ? 0.13 : 0.09),
-          blurRadius: focused ? 22 : 18,
-          offset: Offset(0, focused ? 10 : 8),
+          color: tokens.shadow.withValues(alpha: focused ? 0.085 : 0.06),
+          blurRadius: focused ? 12 : 10,
+          spreadRadius: -2,
+          offset: const Offset(0, 4),
         ),
       ];
     } else if (!isDark && hasWallpaper) {
       bgAlpha = focused ? 1.00 : 0.985;
       borderColor = focused
-          ? tokens.primary.withValues(alpha: 0.36)
+          ? tokens.primary.withValues(alpha: 0.34)
           : tokens.shadow.withValues(alpha: 0.12);
       shadows = [
         BoxShadow(
-          color: Colors.black.withValues(alpha: focused ? 0.12 : 0.10),
-          blurRadius: focused ? 6 : 5,
+          color: Colors.black.withValues(alpha: focused ? 0.09 : 0.07),
+          blurRadius: focused ? 4 : 3,
           spreadRadius: -1,
-          offset: const Offset(0, 2),
+          offset: const Offset(0, 1),
         ),
         BoxShadow(
-          color: Colors.black.withValues(alpha: focused ? 0.18 : 0.14),
-          blurRadius: focused ? 24 : 20,
-          offset: Offset(0, focused ? 10 : 8),
+          color: Colors.black.withValues(alpha: focused ? 0.13 : 0.10),
+          blurRadius: focused ? 14 : 12,
+          spreadRadius: -2,
+          offset: Offset(0, focused ? 5 : 4),
         ),
       ];
     } else if (isDark && !hasWallpaper) {
       bgAlpha = focused ? 0.98 : 0.96;
       borderColor = focused
-          ? tokens.primary.withValues(alpha: 0.45)
+          ? tokens.primary.withValues(alpha: 0.42)
           : Colors.white.withValues(alpha: 0.11);
       shadows = [
         BoxShadow(
-          color: Colors.black.withValues(alpha: focused ? 0.40 : 0.34),
-          blurRadius: focused ? 8 : 6,
+          color: Colors.black.withValues(alpha: focused ? 0.28 : 0.24),
+          blurRadius: focused ? 5 : 4,
           spreadRadius: -1,
-          offset: const Offset(0, 2),
+          offset: const Offset(0, 1),
         ),
         BoxShadow(
-          color: Colors.black.withValues(alpha: focused ? 0.50 : 0.42),
-          blurRadius: focused ? 24 : 20,
-          offset: Offset(0, focused ? 10 : 8),
+          color: Colors.black.withValues(alpha: focused ? 0.36 : 0.30),
+          blurRadius: focused ? 12 : 10,
+          spreadRadius: -2,
+          offset: const Offset(0, 4),
         ),
       ];
     } else {
       bgAlpha = focused ? 0.995 : 0.98;
       borderColor = focused
-          ? tokens.primary.withValues(alpha: 0.55)
+          ? tokens.primary.withValues(alpha: 0.50)
           : Colors.white.withValues(alpha: 0.16);
       shadows = [
         BoxShadow(
-          color: Colors.black.withValues(alpha: focused ? 0.48 : 0.42),
-          blurRadius: focused ? 8 : 6,
+          color: Colors.black.withValues(alpha: focused ? 0.34 : 0.30),
+          blurRadius: focused ? 5 : 4,
           spreadRadius: -1,
-          offset: const Offset(0, 2),
+          offset: const Offset(0, 1),
         ),
         BoxShadow(
-          color: Colors.black.withValues(alpha: focused ? 0.60 : 0.52),
-          blurRadius: focused ? 26 : 22,
-          offset: Offset(0, focused ? 10 : 8),
+          color: Colors.black.withValues(alpha: focused ? 0.44 : 0.38),
+          blurRadius: focused ? 14 : 12,
+          spreadRadius: -2,
+          offset: Offset(0, focused ? 5 : 4),
         ),
       ];
     }
@@ -171,32 +175,20 @@ abstract final class AppFloatingStyle {
     final shadows = isDark
         ? [
             BoxShadow(
-              color: Colors.black.withValues(alpha: hasWallpaper ? 0.34 : 0.28),
-              blurRadius: 4,
+              color: Colors.black.withValues(alpha: hasWallpaper ? 0.32 : 0.24),
+              blurRadius: hasWallpaper ? 8 : 6,
               spreadRadius: -1,
-              offset: const Offset(0, 1),
-            ),
-            BoxShadow(
-              color: Colors.black.withValues(alpha: hasWallpaper ? 0.44 : 0.36),
-              blurRadius: 14,
-              offset: const Offset(0, 5),
+              offset: const Offset(0, 2),
             ),
           ]
         : [
             BoxShadow(
               color: (hasWallpaper ? Colors.black : tokens.shadow).withValues(
-                alpha: hasWallpaper ? 0.08 : 0.05,
+                alpha: hasWallpaper ? 0.09 : 0.055,
               ),
-              blurRadius: 3,
+              blurRadius: hasWallpaper ? 8 : 6,
               spreadRadius: -1,
-              offset: const Offset(0, 1),
-            ),
-            BoxShadow(
-              color: (hasWallpaper ? Colors.black : tokens.shadow).withValues(
-                alpha: hasWallpaper ? 0.12 : 0.08,
-              ),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
+              offset: const Offset(0, 2),
             ),
           ];
 
@@ -233,24 +225,72 @@ abstract final class AppFloatingStyle {
     final isDark = _isDark(tokens);
     final hasWallpaper = _hasWallpaper(isDark);
     if (hasUnread) {
+      final List<BoxShadow> unreadShadows;
+      if (!isDark && !hasWallpaper) {
+        unreadShadows = [
+          BoxShadow(
+            color: tokens.shadow.withValues(alpha: 0.08),
+            blurRadius: 3,
+            spreadRadius: -1,
+            offset: const Offset(0, 1),
+          ),
+          BoxShadow(
+            color: tokens.shadow.withValues(alpha: 0.12),
+            blurRadius: 9,
+            spreadRadius: -2,
+            offset: const Offset(0, 3),
+          ),
+        ];
+      } else if (!isDark && hasWallpaper) {
+        unreadShadows = [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.11),
+            blurRadius: 3,
+            spreadRadius: -1,
+            offset: const Offset(0, 1),
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.16),
+            blurRadius: 11,
+            spreadRadius: -2,
+            offset: const Offset(0, 4),
+          ),
+        ];
+      } else if (isDark && !hasWallpaper) {
+        unreadShadows = [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.28),
+            blurRadius: 4,
+            spreadRadius: -1,
+            offset: const Offset(0, 1),
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.34),
+            blurRadius: 10,
+            spreadRadius: -2,
+            offset: const Offset(0, 3),
+          ),
+        ];
+      } else {
+        unreadShadows = [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.34),
+            blurRadius: 4,
+            spreadRadius: -1,
+            offset: const Offset(0, 1),
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.42),
+            blurRadius: 12,
+            spreadRadius: -2,
+            offset: const Offset(0, 4),
+          ),
+        ];
+      }
       return BoxDecoration(
         color: tokens.primary,
         borderRadius: BorderRadius.circular(999),
-        boxShadow: [
-          BoxShadow(
-            color: (isDark ? Colors.black : tokens.shadow).withValues(
-              alpha: isDark ? 0.36 : 0.14,
-            ),
-            blurRadius: 6,
-            spreadRadius: -1,
-            offset: const Offset(0, 2),
-          ),
-          BoxShadow(
-            color: tokens.primary.withValues(alpha: isDark ? 0.34 : 0.24),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        boxShadow: unreadShadows,
       );
     }
     final base = _baseSurface(tokens, isDark: isDark);
@@ -262,15 +302,10 @@ abstract final class AppFloatingStyle {
       borderColor = tokens.border.withValues(alpha: 0.85);
       shadows = [
         BoxShadow(
-          color: tokens.shadow.withValues(alpha: 0.06),
-          blurRadius: 4,
+          color: tokens.shadow.withValues(alpha: 0.065),
+          blurRadius: 8,
           spreadRadius: -1,
           offset: const Offset(0, 2),
-        ),
-        BoxShadow(
-          color: tokens.shadow.withValues(alpha: 0.10),
-          blurRadius: 14,
-          offset: const Offset(0, 5),
         ),
       ];
     } else if (!isDark && hasWallpaper) {
@@ -279,14 +314,9 @@ abstract final class AppFloatingStyle {
       shadows = [
         BoxShadow(
           color: Colors.black.withValues(alpha: 0.10),
-          blurRadius: 4,
+          blurRadius: 10,
           spreadRadius: -1,
-          offset: const Offset(0, 2),
-        ),
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.16),
-          blurRadius: 16,
-          offset: const Offset(0, 6),
+          offset: const Offset(0, 3),
         ),
       ];
     } else if (isDark && !hasWallpaper) {
@@ -294,15 +324,10 @@ abstract final class AppFloatingStyle {
       borderColor = Colors.white.withValues(alpha: 0.14);
       shadows = [
         BoxShadow(
-          color: Colors.black.withValues(alpha: 0.32),
-          blurRadius: 6,
+          color: Colors.black.withValues(alpha: 0.26),
+          blurRadius: 8,
           spreadRadius: -1,
           offset: const Offset(0, 2),
-        ),
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.44),
-          blurRadius: 16,
-          offset: const Offset(0, 6),
         ),
       ];
     } else {
@@ -310,15 +335,10 @@ abstract final class AppFloatingStyle {
       borderColor = Colors.white.withValues(alpha: 0.18);
       shadows = [
         BoxShadow(
-          color: Colors.black.withValues(alpha: 0.40),
-          blurRadius: 6,
+          color: Colors.black.withValues(alpha: 0.34),
+          blurRadius: 10,
           spreadRadius: -1,
-          offset: const Offset(0, 2),
-        ),
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.54),
-          blurRadius: 18,
-          offset: const Offset(0, 6),
+          offset: const Offset(0, 3),
         ),
       ];
     }

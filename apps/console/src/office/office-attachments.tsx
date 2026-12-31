@@ -415,7 +415,7 @@ export function OfficeAttachmentTray({
             className={cn(
               "inline-flex max-w-[240px] items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs shadow-2xs",
               hasError
-                ? "border-transparent bg-[var(--destructive-soft)] text-[var(--destructive-foreground)] shadow-[inset_2.5px_0_0_var(--destructive)]"
+                ? "border-transparent bg-[var(--destructive-soft)] text-[var(--destructive-foreground)]"
                 : "border-[var(--office-hairline)] bg-[var(--office-card)] text-[var(--office-fg)]"
             )}
           >

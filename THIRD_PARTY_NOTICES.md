@@ -36,6 +36,7 @@ rCodex is licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0
 ### Gateway Console V2 Core Dependencies (`apps/console`)
 - `@novnc/novnc` (`^1.7.0`) — Mozilla Public License 2.0 (`MPL-2.0`)
 - `@fontsource-variable/geist` (`^5.3.0`) — SIL Open Font License 1.1 (`OFL-1.1`)
+- `@fontsource-variable/noto-sans-sc` (`^6.0.1`, Chinese Simplified CJK `unicode-range` subsets only via `apps/console/src/fonts-cjk.css`) — SIL Open Font License 1.1 (`OFL-1.1`)
 - `shiki` (`^4.6.0`) — MIT License
 - `lucide-react` (`^1.85.0`) — ISC License
 - **Boundary**: Installed via `pnpm` during build; license texts are retained in upstream npm packages.

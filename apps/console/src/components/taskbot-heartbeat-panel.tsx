@@ -358,7 +358,7 @@ export function TaskBotHeartbeatPanel({
 
               <Label
                 htmlFor="hb-skip-busy"
-                className="flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/30 px-3 py-2 font-normal"
+                className="flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] bg-[var(--surface-well)] px-3 py-2 font-normal"
               >
                 <div className="text-xs">
                   <span className="font-medium">忙时自动跳过</span>
@@ -406,7 +406,13 @@ export function TaskBotHeartbeatPanel({
                           key={ch.id}
                           type="button"
                           size="xs"
-                          variant={active ? "secondary" : "outline"}
+                          variant="secondary"
+                          aria-pressed={active}
+                          className={
+                            active
+                              ? "bg-[color-mix(in_srgb,var(--brand-dot)_12%,var(--surface-l2))] text-foreground ring-1 ring-[var(--brand-dot)]/35"
+                              : "text-muted-foreground hover:text-foreground"
+                          }
                           onClick={() =>
                             setChannelIds((prev) =>
                               prev.includes(ch.id)
@@ -471,7 +477,7 @@ export function TaskBotHeartbeatPanel({
           {/* 最近巡检记录 */}
           {recentRuns.length > 0 && (
             <div className="flex flex-col gap-2">
-              <div className="text-xs font-medium text-muted-foreground">
+              <div className="text-xs font-medium text-muted-foreground tabular-nums">
                 最近巡检记录（共 {recentRuns.length} 次）
               </div>
               <div className="flex flex-col gap-1.5">
@@ -480,11 +486,11 @@ export function TaskBotHeartbeatPanel({
                   return (
                     <div
                       key={run.id}
-                      className="flex items-start justify-between gap-3 rounded-lg bg-muted/30 px-3 py-2 text-xs"
+                      className="flex items-start justify-between gap-3 rounded-[var(--radius-lg)] bg-[var(--surface-well)] px-3 py-2 text-xs"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-[11px] text-muted-foreground">
+                          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                             {formatScheduleTime(run.startedAt)}
                           </span>
                           <Badge

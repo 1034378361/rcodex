@@ -81,7 +81,10 @@ static void draw_row(lv_obj_t *p, px_view_t *v, int y, const row_t *r, bool brie
     int h = brief ? 52 : 90;
     int bg = r->priority == 0 ? PX_AMBER_BG : PX_CARD;
     int edge = r->priority == 0 ? PX_AMBER : PX_BORDER;
-    lv_obj_t *o = px_box_r(p, 20, y, 680, h, bg, edge, 14);
+    lv_obj_t *o = px_box(p, 20, y, 680, h, bg, edge);
+    px_bevel(o, 680, h);
+    px_box(o, 0, 0, 3, h, r->priority == 0 ? PX_AMBER : r->running ? PX_GREEN : PX_BORDER_HI, 0);
+    px_corners(o, 680, h, 6, r->priority == 0 ? PX_AMBER : r->running ? PX_GREEN : PX_CORNER);
     if (brief) {
         px_link(o, v, AGENTS);
     }
@@ -119,7 +122,14 @@ static void overview(lv_obj_t *p, px_view_t *v, bool idle)
     int color = err ? PX_RED : n ? PX_AMBER : PX_GREEN;
     int hero_bg = err ? PX_RED_BG : n ? PX_AMBER_BG : running ? PX_GREEN_BG : PX_CARD;
     int hero_edge = err ? PX_RED : n ? PX_AMBER : running ? PX_GREEN : PX_BORDER;
-    lv_obj_t *hero = px_box_r(p, 20, 12, 680, 228, hero_bg, hero_edge, 20);
+    lv_obj_t *hero = px_box(p, 20, 12, 680, 228, hero_bg, hero_edge);
+    px_bevel(hero, 680, 228);
+    px_corners(hero, 680, 228, 14, idle ? PX_CORNER : color);
+    if (!idle) {
+        /* 活跃/待处理/告警态在 Hero 上下边缘叠加 2px 反向巡航流光，仅重绘边缘 2px 零额外负荷 */
+        v->edge_top = fx_edge_runner(hero, 14, 0, 652, 2, color, false);
+        v->edge_bot = fx_edge_runner(hero, 14, 226, 652, 2, color, true);
+    }
     px_link(hero, v, s->auth_expired ? REPAIR : err ? SETTINGS : AGENTS);
 
     if (idle) {
@@ -225,8 +235,12 @@ static void agents(lv_obj_t *p, px_view_t *v)
     const char *filters[] = {"全部", "协作群", "智能体", "会话"};
     for (int i = 0; i < 4; i++) {
         bool active = (i == v->filter);
-        lv_obj_t *btn = px_box_r(seg, 6 + i * 168, 5, 162, 38,
-                                 active ? PX_ACTIVE : PX_CARD, active ? PX_BORDER_HI : 0, 10);
+        lv_obj_t *btn = px_box(seg, 6 + i * 168, 5, 162, 38,
+                               active ? PX_ACTIVE : PX_CARD, active ? PX_BORDER_HI : 0);
+        if (active) {
+            px_bevel(btn, 162, 38);
+            px_corners(btn, 162, 38, 5, PX_BRAND);
+        }
         px_link(btn, v, FILTER + i);
         px_label(btn, 4, 7, 154, 24, TEXT, active ? PX_TEXT_1 : PX_TEXT_2, true, "%s", filters[i]);
         if ((i == 0 && n) || (i == 1 && (s->groups_pending_ask || s->groups_waiting_approval)) ||
@@ -356,13 +370,17 @@ static void settings(lv_obj_t *p, px_view_t *v)
     int mute_bg = cfg->muted ? PX_AMBER_BG : PX_ELEV;
     int mute_edge = cfg->muted ? PX_AMBER : PX_BORDER_HI;
     int mute_fg = cfg->muted ? PX_AMBER : PX_TEXT_1;
-    lv_obj_t *mute_btn = px_box_r(c1, 20, 20, 310, 64, mute_bg, mute_edge, 14);
+    lv_obj_t *mute_btn = px_box(c1, 20, 20, 310, 64, mute_bg, mute_edge);
+    px_bevel(mute_btn, 310, 64);
+    px_corners(mute_btn, 310, 64, 6, cfg->muted ? PX_AMBER : PX_CORNER);
     px_link(mute_btn, v, MUTE_TOGGLE);
     fx_icon_speaker(mute_btn, 22, 22, mute_fg, cfg->muted);
     px_label(mute_btn, 54, 19, 240, 26, TEXT, mute_fg, false, "%s",
              cfg->muted ? "提示音  已静音" : "提示音  开");
 
-    lv_obj_t *standby_btn = px_box_r(c1, 350, 20, 310, 64, PX_CYAN_BG, PX_CYAN, 14);
+    lv_obj_t *standby_btn = px_box(c1, 350, 20, 310, 64, PX_CYAN_BG, PX_CYAN);
+    px_bevel(standby_btn, 310, 64);
+    px_corners(standby_btn, 310, 64, 6, PX_CYAN);
     px_link(standby_btn, v, STANDBY);
     fx_icon_standby(standby_btn, 22, 22, PX_CYAN);
     px_label(standby_btn, 54, 19, 240, 26, TEXT, PX_CYAN, false, "立即待机");
@@ -374,8 +392,11 @@ static void settings(lv_obj_t *p, px_view_t *v)
     const char *names[] = {"常亮", "1 分", "5 分", "10 分", "30 分"};
     for (int i = 0; i < 5; i++) {
         bool sel = (cfg->screen_off_sec == sec[i]);
-        lv_obj_t *b = px_box_r(c2, 20 + i * 130, 48, 120, 44,
-                               sel ? PX_GREEN_BG : PX_ELEV, sel ? PX_GREEN : PX_BORDER_HI, 12);
+        lv_obj_t *b = px_box(c2, 20 + i * 130, 48, 120, 44,
+                             sel ? PX_GREEN_BG : PX_ELEV, sel ? PX_GREEN : PX_BORDER_HI);
+        if (sel) {
+            px_corners(b, 120, 44, 5, PX_GREEN);
+        }
         px_link(b, v, SLEEP + sec[i]);
         px_label(b, 4, 10, 112, 24, TEXT, sel ? PX_GREEN : PX_TEXT_1, true, "%s", names[i]);
     }
@@ -383,8 +404,11 @@ static void settings(lv_obj_t *p, px_view_t *v)
     for (int i = 0; i < 4; i++) {
         int pct = 40 + i * 20;
         bool sel = (cfg->brightness == pct);
-        lv_obj_t *b = px_box_r(c2, 20 + i * 163, 146, 151, 44,
-                               sel ? PX_GREEN_BG : PX_ELEV, sel ? PX_GREEN : PX_BORDER_HI, 12);
+        lv_obj_t *b = px_box(c2, 20 + i * 163, 146, 151, 44,
+                             sel ? PX_GREEN_BG : PX_ELEV, sel ? PX_GREEN : PX_BORDER_HI);
+        if (sel) {
+            px_corners(b, 151, 44, 5, PX_GREEN);
+        }
         px_link(b, v, BRIGHT + pct);
         px_label(b, 4, 10, 143, 24, TEXT, sel ? PX_GREEN : PX_TEXT_1, true, "%d%%", pct);
     }
@@ -409,9 +433,11 @@ void px_pages(lv_obj_t *root, px_view_t *v)
                                                                        : PX_GREEN;
     bool top_pulse = !s->gateway_online || pending(s) > 0 || s->state == BOARD_UI_STATE_RUNNING;
 
-    /* 顶栏 720x56：与画布融合，右侧满高 64x56 一键静音热区 */
+    /* 顶栏 720x56：直角精密分割线 + 左右状态端头刻线 + 右侧满高 64x56 一键静音热区 */
     lv_obj_t *bar = px_box(root, 0, 0, 720, 56, PX_BG, 0);
     px_box(bar, 0, 55, 720, 1, PX_DIVIDER, 0);
+    px_box(bar, 20, 54, 44, 2, color, 0);
+    px_box(bar, 656, 54, 44, 2, PX_CORNER, 0);
     px_mark(bar, 20, 16, 3);
     px_label(bar, 54, 16, 246, 26, TEXT, PX_TEXT_1, false, "%s", s->gateway_name);
     lv_obj_t *led = fx_beacon(bar, 306, 19, color, top_pulse);
@@ -435,9 +461,10 @@ void px_pages(lv_obj_t *root, px_view_t *v)
     lv_obj_t *mute_hit = px_box(bar, 656, 0, 64, 56, PX_BG, 0);
     lv_obj_set_style_bg_opa(mute_hit, LV_OPA_TRANSP, 0);
     px_link(mute_hit, v, MUTE_TOGGLE);
-    lv_obj_t *mute_vis = px_box_r(mute_hit, 4, 8, 48, 40,
-                                  cfg->muted ? PX_AMBER_BG : PX_CARD,
-                                  cfg->muted ? PX_AMBER : PX_BORDER, 12);
+    lv_obj_t *mute_vis = px_box(mute_hit, 4, 8, 48, 40,
+                                cfg->muted ? PX_AMBER_BG : PX_CARD,
+                                cfg->muted ? PX_AMBER : PX_BORDER);
+    px_corners(mute_vis, 48, 40, 5, cfg->muted ? PX_AMBER : PX_CORNER);
     fx_icon_speaker(mute_vis, 13, 10, cfg->muted ? PX_AMBER : PX_TEXT_2, cfg->muted);
 
     /* 主内容区 720x580 */
@@ -457,28 +484,33 @@ void px_pages(lv_obj_t *root, px_view_t *v)
         break;
     }
 
-    /* 底栏居中悬浮胶囊 Dock（风格 A：680x62, radius=31） */
-    lv_obj_t *dock = px_box_r(root, 20, 646, 680, 62, PX_CARD, 0x282D38, 31);
+    /* 底栏硬朗直角精密仪表栏（680x62，0 圆角 + 削切高光 + 四角角标 + 选中底发光条） */
+    lv_obj_t *dock = px_box(root, 20, 646, 680, 62, PX_CARD, PX_BORDER_HI);
+    px_bevel(dock, 680, 62);
+    px_corners(dock, 680, 62, 10, PX_CORNER);
     const char *tabs[] = {"总览", "智能体", "用量", "设置"};
     for (int i = 0; i < 4; i++) {
         bool active = (v->page == i);
-        lv_obj_t *btn = px_box_r(dock, 10 + i * 166, 6, 162, 50,
-                                 active ? PX_ACTIVE : PX_CARD, 0, 25);
+        lv_obj_t *btn = px_box(dock, 10 + i * 166, 6, 162, 50,
+                               active ? PX_ACTIVE : PX_CARD, active ? PX_BORDER_HI : 0);
         if (!active) {
             lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
+        } else {
+            px_bevel(btn, 162, 50);
+            px_corners(btn, 162, 50, 6, PX_BRAND);
         }
         px_link(btn, v, i);
         int fg = active ? PX_TEXT_1 : PX_TEXT_2;
         fx_icon_dock(btn, 36, 16, i, fg);
         px_label(btn, 62, 13, 76, 24, TEXT, fg, false, "%s", tabs[i]);
         if (active) {
-            px_box_r(btn, 71, 43, 20, 3, PX_BRAND, 0, 2);
+            px_box(btn, 41, 47, 80, 3, PX_BRAND, 0);
         }
         if (i == AGENTS && pending(s)) {
-            px_box_r(btn, 138, 8, 8, 8, PX_AMBER, 0, 4);
+            px_box(btn, 140, 8, 8, 8, PX_AMBER, 0);
         }
         if (i == SETTINGS && (!s->gateway_online || s->state == BOARD_UI_STATE_ERROR)) {
-            px_box_r(btn, 138, 8, 8, 8, PX_RED, 0, 4);
+            px_box(btn, 140, 8, 8, 8, PX_RED, 0);
         }
     }
 }

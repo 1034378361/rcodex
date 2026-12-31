@@ -226,3 +226,132 @@ test("汇总提示可定位首条结果，防重入，切群隔离，冲突停�
   assert.equal(notices.at(-1), "已重新发起汇总")
   assert.ok(button("已重新发起汇总").disabled)
 })
+
+test("最新进度不可见时自动降级回退原需求，双双丢失提示目标消息已不存在，同视口命中仍触发高亮", async (t) => {
+  GlobalRegistrator.register()
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true)
+  const server = await createServer({
+    configFile: false,
+    resolve: { alias: { "@": fileURLToPath(new URL("../src", import.meta.url)) } },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  })
+  const { createRoot } = await import("react-dom/client")
+  const root = createRoot(document.createElement("div"))
+  t.after(async () => {
+    await act(() => root.unmount())
+    await server.close()
+    Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT")
+    await GlobalRegistrator.unregister()
+  })
+  const { useBotGroupMessageJump } = await server.ssrLoadModule("/src/hooks/use-botgroup-message-jump.ts")
+  const { toast } = await server.ssrLoadModule("/src/components/ui/toast.tsx")
+  const notices: Array<{ title: string; type?: string }> = []
+  toast.add = (payload: { title: string; type?: string }) => notices.push(payload)
+
+  const viewport = document.createElement("div")
+  Object.defineProperties(viewport, { clientHeight: { value: 600 }, scrollHeight: { value: 2000 } })
+  const rootRow = document.createElement("div")
+  rootRow.dataset.bgMsgSeq = "10"
+  rootRow.getBoundingClientRect = () => new DOMRect(0, 250 - viewport.scrollTop, 100, 100)
+  const latestRow = document.createElement("div")
+  latestRow.dataset.bgMsgSeq = "25"
+  latestRow.getBoundingClientRect = () => new DOMRect(0, 250 - viewport.scrollTop, 100, 100)
+
+  let frame: FrameRequestCallback | undefined
+  window.requestAnimationFrame = (cb) => { frame = cb; return 1 }
+  window.cancelAnimationFrame = () => { frame = undefined }
+  const tick = () => act(async () => {
+    const run = frame
+    frame = undefined
+    run?.(performance.now())
+  })
+
+  const messagesRef: { current: Array<{ seq: number }> } = { current: [] }
+  const requestedSeqs: number[] = []
+  const finished: number[] = []
+  let highlighted: number | null = null
+  let loadImpl: (seq: number) => Promise<{ messages: Array<{ seq: number }>; targetFound?: boolean }> = async () => ({
+    messages: [],
+    targetFound: false,
+  })
+
+  function Harness({ target }: { target: { id: number; groupId: string; seq: number; fallbackSeq?: number } | null }) {
+    highlighted = useBotGroupMessageJump({
+      active: true, selectedGroupId: "g", loadedGroupId: "g", loadingFeed: false, target,
+      messagesRef, viewportRef: { current: viewport },
+      loadAround: async (_group: string, seq: number) => {
+        requestedSeqs.push(seq)
+        return loadImpl(seq)
+      },
+      mount: (key: string) => {
+        if (key === "10" && !viewport.contains(rootRow)) viewport.appendChild(rootRow)
+        if (key === "25" && !viewport.contains(latestRow)) viewport.appendChild(latestRow)
+        return true
+      },
+      mergePage: (incoming: Array<{ seq: number }>) => {
+        messagesRef.current = incoming
+      },
+      suspendAutoScrollForJump: () => {},
+      clearPinnedKey: () => {},
+      alignViewportScrollTop: (top: number) => { viewport.scrollTop = top },
+      finish: (id: number) => finished.push(id),
+    })
+    return null
+  }
+
+  const render = (target: { id: number; groupId: string; seq: number; fallbackSeq?: number } | null) =>
+    act(async () => {
+      root.render(createElement(Harness, { target }))
+    })
+
+  // 场景 1：loadAround 对 latestSeq 返回 targetFound: false → 降级定位到 rootSeq 并高亮 10
+  loadImpl = async (seq) =>
+    seq === 20
+      ? { messages: [], targetFound: false }
+      : { messages: [{ seq: 10 }], targetFound: true }
+  await render({ id: 1, groupId: "g", seq: 20, fallbackSeq: 10 })
+  await tick()
+  await tick()
+  assert.deepEqual(requestedSeqs, [20, 10])
+  assert.equal(notices[0]?.title, "正在定位消息…")
+  assert.equal(notices[1]?.title, "最新进度暂不可见，已定位至原需求")
+  assert.equal(highlighted, 10)
+  await render(null)
+
+  // 场景 2：latestSeq 与 fallbackSeq 均不存在 → 提示目标消息已不存在并收尾
+  notices.length = 0
+  requestedSeqs.length = 0
+  messagesRef.current = []
+  viewport.innerHTML = ""
+  loadImpl = async () => ({ messages: [], targetFound: false })
+  await render({ id: 2, groupId: "g", seq: 30, fallbackSeq: 11 })
+  assert.deepEqual(requestedSeqs, [30, 11])
+  assert.equal(notices.at(-1)?.title, "目标消息已不存在")
+  assert.ok(finished.includes(2))
+  await render(null)
+
+  // 场景 3：latestSeq 本地存在但 24 帧未渲染 DOM → 自动降级到 rootSeq
+  notices.length = 0
+  requestedSeqs.length = 0
+  messagesRef.current = [{ seq: 21 }, { seq: 10 }]
+  viewport.innerHTML = ""
+  await render({ id: 3, groupId: "g", seq: 21, fallbackSeq: 10 })
+  for (let i = 0; i < 24; i++) await tick()
+  await tick()
+  await tick()
+  assert.equal(notices[0]?.title, "最新进度暂不可见，已定位至原需求")
+  assert.equal(highlighted, 10)
+  await render(null)
+
+  // 场景 4：latestSeq 已在当前视口且已对齐 → 仍稳定触发高亮
+  notices.length = 0
+  messagesRef.current = [{ seq: 25 }]
+  viewport.innerHTML = ""
+  viewport.appendChild(latestRow)
+  viewport.scrollTop = 0
+  await render({ id: 4, groupId: "g", seq: 25, fallbackSeq: 10 })
+  await tick()
+  assert.equal(highlighted, 25)
+  assert.equal(notices.length, 0)
+})

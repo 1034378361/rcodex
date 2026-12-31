@@ -124,6 +124,40 @@ test("核心 UI 原语防漂移：禁 transition-all / scale-0 / dark:shadow-non
   assert.doesNotMatch(toastSrc, /(?<!data-expanded:)after:top-full/, "toast.tsx 折叠态禁止向下外延悬停桥接")
   assert.match(toastSrc, /aria-label="关闭提示"/, "toast.tsx 关闭按钮必须提供中文无障碍标签")
   assert.doesNotMatch(toastSrc, /after:-inset-2/, "toast.tsx 关闭按钮扩展热区不得侵入左侧 Action")
+  // Toast 垂直对齐守卫：单层默认同轴居中，双层切换顶对齐与首行图标微调（禁止双 group-has 嵌套死选择器），过滤空/纯空白文案
+  assert.match(toastSrc, /flex h-full items-center/, "toast.tsx ToastContent 必须默认 items-center")
+  assert.match(
+    toastSrc,
+    /has-data-\[slot=toast-title\]:has-data-\[slot=toast-description\]:items-start/,
+    "toast.tsx ToastContent 必须仅在标题+副标题双层态切换 items-start"
+  )
+  assert.match(
+    toastSrc,
+    /has-data-\[slot=toast-title\]:has-data-\[slot=toast-description\]:\[&>\[data-slot=toast-icon\]\]:mt-0\.5/,
+    "toast.tsx 必须在 ToastContent 上用同层 :has():has() 下推直接子级 toast-icon mt-0.5"
+  )
+  assert.doesNotMatch(
+    toastSrc,
+    /group-has-data-\[slot=toast-title\][^"'\s]*:group-has-data-\[slot=toast-description\]/,
+    "toast.tsx 严禁链式书写双 group-has（Tailwind v4 会编译为双层嵌套死选择器）"
+  )
+  assert.doesNotMatch(toastSrc, /flex h-full items-start/, "toast.tsx ToastContent 禁止回退无条件 items-start")
+  assert.doesNotMatch(toastSrc, /className="mt-0\.5 shrink-0/, "toast.tsx ToastIcon 禁止无条件 mt-0.5")
+  assert.match(
+    toastSrc,
+    /data-slot="toast-icon"\s+className="flex shrink-0 items-center justify-center \[&_svg\]/,
+    "toast.tsx ToastIcon 必须默认居中且不含无条件或死选择器 mt-0.5"
+  )
+  assert.match(toastSrc, /function hasVisibleToastText/, "toast.tsx 必须提供空/纯空白文案守卫函数")
+  assert.match(toastSrc, /value\.trim\(\)\.length > 0/, "toast.tsx hasVisibleToastText 必须拦截纯空白字符串")
+  assert.match(toastSrc, /Array\.isArray\(value\)/, "toast.tsx hasVisibleToastText 必须递归数组")
+  assert.match(toastSrc, /hasTitle \? <ToastTitle \/> : null/, "toast.tsx ToastList 必须按可见性渲染 ToastTitle")
+  assert.match(toastSrc, /hasDescription \? <ToastDescription \/> : null/, "toast.tsx ToastList 必须按可见性渲染 ToastDescription")
+  assert.match(
+    toastSrc,
+    /flex shrink-0 items-center gap-2 self-center/,
+    "toast.tsx 右侧操作包裹容器必须保持 self-center 水平配对"
+  )
   for (const iconToken of [
     "text-success-foreground",
     "text-info-foreground",
@@ -685,16 +719,18 @@ test("全站空态舞台重整守卫：零像素山景位图、纯 CSS Token 矢
 
 test("全站左侧目录顶部心智统一守卫：唯一收起图标、三栏顺序与标尺、禁用旧 tablist 与野生 34px 搜索框", () => {
   const groupSidebar = read("src/components/botgroup-list-sidebar.tsx")
+  const groupSwitcher = read("src/components/botgroup-header-switcher.tsx")
   const boardAgents = read("src/components/task-board/task-board-agents.tsx")
   const taskbots = read("src/views/taskbots-view.tsx")
   const sessions = read("src/views/sessions-view.tsx")
   const taskbotFilter = read("src/components/taskbot-sidebar-filter.tsx")
   const importDialog = read("src/components/import-threads-dialog.tsx")
 
-  // 唯一收起/展开图标（消灭 « vs PanelLeft 双套分裂）
+  // 唯一收起/展开图标（消灭 « vs PanelLeft 双套分裂；协作群折叠为 0px 后展开图标位于顶栏快切组件）
   assert.match(groupSidebar, /PanelLeftCloseIcon/)
-  assert.match(groupSidebar, /PanelLeftOpenIcon/)
+  assert.match(groupSwitcher, /PanelLeftOpenIcon/)
   assert.doesNotMatch(groupSidebar, /Chevrons(?:Left|Right)Icon/)
+  assert.doesNotMatch(groupSwitcher, /Chevrons(?:Left|Right)Icon/)
   assert.match(boardAgents, /PanelLeftCloseIcon/)
   assert.match(boardAgents, /PanelLeftOpenIcon/)
   assert.doesNotMatch(boardAgents, /Chevrons(?:Left|Right)Icon/)
@@ -726,8 +762,14 @@ test("全站左侧目录顶部心智统一守卫：唯一收起图标、三栏�
     "taskbots-view.tsx 侧栏必须遵循「标题 → 搜索框 → 分段切换」黄金顺序"
   )
 
-  // 协作群搜索框使用标准 InputGroup 并配清空按钮
+  // 协作群与智能体搜索框均收缩为顶栏放大镜按钮按需展开（Escape 收起、清空按钮齐全）
+  assert.match(groupSidebar, /aria-expanded=\{searchVisible\}/)
+  assert.match(groupSidebar, /event\.key !== "Escape"/)
   assert.match(groupSidebar, /<InputGroup[\s\S]*?aria-label="搜索协作群"[\s\S]*?aria-label="清空搜索"/)
+  assert.match(taskbots, /aria-expanded=\{sidebarSearchVisible\}/)
+  assert.match(taskbots, /<TaskBotSidebarTagFilterButton/)
+  assert.match(taskbotFilter, /if \(!searchVisible && !showActiveTag\)[\s\S]*?return null/)
+  assert.match(taskbotFilter, /event\.key !== "Escape"/)
 
   // 消除野生 h-[34px] / size-[34px] 搜索框与筛选钮
   assert.doesNotMatch(taskbotFilter, /h-\[34px\]|size-\[34px\]/)
@@ -753,4 +795,131 @@ test("AI 扫光文字对比度守卫：禁 currentColor 配 background-clip:text
     "AiShimmerStatus 必须将 rc-ai-shimmer-text 直接挂在文本承载节点 m.span 上"
   )
   assert.doesNotMatch(shimmerComp, /filter:\s*"blur\(/, "AiShimmerStatus 禁用 blur 触发独立合成层破坏文字裁剪")
+})
+
+test("全站零左侧装饰侧杠守卫：禁止 inset 左边条（含双参简写）、border-l-[2.5/3px] 与 left-0 竖条", () => {
+  const insetSideBarPattern = /inset[_ ]+(?:2(?:\.\d+)?|3(?:\.\d+)?)px[_ ]+0(?:[_ ]|$)/
+  const navMotion = read("src/components/nav-motion-pills.tsx")
+  const trailCss = read("src/trail-shell.css")
+  assert.doesNotMatch(navMotion, insetSideBarPattern, "主导航滑块禁止左侧竖杠边条")
+  assert.doesNotMatch(trailCss, insetSideBarPattern, "Trail 导航选中态禁止左侧竖杠边条")
+
+  const sideBarViolations: string[] = []
+  for (const full of walkTsxFiles(path.join(CONSOLE_ROOT, "src"))) {
+    const rel = path.relative(CONSOLE_ROOT, full).replace(/\\/g, "/")
+    const src = readFileSync(full, "utf8")
+    if (insetSideBarPattern.test(src)) {
+      sideBarViolations.push(`${rel}: inset left side bar`)
+    }
+    if (/\bborder-l-\[(?:2\.5|3)px\]/.test(src)) {
+      sideBarViolations.push(`${rel}: border-l side bar`)
+    }
+    if (/left-0\s+w-\[(?:2\.5|3)px\]/.test(src)) {
+      sideBarViolations.push(`${rel}: absolute left-0 side bar`)
+    }
+  }
+  assert.deepEqual(sideBarViolations, [], `全站禁止出现左侧装饰侧杠:\n${sideBarViolations.join("\n")}`)
+})
+
+test("协作委派无框表面守卫（方案 3）：去硬线框与左竖条，启用顶缘 1.5px 呼吸细光", () => {
+  const mentionUi = read("src/components/botgroup-mention-ui.tsx")
+  const msgRow = read("src/components/botgroup-message-row.tsx")
+  const css = read("src/index.css")
+
+  assert.match(mentionUi, /group\/relay flex min-h-\[30px\] w-full items-center justify-between gap-2 rounded-lg bg-transparent/)
+  assert.doesNotMatch(mentionUi, /group\/relay[\s\S]{0,180}border-border\/85/)
+  assert.match(mentionUi, /rc-bg-handoff-card relative flex min-w-0 flex-col gap-1\.5 overflow-hidden rounded-\[var\(--radius-xl\)\] bg-\[var\(--surface-l2\)\] px-3\.5 py-2\.5 shadow-\[var\(--rc-elev-l2\)\]/)
+  assert.doesNotMatch(mentionUi, /rc-bg-handoff-card[\s\S]{0,180}border-border\/85/)
+  assert.match(msgRow, /isProgress &&[\s\S]{0,120}bg-\[var\(--surface-l1\)\]/)
+  assert.doesNotMatch(msgRow, /isProgress &&[\s\S]{0,120}border-border\/85/)
+  assert.doesNotMatch(css, /\.rc-bg-handoff-card(?:\[data-state="[^"]+"\])?::before/)
+  assert.doesNotMatch(css, /\.rc-bg-handoff-card\[data-state="[^"]+"\]\s*\{[^}]*border-color:/)
+  assert.match(css, /\.rc-bg-handoff-card::after\s*\{[\s\S]*?height:\s*1\.5px;/)
+  assert.match(css, /@keyframes rc-bg-top-glow-breathe/)
+  assert.match(css, /\.rc-bg-handoff-card\[data-state="running"\]::after\s*\{[\s\S]*?rc-bg-top-glow-breathe/)
+})
+
+test("顶栏零常驻磁盘预警守卫：不在 app-shell 挂载全局 DiskWarning，保留存储管理页内提示", () => {
+  const appShell = read("src/components/app-shell.tsx")
+  const storageCard = read("src/components/storage-management-card.tsx")
+  assert.doesNotMatch(appShell, /<DiskWarning\b|<DiskStatusProvider\b/)
+  assert.match(storageCard, /<DiskWarning\s+snapshot=\{data\?\.disk\}\s*\/>/)
+})
+
+test("群设置抽屉「会话与风险操作」守卫：禁 tonal-surface ItemGroup 内套 L2 卡片，保持 16px 基线与高危实底确认", () => {
+  const drawer = read("src/components/botgroup-settings-drawer.tsx")
+  const start = drawer.indexOf("Section 5: 会话与风险操作")
+  const end = drawer.indexOf("{commitErrorMessage && (", start)
+  assert.ok(start > 0 && end > start, "应定位到 Section 5: 会话与风险操作 区块")
+  const section = drawer.slice(start, end)
+
+  assert.match(section, /<ItemGroup className="tonal-surface gap-0 overflow-hidden rounded-xl">/)
+  assert.doesNotMatch(section, /tonal-surface gap-0 rounded-xl px-3/)
+  const listItemTags = [...section.matchAll(/<div role="listitem"[^>]*>/g)].map((m) => m[0])
+  assert.equal(listItemTags.length, 2, "Section 5 应包含 2 个 listitem 操作行")
+  for (const tag of listItemTags) {
+    assert.doesNotMatch(tag, /rounded-lg|bg-\[var\(--surface-l2\)\]|shadow-\[var\(--rc-elev-l2\)\]/, `Section 5 listitem 禁止套 L2 卡片: ${tag}`)
+  }
+  assert.match(section, /inlineConfirm === "topic" \? "bg-\[var\(--warning-soft\)\]" : "bg-transparent"/)
+  assert.match(section, /inlineConfirm === "delete"\s*\?\s*"bg-\[var\(--destructive-soft\)\]"\s*:\s*"bg-transparent"/)
+  assert.match(section, /className=\{inlineConfirm \? "px-0" : "px-4"\}/)
+  assert.match(section, /variant=\{inlineConfirm === "topic" \? "secondary" : "ghost"\}/)
+  assert.match(section, /variant=\{inlineConfirm === "delete" \? "secondary" : "danger-soft"\}/)
+  assert.match(section, /variant="danger"[\s\S]{0,360}确认永久删除/)
+})
+
+test("群设置抽屉「群成员方阵」选中态守卫：禁 BotAvatar 白-黑-白双层套圈与负责人压头贴纸", () => {
+  const drawer = read("src/components/botgroup-settings-drawer.tsx")
+  const start = drawer.indexOf('<div className="grid grid-cols-4 gap-x-1.5 gap-y-2.5">')
+  const end = drawer.indexOf("{/* 末尾 '+' 格 */}", start)
+  assert.ok(start > 0 && end > start, "应定位到群成员 4 列方阵区块")
+  const grid = drawer.slice(start, end)
+
+  assert.doesNotMatch(
+    grid,
+    /ring-2 ring-foreground ring-offset-2/,
+    "群成员选中态严禁对 BotAvatar 施加 ring-2 ring-foreground ring-offset-2 双层白框"
+  )
+  assert.doesNotMatch(grid, /absolute -top-1 -right-1/, "负责人标识禁止压在头像右上角")
+  assert.doesNotMatch(grid, /shadow-\[var\(--rc-elev-l3\)\]/, "群成员选中格禁止叠绘生硬 --rc-elev-l3 灰框")
+  assert.match(grid, /bg-\[color-mix\(in_srgb,var\(--brand-dot\)_10%,transparent\)\]/)
+  assert.match(grid, /shadow-\[inset_0_0_0_1px_color-mix\(in_srgb,var\(--brand-dot\)_28%,transparent\)\]/)
+  assert.match(grid, /title="群负责人（默认统筹）"/)
+})
+
+test("协作群实时胶囊防抖动守卫：满宽固定轨道、双胶囊同构、定宽时钟与折叠隔离", () => {
+  const mentionUi = read("src/components/botgroup-mention-ui.tsx")
+  const liveStart = mentionUi.indexOf("export function BotGroupLiveWorkCards(")
+  const liveEnd = mentionUi.indexOf("export function BotGroupDispatchStatusCapsule(", liveStart)
+  const dispatchEnd = mentionUi.indexOf("export interface BotGroupPendingOutboundItem", liveEnd)
+  assert.ok(liveStart > 0 && liveEnd > liveStart && dispatchEnd > liveEnd, "应定位到双胶囊组件区块")
+  const liveSrc = mentionUi.slice(liveStart, liveEnd)
+  const dispatchSrc = mentionUi.slice(liveEnd, dispatchEnd)
+
+  // BotGroupLiveWorkCards：禁 w-fit / max-width 过渡 / 孤立 text-[11.5px] / ring-card
+  assert.doesNotMatch(liveSrc, /\bw-fit\b/, "BotGroupLiveWorkCards 严禁使用 w-fit 动态伸缩")
+  assert.doesNotMatch(liveSrc, /transition-\[max-width/, "BotGroupLiveWorkCards 禁止残留 max-width 过渡")
+  assert.match(liveSrc, /h-11 w-\[calc\(100%-40px\)\] max-w-\[720px\] shrink-0/)
+  assert.match(liveSrc, /bg-\[var\(--surface-l4\)\]/)
+  assert.match(liveSrc, /bg-\[var\(--warning-soft\)\]/)
+  assert.match(liveSrc, /transition-\[background-color,box-shadow,border-radius\]/)
+  assert.match(liveSrc, /format="clock"/)
+  assert.match(liveSrc, /min-w-\[42px\] shrink-0 text-right font-mono/)
+  assert.match(liveSrc, /w-\[44px\] shrink-0 cursor-pointer items-center justify-end/)
+  assert.match(liveSrc, /rounded-\[var\(--radius-xl\)\] bg-\[var\(--surface-l2\)\]/)
+  assert.doesNotMatch(liveSrc, /ring-1 ring-card/, "叠放小头像应使用 box-shadow 而非 ring-card")
+  assert.doesNotMatch(liveSrc, /truncate text-\[11\.5px\] text-muted-foreground/, "正在回复文案必须统一 text-xs leading-5")
+
+  // BotGroupDispatchStatusCapsule：像素级同构
+  assert.match(dispatchSrc, /h-11 w-\[calc\(100%-40px\)\] max-w-\[720px\] shrink-0/)
+  assert.match(dispatchSrc, /flex h-9 w-full items-center justify-between gap-2\.5 rounded-\[var\(--radius-xl\)\] border-0/)
+  assert.match(dispatchSrc, /bg-\[var\(--surface-l4\)\]/)
+  assert.match(dispatchSrc, /bg-\[var\(--warning-soft\)\]/)
+  assert.doesNotMatch(dispatchSrc, /border-border\/85|bg-card\/96/, "过渡胶囊禁止回退旧硬框样式")
+
+  // .rc-bg-collapse 折叠隔离
+  const css = read("src/index.css")
+  assert.match(css, /\.rc-bg-collapse\s*\{[\s\S]*?visibility:\s*hidden;/)
+  assert.match(css, /\.rc-bg-collapse\[data-open="true"\]\s*\{[\s\S]*?visibility:\s*visible;/)
+  assert.match(css, /\.rc-bg-collapse-inner\s*\{[\s\S]*?min-width:\s*0;[\s\S]*?width:\s*100%;[\s\S]*?contain:\s*layout style;/)
 })

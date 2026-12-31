@@ -116,9 +116,14 @@ class TaskBotModel {
       return null;
     }
 
+    final summaryLastSource = summaryMap?['lastSource']?.toString().trim();
+    final hasDirectActiveAt =
+        summaryMap?['lastDirectActiveAt']?.toString().trim().isNotEmpty == true;
     final resolvedLastActiveAt = pickText([
-      json['lastActiveAt'],
-      summaryMap?['lastActiveAt'],
+      summaryMap?['lastDirectActiveAt'],
+      if (hasDirectActiveAt || summaryLastSource != 'group')
+        json['lastActiveAt'],
+      if (summaryLastSource != 'group') summaryMap?['lastActiveAt'],
     ]);
     final resolvedLastMessageAt = pickText([json['lastMessageAt']]);
     return TaskBotModel(

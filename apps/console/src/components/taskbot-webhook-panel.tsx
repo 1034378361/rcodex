@@ -357,13 +357,13 @@ export function TaskBotWebhookPanel({
         <div className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
           <span>{open ? "收起" : "展开配置"}</span>
           <ChevronDownIcon
-            className={cn("size-4 transition-transform duration-200", open && "rotate-180")}
+            className={cn("size-4 transition-transform duration-[var(--rc-motion-micro)] motion-reduce:transition-none", open && "rotate-180")}
           />
         </div>
       </button>
 
       {open && (
-        <div className="flex flex-col gap-5 border-t border-border p-5">
+        <div className="flex flex-col gap-5 border-t border-[var(--trail-drawer-hairline)] p-5">
           {/* 1. 入站开放 Hook */}
           <div className="flex flex-col gap-3 rounded-xl bg-muted/35 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -448,7 +448,7 @@ export function TaskBotWebhookPanel({
                     复制 Token
                   </Button>
                 </div>
-                <pre className="overflow-x-auto rounded bg-muted px-2.5 py-1.5 font-mono text-[11px] break-all text-foreground">
+                <pre className="overflow-x-auto rounded-[var(--radius-lg)] bg-[var(--surface-well)] px-2.5 py-1.5 font-mono text-[11px] break-all text-foreground shadow-[var(--rc-elev-well)]">
                   {freshHookToken}
                 </pre>
               </div>
@@ -500,7 +500,7 @@ export function TaskBotWebhookPanel({
                     复制示例
                   </Button>
                 </div>
-                <pre className="overflow-x-auto rounded-lg bg-muted p-3 font-mono text-[11px] leading-relaxed text-foreground">
+                <pre className="overflow-x-auto rounded-[var(--radius-lg)] bg-[var(--surface-well)] p-3 font-mono text-[11px] leading-relaxed text-foreground shadow-[var(--rc-elev-well)]">
                   {curlSample}
                 </pre>
               </div>
@@ -770,7 +770,7 @@ export function TaskBotWebhookPanel({
                       )}
 
                       {isExpanded && (
-                        <div className="flex flex-col gap-1 border-t border-border/70 pt-1.5 text-[11px] text-muted-foreground">
+                        <div className="flex flex-col gap-1 border-t border-[var(--trail-drawer-hairline)] pt-1.5 text-[11px] text-muted-foreground">
                           {isLoadingDetail ? (
                             <div className="flex items-center gap-1.5 py-1">
                               <Spinner className="size-3" />

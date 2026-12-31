@@ -65,7 +65,7 @@ export function SettingsAppearancePanel({
       return { label: `自定义 ${customAccent.toUpperCase()}` }
     }
     const found = THEME_ACCENT_OPTIONS.find((opt) => opt.id === accent)
-    return { label: found?.label ?? "极简石墨" }
+    return { label: found?.label ?? "山径朱砂" }
   }, [accent, customAccent])
 
   const commitHexDraft = () => {
@@ -284,7 +284,7 @@ export function SettingsAppearancePanel({
                           }
                         : {
                             background:
-                              "conic-gradient(from 90deg, #D94E2A, #F59E0B, #10B981, #3B82F6, #8B5CF6, #D94E2A)",
+                              "conic-gradient(from 90deg, #B04E35, #F59E0B, #10B981, #3B82F6, #8B5CF6, #B04E35)",
                             color: "#FFFFFF",
                           }
                     }
@@ -338,7 +338,7 @@ export function SettingsAppearancePanel({
                   maxLength={7}
                   spellCheck={false}
                   aria-label="输入十六进制强调色"
-                  placeholder="#D94E2A"
+                  placeholder="#B04E35"
                   className={cn(
                     "h-8 w-[104px] rounded-lg px-2.5 font-mono text-xs uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-[44px]",
                     isOffice
@@ -359,7 +359,7 @@ export function SettingsAppearancePanel({
             >
               <span
                 className={cn(
-                  "text-[11.5px] font-medium",
+                  "text-xs font-medium",
                   isOffice ? "text-[var(--office-fg-muted)]" : "text-muted-foreground"
                 )}
               >
@@ -397,7 +397,7 @@ export function SettingsAppearancePanel({
                 {/* 4. 柔和语义标记 */}
                 <span
                   className={cn(
-                    "inline-flex h-6 items-center rounded-full px-2.5 text-[11px] font-medium",
+                    "inline-flex h-6 items-center rounded-full px-2.5 text-xs font-medium",
                     isOffice
                       ? "bg-[var(--office-card)] text-[var(--office-fg)]"
                       : "bg-card text-foreground"

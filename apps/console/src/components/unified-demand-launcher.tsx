@@ -3,22 +3,15 @@ import {
   ArrowLeftIcon,
   ArrowUpIcon,
   AtSignIcon,
-  BotIcon,
   CheckIcon,
   FolderGit2Icon,
-  FolderIcon,
-  FolderOpenIcon,
   MessageSquareIcon,
   PaperclipIcon,
   ShieldCheckIcon,
-  SparklesIcon,
-  UsersIcon,
-  XIcon,
 } from "lucide-react"
-import {
-  ModelPickerPopover,
-  type ModelCatalogProvider,
-  type ModelPickerValue,
+import type {
+  ModelCatalogProvider,
+  ModelPickerValue,
 } from "@/components/model-picker-popover"
 import {
   extractClipboardFiles,
@@ -27,22 +20,21 @@ import {
   type PendingImagePreviewPayload,
 } from "@/components/pending-attachments-strip"
 import { SessionColdStartGuide } from "@/components/session-cold-start-guide"
-import { TrailEmptyWatermark } from "@/components/trail-empty-scenery"
+import { UnifiedLauncherExecutorPopover } from "@/components/unified-launcher-executor-popover"
+import {
+  UnifiedLauncherBackdrop,
+  UnifiedLauncherHero,
+} from "@/components/unified-launcher-hero"
 import {
   buildLauncherMentionCandidates,
   LauncherMentionPopover,
   type LauncherMentionCandidate,
 } from "@/components/unified-launcher-mention-popover"
-import {
-  LauncherBotGroupPicker,
-  LauncherTaskBotPicker,
-} from "@/components/unified-launcher-target-picker"
+import { UnifiedLauncherWorkspacePopover } from "@/components/unified-launcher-workspace-popover"
 import { Button } from "@/components/ui/button"
 import {
   InputGroup,
   InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
   InputGroupTextarea,
 } from "@/components/ui/input-group"
 import {
@@ -58,7 +50,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { TrailSegmented } from "@/components/ui/trail-segmented"
-import { WorkspaceDirectoryPicker } from "@/components/workspace-directory-picker"
 import {
   applyMentionSelectionAtCaret,
   extractMentionTriggerAtCaret,
@@ -75,7 +66,6 @@ import {
   createSubmitGuard,
   extractBotGroupMentionHandles,
   getBotGroupBusyCount,
-  getTaskBotDisplayModel,
   isBotGroupBusy,
   rankLauncherBotGroups,
   rankLauncherTaskBots,
@@ -88,8 +78,6 @@ export interface SessionCreatePermissionOption {
   label: string
   desc: string
 }
-
-const MAX_RECENT_WORKSPACES = 6
 
 const DEV_SAMPLE_PROMPTS = [
   "梳理目录结构与入口",
@@ -128,6 +116,7 @@ export interface UnifiedDemandLauncherProps {
   mode: LauncherMode
   onModeChange: (next: LauncherMode) => void
   layoutIdPrefix?: string
+  greetingName?: string
   catalog: ModelCatalogProvider[]
   catalogLoaded?: boolean
   onOpenProviders?: () => void
@@ -172,14 +161,15 @@ export interface UnifiedDemandLauncherProps {
 }
 
 /**
- * 统一需求起手台（Unified Demand Launcher）：
- * 同时服务独立 `+` 发起需求视图与「会话」未选中右侧舞台；
- * 采用「互斥三态 → 专属上下文承接槽 → 渐进式工具栏」与四重零丢草稿保护。
+ * 统一需求起手台（rCodex 原生极简双锚点构图）：
+ * - 上半区：裸浮官方 r-Branch 徽标 + 单行问候语（冷启动时让位于引导卡）；
+ * - 底部固定锚定 max-w-[720px] pb-[18px] 一体化输入舱，左下角统一执行对象选择器（模型/智能体/协作群）。
  */
 export function UnifiedDemandLauncher({
   mode,
   onModeChange,
   layoutIdPrefix,
+  greetingName,
   catalog,
   catalogLoaded = true,
   onOpenProviders,
@@ -222,7 +212,7 @@ export function UnifiedDemandLauncher({
   onBackMobile,
   allowTargetModes = true,
 }: UnifiedDemandLauncherProps) {
-  const { t, isEnglish } = useI18n()
+  const { t } = useI18n()
   const recentChat = useRecentChatTarget()
   const promptRef = React.useRef<HTMLTextAreaElement | null>(null)
   const pickerRef = React.useRef<HTMLInputElement | null>(null)
@@ -230,8 +220,7 @@ export function UnifiedDemandLauncher({
   const targetSubmitGuardRef = React.useRef(createSubmitGuard())
 
   const [permOpen, setPermOpen] = React.useState(false)
-  const [browserOpen, setBrowserOpen] = React.useState(false)
-  const [authorizing, setAuthorizing] = React.useState(false)
+  const [workspacePopoverOpen, setWorkspacePopoverOpen] = React.useState(false)
   const [formError, setFormError] = React.useState("")
   const [progress, setProgress] = React.useState("")
   const [dragging, setDragging] = React.useState(false)
@@ -242,7 +231,6 @@ export function UnifiedDemandLauncher({
   const [caretPos, setCaretPos] = React.useState<number>(prompt.length)
 
   const submitting = Boolean(progress)
-  const modeLayoutId = layoutIdPrefix ? `${layoutIdPrefix}-mode` : "unified-launcher-mode"
   const sessionTypeLayoutId = layoutIdPrefix
     ? `${layoutIdPrefix}-session-type`
     : "unified-launcher-session-type"
@@ -308,7 +296,6 @@ export function UnifiedDemandLauncher({
 
   const selectedGroupBusy = selectedGroup ? isBotGroupBusy(selectedGroup) : false
   const selectedGroupBusyCount = selectedGroup ? getBotGroupBusyCount(selectedGroup) : 0
-  const selectedBotModel = selectedBot ? getTaskBotDisplayModel(selectedBot) : ""
 
   const mentionCandidates = React.useMemo(() => {
     if (mode !== "botgroup" || mentionQuery === null || !selectedGroup) return []
@@ -325,10 +312,6 @@ export function UnifiedDemandLauncher({
 
   const currentPermLabel =
     permissionOptions.find((o) => o.value === permission)?.label || permission || "权限"
-  const quickWorkspaces = React.useMemo(
-    () => recentWorkspaces.slice(0, MAX_RECENT_WORKSPACES),
-    [recentWorkspaces]
-  )
   const hasAnyEnabledProvider = React.useMemo(
     () => catalog.some((p) => p.enabled),
     [catalog]
@@ -337,6 +320,8 @@ export function UnifiedDemandLauncher({
     () => filterProvidersForSessionType(catalog, sessionType).length > 0,
     [catalog, sessionType]
   )
+  const isColdStart =
+    mode === "direct" && catalogLoaded && !hasAnyEnabledProvider && Boolean(onOpenProviders)
 
   const samplePrompts =
     mode === "taskbot"
@@ -346,6 +331,12 @@ export function UnifiedDemandLauncher({
         : sessionType === "development"
           ? DEV_SAMPLE_PROMPTS
           : ASSISTANT_SAMPLE_PROMPTS
+
+  const showPrompts = !isColdStart && !prompt.trim() && files.length === 0
+  const showCockpitHeader =
+    mode === "direct" || (mode === "botgroup" && selectedGroupBusy)
+  const missingWorkspaceError =
+    mode === "direct" && sessionType === "development" && !workspace.trim() && Boolean(formError)
 
   const placeholderText =
     mode === "taskbot"
@@ -565,8 +556,10 @@ export function UnifiedDemandLauncher({
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--surface-l0)]">
-      <TrailEmptyWatermark />
-      <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 md:px-8 md:py-6">
+      <UnifiedLauncherBackdrop />
+
+      {/* 弹性中上区：纯净裸浮 r-Branch 徽标 + 单行问候（冷启动让位于引导卡） */}
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pt-4 md:px-8">
         {onBackMobile && (
           <div className="mb-2 flex items-center gap-2 md:hidden">
             <Button
@@ -586,589 +579,457 @@ export function UnifiedDemandLauncher({
           </div>
         )}
 
-        <div className="min-h-4 flex-[2_1_0]" aria-hidden="true" />
-
-        <form
-          onSubmit={handleFormSubmit}
-          aria-busy={submitting}
-          noValidate
-          className="mx-auto flex w-full max-w-[740px] flex-col gap-3.5"
-        >
-          <fieldset disabled={submitting} className="contents">
-            <h2 className="mb-0.5 text-[24px] leading-[1.3] font-semibold tracking-[-0.022em] text-foreground sm:text-[26px]">
-              {t("你想推进什么？")}
-            </h2>
-
-            {/* 第一级：互斥三态承接切换（独立一行确保坐标 0px 漂移） */}
-            {allowTargetModes && (
-              <div>
-                <TrailSegmented
-                  size="sm"
-                  layoutId={modeLayoutId}
-                  aria-label={t("需求承接方式")}
-                  value={mode}
-                  onValueChange={(next) => {
-                    onModeChange(next)
-                    setFormError("")
-                    window.requestAnimationFrame(() => promptRef.current?.focus())
-                  }}
-                  options={[
-                    {
-                      value: "direct",
-                      label: isEnglish ? "Direct" : "直接对话",
-                      ariaLabel: isEnglish ? "Direct" : "直接对话",
-                      i18nIgnore: true,
-                      icon: <MessageSquareIcon className="size-3.5 shrink-0" />,
-                    },
-                    {
-                      value: "taskbot",
-                      label: isEnglish ? "Agent" : "智能体",
-                      ariaLabel: isEnglish ? "Agent" : "智能体",
-                      i18nIgnore: true,
-                      icon: <BotIcon className="size-3.5 shrink-0" />,
-                    },
-                    {
-                      value: "botgroup",
-                      label: isEnglish ? "Group" : "协作群",
-                      ariaLabel: isEnglish ? "Group" : "协作群",
-                      i18nIgnore: true,
-                      icon: <UsersIcon className="size-3.5 shrink-0" />,
-                    },
-                  ]}
-                />
-              </div>
-            )}
-
-            {mode === "direct" &&
-              catalogLoaded &&
-              !hasAnyEnabledProvider &&
-              onOpenProviders && (
-                <SessionColdStartGuide compact onGoProviders={onOpenProviders} />
-              )}
-
-            {/* 第二级：上下文专属承接槽（仅渲染当前模式所需控件） */}
-            <div className="flex min-h-[36px] flex-wrap items-center gap-2 transition-opacity duration-[var(--rc-motion-fast)] ease-[var(--rc-ease-out)] motion-reduce:transition-none">
-              {mode === "direct" && (
-                <>
-                  <TrailSegmented
-                    size="xs"
-                    layoutId={sessionTypeLayoutId}
-                    aria-label={t("会话类型")}
-                    value={sessionType}
-                    onValueChange={onSessionTypeChange}
-                    options={[
-                      {
-                        value: "development",
-                        label: t("研发会话"),
-                        ariaLabel: t("研发会话"),
-                        icon: <FolderGit2Icon className="size-3 shrink-0" />,
-                      },
-                      {
-                        value: "assistant",
-                        label: t("日常助手"),
-                        ariaLabel: t("日常助手"),
-                        icon: <MessageSquareIcon className="size-3 shrink-0" />,
-                      },
-                    ]}
-                  />
-                  {sessionType === "development" && (
-                    <div className="min-w-56 flex-1">
-                      <InputGroup>
-                        <InputGroupAddon align="inline-start">
-                          <FolderIcon />
-                        </InputGroupAddon>
-                        <InputGroupInput
-                          value={workspace}
-                          onChange={(e) => onWorkspaceChange(e.target.value)}
-                          placeholder={t("输入或选择项目工作区目录")}
-                          aria-label={t("工作区目录")}
-                          aria-invalid={Boolean(formError) || undefined}
-                          data-i18n-ignore="true"
-                          spellCheck={false}
-                          autoComplete="off"
-                          className="font-mono text-xs"
-                        />
-                        <InputGroupAddon align="inline-end" className="gap-1">
-                          {workspace.trim() && (
-                            <InputGroupButton
-                              size="icon-xs"
-                              aria-label={t("清空工作区路径")}
-                              onClick={() => onWorkspaceChange("")}
-                            >
-                              <XIcon />
-                            </InputGroupButton>
-                          )}
-                          <Popover
-                            open={browserOpen}
-                            onOpenChange={(open) => {
-                              if (!authorizing) setBrowserOpen(open)
-                            }}
-                          >
-                            <PopoverTrigger
-                              render={
-                                <InputGroupButton
-                                  size="xs"
-                                  variant="ghost"
-                                  aria-label={t("浏览目录")}
-                                  disabled={authorizing}
-                                />
-                              }
-                            >
-                              <FolderOpenIcon data-icon="inline-start" />
-                              {t("浏览")}
-                            </PopoverTrigger>
-                            <PopoverContent
-                              aria-label={t("浏览目录")}
-                              align="end"
-                              className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-2.5 p-3"
-                            >
-                              {browserOpen && (
-                                <WorkspaceDirectoryPicker
-                                  initialPath={workspace}
-                                  onAuthorizingChange={setAuthorizing}
-                                  onSelect={(p) => {
-                                    onWorkspaceChange(p)
-                                    setBrowserOpen(false)
-                                    promptRef.current?.focus()
-                                  }}
-                                />
-                              )}
-                            </PopoverContent>
-                          </Popover>
-                        </InputGroupAddon>
-                      </InputGroup>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {mode === "taskbot" &&
-                (allEnabledBots.length > 0 || loadingBots || botsError ? (
-                  <LauncherTaskBotPicker
-                    items={rankedBots}
-                    selectedBot={selectedBot}
-                    onSelect={(id) => onSelectedBotIdChange?.(id)}
-                    query={botQuery}
-                    onQueryChange={setBotQuery}
-                    disabled={submitting}
-                    loading={loadingBots}
-                    error={botsError}
-                    onRetry={onRefreshBots}
-                    onSelectDone={() => promptRef.current?.focus()}
-                  />
-                ) : (
-                  <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-[var(--radius-xl)] bg-[var(--surface-well)] px-3.5 py-2.5 text-xs text-muted-foreground">
-                    <span>{t("还没有可用智能体，可立即创建或前往人才市场挑选。")}</span>
-                    <div className="flex items-center gap-1.5">
-                      {onOpenTaskBots && (
-                        <Button type="button" size="xs" variant="secondary" onClick={onOpenTaskBots}>
-                          {t("创建智能体")}
-                        </Button>
-                      )}
-                      {onOpenTemplates && (
-                        <Button type="button" size="xs" variant="secondary" onClick={onOpenTemplates}>
-                          {t("逛人才市场")}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-
-              {mode === "botgroup" &&
-                (allEnabledGroups.length > 0 || loadingGroups || groupsError ? (
-                  <LauncherBotGroupPicker
-                    items={rankedGroups}
-                    selectedGroup={selectedGroup}
-                    onSelect={(id) => onSelectedGroupIdChange?.(id)}
-                    query={groupQuery}
-                    onQueryChange={setGroupQuery}
-                    disabled={submitting}
-                    loading={loadingGroups}
-                    error={groupsError}
-                    onRetry={onRefreshGroups}
-                    onSelectDone={() => promptRef.current?.focus()}
-                  />
-                ) : (
-                  <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-[var(--radius-xl)] bg-[var(--surface-well)] px-3.5 py-2.5 text-xs text-muted-foreground">
-                    <span>{t("还没有可用协作群，可先组建团队再发布协作需求。")}</span>
-                    {onOpenBotGroups && (
-                      <Button type="button" size="xs" variant="secondary" onClick={onOpenBotGroups}>
-                        {t("组建协作群")}
-                      </Button>
-                    )}
-                  </div>
-                ))}
+        <div className="flex flex-1 flex-col items-center">
+          <div className="min-h-7 flex-[2.2]" aria-hidden="true" />
+          {isColdStart && onOpenProviders ? (
+            <div className="w-full max-w-[540px]">
+              <SessionColdStartGuide compact onGoProviders={onOpenProviders} />
             </div>
+          ) : (
+            <UnifiedLauncherHero greetingName={greetingName} />
+          )}
+          <div className="min-h-5 flex-[2.7]" aria-hidden="true" />
+        </div>
+      </div>
 
-            {/* 协作群忙态非阻塞排队提示条 */}
-            {mode === "botgroup" && selectedGroupBusy && (
-              <div
-                role="status"
-                className="mb-0.5 flex items-center gap-2 rounded-[var(--radius-xl)] bg-warning-soft px-3.5 py-2 text-xs font-medium text-warning-foreground"
+      {/* 底部固定锚定区（严格对齐对话页 max-w-[720px] pb-[18px]，发消息 0px 跳变） */}
+      <form
+        onSubmit={handleFormSubmit}
+        aria-busy={submitting}
+        noValidate
+        className="relative z-20 mx-auto w-[calc(100%-40px)] max-w-[720px] shrink-0 pb-[18px] max-md:w-full max-md:px-3 max-md:pb-3"
+      >
+        <fieldset disabled={submitting} className="contents">
+          {/* 无框 3 行示例流（输入/附件/冷启动平滑隐去，0px 跳变输入舱） */}
+          <div
+            aria-hidden={!showPrompts}
+            className={cn(
+              "flex flex-col gap-0.5 overflow-hidden transition-[opacity,max-height,margin-bottom] duration-[var(--rc-motion-fast)] ease-[var(--rc-ease-out)] motion-reduce:transition-none",
+              showPrompts
+                ? "mb-3 max-h-[132px] opacity-100"
+                : "pointer-events-none mb-0 max-h-0 opacity-0"
+            )}
+          >
+            {samplePrompts.slice(0, 3).map((sample) => (
+              <button
+                key={sample}
+                type="button"
+                tabIndex={showPrompts ? 0 : -1}
+                onClick={() => {
+                  onPromptChange(t(sample))
+                  promptRef.current?.focus()
+                }}
+                className="group flex h-[34px] cursor-pointer items-center gap-2.5 rounded-[var(--radius-lg)] bg-transparent px-2.5 text-left text-[13.5px] text-muted-foreground transition-colors duration-[var(--rc-motion-micro)] ease-[var(--rc-ease-out)] hover:bg-foreground/[0.04] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none dark:hover:bg-white/[0.045]"
               >
-                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning-foreground" />
-                <span className="tabular-nums">
-                  {selectedGroupBusyCount > 0
-                    ? t(`当前有 ${selectedGroupBusyCount} 位成员执勤中，发送将自动排队，不打断在途任务`)
-                    : t("当前群有任务执勤中，发送将自动排队，不打断在途任务")}
+                <span
+                  aria-hidden="true"
+                  className="size-[5px] shrink-0 rounded-full bg-[var(--brand-dot)] opacity-55 transition-[opacity,transform] duration-[var(--rc-motion-micro)] group-hover:scale-125 group-hover:opacity-100 motion-reduce:transition-none"
+                />
+                <span className="min-w-0 flex-1 truncate">{t(sample)}</span>
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 text-xs opacity-0 transition-[opacity,transform] duration-[var(--rc-motion-micro)] group-hover:translate-x-0.5 group-hover:opacity-75 motion-reduce:transition-none"
+                >
+                  →
                 </span>
-              </div>
-            )}
+              </button>
+            ))}
+          </div>
 
-            <PendingAttachmentsStrip
-              files={files}
-              onPreviewImage={onPreviewImage}
-              onRemove={(index) => {
-                if (submitting) return
-                if (files.length === 1) resetDirectDraft()
-                onFilesChange(files.filter((_, i) => i !== index))
-                setFormError("")
-              }}
-            />
-            <input
-              hidden
-              multiple
-              type="file"
-              ref={pickerRef}
-              disabled={submitting}
-              onChange={(e) => {
-                if (e.target.files) appendFiles(e.target.files)
-                e.target.value = ""
-              }}
-            />
-
-            {/* 主输入舱（L3 Composer Card） */}
-            <div className="relative">
-              {mode === "botgroup" && mentionQuery !== null && mentionCandidates.length > 0 && (
-                <LauncherMentionPopover
-                  candidates={mentionCandidates}
-                  activeIndex={mentionActiveIdx}
-                  onHoverIndex={setMentionActiveIdx}
-                  onSelect={handleSelectMention}
-                />
-              )}
-              <InputGroup
-                className={cn(
-                  "h-auto flex-col items-stretch rounded-[var(--radius-2xl)] bg-[var(--surface-l3)] bg-[image:var(--surface-l3-bg)] shadow-[var(--rc-elev-l3)] has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-[var(--brand-dot)]/35 has-[[data-slot=input-group-control]:focus-visible]:shadow-[var(--rc-elev-l3)]",
-                  dragging &&
-                    "bg-primary/[0.03] ring-2 ring-primary/35 dark:bg-primary/[0.08]"
-                )}
-                onDragOver={(e) => {
-                  e.preventDefault()
-                  if (!submitting) setDragging(true)
-                }}
-                onDragLeave={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                    setDragging(false)
-                  }
-                }}
-                onDrop={(e) => {
-                  e.preventDefault()
-                  setDragging(false)
-                  appendFiles(resolveDropPayload(e.dataTransfer).attachmentFiles)
-                }}
-              >
-                <InputGroupTextarea
-                  ref={promptRef}
-                  data-i18n-ignore="true"
-                  translate="no"
-                  onPaste={(e) => {
-                    const items = extractClipboardFiles(e.clipboardData)
-                    if (!items.length) return
-                    if (shouldPreventDefaultOnFilePaste(e.clipboardData, items)) {
-                      e.preventDefault()
-                    }
-                    appendFiles(items)
-                  }}
-                  rows={4}
-                  value={prompt}
-                  onChange={(e) => {
-                    const nextVal = e.target.value
-                    onPromptChange(nextVal)
-                    syncMentionState(nextVal, e.target.selectionStart ?? nextVal.length)
-                  }}
-                  onClick={(e) => {
-                    const target = e.currentTarget
-                    syncMentionState(target.value, target.selectionStart ?? target.value.length)
-                  }}
-                  onKeyUp={(e) => {
-                    if (
-                      e.key === "ArrowDown" ||
-                      e.key === "ArrowUp" ||
-                      e.key === "Enter" ||
-                      e.key === "Escape"
-                    ) {
-                      return
-                    }
-                    const target = e.currentTarget
-                    syncMentionState(target.value, target.selectionStart ?? target.value.length)
-                  }}
-                  onKeyDown={(e) => {
-                    if (mode === "botgroup" && mentionQuery !== null && mentionCandidates.length > 0) {
-                      if (e.key === "ArrowDown") {
-                        e.preventDefault()
-                        setMentionActiveIdx((i) => (i + 1) % mentionCandidates.length)
-                        return
-                      }
-                      if (e.key === "ArrowUp") {
-                        e.preventDefault()
-                        setMentionActiveIdx(
-                          (i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length
-                        )
-                        return
-                      }
-                      if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                        e.preventDefault()
-                        handleSelectMention(mentionCandidates[mentionActiveIdx]!)
-                        return
-                      }
-                      if (e.key === "Escape") {
-                        e.preventDefault()
-                        setMentionQuery(null)
-                        return
-                      }
-                    }
-                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault()
-                      void handleFormSubmit()
-                    }
-                  }}
-                  placeholder={placeholderText}
-                  disabled={submitting}
-                  className="max-h-64 min-h-28 resize-none px-4 pt-3.5 pb-1 text-sm"
-                />
-                <InputGroupAddon align="block-end" className="justify-between px-3 pb-2.5">
-                  <div className="flex flex-wrap items-center gap-1">
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <Button
-                            type="button"
-                            size="icon-xs"
-                            variant="ghost"
-                            disabled={submitting}
-                            onClick={() => pickerRef.current?.click()}
-                            aria-label={t("添加附件")}
-                          />
-                        }
-                      >
-                        <PaperclipIcon />
-                      </TooltipTrigger>
-                      <TooltipContent>{t("添加图片或文件（最多 20 个）")}</TooltipContent>
-                    </Tooltip>
-
-                    {mode === "direct" && (
-                      <>
-                        <ModelPickerPopover
-                          catalog={catalog}
-                          sessionType={sessionType}
-                          disabled={submitting}
-                          value={modelSelection}
-                          onChange={onModelSelectionChange}
-                        />
-                        {permissionOptions.length > 0 && (
-                          <Popover open={permOpen} onOpenChange={setPermOpen}>
-                            <PopoverTrigger
-                              render={
-                                <Button
-                                  type="button"
-                                  size="xs"
-                                  variant="ghost"
-                                  disabled={submitting}
-                                  className="text-muted-foreground hover:text-foreground"
-                                />
-                              }
-                            >
-                              <ShieldCheckIcon data-icon="inline-start" />
-                              <span>{t(currentPermLabel)}</span>
-                            </PopoverTrigger>
-                            <PopoverContent align="start" className="w-60 p-1.5">
-                              <div className="flex flex-col gap-0.5">
-                                {permissionOptions.map((opt) => {
-                                  const selected = permission === opt.value
-                                  return (
-                                    <button
-                                      key={opt.value}
-                                      type="button"
-                                      onClick={() => {
-                                        onPermissionChange(opt.value)
-                                        setPermOpen(false)
-                                      }}
-                                      className={cn(
-                                        "flex flex-col gap-0.5 rounded-[calc(var(--radius-xl)-4px)] px-2.5 py-2 text-left transition-colors duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
-                                        selected ? "bg-accent" : "hover:bg-accent/60"
-                                      )}
-                                    >
-                                      <div className="flex items-center justify-between text-xs font-medium">
-                                        <span>{t(opt.label)}</span>
-                                        {selected && <CheckIcon className="size-3.5" />}
-                                      </div>
-                                      <span className="text-[11px] text-muted-foreground">
-                                        {t(opt.desc)}
-                                      </span>
-                                    </button>
-                                  )
-                                })}
-                              </div>
-                            </PopoverContent>
-                          </Popover>
-                        )}
-                      </>
-                    )}
-
-                    {mode === "taskbot" && selectedBotModel && (
-                      <span
-                        data-i18n-ignore="true"
-                        className="truncate px-1.5 font-mono text-[11.5px] text-muted-foreground"
-                      >
-                        {selectedBotModel}
-                      </span>
-                    )}
-
-                    {mode === "botgroup" && selectedGroup && (
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="ghost"
-                        disabled={submitting}
-                        onClick={handleInsertAtSign}
-                        className="text-muted-foreground hover:text-foreground"
-                      >
-                        <AtSignIcon data-icon="inline-start" className="size-3.5" />
-                        <span>{t("提及成员")}</span>
-                      </Button>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {progress && (
-                      <span
-                        role="status"
-                        className="text-xs text-muted-foreground tabular-nums"
-                      >
-                        {progress}
-                      </span>
-                    )}
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <Button
-                            type="submit"
-                            size="icon-sm"
-                            disabled={!canSubmit}
-                            aria-label={
-                              mode === "direct"
-                                ? t("启动会话")
-                                : mode === "taskbot"
-                                  ? t("发送给智能体")
-                                  : t("发送至协作群")
-                            }
-                          />
-                        }
-                      >
-                        {submitting ? <Spinner /> : <ArrowUpIcon />}
-                      </TooltipTrigger>
-                      {!canSubmit && mode === "taskbot" && !selectedBot && (
-                        <TooltipContent>{t("请先创建或选择智能体")}</TooltipContent>
-                      )}
-                      {!canSubmit && mode === "botgroup" && !selectedGroup && (
-                        <TooltipContent>{t("请先组建或选择协作群")}</TooltipContent>
-                      )}
-                    </Tooltip>
-                  </div>
-                </InputGroupAddon>
-              </InputGroup>
-            </div>
-
-            {formError && (
-              <p role="alert" className="px-1 text-xs text-destructive">
-                {formError}
-              </p>
-            )}
-
-            {/* 无近期目录时引导一键切「日常助手」，无框柔和凹槽 */}
-            {mode === "direct" &&
-              sessionType === "development" &&
-              quickWorkspaces.length === 0 &&
-              !workspace.trim() && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-xl)] bg-[var(--surface-well)] px-3.5 py-2.5 text-xs text-muted-foreground">
-                  <span>
-                    {t("暂无近期项目目录，可点击上方「浏览」选择目录，或先用日常助手免目录对话。")}
-                  </span>
+          {formError && (
+            <div
+              role="alert"
+              className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-xl)] bg-destructive-soft px-3 py-2 text-xs text-destructive-foreground"
+            >
+              <span className="min-w-0 flex-1">{formError}</span>
+              {missingWorkspaceError && (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="secondary"
+                    onClick={() => setWorkspacePopoverOpen(true)}
+                  >
+                    {t("选择目录")}
+                  </Button>
                   <Button
                     type="button"
                     size="xs"
                     variant="secondary"
                     onClick={() => {
                       onSessionTypeChange("assistant")
+                      setFormError("")
                       promptRef.current?.focus()
                     }}
                   >
-                    <MessageSquareIcon data-icon="inline-start" />
-                    {t("切换为日常助手")}
+                    {t("改用日常助手")}
                   </Button>
                 </div>
               )}
+            </div>
+          )}
 
-            {/* 近期项目快捷选择（仅直接对话 · 研发会话显示） */}
-            {mode === "direct" &&
-              sessionType === "development" &&
-              quickWorkspaces.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 px-0.5">
-                  {quickWorkspaces.map((ws) => {
-                    const name = ws.replace(/\/+$/, "").split("/").pop() || ws
-                    const active =
-                      workspace.trim().replace(/\/+$/, "") === ws.replace(/\/+$/, "")
-                    return (
-                      <Button
-                        key={ws}
-                        type="button"
-                        size="xs"
-                        variant={active ? "secondary" : "ghost"}
-                        title={ws}
-                        onClick={() => {
-                          onWorkspaceChange(ws)
+          <PendingAttachmentsStrip
+            files={files}
+            onPreviewImage={onPreviewImage}
+            onRemove={(index) => {
+              if (submitting) return
+              if (files.length === 1) resetDirectDraft()
+              onFilesChange(files.filter((_, i) => i !== index))
+              setFormError("")
+            }}
+          />
+          <input
+            hidden
+            multiple
+            type="file"
+            ref={pickerRef}
+            disabled={submitting}
+            onChange={(e) => {
+              if (e.target.files) appendFiles(e.target.files)
+              e.target.value = ""
+            }}
+          />
+
+          {/* 极简一体化输入舱 */}
+          <div
+            className="relative flex flex-col gap-1 rounded-[var(--radius-2xl)] bg-[var(--surface-l1-rail)] p-1.5 shadow-[var(--rc-elev-l3)]"
+            style={{
+              backgroundImage:
+                "radial-gradient(ellipse 46% 68% at 10% 0%, color-mix(in srgb, var(--brand-dot) 11%, transparent), transparent 72%)",
+            }}
+          >
+            {mode === "botgroup" && mentionQuery !== null && mentionCandidates.length > 0 && (
+              <LauncherMentionPopover
+                candidates={mentionCandidates}
+                activeIndex={mentionActiveIdx}
+                onHoverIndex={setMentionActiveIdx}
+                onSelect={handleSelectMention}
+              />
+            )}
+
+            {/* 极简按需舱顶栏：智能体与空闲协作群自动收净 0px */}
+            {showCockpitHeader && (
+              <div className="flex min-h-[30px] flex-wrap items-center justify-between gap-2 px-1.5 pb-0.5">
+                {mode === "direct" && (
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <TrailSegmented
+                      size="xs"
+                      layoutId={sessionTypeLayoutId}
+                      aria-label={t("会话类型")}
+                      value={sessionType}
+                      onValueChange={onSessionTypeChange}
+                      options={[
+                        {
+                          value: "development",
+                          label: t("研发会话"),
+                          ariaLabel: t("研发会话"),
+                          icon: <FolderGit2Icon className="size-3 shrink-0" />,
+                        },
+                        {
+                          value: "assistant",
+                          label: t("日常助手"),
+                          ariaLabel: t("日常助手"),
+                          icon: <MessageSquareIcon className="size-3 shrink-0" />,
+                        },
+                      ]}
+                    />
+                    {sessionType === "development" && (
+                      <UnifiedLauncherWorkspacePopover
+                        open={workspacePopoverOpen}
+                        onOpenChange={setWorkspacePopoverOpen}
+                        workspace={workspace}
+                        recentWorkspaces={recentWorkspaces}
+                        disabled={submitting}
+                        invalid={missingWorkspaceError}
+                        onWorkspaceChange={onWorkspaceChange}
+                        onSwitchAssistant={() => {
+                          onSessionTypeChange("assistant")
                           promptRef.current?.focus()
                         }}
-                        className={cn(!active && "text-muted-foreground")}
-                      >
-                        <FolderIcon data-icon="inline-start" />
-                        <span data-i18n-ignore="true" className="max-w-44 truncate">
-                          {name}
-                        </span>
-                      </Button>
-                    )
-                  })}
-                </div>
-              )}
+                        onSelectDone={() => promptRef.current?.focus()}
+                      />
+                    )}
+                  </div>
+                )}
 
-            {/* 快捷示例提示词芯片：桌面端单行齐平（3 枚短句零 2+1 锯齿），窄屏自然换行 */}
-            {!prompt.trim() && files.length === 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 sm:flex-nowrap sm:gap-2">
-                <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] text-muted-foreground">
-                  <SparklesIcon className="size-3" />
-                  {t("试试：")}
-                </span>
-                {samplePrompts.slice(0, 3).map((sample) => (
-                  <button
-                    key={sample}
-                    type="button"
-                    onClick={() => {
-                      onPromptChange(t(sample))
-                      promptRef.current?.focus()
-                    }}
-                    className="inline-flex h-7 min-w-0 cursor-pointer items-center truncate rounded-full border-0 bg-[var(--surface-l2)] px-3 text-[12px] font-medium text-muted-foreground shadow-[var(--rc-elev-l2)] transition-[color,box-shadow,transform] duration-[var(--rc-motion-micro)] ease-[var(--rc-ease-out)] hover:text-foreground hover:shadow-[var(--rc-elev-l2-hover)] active:scale-[0.975] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                {mode === "botgroup" && selectedGroupBusy && (
+                  <div
+                    role="status"
+                    className="inline-flex h-[22px] items-center gap-1.5 rounded-full bg-warning-soft px-2.5 text-[11px] font-medium text-warning-foreground tabular-nums"
                   >
-                    <span className="truncate">{t(sample)}</span>
-                  </button>
-                ))}
+                    <span
+                      aria-hidden="true"
+                      className="size-1.5 shrink-0 rounded-full bg-warning-foreground"
+                    />
+                    <span>
+                      {selectedGroupBusyCount > 0
+                        ? t(`${selectedGroupBusyCount} 位成员执勤中 · 自动排队`)
+                        : t("执勤中 · 自动排队")}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
-          </fieldset>
-        </form>
 
-        <div className="min-h-6 flex-[3_1_0]" aria-hidden="true" />
-      </div>
+            {/* 内层书写台 */}
+            <InputGroup
+              className={cn(
+                "h-auto flex-col items-stretch rounded-[calc(var(--radius-2xl)-6px)] border-0 bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)] has-[[data-slot=input-group-control]:focus-visible]:shadow-[var(--rc-elev-input-focus)]",
+                dragging && "ring-2 ring-primary/40"
+              )}
+              onDragOver={(e) => {
+                e.preventDefault()
+                if (!submitting) setDragging(true)
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setDragging(false)
+                }
+              }}
+              onDrop={(e) => {
+                e.preventDefault()
+                setDragging(false)
+                appendFiles(resolveDropPayload(e.dataTransfer).attachmentFiles)
+              }}
+            >
+              <InputGroupTextarea
+                ref={promptRef}
+                data-i18n-ignore="true"
+                translate="no"
+                onPaste={(e) => {
+                  const items = extractClipboardFiles(e.clipboardData)
+                  if (!items.length) return
+                  if (shouldPreventDefaultOnFilePaste(e.clipboardData, items)) {
+                    e.preventDefault()
+                  }
+                  appendFiles(items)
+                }}
+                rows={3}
+                value={prompt}
+                onChange={(e) => {
+                  const nextVal = e.target.value
+                  onPromptChange(nextVal)
+                  syncMentionState(nextVal, e.target.selectionStart ?? nextVal.length)
+                }}
+                onClick={(e) => {
+                  const target = e.currentTarget
+                  syncMentionState(target.value, target.selectionStart ?? target.value.length)
+                }}
+                onKeyUp={(e) => {
+                  if (
+                    e.key === "ArrowDown" ||
+                    e.key === "ArrowUp" ||
+                    e.key === "Enter" ||
+                    e.key === "Escape"
+                  ) {
+                    return
+                  }
+                  const target = e.currentTarget
+                  syncMentionState(target.value, target.selectionStart ?? target.value.length)
+                }}
+                onKeyDown={(e) => {
+                  if (mode === "botgroup" && mentionQuery !== null && mentionCandidates.length > 0) {
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault()
+                      setMentionActiveIdx((i) => (i + 1) % mentionCandidates.length)
+                      return
+                    }
+                    if (e.key === "ArrowUp") {
+                      e.preventDefault()
+                      setMentionActiveIdx(
+                        (i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length
+                      )
+                      return
+                    }
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                      e.preventDefault()
+                      handleSelectMention(mentionCandidates[mentionActiveIdx]!)
+                      return
+                    }
+                    if (e.key === "Escape") {
+                      e.preventDefault()
+                      setMentionQuery(null)
+                      return
+                    }
+                  }
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault()
+                    void handleFormSubmit()
+                  }
+                }}
+                placeholder={placeholderText}
+                disabled={submitting}
+                className="max-h-[210px] min-h-[78px] resize-none px-[15px] pt-[13px] pb-1.5 text-sm leading-[1.56]"
+              />
+
+              <InputGroupAddon align="block-end" className="justify-between gap-2 px-2.5 pb-2.5 pt-1">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
+                          disabled={submitting}
+                          onClick={() => pickerRef.current?.click()}
+                          aria-label={t("添加附件")}
+                          className="rounded-full text-muted-foreground hover:text-foreground"
+                        />
+                      }
+                    >
+                      <PaperclipIcon />
+                    </TooltipTrigger>
+                    <TooltipContent>{t("添加图片或文件（最多 20 个）")}</TooltipContent>
+                  </Tooltip>
+
+                  <UnifiedLauncherExecutorPopover
+                    mode={mode}
+                    onModeChange={(next) => {
+                      onModeChange(next)
+                      setFormError("")
+                    }}
+                    allowTargetModes={allowTargetModes}
+                    catalog={catalog}
+                    sessionType={sessionType}
+                    modelSelection={modelSelection}
+                    onModelSelectionChange={onModelSelectionChange}
+                    bots={rankedBots}
+                    selectedBot={selectedBot}
+                    onSelectBot={(id) => onSelectedBotIdChange?.(id)}
+                    botQuery={botQuery}
+                    onBotQueryChange={setBotQuery}
+                    loadingBots={loadingBots}
+                    botsError={botsError}
+                    onRefreshBots={onRefreshBots}
+                    onOpenTaskBots={onOpenTaskBots}
+                    onOpenTemplates={onOpenTemplates}
+                    groups={rankedGroups}
+                    selectedGroup={selectedGroup}
+                    onSelectGroup={(id) => onSelectedGroupIdChange?.(id)}
+                    groupQuery={groupQuery}
+                    onGroupQueryChange={setGroupQuery}
+                    loadingGroups={loadingGroups}
+                    groupsError={groupsError}
+                    onRefreshGroups={onRefreshGroups}
+                    onOpenBotGroups={onOpenBotGroups}
+                    disabled={submitting}
+                    onSelectDone={() => promptRef.current?.focus()}
+                  />
+
+                  {mode === "botgroup" && selectedGroup && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      disabled={submitting}
+                      onClick={handleInsertAtSign}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <AtSignIcon data-icon="inline-start" className="size-3.5" />
+                      <span>{t("提及成员")}</span>
+                    </Button>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {progress && (
+                    <span
+                      role="status"
+                      className="text-xs text-muted-foreground tabular-nums"
+                    >
+                      {progress}
+                    </span>
+                  )}
+
+                  {mode === "direct" && permissionOptions.length > 0 && (
+                    <Popover open={permOpen} onOpenChange={setPermOpen}>
+                      <PopoverTrigger
+                        render={
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            disabled={submitting}
+                            aria-label={t(currentPermLabel)}
+                            className="text-muted-foreground hover:text-foreground"
+                          />
+                        }
+                      >
+                        <ShieldCheckIcon data-icon="inline-start" className="size-3.5" />
+                        <span className="hidden sm:inline">{t(currentPermLabel)}</span>
+                      </PopoverTrigger>
+                      <PopoverContent
+                        side="top"
+                        align="end"
+                        sideOffset={10}
+                        className="w-60 rounded-[var(--radius-xl)] bg-[var(--surface-l4)] p-1.5 shadow-[var(--rc-elev-l4)]"
+                      >
+                        <div className="flex flex-col gap-0.5">
+                          {permissionOptions.map((opt) => {
+                            const selected = permission === opt.value
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => {
+                                  onPermissionChange(opt.value)
+                                  setPermOpen(false)
+                                }}
+                                className={cn(
+                                  "flex flex-col gap-0.5 rounded-[calc(var(--radius-xl)-4px)] px-2.5 py-2 text-left transition-colors duration-[var(--rc-motion-micro)] motion-reduce:transition-none",
+                                  selected ? "bg-accent" : "hover:bg-accent/60"
+                                )}
+                              >
+                                <div className="flex items-center justify-between text-xs font-medium">
+                                  <span>{t(opt.label)}</span>
+                                  {selected && <CheckIcon className="size-3.5" />}
+                                </div>
+                                <span className="text-[11px] text-muted-foreground">
+                                  {t(opt.desc)}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </PopoverContent>
+                    </Popover>
+                  )}
+
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="submit"
+                          size="icon-sm"
+                          disabled={!canSubmit}
+                          aria-label={
+                            mode === "direct"
+                              ? t("启动会话")
+                              : mode === "taskbot"
+                                ? t("发送给智能体")
+                                : t("发送至协作群")
+                          }
+                          className="rounded-full"
+                        />
+                      }
+                    >
+                      {submitting ? <Spinner /> : <ArrowUpIcon />}
+                    </TooltipTrigger>
+                    {!canSubmit && mode === "taskbot" && !selectedBot && (
+                      <TooltipContent>{t("请先创建或选择智能体")}</TooltipContent>
+                    )}
+                    {!canSubmit && mode === "botgroup" && !selectedGroup && (
+                      <TooltipContent>{t("请先组建或选择协作群")}</TooltipContent>
+                    )}
+                  </Tooltip>
+                </div>
+              </InputGroupAddon>
+            </InputGroup>
+          </div>
+        </fieldset>
+      </form>
     </div>
   )
 }

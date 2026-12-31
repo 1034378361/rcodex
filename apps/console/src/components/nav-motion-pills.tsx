@@ -34,7 +34,7 @@ export function NavMotionPills({
               ? { duration: 0 }
               : { type: "spring", stiffness: 460, damping: 36, mass: 0.8 }
           }
-          className="pointer-events-none absolute inset-0 -z-10 bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]"
+          className="pointer-events-none absolute inset-0 -z-10 bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface-l2))] shadow-[var(--rc-elev-l2)] dark:bg-[color-mix(in_srgb,var(--primary)_13%,var(--surface-l2))]"
         />
       )}
     </>
