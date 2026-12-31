@@ -190,10 +190,12 @@
     activeTab: "export",
     groups: [],
     resources: null,
-    exportGroupId: "",
+    exportSeq: 0,
+    exportLoading: false,
     exportFormat: "markdown",
     exportData: null,
     importSourceMode: "local",
+    localSourceSeq: 0,
     template: null,
     groupName: "",
     groupDesc: "",
@@ -260,7 +262,6 @@
     $("btn-copy-export").textContent = t.copy;
     $("btn-download-export").textContent = t.download;
     $("btn-use-for-clone").textContent = t.useForClone;
-    $("export-empty").textContent = t.noGroups;
 
     $("src-local").textContent = t.srcLocal;
     $("src-json").textContent = t.srcJson;
@@ -293,6 +294,7 @@
   }
 
   function switchTab(tab) {
+    if (tab !== state.activeTab) state.localSourceSeq++;
     clonerSelect.close();
     state.activeTab = tab;
     var isExport = tab === "export";
@@ -305,6 +307,7 @@
   }
 
   function switchSourceMode(mode) {
+    if (mode !== state.importSourceMode) state.localSourceSeq++;
     clonerSelect.close();
     state.importSourceMode = mode;
     var isLocal = mode === "local";
@@ -326,30 +329,42 @@
     $("btn-load-source").disabled = state.groups.length === 0;
   }
 
+  function isCurrentExport(seq, groupId) {
+    return seq === state.exportSeq && groupId === $("export-group-select").value;
+  }
+
+  function currentExportData() {
+    var result = state.exportData;
+    return result && isCurrentExport(result.seq, result.groupId) ? result.data : null;
+  }
+
   function renderExportView() {
     var t = tr();
-    if (state.groups.length === 0) {
-      $("export-empty").classList.remove("is-hidden");
-      $("export-result").classList.add("is-hidden");
-      return;
-    }
-    $("export-empty").classList.add("is-hidden");
-    if (!state.exportData) {
-      $("export-result").classList.add("is-hidden");
-      return;
-    }
-    $("export-result").classList.remove("is-hidden");
-
+    var data = currentExportData();
     var isMd = state.exportFormat === "markdown";
     $("fmt-markdown").classList.toggle("is-active", isMd);
     $("fmt-json").classList.toggle("is-active", !isMd);
 
+    $("export-empty").textContent = state.exportLoading ? t.loading : t.noGroups;
+    $("export-empty").classList.toggle("is-hidden", !state.exportLoading && state.groups.length > 0);
+    $("export-result").classList.toggle("is-hidden", !data);
+    $("btn-copy-export").disabled = !data;
+    $("btn-download-export").disabled = !data;
+    $("btn-use-for-clone").disabled = !data;
+    if (!data) {
+      $("export-preview").textContent = "";
+      $("export-findings-list").textContent = "";
+      $("export-findings-summary").textContent = "";
+      $("export-sanitize-badge").textContent = "";
+      return;
+    }
+
     var badge = $("export-sanitize-badge");
-    var count = (state.exportData.sanitization && state.exportData.sanitization.redactedCount) || 0;
+    var count = (data.sanitization && data.sanitization.redactedCount) || 0;
     badge.textContent = count > 0 ? t.sanitizedCount(count) : t.sanitizedClean;
     badge.className = "badge " + (count > 0 ? "badge-warn" : "badge-ok");
 
-    var findings = (state.exportData.sanitization && state.exportData.sanitization.findings) || [];
+    var findings = (data.sanitization && data.sanitization.findings) || [];
     var box = $("export-findings-box");
     var list = $("export-findings-list");
     list.textContent = "";
@@ -366,8 +381,8 @@
     }
 
     $("export-preview").textContent = isMd
-      ? state.exportData.markdownText
-      : JSON.stringify(state.exportData.template, null, 2);
+      ? data.markdownText
+      : JSON.stringify(data.template, null, 2);
   }
 
   function safeFilenameBase(name) {
@@ -380,19 +395,33 @@
     return cleaned || "botgroup";
   }
 
-  async function loadExportForGroup(groupId) {
-    if (!groupId) {
-      state.exportData = null;
-      renderExportView();
-      return;
-    }
-    state.exportGroupId = groupId;
+  // 刷新从请求群列表时就作废旧模板。即使连续刷新同一群，也只有最新一轮能提交结果。
+  function beginExport() {
+    var seq = ++state.exportSeq;
+    state.exportData = null;
+    state.exportLoading = true;
+    showGlobalBanner("");
+    renderExportView();
+    return seq;
+  }
+
+  function failExport(seq, groupId, err) {
+    if (!isCurrentExport(seq, groupId)) return;
+    state.exportLoading = false;
+    state.exportData = null;
+    renderExportView();
+    showGlobalBanner((err && err.message) || tr().errGeneric);
+  }
+
+  async function loadExportForGroup(groupId, seq = beginExport()) {
     try {
-      showGlobalBanner("");
-      state.exportData = await window.rcodex.botgroups.exportTemplate(groupId);
+      var data = groupId ? await window.rcodex.botgroups.exportTemplate(groupId) : null;
+      if (!isCurrentExport(seq, groupId)) return;
+      state.exportLoading = false;
+      state.exportData = data ? { seq: seq, groupId: groupId, data: data } : null;
       renderExportView();
     } catch (err) {
-      showGlobalBanner((err && err.message) || tr().errGeneric);
+      failExport(seq, groupId, err);
     }
   }
 
@@ -997,29 +1026,25 @@
   }
 
   async function refreshAll() {
-    showGlobalBanner("");
+    state.localSourceSeq++;
+    var groupId = $("export-group-select").value;
+    var seq = beginExport();
     try {
       var results = await Promise.all([
         window.rcodex.botgroups.list(),
         window.rcodex.botgroups.getCloneResources(),
       ]);
+      if (!isCurrentExport(seq, groupId)) return;
       state.groups = Array.isArray(results[0]) ? results[0] : [];
       state.resources = results[1] || null;
       populateGroupSelects();
       renderPreviewSummary();
-      if (state.groups.length > 0) {
-        var targetId = state.exportGroupId && state.groups.some(function (g) { return g.id === state.exportGroupId; })
-          ? state.exportGroupId
-          : state.groups[0].id;
-        clonerSelect.setValue($("export-group-select"), targetId);
-        await loadExportForGroup(targetId);
-      } else {
-        state.exportData = null;
-        renderExportView();
-      }
     } catch (err) {
-      showGlobalBanner((err && err.message) || tr().errGeneric);
+      failExport(seq, groupId, err);
+      return;
     }
+    // 列表可能已移除原群，使用选择器刷新后实际保留、回退或清空的值。
+    await loadExportForGroup($("export-group-select").value, seq);
   }
 
   function bindEvents() {
@@ -1040,10 +1065,11 @@
     });
 
     $("btn-copy-export").addEventListener("click", async function () {
-      if (!state.exportData) return;
+      var data = currentExportData();
+      if (!data) return;
       var text = state.exportFormat === "markdown"
-        ? state.exportData.markdownText
-        : JSON.stringify(state.exportData.template, null, 2);
+        ? data.markdownText
+        : JSON.stringify(data.template, null, 2);
       try {
         await window.rcodex.ui.copyText(text);
         await window.rcodex.ui.notify({ level: "success", message: tr().copiedOk });
@@ -1053,13 +1079,14 @@
     });
 
     $("btn-download-export").addEventListener("click", async function () {
-      if (!state.exportData) return;
+      var data = currentExportData();
+      if (!data) return;
       var isMd = state.exportFormat === "markdown";
-      var base = safeFilenameBase(state.exportData.template && state.exportData.template.group && state.exportData.template.group.name);
+      var base = safeFilenameBase(data.template && data.template.group && data.template.group.name);
       var filename = base + "-template." + (isMd ? "md" : "json");
       var content = isMd
-        ? state.exportData.markdownText
-        : JSON.stringify(state.exportData.template, null, 2);
+        ? data.markdownText
+        : JSON.stringify(data.template, null, 2);
       try {
         await window.rcodex.ui.downloadFile({
           filename: filename,
@@ -1073,23 +1100,34 @@
     });
 
     $("btn-use-for-clone").addEventListener("click", function () {
-      if (!state.exportData || !state.exportData.template) return;
+      var data = currentExportData();
+      if (!data || !data.template) return;
       switchTab("import");
       switchSourceMode("local");
-      loadTemplateIntoEditor(state.exportData.template, true);
+      clonerSelect.setValue($("clone-source-select"), $("export-group-select").value);
+      loadTemplateIntoEditor(data.template, true);
     });
 
     $("src-local").addEventListener("click", function () { switchSourceMode("local"); });
     $("src-json").addEventListener("click", function () { switchSourceMode("json"); });
 
+    // 导入页也可发起导出请求。切换来源后，迟到的本机模板不能覆盖新克隆的草稿。
+    $("clone-source-select").addEventListener("change", function () {
+      state.localSourceSeq++;
+    });
     $("btn-load-source").addEventListener("click", async function () {
       var groupId = $("clone-source-select").value;
       if (!groupId) return;
+      var seq = ++state.localSourceSeq;
+      function isCurrentSource() {
+        return seq === state.localSourceSeq && groupId === $("clone-source-select").value;
+      }
       try {
         showGlobalBanner("");
         var exported = await window.rcodex.botgroups.exportTemplate(groupId);
-        loadTemplateIntoEditor(exported.template, true);
+        if (isCurrentSource()) loadTemplateIntoEditor(exported.template, true);
       } catch (err) {
+        if (!isCurrentSource()) return;
         showGlobalBanner((err && err.message) || tr().errGeneric);
       }
     });
