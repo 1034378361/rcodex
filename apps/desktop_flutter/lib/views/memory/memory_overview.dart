@@ -115,9 +115,8 @@ extension _MemoryOverview on _DesktopMemoryState {
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: warning.soft.withValues(alpha: 0.65),
+            color: warning.soft,
             borderRadius: BorderRadius.circular(DesktopRadius.xl),
-            border: Border.all(color: warning.border),
           ),
           child: Row(
             children: [
@@ -157,9 +156,8 @@ extension _MemoryOverview on _DesktopMemoryState {
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: info.soft.withValues(alpha: 0.45),
+            color: info.soft,
             borderRadius: BorderRadius.circular(DesktopRadius.xl),
-            border: Border.all(color: info.border),
           ),
           child: Row(
             children: [
@@ -209,9 +207,8 @@ extension _MemoryOverview on _DesktopMemoryState {
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: danger.soft.withValues(alpha: 0.65),
+            color: danger.soft,
             borderRadius: BorderRadius.circular(DesktopRadius.xl),
-            border: Border.all(color: danger.border),
           ),
           child: Text(
             _error!,

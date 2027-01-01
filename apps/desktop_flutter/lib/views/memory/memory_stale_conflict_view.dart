@@ -302,9 +302,8 @@ class _MemoryStaleConflictViewState extends State<MemoryStaleConflictView> {
             padding: const EdgeInsets.all(10),
             margin: const EdgeInsets.only(bottom: 12),
             decoration: BoxDecoration(
-              color: danger.soft.withValues(alpha: 0.65),
+              color: danger.soft,
               borderRadius: BorderRadius.circular(DesktopRadius.md),
-              border: Border.all(color: danger.border),
             ),
             child: Text(
               _error!,
@@ -412,20 +411,9 @@ class _MemoryStaleConflictViewState extends State<MemoryStaleConflictView> {
         // 底部悬浮批量操作条
         if (_selectedStaleIds.isNotEmpty) ...[
           const SizedBox(height: 14),
-          Container(
+          DesktopSurface(
+            elevation: DesktopElevation.l3,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            decoration: BoxDecoration(
-              color: tokens.card,
-              borderRadius: BorderRadius.circular(DesktopRadius.xl),
-              border: Border.all(color: tokens.primary.withValues(alpha: 0.45)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.12),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
             child: Wrap(
               spacing: 10,
               runSpacing: 8,
@@ -454,7 +442,6 @@ class _MemoryStaleConflictViewState extends State<MemoryStaleConflictView> {
                           borderRadius: BorderRadius.circular(
                             DesktopRadius.pill,
                           ),
-                          border: Border.all(color: warning.border),
                         ),
                         child: Text(
                           '其中含 $selectedPinnedCount 条置顶记忆',
@@ -685,17 +672,14 @@ class _MemoryStaleConflictViewState extends State<MemoryStaleConflictView> {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
+      decoration: tokens.surfaceDecoration(
+        selected ? DesktopElevation.l2Hover : DesktopElevation.l2,
         color: selected
             ? Color.alphaBlend(
-                tokens.primary.withValues(alpha: 0.04),
+                tokens.primary.withValues(alpha: 0.08),
                 tokens.card,
               )
             : tokens.card,
-        borderRadius: BorderRadius.circular(DesktopRadius.xl),
-        border: Border.all(
-          color: selected ? tokens.primary.withValues(alpha: 0.5) : tokens.border,
-        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

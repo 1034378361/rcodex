@@ -307,7 +307,6 @@ final class _SystemRemoteNodesSectionState
             decoration: BoxDecoration(
               color: danger.soft,
               borderRadius: BorderRadius.circular(DesktopRadius.md),
-              border: Border.all(color: danger.border),
             ),
             child: Row(
               children: [
@@ -336,7 +335,6 @@ final class _SystemRemoteNodesSectionState
             decoration: BoxDecoration(
               color: danger.soft,
               borderRadius: BorderRadius.circular(DesktopRadius.md),
-              border: Border.all(color: danger.border),
             ),
             child: Text(
               _error,
