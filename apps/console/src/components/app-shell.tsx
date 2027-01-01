@@ -690,6 +690,7 @@ export function AppShell({
                           >
                             <NavMotionPills active={isPluginActive} hovered={isPluginHovered} reducedMotion={shouldReduceMotion} />
                             <PluginSlotIcon
+                              className="size-4"
                               logo={panelItem.logoSrc}
                               icon={panelItem.icon || "app-window"}
                             />
@@ -733,6 +734,7 @@ export function AppShell({
                                 onClick={() => onSelectPluginPage(panelItem.key)}
                               >
                                 <PluginSlotIcon
+                                  className="size-4"
                                   logo={panelItem.logoSrc}
                                   icon={panelItem.icon || "app-window"}
                                 />
