@@ -1,0 +1,160 @@
+{
+  "/sessions": {
+    "items": [
+      {
+        "id": "demo-0",
+        "title": "山径主题与导航体验",
+        "canResume": true,
+      "modelLabel": "gpt-5.4",
+      "workspacePath": "/Projects/rCodex",
+        "visibleInSessionList": true,
+        "status": "idle",
+        "createdAt": "2026-12-31T02:00:00Z",
+        "updatedAt": "2026-12-31T02:25:00Z",
+        "model": "gpt-5.4",
+        "pendingApprovalCount": 0
+      },
+      {
+        "id": "demo-1",
+        "title": "整理发布清单",
+        "canResume": true,
+      "modelLabel": "gpt-5.4",
+      "workspacePath": "/Projects/rCodex",
+        "visibleInSessionList": true,
+        "status": "idle",
+        "createdAt": "2026-12-31T02:00:00Z",
+        "updatedAt": "2026-12-31T02:25:00Z",
+        "model": "gpt-5.4",
+        "pendingApprovalCount": 0
+      },
+      {
+        "id": "demo-2",
+        "title": "优化工作区搜索",
+        "canResume": true,
+      "modelLabel": "gpt-5.4",
+      "workspacePath": "/Projects/rCodex",
+        "visibleInSessionList": true,
+        "status": "idle",
+        "createdAt": "2026-12-31T02:00:00Z",
+        "updatedAt": "2026-12-31T02:25:00Z",
+        "model": "gpt-5.4",
+        "pendingApprovalCount": 0
+      },
+      {
+        "id": "demo-3",
+        "title": "检查离线草稿恢复",
+        "canResume": true,
+      "modelLabel": "gpt-5.4",
+      "workspacePath": "/Projects/rCodex",
+        "visibleInSessionList": true,
+        "status": "idle",
+        "createdAt": "2026-12-31T02:00:00Z",
+        "updatedAt": "2026-12-31T02:25:00Z",
+        "model": "gpt-5.4",
+        "pendingApprovalCount": 0
+      },
+      {
+        "id": "demo-4",
+        "title": "附件预览支持",
+        "canResume": true,
+      "modelLabel": "gpt-5.4",
+      "workspacePath": "/Projects/Studio",
+        "visibleInSessionList": true,
+        "status": "idle",
+        "createdAt": "2026-12-31T02:00:00Z",
+        "updatedAt": "2026-12-31T02:25:00Z",
+        "model": "gpt-5.4",
+        "pendingApprovalCount": 0
+      },
+      {
+        "id": "demo-5",
+        "title": "新成员入门指南",
+        "canResume": true,
+      "modelLabel": "gpt-5.4",
+      "workspacePath": "/Projects/Studio",
+        "visibleInSessionList": true,
+        "status": "idle",
+        "createdAt": "2026-12-31T02:00:00Z",
+        "updatedAt": "2026-12-31T02:25:00Z",
+        "model": "gpt-5.4",
+        "pendingApprovalCount": 0
+      }
+    ],
+    "hasMore": false
+  },
+  "/sessions/demo-0": {
+    "session": {
+      "id": "demo-0",
+      "title": "山径主题与导航体验",
+      "canResume": true,
+      "modelLabel": "gpt-5.4",
+      "workspacePath": "/Projects/rCodex",
+      "visibleInSessionList": true,
+      "status": "idle",
+      "createdAt": "2026-12-31T02:00:00Z",
+      "updatedAt": "2026-12-31T02:25:00Z",
+      "model": "gpt-5.4",
+      "pendingApprovalCount": 0
+    }
+  },
+  "/sessions/demo-0/timeline": {
+    "items": [
+      {
+        "itemId": "msg-0",
+        "sessionId": "demo-0",
+        "kind": "user-message",
+        "text": "帮我整理今天的设计评审记录。",
+        "createdAt": "2026-12-31T02:20:00Z",
+        "turnId": "turn-0",
+        "firstSequence": 1,
+        "lastSequence": 1
+      },
+      {
+        "itemId": "msg-1",
+        "sessionId": "demo-0",
+        "kind": "assistant-message",
+        "text": "今天主要讨论了两个问题。\n\n- 窗口缩小时，如何保留常用入口？\n- 切换主题后，如何快速找到当前会话？",
+        "createdAt": "2026-12-31T02:21:00Z",
+        "turnId": "turn-0",
+        "firstSequence": 2,
+        "lastSequence": 2
+      },
+      {
+        "itemId": "msg-2",
+        "sessionId": "demo-0",
+        "kind": "user-message",
+        "text": "先说导航，给我一个具体的例子。",
+        "createdAt": "2026-12-31T02:22:00Z",
+        "turnId": "turn-1",
+        "firstSequence": 3,
+        "lastSequence": 3
+      },
+      {
+        "itemId": "msg-3",
+        "sessionId": "demo-0",
+        "kind": "assistant-message",
+        "text": "在较矮的窗口里，可以缩小菜单项之间的间距，保留图标和文字。\n\n例如，用户从 **会话** 切到 **本地文件** 时，选中背景跟随移动。开启减弱动效后，直接显示新的选中项。",
+        "createdAt": "2026-12-31T02:23:00Z",
+        "turnId": "turn-1",
+        "firstSequence": 4,
+        "lastSequence": 4
+      }
+    ],
+    "hasMore": false
+  },
+  "/needs-input": {
+    "revision": 1,
+    "totalPendingCount": 0,
+    "runningSummary": {"total": 0},
+    "items": [],
+    "byDomain": {
+      "session": 0,
+      "taskbot": 0,
+      "botgroup": 0
+    }
+  },
+  "/auth/me": {
+    "username": "lin",
+    "displayName": "林晓"
+  }
+}

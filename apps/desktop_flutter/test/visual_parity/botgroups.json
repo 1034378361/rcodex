@@ -1,0 +1,361 @@
+{
+  "/botgroups": {
+    "ok": true,
+    "groups": [
+      {
+        "id": "design0",
+        "name": "山径设计协作群",
+        "enabled": true,
+        "description": "请确认导航方案",
+        "members": [
+          {
+            "botId": "bot-0",
+            "name": "林岚",
+            "handle": "lan",
+            "role": "lead",
+            "isLead": true,
+            "model": "gpt-5.4",
+            "enabled": true
+          },
+          {
+            "botId": "bot-1",
+            "name": "顾言",
+            "handle": "yan",
+            "role": "dev",
+            "isLead": false,
+            "model": "gpt-5.4",
+            "enabled": true
+          },
+          {
+            "botId": "bot-2",
+            "name": "陈屿",
+            "handle": "yu",
+            "role": "dev",
+            "isLead": false,
+            "model": "gpt-5.4",
+            "enabled": true
+          }
+        ],
+        "stats": {
+          "latestSeq": 2,
+          "lastMessagePreview": "请确认导航方案",
+          "lastMessageAt": "2026-12-31T05:00:00Z",
+          "activeWorkerCount": 1,
+          "pendingAsk": true,
+          "pendingAskCount": 1,
+          "pendingAskQuestion": "请确认导航方案"
+        },
+        "createdAt": "2026-12-31T05:00:00Z",
+        "updatedAt": "2026-12-31T05:00:00Z"
+      },
+      {
+        "id": "design1",
+        "name": "发布与运维",
+        "enabled": true,
+        "description": "正在核对发布清单",
+        "members": [
+          {
+            "botId": "bot-0",
+            "name": "林岚",
+            "handle": "lan",
+            "role": "lead",
+            "isLead": true,
+            "model": "gpt-5.4",
+            "enabled": true
+          },
+          {
+            "botId": "bot-1",
+            "name": "顾言",
+            "handle": "yan",
+            "role": "dev",
+            "isLead": false,
+            "model": "gpt-5.4",
+            "enabled": true
+          },
+          {
+            "botId": "bot-2",
+            "name": "陈屿",
+            "handle": "yu",
+            "role": "dev",
+            "isLead": false,
+            "model": "gpt-5.4",
+            "enabled": true
+          }
+        ],
+        "stats": {
+          "latestSeq": 2,
+          "lastMessagePreview": "正在核对发布清单",
+          "lastMessageAt": "2026-12-31T04:00:00Z",
+          "activeWorkerCount": 1,
+          "pendingAsk": false,
+          "pendingAskCount": 0
+        },
+        "createdAt": "2026-12-31T04:00:00Z",
+        "updatedAt": "2026-12-31T04:00:00Z"
+      },
+      {
+        "id": "design2",
+        "name": "产品体验",
+        "enabled": true,
+        "description": "已整理访谈纪要",
+        "members": [
+          {
+            "botId": "bot-0",
+            "name": "林岚",
+            "handle": "lan",
+            "role": "lead",
+            "isLead": true,
+            "model": "gpt-5.4",
+            "enabled": true
+          },
+          {
+            "botId": "bot-1",
+            "name": "顾言",
+            "handle": "yan",
+            "role": "dev",
+            "isLead": false,
+            "model": "gpt-5.4",
+            "enabled": true
+          },
+          {
+            "botId": "bot-2",
+            "name": "陈屿",
+            "handle": "yu",
+            "role": "dev",
+            "isLead": false,
+            "model": "gpt-5.4",
+            "enabled": true
+          }
+        ],
+        "stats": {
+          "latestSeq": 2,
+          "lastMessagePreview": "已整理访谈纪要",
+          "lastMessageAt": "2026-12-31T03:00:00Z",
+          "activeWorkerCount": 0,
+          "pendingAsk": false,
+          "pendingAskCount": 0
+        },
+        "createdAt": "2026-12-31T03:00:00Z",
+        "updatedAt": "2026-12-31T03:00:00Z"
+      },
+      {
+        "id": "design3",
+        "name": "内容创作",
+        "enabled": true,
+        "description": "周报已归档",
+        "members": [
+          {
+            "botId": "bot-0",
+            "name": "林岚",
+            "handle": "lan",
+            "role": "lead",
+            "isLead": true,
+            "model": "gpt-5.4",
+            "enabled": true
+          },
+          {
+            "botId": "bot-1",
+            "name": "顾言",
+            "handle": "yan",
+            "role": "dev",
+            "isLead": false,
+            "model": "gpt-5.4",
+            "enabled": true
+          },
+          {
+            "botId": "bot-2",
+            "name": "陈屿",
+            "handle": "yu",
+            "role": "dev",
+            "isLead": false,
+            "model": "gpt-5.4",
+            "enabled": true
+          }
+        ],
+        "stats": {
+          "latestSeq": 2,
+          "lastMessagePreview": "周报已归档",
+          "lastMessageAt": "2026-12-31T02:00:00Z",
+          "activeWorkerCount": 0,
+          "pendingAsk": false,
+          "pendingAskCount": 0
+        },
+        "createdAt": "2026-12-31T02:00:00Z",
+        "updatedAt": "2026-12-31T02:00:00Z"
+      },
+      {
+        "id": "design4",
+        "name": "客户支持",
+        "enabled": true,
+        "description": "同步了最新反馈",
+        "members": [
+          {
+            "botId": "bot-0",
+            "name": "林岚",
+            "handle": "lan",
+            "role": "lead",
+            "isLead": true,
+            "model": "gpt-5.4",
+            "enabled": true
+          },
+          {
+            "botId": "bot-1",
+            "name": "顾言",
+            "handle": "yan",
+            "role": "dev",
+            "isLead": false,
+            "model": "gpt-5.4",
+            "enabled": true
+          },
+          {
+            "botId": "bot-2",
+            "name": "陈屿",
+            "handle": "yu",
+            "role": "dev",
+            "isLead": false,
+            "model": "gpt-5.4",
+            "enabled": true
+          }
+        ],
+        "stats": {
+          "latestSeq": 2,
+          "lastMessagePreview": "同步了最新反馈",
+          "lastMessageAt": "2026-12-31T01:00:00Z",
+          "activeWorkerCount": 0,
+          "pendingAsk": false,
+          "pendingAskCount": 0
+        },
+        "createdAt": "2026-12-31T01:00:00Z",
+        "updatedAt": "2026-12-31T01:00:00Z"
+      }
+    ]
+  },
+  "/botgroups/design0/timeline": {
+    "ok": true,
+    "group": {
+      "id": "design0",
+      "name": "山径设计协作群",
+      "enabled": true,
+      "description": "请确认导航方案",
+      "members": [
+        {
+          "botId": "bot-0",
+          "name": "林岚",
+          "handle": "lan",
+          "role": "lead",
+          "isLead": true,
+          "model": "gpt-5.4",
+          "enabled": true
+        },
+        {
+          "botId": "bot-1",
+          "name": "顾言",
+          "handle": "yan",
+          "role": "dev",
+          "isLead": false,
+          "model": "gpt-5.4",
+          "enabled": true
+        },
+        {
+          "botId": "bot-2",
+          "name": "陈屿",
+          "handle": "yu",
+          "role": "dev",
+          "isLead": false,
+          "model": "gpt-5.4",
+          "enabled": true
+        }
+      ],
+      "stats": {
+        "latestSeq": 2,
+        "lastMessagePreview": "请确认导航方案",
+        "lastMessageAt": "2026-12-31T05:00:00Z",
+        "activeWorkerCount": 1,
+        "pendingAsk": true,
+        "pendingAskCount": 1,
+        "pendingAskQuestion": "请确认导航方案"
+      },
+      "createdAt": "2026-12-31T05:00:00Z",
+      "updatedAt": "2026-12-31T05:00:00Z"
+    },
+    "messages": [
+      {
+        "id": "u1",
+        "groupId": "design0",
+        "seq": 1,
+        "senderType": "user",
+        "senderName": "林晓",
+        "content": "窄屏下怎样保留更多阅读空间？",
+        "kind": "chat",
+        "createdAt": "2026-12-31T04:58:00Z"
+      },
+      {
+        "id": "b2",
+        "groupId": "design0",
+        "seq": 2,
+        "senderType": "bot",
+        "senderBotId": "bot-0",
+        "senderName": "林岚",
+        "senderIsLead": true,
+        "senderModel": "gpt-5.4",
+        "senderReasoningEffort": "high",
+        "kind": "chat",
+        "content": "建议保留群头像，收起名称和摘要，切群只需一次点击。",
+        "createdAt": "2026-12-31T05:00:00Z",
+        "meta": {
+          "askUser": true,
+          "askUserStatus": "pending",
+          "askUserQuestion": "请确认导航方案",
+          "askUserOptions": [
+            "保留头像窄栏（推荐）",
+            "隐藏整个目录"
+          ],
+          "usage": {
+            "inputTokens": 810,
+            "outputTokens": 230,
+            "totalTokens": 1040,
+            "tokensPerSecond": 36.5
+          }
+        }
+      }
+    ],
+    "latestSeq": 2,
+    "hasMore": false,
+    "liveActivities": [
+      {
+        "botId": "bot-1",
+        "botName": "顾言",
+        "turnId": "turn2",
+        "status": "running",
+        "label": "核对窄屏布局",
+        "model": "gpt-5.4",
+        "steps": []
+      }
+    ]
+  },
+  "/needs-input": {
+    "items": [
+      {
+        "id": "ask-2",
+        "domain": "botgroup",
+        "sourceTitle": "林岚",
+        "title": "待拍板",
+        "summary": "请确认导航方案",
+        "target": {
+          "groupId": "design0",
+          "seq": 2
+        }
+      }
+    ],
+    "byDomain": {
+      "session": 0,
+      "taskbot": 0,
+      "botgroup": 1
+    },
+    "revision": 1,
+    "totalPendingCount": 1,
+    "runningSummary": {
+      "total": 1
+    }
+  }
+}
