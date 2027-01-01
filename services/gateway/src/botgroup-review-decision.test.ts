@@ -280,9 +280,18 @@ for(const fault of ["正常","默认启用","撤卡","发卡中断","非直达",
     assert.equal(calls.length,2);
     return;
   }
-  const answers=await Promise.all([send(),send({clientRequestId:"r2"})]);
+  const keyed = fault === "正常" ? { clientMessageId: "review-0001" } : {};
+  const answers=await Promise.all([send(keyed),send({clientRequestId:"r2"})]);
   assert.deepEqual(answers.map(a=>a?.status),[200,200],JSON.stringify(answers));
   await service.waitForIdle();
+  if (fault === "正常") {
+    const replay = await send(keyed);
+    assert.equal(replay?.status, 200);
+    assert.equal((replay?.body as {deduped:boolean}).deduped, true);
+    assert.equal((replay?.body as {decisionId:string}).decisionId, (answers[0]?.body as {decisionId:string}).decisionId);
+    assert.equal((replay?.body as {userMessage:{meta:{clientMessageId:string}}}).userMessage.meta.clientMessageId, "review-0001");
+    assert.equal((await send({...keyed, optionId:"other"}))?.status, 409);
+  }
   assert.equal(calls.length,amend?5:3);
   assert.equal((await store.queryMessages(g.id,{limit:20})).messages.filter(m=>m.meta?.decisionId).length,1);
   assert.match(calls.at(-1)!,/仅校对译稿/);

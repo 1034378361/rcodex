@@ -192,6 +192,12 @@ class _PanelState extends State<_Panel> {
         builder: (context, _) {
           if (s.closed) return const SizedBox.shrink();
           final name = widget.names[widget.selected]!;
+          // 标题与成员名共用两行，拖拽区和点击区随系统字号同步增高。
+          final scaler = MediaQuery.textScalerOf(context);
+          final headerHeight =
+              (scaler.scale(17) * 1.4 + scaler.scale(12) * 1.4 + 12)
+                  .ceilToDouble()
+                  .clamp(54.0, double.infinity);
           final waiting = s.busy || s.active != null;
           // 键盘和较大字号并存时允许整体滚动，确认条与输入舱不能互相挤压。
           final minimumHeight =
@@ -224,7 +230,7 @@ class _PanelState extends State<_Panel> {
                     child: Column(
                       children: [
                         SizedBox(
-                          height: 72,
+                          height: 20 + headerHeight,
                           child: ListView(
                             controller: scroll,
                             physics: const AlwaysScrollableScrollPhysics(),
@@ -243,7 +249,7 @@ class _PanelState extends State<_Panel> {
                                 ),
                               ),
                               SizedBox(
-                                height: 52,
+                                height: headerHeight,
                                 child: Row(
                                   children: [
                                     botFace(
@@ -257,7 +263,7 @@ class _PanelState extends State<_Panel> {
                                       child: softBox(
                                         t.surface,
                                         SizedBox(
-                                          height: 48,
+                                          height: headerHeight - 12,
                                           child: Column(
                                             mainAxisAlignment:
                                                 MainAxisAlignment.center,
@@ -268,7 +274,9 @@ class _PanelState extends State<_Panel> {
                                                 context.tr('旁聊'),
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
-                                                style: sheetTitle,
+                                                style: sheetTitle.copyWith(
+                                                  height: 1.4,
+                                                ),
                                               ),
                                               Flexible(
                                                 child: Text(
@@ -278,12 +286,18 @@ class _PanelState extends State<_Panel> {
                                                       TextOverflow.ellipsis,
                                                   style: TextStyle(
                                                     fontSize: 12,
+                                                    height: 1.4,
                                                     color: t.textMuted,
                                                   ),
                                                 ),
                                               ),
                                             ],
                                           ),
+                                        ),
+                                        flat: true,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 6,
                                         ),
                                         tap: widget.names.length > 1 && !s.busy
                                             ? member
