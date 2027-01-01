@@ -61,6 +61,25 @@ final class DesktopPluginPanelSandbox extends StatefulWidget {
       _DesktopPluginPanelSandboxState();
 }
 
+/// 首次主题由 HTML 和握手传入；运行中仅在配色变化时通知当前面板。
+final class PluginPanelThemeSync {
+  String? _lastThemeKey;
+
+  void update(PluginHostBridge? bridge, String mode, Map<String, String> tokens) {
+    final nextKey = [
+      mode,
+      tokens['--primary'],
+      tokens['--brand-dot'],
+      tokens['--surface-l0'],
+      tokens['--surface-l2'],
+    ].join('|');
+    if (_lastThemeKey != null && _lastThemeKey != nextKey) {
+      bridge?.pushEvent('theme.changed', {'theme': mode, 'themeTokens': tokens});
+    }
+    _lastThemeKey = nextKey;
+  }
+}
+
 enum _SandboxPhase { loading, ready, timeout, error }
 
 final class _DesktopPluginPanelSandboxState
@@ -76,7 +95,7 @@ final class _DesktopPluginPanelSandboxState
   PluginHostBridge? _bridge;
   InAppWebViewController? _webViewController;
   VoidCallback? _telemetryUnsub;
-  String? _lastThemeKey;
+  final _themeSync = PluginPanelThemeSync();
 
   String get _capSig => serializePluginCapabilitiesSignature(
     widget.plugin.approvedCapabilities,
@@ -95,14 +114,7 @@ final class _DesktopPluginPanelSandboxState
     final tokens = RcodexDesktopTokens.of(context);
     final themeMode = tokens.dark ? 'dark' : 'light';
     final themeTokens = collectDesktopThemeTokens(tokens);
-    final nextKey = '$themeMode|${themeTokens['--primary']}';
-    if (_lastThemeKey != null && _lastThemeKey != nextKey) {
-      _bridge?.pushEvent('theme.changed', {
-        'theme': themeMode,
-        'themeTokens': themeTokens,
-      });
-    }
-    _lastThemeKey = nextKey;
+    _themeSync.update(_bridge, themeMode, themeTokens);
   }
 
   @override
@@ -602,7 +614,6 @@ final class _DesktopPluginPanelSandboxState
               decoration: BoxDecoration(
                 color: warning.soft,
                 borderRadius: BorderRadius.circular(DesktopRadius.md),
-                border: Border.all(color: warning.border),
               ),
               child: Row(
                 children: [

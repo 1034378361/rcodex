@@ -1292,7 +1292,6 @@ final class _PluginLogsDialogState extends State<_PluginLogsDialog> {
                   decoration: BoxDecoration(
                     color: danger.soft,
                     borderRadius: BorderRadius.circular(DesktopRadius.md),
-                    border: Border.all(color: danger.border),
                   ),
                   child: Text(
                     '清单解析异常：${_plugin.manifestError}',
@@ -1313,7 +1312,6 @@ final class _PluginLogsDialogState extends State<_PluginLogsDialog> {
                   decoration: BoxDecoration(
                     color: danger.soft,
                     borderRadius: BorderRadius.circular(DesktopRadius.md),
-                    border: Border.all(color: danger.border),
                   ),
                   child: Row(
                     children: [
