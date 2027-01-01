@@ -1,5 +1,8 @@
-import 'package:rcodex_protocol/models/message_quote_ref.dart';
 import 'dart:async';
+
+import 'package:rcodex_protocol/models/botgroup_creation.dart'
+    show createBotGroupIdempotencyRequestId;
+import 'package:rcodex_protocol/models/message_quote_ref.dart';
 import 'package:flutter/foundation.dart';
 import '../../../models/botgroup.dart';
 import 'botgroup_conversation.dart';
@@ -76,7 +79,8 @@ class BotGroupOutboundController extends ChangeNotifier {
   }
 
   final feedRevision = ValueNotifier<int>(0);
-  bool sending = false;
+  String? _sendingId;
+  bool get sending => _sendingId != null;
   bool pickingAttachment = false;
   bool preferQueue = false;
   PendingAskReplyTarget? pendingAskReply;
@@ -129,6 +133,7 @@ class BotGroupOutboundController extends ChangeNotifier {
       clearPendingAskReply();
     }
   }
+
   void removeAttachment(int index) {
     if (index < 0 || index >= pendingAttachments.length) return;
     _change(
@@ -287,7 +292,7 @@ class BotGroupOutboundController extends ChangeNotifier {
     final sendPreferQueue = draft.canSteer && preferQueue;
     final boundAsk = pendingAskReply;
     final boundQuote = activeQuote;
-    final localId = 'pending-${DateTime.now().microsecondsSinceEpoch}';
+    final localId = createBotGroupIdempotencyRequestId();
     final outbound = PendingOutboundMessage(
       localId: localId,
       content: text,
@@ -303,7 +308,7 @@ class BotGroupOutboundController extends ChangeNotifier {
     follow();
     clearDispatchHandoffTimers();
     _change(() {
-      sending = true;
+      _sendingId = localId;
       pendingAttachments = const [];
       pendingAskReply = null;
       activeQuote = null;
@@ -324,7 +329,7 @@ class BotGroupOutboundController extends ChangeNotifier {
     if (!current.failed || !_retrying.add(localId)) return;
     clearDispatchHandoffTimers();
     _change(() {
-      sending = true;
+      _sendingId = localId;
       dispatchHandoff = null;
       _updatePendingOutbound(
         localId,
@@ -365,7 +370,9 @@ class BotGroupOutboundController extends ChangeNotifier {
       }
     });
     final current = readDraft().content;
-    final nextDraft = current.isEmpty ? item.content : '${item.content}\n$current';
+    final nextDraft = current.isEmpty
+        ? item.content
+        : '${item.content}\n$current';
     restore(nextDraft);
     if (pendingAskReply == null && item.replyTarget != null) {
       bindPendingAskReply(
@@ -388,10 +395,40 @@ class BotGroupOutboundController extends ChangeNotifier {
     });
   }
 
+  /// 时间线可能先于 POST 回执到达，也可能在本地超时后才到达。
+  /// 仅按同群的正式用户消息 ID 对账，不按文本或时间猜测。
+  void reconcileOutbound(Iterable<BotGroupMessageModel> messages) {
+    if (!_active || pendingOutbound.isEmpty) return;
+    final received = <String>{
+      for (final message in messages)
+        if (message.groupId == chat.group.id &&
+            message.senderType == 'user' &&
+            message.kind == 'chat' &&
+            message.seq > 0 &&
+            message.clientMessageId != null)
+          message.clientMessageId!,
+    };
+    if (!pendingOutbound.any((item) => received.contains(item.localId))) return;
+    _change(() {
+      if (received.contains(_sendingId)) {
+        if (pendingOutbound.any(
+          (item) => item.localId == _sendingId && item.preferQueue,
+        )) {
+          preferQueue = false;
+        }
+        _sendingId = null;
+      }
+      pendingOutbound = pendingOutbound
+          .where((item) => !received.contains(item.localId))
+          .toList(growable: false);
+      onSent();
+    });
+  }
+
   Future<void> _performSendOutbound(String localId) async {
     final idx = pendingOutbound.indexWhere((e) => e.localId == localId);
     if (idx < 0) {
-      if (_active) _change(() => sending = false);
+      if (_active && _sendingId == localId) _change(() => _sendingId = null);
       return;
     }
     final initialItem = pendingOutbound[idx];
@@ -399,7 +436,7 @@ class BotGroupOutboundController extends ChangeNotifier {
       var uploaded = initialItem.uploadedAttachments;
       if (uploaded.isEmpty && initialItem.pendingAttachments.isNotEmpty) {
         uploaded = await upload(initialItem.pendingAttachments);
-        if (!_active) return;
+        if (!_active || _sendingId != localId) return;
         _change(() {
           _updatePendingOutbound(
             localId,
@@ -412,7 +449,7 @@ class BotGroupOutboundController extends ChangeNotifier {
       }
 
       final sendRes = await send(initialItem, uploaded);
-      if (!_active) return;
+      if (!_active || _sendingId != localId) return;
 
       _change(() {
         pendingOutbound = pendingOutbound
@@ -422,10 +459,7 @@ class BotGroupOutboundController extends ChangeNotifier {
           preferQueue = false;
         }
         chat.append(sendRes.userMessage);
-        chat.applyAskReceipt(
-          sendRes,
-          targetSeq: initialItem.replyTarget?.seq,
-        );
+        chat.applyAskReceipt(sendRes, targetSeq: initialItem.replyTarget?.seq);
         startDispatchHandoff(sendRes);
         onSent();
       });
@@ -433,7 +467,7 @@ class BotGroupOutboundController extends ChangeNotifier {
       scroll();
       unawaited(sync());
     } catch (error) {
-      if (!_active) return;
+      if (!_active || _sendingId != localId) return;
       final message = error.toString().replaceFirst('Exception: ', '');
       _change(() {
         _updatePendingOutbound(
@@ -445,8 +479,10 @@ class BotGroupOutboundController extends ChangeNotifier {
           ),
         );
       });
+      // 在线时轮询暂停，主动补拉一次以覆盖推送丢失的情况。
+      if (socketConnected()) unawaited(sync());
     } finally {
-      if (_active) _change(() => sending = false);
+      if (_active && _sendingId == localId) _change(() => _sendingId = null);
     }
   }
 }

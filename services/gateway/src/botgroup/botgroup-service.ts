@@ -4013,6 +4013,7 @@ export class BotGroupService {
     groupId: string,
     input: {
       content: string;
+      clientMessageId?: unknown;
       mentions?: string[];
       senderName?: string;
       attachments?: unknown;
@@ -4039,6 +4040,7 @@ export class BotGroupService {
     groupId: string,
     input: {
       content: string;
+      clientMessageId?: unknown;
       mentions?: string[];
       senderName?: string;
       attachments?: unknown;
@@ -4077,6 +4079,7 @@ export class BotGroupService {
     groupId: string,
     input: {
       content: string;
+      clientMessageId?: unknown;
       mentions?: string[];
       senderName?: string;
       attachments?: unknown;
@@ -4130,6 +4133,45 @@ export class BotGroupService {
     }
     if (!group.enabled) {
       throw new BotGroupValidationError("该研发群已停用", "botgroup_disabled", 409);
+    }
+
+    // 在 humanRoutes 群内串行区内查重，必须早于拍板核销、模型路由和实时追加。
+    const clientMessageId = input.clientMessageId;
+    if (clientMessageId !== undefined && (typeof clientMessageId !== "string"
+      || !/^[a-zA-Z0-9_-]{1,128}$/.test(clientMessageId))) {
+      throw new BotGroupValidationError("无效的客户端消息标识", "botgroup_invalid_client_message_id", 400);
+    }
+    const clientMessageDigest = clientMessageId ? createHash("sha256").update(JSON.stringify([
+      input.content, input.mentions, input.senderName, input.attachments, input.interrupt || input.forceInterrupt || false,
+      input.deliveryMode ?? "auto", input.replyToAskSeq, input.replyToAskId, input.replyToSeq, input.quote,
+    ])).digest("hex") : undefined;
+    if (clientMessageId) {
+      const index = await this.store.getStoredMessageIndex(group.id);
+      const prior = index.recentClientMessages?.find(item => item.id === clientMessageId);
+      if (prior) {
+        const page = await this.store.queryMessages(group.id, { aroundSeq: prior.seq, limit: 1 });
+        const original = page.messages.find(m => m.seq === prior.seq && m.senderType === "user");
+        if (!original || original.meta?.clientMessageId !== clientMessageId) {
+          throw new BotGroupValidationError("原消息暂不可用", "botgroup_message_unavailable", 503);
+        }
+        const meta = original.meta;
+        if (meta.clientMessageDigest !== clientMessageDigest) {
+          throw new BotGroupValidationError("消息标识已用于其他内容", "botgroup_client_message_conflict", 409);
+        }
+        const pendingAsks = (await this.store.getMessageIndex(group.id)).pendingAsks ?? [];
+        return {
+          userMessage: original,
+          routedBotIds: meta.routedBotIds ?? [],
+          routeReason: String(meta.routeReason ?? ""),
+          steeredBotIds: Array.isArray(meta.steeredBotIds)
+            ? meta.steeredBotIds.filter((id): id is string => typeof id === "string")
+            : [],
+          pendingAsk: pendingAsks.length > 0,
+          pendingAskCount: pendingAsks.length,
+          pendingAskQuestion: pendingAsks.at(-1)?.question,
+          pendingAsks,
+        };
+      }
     }
 
     let replyToAskSeq: number | undefined;
@@ -4640,6 +4682,7 @@ export class BotGroupService {
       }
 
       const userMeta: Record<string, unknown> = {
+        ...(clientMessageId ? { clientMessageId, clientMessageDigest, routedBotIds: decision.targetBotIds } : {}),
         routeReason: decision.reason, targetSource: decision.targetSource, routingTrace: decision.routingTrace,
         ...(decision.claims.length > 0 ? { claims: decision.claims } : {}),
         ...(decision.deliveryIntents && Object.keys(decision.deliveryIntents).length > 0

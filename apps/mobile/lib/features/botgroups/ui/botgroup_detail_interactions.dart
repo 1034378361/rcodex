@@ -107,6 +107,7 @@ extension _BotGroupDetailInteractions on _BotGroupDetailPresentation {
             detailChat.messages = bySeq.values.toList(growable: false)
               ..sort((a, b) => a.seq.compareTo(b.seq));
           });
+          detailOutbound.reconcileOutbound(resp.messages);
           exists = detailChat.messages.any((m) => m.seq == seq);
         }
       } catch (_) {

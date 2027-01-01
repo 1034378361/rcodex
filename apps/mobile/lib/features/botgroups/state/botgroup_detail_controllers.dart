@@ -98,6 +98,7 @@ extension BotGroupDetailControllers<T extends BotGroupDetailTarget>
               mentions: mentions,
               attachments: attachments,
               preferQueue: item.preferQueue,
+              clientMessageId: item.localId,
               replyToAskSeq: replySeq,
               replyToAskId: (replyId != null && replyId.trim().isNotEmpty)
                   ? replyId.trim()
