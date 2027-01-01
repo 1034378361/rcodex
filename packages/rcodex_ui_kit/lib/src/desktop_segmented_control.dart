@@ -10,6 +10,7 @@ final class DesktopSegmentedControl<T> extends StatefulWidget {
     this.height = 34,
     this.expand = false,
     this.dots = const {},
+    this.tooltips = const {},
   });
   final T value;
   final List<({T value, String label, Widget? icon})> options;
@@ -17,6 +18,7 @@ final class DesktopSegmentedControl<T> extends StatefulWidget {
   final double height;
   final bool expand;
   final Map<T, Color> dots;
+  final Map<T, String> tooltips;
   @override
   State<DesktopSegmentedControl<T>> createState() => _SegmentedState<T>();
 }
@@ -134,7 +136,11 @@ class _SegmentedState<T> extends State<DesktopSegmentedControl<T>> {
           ),
         ),
       );
-      items.add(expand ? Expanded(child: item) : item);
+      final tip = widget.tooltips[o.value]?.trim();
+      final button = tip == null || tip.isEmpty
+          ? item
+          : Tooltip(message: tip, child: item);
+      items.add(expand ? Expanded(child: button) : button);
     }
     return CustomPaint(
       painter: _SegmentWell(t.surfaceWell, t.dark),

@@ -65,6 +65,9 @@ final class DesktopBotGroupHeader extends StatelessWidget {
     final summary = group.scheduleSummary;
     final toggle = DesktopSegmentedControl<bool>(
       value: flowOpen,
+      tooltips: flowOpen
+          ? const {false: '收起交互流看板'}
+          : const {true: '成员交互流看板'},
       onChanged: (v) {
         if (v != flowOpen) onToggleFlow();
       },

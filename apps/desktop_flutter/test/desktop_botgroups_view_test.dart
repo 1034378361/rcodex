@@ -1729,11 +1729,12 @@ void main() {
     expect(find.text('worktree/g1'), findsOneWidget);
     expect(find.textContaining('编译测试中'), findsWidgets);
 
-    await tester.tap(find.text('交互流'));
+    await tester.tap(find.byTooltip('成员交互流看板'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.byType(BotGroupInteractionFlowPanel), findsOneWidget);
     expect(find.text('悬浮预览 · 点击锁卡 · 双击直达消息'), findsOneWidget);
+    expect(find.byTooltip('收起交互流看板'), findsOneWidget);
   });
 
   testWidgets('群提问支持多题、失败重试、跳过与取消，实时和归档清单分别展示', (tester) async {
