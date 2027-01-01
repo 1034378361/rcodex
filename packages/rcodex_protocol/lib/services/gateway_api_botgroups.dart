@@ -7,6 +7,7 @@ extension BotGroupsGatewayApi on GatewayApi {
     String method = 'GET',
     Map<String, String>? query,
     Map<String, dynamic>? body,
+    Duration? timeout,
   }) async {
     final http.Response response;
     if (method == 'GET') {
@@ -42,7 +43,7 @@ extension BotGroupsGatewayApi on GatewayApi {
           'DELETE' => _gatewayHttpClient.delete(uri, headers: headers),
           _ => _gatewayHttpClient.get(uri, headers: headers),
         };
-      }, retryPrimaryOnFailure: false);
+      }, retryPrimaryOnFailure: false, timeout: timeout);
     }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -205,6 +206,7 @@ extension BotGroupsGatewayApi on GatewayApi {
     AuthConfig config,
     String groupId, {
     required String content,
+    String? clientMessageId,
     List<String>? mentions,
     List<SessionAttachmentModel>? attachments,
     bool preferQueue = false,
@@ -221,10 +223,12 @@ extension BotGroupsGatewayApi on GatewayApi {
       config,
       '/botgroups/$encoded/messages',
       method: 'POST',
+      timeout: botGroupSendTimeout,
       body:
           selection?.body(trimmedReplyToId, replyToAskSeq) ??
           {
             'content': content,
+            if (clientMessageId != null) 'clientMessageId': clientMessageId,
             if (mentions != null && mentions.isNotEmpty) 'mentions': mentions,
             if (attachments != null && attachments.length > 0)
               'attachments': attachments

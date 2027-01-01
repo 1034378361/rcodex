@@ -517,6 +517,7 @@ export async function handleBotGroupRoute(
       }
       const result = await service.sendGroupMessage(groupId, {
         click:parseClick(body),
+        ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
         content: String(body.content ?? ""),
         mentions: Array.isArray(body.mentions) ? body.mentions.map(String) : undefined,
         senderName: typeof body.senderName === "string" ? body.senderName : undefined,

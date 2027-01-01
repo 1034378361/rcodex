@@ -6,6 +6,7 @@ import test from "node:test";
 import { handleBotGroupRoute } from "./botgroup/botgroup-route.js";
 import { BotGroupService } from "./botgroup/botgroup-service.js";
 import { BotGroupStore } from "./botgroup/botgroup-store.js";
+import { MESSAGE_INDEX_FILE } from "./botgroup/botgroup-message-file-references.js";
 import type { TaskBotSessionManager } from "./taskbot-service.js";
 import { TaskBotStore } from "./taskbot-store.js";
 
@@ -622,5 +623,85 @@ test("handleBotGroupRoute 定向拍板 replyToAskSeq 幂等短路与 POST /asks/
   } finally {
     service.dispose();
     await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
+  }
+});
+
+test("群消息重试按群和客户端 ID 幂等，重启后复用原消息和最新拍板状态", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-bg-resend-"));
+  const taskBotStore = new TaskBotStore(dir);
+  await taskBotStore.ensureRoot();
+  await taskBotStore.createBot({ id: "lead-1", name: "Lead", provider: "codex" });
+  await taskBotStore.createBot({ id: "dev-1", name: "Dev", provider: "claude-code" });
+  const sessions = createNoopSessionManager();
+  let starts = 0;
+  const original = sessions.startSession.bind(sessions);
+  sessions.startSession = async (...args) => {
+    starts++;
+    return original(...args);
+  };
+  let store = new BotGroupStore(dir);
+  await store.ensureRoot();
+  let service = new BotGroupService({ store, taskBotStore, sessions });
+  const group = (name: string) => service.createGroup({
+    name,
+    members: [
+      { botId: "lead-1", role: "lead", handle: "lead" },
+      { botId: "dev-1", role: "dev", handle: "dev" },
+    ],
+  });
+  const post = (id: string, clientMessageId: unknown, content = "@lead 合并了吗") =>
+    handleBotGroupRoute({
+      method: "POST", pathname: "/botgroups/" + id + "/messages",
+      searchParams: new URLSearchParams(), authorized: true,
+      readBody: async () => ({ content, clientMessageId }),
+    }, service);
+  try {
+    const a = await group("群 A");
+    const b = await group("群 B");
+    const key = "mob-abc-123";
+    const indexPath = path.join(store.groupDir(a.id), MESSAGE_INDEX_FILE);
+    const emptyIndex = await fs.readFile(indexPath);
+    for (const invalid of ["", " ", 3, "x".repeat(129)]) {
+      assert.equal((await post(a.id, invalid))?.status, 400);
+    }
+    const [first, retry] = await Promise.all([post(a.id, key), post(a.id, key)]);
+    assert.equal(first?.status, 201);
+    assert.equal(retry?.status, 201);
+    const body = first!.body as { userMessage: { seq: number; meta: { clientMessageId: string } } };
+    assert.equal(body.userMessage.meta.clientMessageId, key);
+    assert.deepEqual((retry!.body as typeof body).userMessage, body.userMessage);
+    await service.waitForIdle();
+    assert.equal(starts, 1);
+    assert.equal((await post(a.id, key, "另一条消息"))?.status, 409);
+    const timeline = await service.getTimeline(a.id);
+    assert.equal(timeline.messages.filter(m => m.senderType === "user").length, 1);
+    assert.equal(timeline.messages.find(m => m.seq === body.userMessage.seq)?.meta?.clientMessageId, key);
+    await service.appendAndBroadcastMessage(a.id, {
+      senderType: "bot", senderName: "Lead", senderBotId: "lead-1", kind: "chat",
+      content: "确认？", meta: { askUser: true, askUserQuestion: "确认？" },
+    });
+    await store.flush();
+    service.dispose();
+    // 模拟正文已写入而索引尚未刷盘的中断，重启时应同时恢复客户端 ID。
+    await fs.writeFile(indexPath, emptyIndex);
+    store = new BotGroupStore(dir);
+    await store.ensureRoot();
+    service = new BotGroupService({ store, taskBotStore, sessions });
+    const replay = await post(a.id, key);
+    assert.equal(replay?.status, 201);
+    assert.deepEqual((replay!.body as typeof body).userMessage, body.userMessage);
+    assert.equal((replay!.body as { pendingAskCount: number }).pendingAskCount, 1);
+    await service.waitForIdle();
+    assert.equal(starts, 1);
+    assert.equal((await post(b.id, key))?.status, 201);
+    await service.waitForIdle();
+    assert.equal(starts, 2);
+    assert.equal((await post(b.id, "new-id"))?.status, 201);
+    await service.waitForIdle();
+    assert.equal(starts, 3);
+  } finally {
+    service.dispose();
+    await store.flush();
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 });
   }
 });
