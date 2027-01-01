@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show DateUtils;
 import 'package:rcodex_protocol/models/auth_config.dart';
 import 'package:rcodex_protocol/services/gateway_endpoint.dart';
 
@@ -12,6 +13,9 @@ import '../../gateway/desktop_data.dart';
 
 enum UsagePeriod {
   today('today', '今天'),
+  yesterday('yesterday', '昨天'),
+  thisWeek('this_week', '本周'),
+  thisMonth('this_month', '本月'),
   sevenDays('7d', '7 天'),
   fourteenDays('14d', '14 天'),
   thirtyDays('30d', '30 天'),
@@ -190,7 +194,9 @@ final class UsageContextPressureRow {
 
   factory UsageContextPressureRow.fromJson(Map<String, dynamic> json) {
     // 兼容 Gateway 真实字段 modelLabel/totalTokens/modelContextWindow/usedPercent/tone
-    final usedPercent = _asDouble(json['usedPercent'] ?? json['pressurePercent']);
+    final usedPercent = _asDouble(
+      json['usedPercent'] ?? json['pressurePercent'],
+    );
     final rawTone = '${json['tone'] ?? ''}'.trim();
     final resolvedTone = rawTone.isNotEmpty
         ? rawTone
@@ -424,28 +430,31 @@ final class UsageAnalyticsModel {
 
 /// 用量统计按周期键缓存（30s TTL）与 Epoch 防竞态控制器。
 final class UsageAnalyticsController {
-  UsageAnalyticsController(this.data);
+  UsageAnalyticsController(this.data, {DateTime Function()? now})
+    : _now = now ?? DateTime.now;
+
+  final DateTime Function() _now;
 
   static const cacheTtl = Duration(seconds: 30);
 
   final DesktopData data;
   final Map<UsagePeriod, ({UsageAnalyticsModel data, DateTime at})> _cache = {};
   int _requestEpoch = 0;
+  final _latest = <UsagePeriod, int>{};
 
   @visibleForTesting
   int get cachedPeriodCount => _cache.length;
 
   Future<({UsageAnalyticsModel? data, String? error, bool fromCurrentEpoch})>
   load(UsagePeriod targetPeriod, {bool force = false}) async {
-    final cached = _cache[targetPeriod];
-    if (!force &&
-        cached != null &&
-        DateTime.now().difference(cached.at) < cacheTtl) {
-      _requestEpoch += 1;
-      return (data: cached.data, error: null, fromCurrentEpoch: true);
+    final epoch = ++_requestEpoch;
+    final cached = peekCached(targetPeriod);
+    if (!force && cached != null) {
+      return (data: cached, error: null, fromCurrentEpoch: true);
     }
 
-    final epoch = ++_requestEpoch;
+    final now = _now();
+    _latest[targetPeriod] = epoch;
     try {
       final json = await _usageHttpRequest(
         data,
@@ -454,18 +463,35 @@ final class UsageAnalyticsController {
       );
       final parsed = UsageAnalyticsModel.fromJson(json);
       // 始终以请求发起时的 targetPeriod 为缓存键，避免切换周期后写串缓存。
-      _cache[targetPeriod] = (data: parsed, at: DateTime.now());
-      return (data: parsed, error: null, fromCurrentEpoch: epoch == _requestEpoch);
+      // 同一周期的旧请求或调价前的返回不能覆盖新结果。
+      if (_latest[targetPeriod] == epoch) {
+        _cache[targetPeriod] = (data: parsed, at: now);
+      }
+      return (
+        data: parsed,
+        error: null,
+        fromCurrentEpoch: epoch == _requestEpoch,
+      );
     } catch (err) {
       return (
-        data: cached?.data,
+        data: peekCached(targetPeriod),
         error: err.toString().replaceFirst('Exception: ', ''),
         fromCurrentEpoch: epoch == _requestEpoch,
       );
     }
   }
 
-  UsageAnalyticsModel? peekCached(UsagePeriod period) => _cache[period]?.data;
+  UsageAnalyticsModel? peekCached(UsagePeriod period) {
+    final entry = _cache[period];
+    // 自然日切换时即使仍在 TTL 内也失效，滚动区间的日粒度同样会变化。
+    if (entry == null) return null;
+    final now = _now();
+    return DateUtils.isSameDay(entry.at, now) &&
+            !now.isBefore(entry.at) &&
+            now.difference(entry.at) < cacheTtl
+        ? entry.data
+        : null;
+  }
 
   Future<int> refreshPricing() async {
     final json = await _usageHttpRequest(
@@ -474,6 +500,8 @@ final class UsageAnalyticsController {
       method: 'POST',
       body: const <String, dynamic>{},
     );
+    _requestEpoch++;
+    _latest.clear();
     _cache.clear();
     return _asInt(json['modelCount']);
   }
@@ -514,12 +542,15 @@ Future<Map<String, dynamic>> _usageHttpRequest(
   }).timeout(const Duration(seconds: 15));
 
   final raw = utf8.decode(response.bodyBytes);
-  final decoded = raw.trim().isEmpty ? const <String, dynamic>{} : jsonDecode(raw);
+  final decoded = raw.trim().isEmpty
+      ? const <String, dynamic>{}
+      : jsonDecode(raw);
   final map = decoded is Map
       ? decoded.cast<String, dynamic>()
       : <String, dynamic>{};
   if (response.statusCode < 200 || response.statusCode >= 300) {
-    final message = map['error'] ?? map['message'] ?? 'HTTP ${response.statusCode}';
+    final message =
+        map['error'] ?? map['message'] ?? 'HTTP ${response.statusCode}';
     throw Exception('$message');
   }
   return map;
