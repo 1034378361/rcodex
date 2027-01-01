@@ -34,6 +34,9 @@ flutter pub get
 - Runner 在 Release 签名前运行 `tool/package_desktop_gateway_runtime.sh`，直接执行 `flutter build macos --release` 同样会触发。找不到 Node.js 时请改用上面的一键入口。普通 Debug 开发不触发该步骤。
 - 打包器从空的 Gateway 输出目录构建，按锁文件在隔离目录执行 `npm ci --omit=dev --ignore-scripts`，验证生产依赖树，将内嵌 Node.js、Gateway 和运行环境清单分别放在 `Contents/Resources` 下的 `gateway-runtime/bin/node`、`gateway` 和 `gateway-runtime-manifest.json`。
 - 一键入口会重签应用并严格验证签名。验收使用临时 HOME、独立数据目录和随机回环端口，由桌面宿主启动包内 Worker，检查就绪信号、`/healthz` 返回的版本、停止及端口释放。任一步失败均返回非零退出码，不交付本次应用。
+- 一键入口在 Release 验收后用 `ditto -c -k --norsrc --keepParent` 生成同目录的 `rcodex_desktop-macos-arm64.zip`。如果归档含有 `._*` 或 `__MACOSX` 条目，打包立即失败。脚本分别用 `ditto -x -k` 和 `unzip -q` 解压，两个副本都通过严格签名、运行环境完整性和独立启动检查后，才替换旧 ZIP 并打印 SHA256。
+
+如需用已签名的 Release 应用重新生成并验收 ZIP，在仓库根目录执行 `./apps/desktop_flutter/tool/package_desktop_macos_zip.sh`。此操作不会重新编译应用或修改签名。
 
 已有 Release 时可在仓库根目录重跑验收。最后一条仅在临时副本中模拟缺文件、内容损坏和启动失败。
 

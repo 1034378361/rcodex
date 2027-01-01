@@ -23,6 +23,9 @@ app="$PWD/build/macos/Build/Products/$configuration/rcodex_desktop.app"
 if ((dry_run)); then
   echo "flutter build macos --no-pub --$mode → Gateway (跳过编译=$FLUTTER_XCODE_RCODEX_SKIP_GATEWAY_BUILD) + npm ci --omit=dev + Node.js"
   echo "校验清单、独立启动和签名 → $app"
+  if [[ "$mode" == release ]]; then
+    echo "ditto -c -k --norsrc --keepParent → 分别用 ditto 和 unzip 解压验收 ZIP"
+  fi
   exit 0
 fi
 [[ "$(uname -s)/$(uname -m)" == Darwin/arm64 ]] || { echo "需要 macOS arm64" >&2; exit 1; }
@@ -46,4 +49,7 @@ test -x "$app/Contents/MacOS/rcodex_desktop"
 codesign --force --sign - --entitlements "macos/Runner/$entitlements.entitlements" "$app"
 codesign --verify --deep --strict --verbose=1 "$app"
 tool/verify_desktop_gateway.sh "$app/Contents/Resources"
+if [[ "$mode" == release ]]; then
+  tool/package_desktop_macos_zip.sh
+fi
 echo "本地应用验收通过 $app"
