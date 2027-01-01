@@ -1,0 +1,15 @@
+name: rcodex_desktop_host
+description: rCodex 桌面端的本地 Gateway Worker 宿主。
+publish_to: none
+environment:
+  sdk: ^3.12.0
+resolution: workspace
+dependencies:
+  ffi: ^2.1.4
+  http: ^1.5.0
+  path: ^1.9.1
+  rcodex_core: any
+  rcodex_protocol: any
+  win32: ^5.15.0
+dev_dependencies:
+  test: ^1.29.0
