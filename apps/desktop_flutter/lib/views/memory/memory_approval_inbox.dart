@@ -312,9 +312,8 @@ class _MemoryApprovalInboxState extends State<MemoryApprovalInbox> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: danger.soft.withValues(alpha: 0.65),
+                color: danger.soft,
                 borderRadius: BorderRadius.circular(DesktopRadius.md),
-                border: Border.all(color: danger.border),
               ),
               child: Text(
                 _error!,
@@ -382,19 +381,14 @@ class _MemoryApprovalInboxState extends State<MemoryApprovalInbox> {
       onTap: () => setState(() => _focusedIndex = index),
       child: Container(
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
+        decoration: tokens.surfaceDecoration(
+          isHighlighted ? DesktopElevation.l2Hover : DesktopElevation.l2,
           color: isHighlighted
               ? Color.alphaBlend(
-                  tokens.sidebarActive.withValues(alpha: 0.2),
+                  tokens.primary.withValues(alpha: 0.08),
                   tokens.card,
                 )
               : tokens.card,
-          borderRadius: BorderRadius.circular(DesktopRadius.xl),
-          border: Border.all(
-            color: isHighlighted
-                ? tokens.primary.withValues(alpha: 0.55)
-                : tokens.border,
-          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -533,9 +527,8 @@ class _MemoryApprovalInboxState extends State<MemoryApprovalInbox> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: danger.soft.withValues(alpha: 0.35),
+                  color: danger.soft,
                   borderRadius: BorderRadius.circular(DesktopRadius.lg),
-                  border: Border.all(color: danger.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -679,7 +672,7 @@ final class _DiffBlock extends StatelessWidget {
           if (hasBefore)
             for (var i = 0; i < beforeLines.length && i < 12; i++)
               Container(
-                color: danger.soft.withValues(alpha: 0.45),
+                color: danger.soft,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
                   vertical: 3,
@@ -693,7 +686,7 @@ final class _DiffBlock extends StatelessWidget {
                         '${i + 1}',
                         style: DesktopType.code.copyWith(
                           fontSize: 10.5,
-                          color: danger.foreground.withValues(alpha: 0.7),
+                          color: danger.foreground,
                         ),
                       ),
                     ),
@@ -719,9 +712,7 @@ final class _DiffBlock extends StatelessWidget {
               ),
           for (var i = 0; i < afterLines.length && i < 16; i++)
             Container(
-              color: hasBefore
-                  ? success.soft.withValues(alpha: 0.45)
-                  : Colors.transparent,
+              color: hasBefore ? success.soft : Colors.transparent,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -733,7 +724,7 @@ final class _DiffBlock extends StatelessWidget {
                       style: DesktopType.code.copyWith(
                         fontSize: 10.5,
                         color: hasBefore
-                            ? success.foreground.withValues(alpha: 0.7)
+                            ? success.foreground
                             : tokens.textMuted,
                       ),
                     ),

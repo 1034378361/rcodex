@@ -369,7 +369,7 @@ final class PluginHostOverlay extends StatelessWidget {
             child: GestureDetector(
               onTap: host.closeModal,
               child: ColoredBox(
-                color: Colors.black.withValues(alpha: 0.35),
+                color: tokens.drawerScrim,
                 child: Center(
                   child: GestureDetector(
                     onTap: () {},

@@ -803,7 +803,6 @@ final class _BlueprintApplyDialogState extends State<_BlueprintApplyDialog> {
       decoration: BoxDecoration(
         color: warning.soft,
         borderRadius: BorderRadius.circular(DesktopRadius.lg),
-        border: Border.all(color: warning.border),
       ),
       child: Row(
         children: [

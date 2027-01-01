@@ -182,7 +182,6 @@ final class DesktopPluginMarketplacePanel extends StatelessWidget {
             decoration: BoxDecoration(
               color: warning.soft,
               borderRadius: BorderRadius.circular(DesktopRadius.md),
-              border: Border.all(color: warning.border),
             ),
             child: Row(
               children: [
