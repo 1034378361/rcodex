@@ -207,7 +207,7 @@ function MainBoardRow({
     <div
       ref={row.isMe ? myRef : undefined}
       className={cn(
-        "relative flex min-h-[74px] items-center gap-2 border-b border-border/70 px-3 py-3 transition-colors last:border-b-0 sm:gap-3 sm:px-4",
+        "relative flex min-h-[74px] items-center gap-2 px-3 py-3 transition-colors sm:gap-3 sm:px-4",
         row.isMe
           ? "bg-[color-mix(in_srgb,var(--brand-dot)_6%,var(--card))] dark:bg-[color-mix(in_srgb,var(--brand-dot)_10%,var(--card))]"
           : "hover:bg-accent/45",
@@ -408,7 +408,7 @@ export function LeaderboardTable({
       {empty}
       {mainRows.length > 0 && (
         <section className="overflow-hidden rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]">
-          <div className="flex h-10 items-center gap-2 border-b border-border/70 px-3 text-xs text-muted-foreground sm:gap-3 sm:px-4">
+          <div className="flex h-10 items-center gap-2 px-3 text-xs text-muted-foreground sm:gap-3 sm:px-4">
             <div className="w-7 shrink-0 text-center">{t("排名")}</div>
             <div className="min-w-0 flex-1">{t("开发者")}</div>
             <div className="flex shrink-0 items-center gap-3 text-right sm:gap-5">

@@ -1,3 +1,4 @@
+import 'select_sheet_field.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/app_text.dart';
@@ -42,54 +43,52 @@ class PiCompatibilityEditor extends StatelessWidget {
       for (final entry in piCompatibilityFields.entries)
         SettingsFormBlock(
           label: AppText.current(entry.value),
-          child: DropdownButtonFormField<String>(
+          child: SelectSheetField<String>(
             key: ValueKey('pi-compat-${entry.key}-${value[entry.key]}'),
-            initialValue: value[entry.key]?.toString() ?? '',
-            isExpanded: true,
-            items: [
+            onChanged: !enabled
+                ? null
+                : (selected) {
+                    final next = {...value}..remove(entry.key);
+                    if (selected.isNotEmpty) {
+                      next[entry.key] = selected == 'true';
+                    }
+                    onChanged(next);
+                  },
+            value: value[entry.key]?.toString() ?? '',
+            options: [
               for (final item in {
                 '': '自动',
                 'true': '支持',
                 'false': '不支持',
               }.entries)
-                DropdownMenuItem(
+                SelectOption(
                   value: item.key,
-                  child: Text(AppText.current(item.value)),
+                  title: AppText.current(item.value),
                 ),
             ],
-            onChanged: !enabled
-                ? null
-                : (selected) {
-                    final next = {...value}..remove(entry.key);
-                    if (selected?.isNotEmpty == true) {
-                      next[entry.key] = selected == 'true';
-                    }
-                    onChanged(next);
-                  },
           ),
         ),
       SettingsFormBlock(
         label: AppText.current('输出 Token 字段'),
-        child: DropdownButtonFormField<String>(
+        child: SelectSheetField<String>(
           key: ValueKey('pi-compat-maxTokensField-${value['maxTokensField']}'),
-          initialValue: value['maxTokensField'] as String? ?? '',
-          isExpanded: true,
-          items: [
-            for (final item in ['', 'max_tokens', 'max_completion_tokens'])
-              DropdownMenuItem(
-                value: item,
-                child: Text(item.isEmpty ? AppText.current('自动') : item),
-              ),
-          ],
           onChanged: !enabled
               ? null
               : (selected) {
                   final next = {...value}..remove('maxTokensField');
-                  if (selected?.isNotEmpty == true) {
+                  if (selected.isNotEmpty) {
                     next['maxTokensField'] = selected;
                   }
                   onChanged(next);
                 },
+          value: value['maxTokensField'] as String? ?? '',
+          options: [
+            for (final item in ['', 'max_tokens', 'max_completion_tokens'])
+              SelectOption(
+                value: item,
+                title: item.isEmpty ? AppText.current('自动') : item,
+              ),
+          ],
         ),
       ),
     ],

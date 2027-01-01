@@ -296,7 +296,7 @@ export function OfficeTeamView({
     >
       {htmlSource && <OfficeHtmlPreview source={htmlSource} onClose={() => setHtmlSource(null)} />}
       {/* 极简顶部双标签栏（无套娃边框、零横向跳动） */}
-      <div className="flex shrink-0 items-center gap-5 border-b border-[var(--office-hairline)] px-4 sm:px-7">
+      <div className="flex shrink-0 items-center gap-5 px-4 sm:px-7">
         {(
           [
             { id: "mine", label: "我的员工" },

@@ -85,7 +85,7 @@ export function HonorInspectPopover({
         className="max-h-[80dvh] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-2xl p-4"
       >
         <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-2">
+          <div className="flex items-center justify-between gap-2 pb-2">
             <LeaderboardAvatar user={user} top={false} />
             <bdi
               data-i18n-ignore
@@ -297,7 +297,7 @@ export function RankPanel({
         </button>
 
         {/* 右区：3 栏等宽 KPI + 个人 32px 佩戴预览 + 冻结/公开按钮 */}
-        <div className="flex min-w-0 flex-col justify-between gap-4 border-t border-border/70 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+        <div className="flex min-w-0 flex-col justify-between gap-4 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="min-w-0">
               <div className="text-xs text-muted-foreground">
@@ -397,7 +397,7 @@ export function RankPanel({
       {warning?.active && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 border-t border-warning-border/50 bg-warning-soft px-5 py-3 text-xs text-warning-foreground sm:px-6"
+          className="flex flex-wrap items-center justify-between gap-3 bg-warning-soft px-5 py-3 text-xs text-warning-foreground sm:px-6"
         >
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <AlertTriangleIcon className="size-4 shrink-0" />

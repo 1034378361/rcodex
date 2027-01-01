@@ -345,7 +345,7 @@ export function OfficePreviewBody({
           </div>
         ) : (
           <div className="flex flex-1 flex-col gap-3 overflow-y-auto pt-1">
-            <div className="border-b border-[var(--office-hairline)] pb-2"><h3 className="office-serif text-base font-semibold text-[var(--office-fg)] sm:text-lg">{slide.title}</h3></div>
+            <div className="pb-2"><h3 className="office-serif text-base font-semibold text-[var(--office-fg)] sm:text-lg">{slide.title}</h3></div>
             {slide.bullets.length > 0 && (
               <ul className="space-y-2 text-xs leading-[1.65] text-[var(--office-fg-secondary)] sm:text-[13px]">
                 {slide.bullets.map((b, i) => <li key={i} className="flex items-start gap-2"><span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-[var(--office-vermilion)]/75" /><span>{b}</span></li>)}

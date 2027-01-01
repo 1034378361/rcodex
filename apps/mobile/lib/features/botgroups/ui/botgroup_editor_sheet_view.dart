@@ -1,3 +1,8 @@
+import '../../../widgets/app_segment_track.dart';
+import '../../../shared/settings/settings_panel_rows.dart';
+import '../../../widgets/mobile_sheet_controls.dart';
+import '../../../widgets/native_form_controls.dart';
+import '../../../widgets/sheet_decisions.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -51,8 +56,8 @@ class BotGroupEditorSheet extends StatefulWidget {
   State<BotGroupEditorSheet> createState() => _BotGroupEditorSheetState();
 }
 
-class _BotGroupEditorSheetState extends State<BotGroupEditorSheet> {
-  bool _confirming = false;
+class _BotGroupEditorSheetState extends State<BotGroupEditorSheet>
+    with DraftDiscard<BotGroupEditorSheet> {
   final _undoKey = GlobalKey();
   double _dragDistance = 0;
 
@@ -76,34 +81,9 @@ class _BotGroupEditorSheetState extends State<BotGroupEditorSheet> {
   }
 
   Future<void> _close() async {
-    if (_c.submitting || _confirming) return;
+    if (_c.submitting || deciding) return;
     if (_c.hasChanges) {
-      _confirming = true;
-      final discard = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(
-              AppModalStyle.dialogOuterRadius,
-            ),
-          ),
-          title: Text(ctx.tr('放弃未保存的修改？')),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(ctx.tr('继续编辑')),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(
-                ctx.tr('放弃修改'),
-                style: TextStyle(color: ctx.appThemeTokens.danger),
-              ),
-            ),
-          ],
-        ),
-      );
-      _confirming = false;
+      final discard = await askDiscard();
       if (!mounted || discard != true) return;
     }
     Navigator.pop(context);
@@ -130,7 +110,7 @@ class _BotGroupEditorSheetState extends State<BotGroupEditorSheet> {
     allowedRoots,
     defaultRoot,
   ) async {
-    if (!mounted || _confirming || ModalRoute.of(context)?.isCurrent == false) {
+    if (!mounted || deciding || ModalRoute.of(context)?.isCurrent == false) {
       return null;
     }
     final initialPath = _c.workspaceController.text.trim().isNotEmpty
@@ -265,7 +245,10 @@ class _BotGroupEditorSheetState extends State<BotGroupEditorSheet> {
                         FilledButton(
                           key: const ValueKey('botgroup-editor-save-btn'),
                           onPressed:
-                              _c.submitting || _c.loadingBots || _c.pickingDir
+                              deciding ||
+                                  _c.submitting ||
+                                  _c.loadingBots ||
+                                  _c.pickingDir
                               ? null
                               : () => unawaited(_submit()),
                           child: _c.submitting
@@ -292,6 +275,7 @@ class _BotGroupEditorSheetState extends State<BotGroupEditorSheet> {
                     ),
                   ),
                 ),
+                discardNotice(context.tr('放弃未保存的修改？')),
                 if (_c.validationError != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),

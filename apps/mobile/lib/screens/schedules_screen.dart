@@ -1,3 +1,4 @@
+import '../widgets/app_icon_action.dart';
 import '../di/app_scope.dart';
 import '../routing/app_router.dart';
 import '../features/schedules/state/schedules_list_controller.dart';
@@ -189,7 +190,7 @@ class _SchedulesScreenState extends State<SchedulesScreen>
                                     textInputAction: TextInputAction.search,
                                     decoration: InputDecoration(
                                       hintText: AppText.current('搜索任务'),
-                                      fillColor: tokens.surface,
+                                      fillColor: tokens.surfaceWell,
                                       prefixIcon: const Icon(
                                         Icons.search_rounded,
                                         size: 20,
@@ -235,23 +236,14 @@ class _SchedulesScreenState extends State<SchedulesScreen>
                                     Flexible(
                                       child: Align(
                                         alignment: Alignment.centerRight,
-                                        child: TextButton.icon(
+                                        child: AppIconAction(
                                           key: const ValueKey(
                                             'schedule-status-filter',
                                           ),
-                                          style: TextButton.styleFrom(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 8,
-                                            ),
-                                            foregroundColor:
-                                                controller.filter.isEmpty
-                                                ? tokens.textSecondary
-                                                : tokens.primary,
-                                            textStyle: ScheduleType.secondary(
-                                              context,
-                                            ),
-                                          ),
+                                          active: controller.filter.isNotEmpty,
+                                          tooltip:
+                                              "${AppText.current('筛选状态')} · ${filters[controller.filter] ?? AppText.current('全部')}",
+                                          icon: Icons.tune_rounded,
                                           onPressed: () async {
                                             final tab = controller.tab;
                                             final selected =
@@ -272,14 +264,6 @@ class _SchedulesScreenState extends State<SchedulesScreen>
                                             controller.filter = selected;
                                             controller.reset();
                                           },
-                                          icon: const Icon(
-                                            Icons.tune_rounded,
-                                            size: 18,
-                                          ),
-                                          label: Text(
-                                            filters[controller.filter] ??
-                                                AppText.current('全部'),
-                                          ),
                                         ),
                                       ),
                                     ),
@@ -315,8 +299,8 @@ class _SchedulesScreenState extends State<SchedulesScreen>
                                     onRetry: () => controller.load(),
                                   )
                                 : count == 0 &&
-                                    !controller.loading &&
-                                    controller.error == null
+                                      !controller.loading &&
+                                      controller.error == null
                                 ? ScheduleSection(
                                     children: [
                                       ScheduleHint(

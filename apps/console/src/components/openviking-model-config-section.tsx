@@ -367,7 +367,7 @@ function ConfigCard({ degraded }: { degraded: boolean }) {
           </div>
         )}
         {writable && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3">
             {dirty && (
               <Button
                 size="sm"

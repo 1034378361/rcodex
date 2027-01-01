@@ -146,7 +146,25 @@ import {
   type MessageQuoteDraftMap,
   type MessageQuoteRef,
 } from "@/lib/message-quote"
+import { BotGroupActiveInputStrip } from "@/components/botgroup-active-input-strip"
+import {
+  mergeActiveInputList,
+  mergeActiveInputView,
+  type BotGroupActiveInputLocalEntry,
+  type TaskInputStatusEvent,
+} from "@/lib/botgroup-active-inputs"
 import { BotGroupSteerPreviewBar } from "@/components/botgroup-steer-ui"
+import { SideChatDrawer } from "@/components/side-chat/side-chat-drawer"
+import { SideChatTriggerButton } from "@/components/side-chat/side-chat-entry"
+import { useSideChat } from "@/components/side-chat/use-side-chat"
+import { useSideChatModelPreference } from "@/components/side-chat/side-chat-model-picker"
+import {
+  formatCarryOverDraft,
+  pickDefaultGroupTargetBotId,
+  stripLeadingMentionForSideChat,
+} from "@/lib/side-chat-store"
+import type { SideChatGroupMemberOption, SideChatScope } from "@/lib/side-chat-types"
+import { MessageCircleDashedIcon } from "lucide-react"
 import { ModelBrandIcon } from "@/components/model-brand-icon"
 import { SessionInputRequestCard } from "@/components/session-extras"
 import { BotGroupPendingAskBar } from "@/components/botgroup-pending-ask-bar"
@@ -680,6 +698,9 @@ export function BotGroupsView({
   const [realtimeStatus, setRealtimeStatus] = React.useState(() => consoleRealtime.getStatus())
   React.useEffect(() => consoleRealtime.subscribeStatus(setRealtimeStatus), [])
   const [preferQueueInsteadOfSteer, setPreferQueueInsteadOfSteer] = React.useState(false)
+  const [activeInputsByGroup, setActiveInputsByGroup] = React.useState<
+    Record<string, BotGroupActiveInputLocalEntry[]>
+  >({})
   const [composerDragActive, setComposerDragActive] = React.useState(false)
 
   const htmlBrowser = useHtmlBrowserAction(htmlPreview.open ? htmlPreview.source : null)
@@ -972,6 +993,7 @@ export function BotGroupsView({
         | "sessions"
         | "schedules"
         | "editor"
+        | "sideChat"
     ) => {
       if (except !== "editor") setGroupEditorMode(null)
       if (except !== "todo") setTodoOpen(false)
@@ -980,8 +1002,159 @@ export function BotGroupsView({
       if (except !== "git") setGitSheetOpen(false)
       if (except !== "sessions") setSessionsSheetOpen(false)
       if (except !== "schedules") setSchedulesSheetOpen(false)
+      if (except !== "sideChat") setSideChatOpen(false)
     },
     []
+  )
+  const [sideChatOpen, setSideChatOpen] = React.useState(false)
+  const [sideChatFocusSignal, setSideChatFocusSignal] = React.useState(0)
+  const [sideChatTargetByGroup, setSideChatTargetByGroup] = React.useState<Record<string, string>>({})
+
+  const sideChatBusyBotIds = React.useMemo(() => {
+    const set = new Set<string>()
+    for (const act of liveActivities) {
+      if (act.botId) set.add(act.botId)
+    }
+    return set
+  }, [liveActivities])
+
+  const sideChatRecentSpeakerBotId = React.useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i]
+      if (m.senderType === "bot" && m.senderBotId) return m.senderBotId
+    }
+    return undefined
+  }, [messages])
+
+  const sideChatGroupMembers = React.useMemo<SideChatGroupMemberOption[]>(() => {
+    if (!activeGroup) return []
+    return (activeGroup.members ?? []).map((m) => ({
+      botId: m.botId,
+      name: m.name || m.handle || m.botId,
+      handle: m.handle,
+      avatar: m.avatar,
+      isLead: m.isLead,
+      enabled: m.available !== false,
+      busy: sideChatBusyBotIds.has(m.botId),
+      recentSpeaker: m.botId === sideChatRecentSpeakerBotId,
+    }))
+  }, [activeGroup, sideChatBusyBotIds, sideChatRecentSpeakerBotId])
+
+  const activeSideChatTargetBotId = React.useMemo(() => {
+    if (!activeGroup) return ""
+    const stored = sideChatTargetByGroup[activeGroup.id]
+    if (stored && sideChatGroupMembers.some((m) => m.botId === stored && m.enabled !== false)) {
+      return stored
+    }
+    return pickDefaultGroupTargetBotId(sideChatGroupMembers) ?? ""
+  }, [activeGroup, sideChatGroupMembers, sideChatTargetByGroup])
+
+  const activeSideChatTargetMember = React.useMemo(
+    () => sideChatGroupMembers.find((m) => m.botId === activeSideChatTargetBotId) ?? null,
+    [sideChatGroupMembers, activeSideChatTargetBotId]
+  )
+
+  const sideChatScope = React.useMemo<SideChatScope | null>(() => {
+    if (!activeGroup || !activeSideChatTargetBotId) return null
+    return {
+      scopeType: "botgroup",
+      scopeId: activeGroup.id,
+      targetBotId: activeSideChatTargetBotId,
+    }
+  }, [activeGroup, activeSideChatTargetBotId])
+
+  const sideChatModelPref = useSideChatModelPreference()
+  const sideChat = useSideChat({
+    active: active && Boolean(activeGroup),
+    open: sideChatOpen,
+    scope: sideChatScope,
+    modelPreference: sideChatModelPref.preference,
+  })
+
+  const openSideChatForBot = React.useCallback(
+    (targetBotId?: string, opts?: { draft?: string; quote?: { kind: "group_seq"; seq: number; senderName?: string; excerpt: string } | null }) => {
+      const groupId = selectedGroupIdRef.current
+      if (!groupId) return
+      const resolvedBotId = targetBotId || activeSideChatTargetBotId
+      if (!resolvedBotId) return
+      setSideChatTargetByGroup((prev) => ({ ...prev, [groupId]: resolvedBotId }))
+      if (opts?.draft !== undefined || opts?.quote !== undefined) {
+        sideChat.openWithDraftAndQuote({
+          scope: {
+            scopeType: "botgroup",
+            scopeId: groupId,
+            targetBotId: resolvedBotId,
+          },
+          draft: opts.draft,
+          quote: opts.quote,
+        })
+      }
+      setRosterOpen(false)
+      closeAllRightDrawers("sideChat")
+      setSideChatOpen(true)
+      setSideChatFocusSignal((n) => n + 1)
+    },
+    [activeSideChatTargetBotId, closeAllRightDrawers, sideChat]
+  )
+
+  const toggleSideChat = React.useCallback(() => {
+    if (sideChatOpen) {
+      setSideChatOpen(false)
+      return
+    }
+    if (!activeSideChatTargetBotId) return
+    closeAllRightDrawers("sideChat")
+    setSideChatOpen(true)
+    setSideChatFocusSignal((n) => n + 1)
+  }, [activeSideChatTargetBotId, closeAllRightDrawers, sideChatOpen])
+
+  React.useEffect(() => {
+    if (!active || !activeGroup) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === "/") {
+        event.preventDefault()
+        toggleSideChat()
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [active, activeGroup, toggleSideChat])
+
+  const handleSideChatQuoteForRow = React.useCallback(
+    (msg: BotGroupMessage) => {
+      const targetBotId =
+        msg.senderType === "bot" && msg.senderBotId
+          ? msg.senderBotId
+          : activeSideChatTargetBotId
+      if (!targetBotId) return
+      const excerpt = msg.content.replace(/\s+/g, " ").trim().slice(0, 240)
+      if (!excerpt) return
+      openSideChatForBot(targetBotId, {
+        quote: {
+          kind: "group_seq",
+          seq: msg.seq,
+          senderName: msg.senderType === "user" ? accountDisplayName || "我" : msg.senderName,
+          excerpt,
+        },
+      })
+    },
+    [accountDisplayName, activeSideChatTargetBotId, openSideChatForBot]
+  )
+
+  const handleSideChatCarryOverToMainline = React.useCallback(
+    (text: string) => {
+      setDraft((prev) =>
+        formatCarryOverDraft(prev, text, {
+          scopeType: "botgroup",
+          memberName: activeSideChatTargetMember?.name,
+          memberHandle: activeSideChatTargetMember?.handle,
+        })
+      )
+      window.requestAnimationFrame(() => {
+        textareaRef.current?.focus()
+      })
+    },
+    [activeSideChatTargetMember]
   )
   function openTodos(discard=false){
     if(!discard&&isDrawerDirty){setPendingDiscardAction({type:"openTodos"});return}
@@ -2198,6 +2371,43 @@ export function BotGroupsView({
             // 忽略解析异常
           }
         })
+        es.addEventListener("task_input_status", (ev) => {
+          if (!alive || selectedGroupIdRef.current !== currentGroupId) return
+          try {
+            const parsed = JSON.parse((ev as MessageEvent).data)
+            const evt = (parsed?.payload ?? parsed) as Partial<TaskInputStatusEvent> | undefined
+            const eventGroupId = evt?.groupId ?? parsed?.groupId
+            if (
+              typeof eventGroupId === "string" &&
+              eventGroupId &&
+              eventGroupId !== currentGroupId
+            ) {
+              return
+            }
+            if (!evt?.inputId || !evt.clientInputId || !evt.taskId || !evt.status || typeof evt.version !== "number") {
+              return
+            }
+            setActiveInputsByGroup((prev) => ({
+              ...prev,
+              [currentGroupId]: mergeActiveInputView(prev[currentGroupId] ?? [], {
+                groupId: currentGroupId,
+                inputId: evt.inputId!,
+                clientInputId: evt.clientInputId!,
+                taskId: evt.taskId!,
+                intentId: evt.intentId ?? "",
+                expectedTurnId: "",
+                mode: "append_current",
+                status: evt.status!,
+                version: evt.version!,
+                reasonCode: evt.reasonCode,
+                createdAt: evt.updatedAt ?? new Date().toISOString(),
+                updatedAt: evt.updatedAt ?? new Date().toISOString(),
+              }),
+            }))
+          } catch {
+            // 忽略解析异常
+          }
+        })
         es.addEventListener("pause_updated", (ev) => {
           if (!alive || selectedGroupIdRef.current !== currentGroupId) return
           try {
@@ -2427,6 +2637,54 @@ export function BotGroupsView({
     () => busyMentionedMembers.some((m) => m.canSteer === true),
     [busyMentionedMembers]
   )
+
+  const activeGroupInputs = React.useMemo(
+    () => (activeGroup ? activeInputsByGroup[activeGroup.id] ?? [] : []),
+    [activeGroup, activeInputsByGroup]
+  )
+
+  const runningSteerTaskIdsKey = React.useMemo(() => {
+    if (!activeGroup) return ""
+    const ids = new Set<string>()
+    for (const act of liveActivities) {
+      if (act.status !== "running" || !act.taskId?.trim()) continue
+      const member = activeGroup.members.find((m) => m.botId === act.botId)
+      if (member?.agyNativeAppend === true || member?.canSteer === true) {
+        ids.add(act.taskId.trim())
+      }
+    }
+    return [...ids].sort().join(",")
+  }, [activeGroup, liveActivities])
+
+  // 切群/运行中 taskId 变化时通过只读 GET /inputs 对齐底层推进态（零正文，不阻塞发送）。
+  React.useEffect(() => {
+    if (!selectedGroupId || !runningSteerTaskIdsKey) return
+    const taskIds = runningSteerTaskIdsKey.split(",").filter(Boolean)
+    const ac = new AbortController()
+    const groupId = selectedGroupId
+    const syncOnce = () => {
+      for (const taskId of taskIds) {
+        void gatewayApi
+          .listBotGroupActiveInputs(groupId, taskId, { limit: 20, signal: ac.signal })
+          .then((resp) => {
+            if (ac.signal.aborted || !Array.isArray(resp.items) || resp.items.length === 0) return
+            setActiveInputsByGroup((prev) => ({
+              ...prev,
+              [groupId]: mergeActiveInputList(prev[groupId] ?? [], groupId, resp.items),
+            }))
+          })
+          .catch(() => {
+            // 静默忽略临时对账失败，不影响主消息流
+          })
+      }
+    }
+    syncOnce()
+    const timer = window.setInterval(syncOnce, 6000)
+    return () => {
+      ac.abort()
+      window.clearInterval(timer)
+    }
+  }, [runningSteerTaskIdsKey, selectedGroupId])
 
   React.useEffect(() => {
     if (!hasSteerableBusyMention && preferQueueInsteadOfSteer) {
@@ -2871,12 +3129,15 @@ export function BotGroupsView({
     const forceQueueMode = !forceInterrupt && hasSteerableBusyMention && preferQueueInsteadOfSteer
     const replyTarget = pendingAskReply ?? undefined
     const activeQuote = getQuoteDraftForTarget(quoteDrafts, "botgroup", activeGroup.id) ?? undefined
+    const handlesToSend =
+      serialized?.handles ?? extractExplicitMentionsFromText(text, activeGroup.members).handles
+
     const localId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
     const outboundItem = {
       localId,
       groupId: activeGroup.id,
       content: text,
-      handles: serialized?.handles ?? extractExplicitMentionsFromText(text, activeGroup.members).handles,
+      handles: handlesToSend,
       files: filesToSend,
       uploaded: [] as BotGroupAttachment[],
       attachmentNames: filesToSend.map((f) => f.name),
@@ -4105,7 +4366,7 @@ export function BotGroupsView({
         ) : (
           <>
             {/* 单行极简 52px 顶栏 */}
-            <header className="trail-group-header flex h-[52px] shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-border/70 px-4 py-0 md:px-5 xl:gap-4">
+            <header className="rc-header-fade trail-group-header flex h-[52px] shrink-0 flex-nowrap items-center justify-between gap-2 px-4 py-0 md:px-5 xl:gap-4">
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <Button
                   type="button"
@@ -4295,8 +4556,11 @@ export function BotGroupsView({
                                 liveAct?.status === "waiting_input" ||
                                 liveAct?.pendingInput?.status === "pending"
                               return (
-                                <button
+                                <div
                                   key={m.botId}
+                                  className="group/roster flex w-full items-center gap-1 rounded-md pr-1 transition-colors hover:bg-muted/80"
+                                >
+                                <button
                                   type="button"
                                   disabled={!liveAct && m.available === false}
                                   onClick={() => {
@@ -4307,7 +4571,7 @@ export function BotGroupsView({
                                       insertMention(m.name)
                                     }
                                   }}
-                                  className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/80"
+                                  className="flex min-w-0 flex-1 items-center gap-2.5 px-2 py-1.5 text-left"
                                 >
                                   <div className="relative shrink-0">
                                     <BotAvatar avatar={m.avatar} seed={m.botId} size="sm" />
@@ -4375,10 +4639,25 @@ export function BotGroupsView({
                                     </div>
                                   </div>
                                 </button>
+                                {m.available !== false && (
+                                  <button
+                                    type="button"
+                                    aria-label={`向 ${m.name} 发起旁聊`}
+                                    title={`向 ${m.name} 发起旁聊`}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      openSideChatForBot(m.botId)
+                                    }}
+                                    className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 transition-[background-color,color,opacity] hover:bg-foreground/[0.06] hover:text-foreground group-hover/roster:opacity-100 focus-visible:opacity-100"
+                                  >
+                                    <MessageCircleDashedIcon className="size-3.5" />
+                                  </button>
+                                )}
+                                </div>
                               )
                             })}
                           </div>
-                          <div className="border-t border-border/70 pt-1.5">
+                          <div className="pt-1.5">
                             <Button
                               type="button"
                               variant="ghost"
@@ -4422,6 +4701,12 @@ export function BotGroupsView({
                     onToggle={() => setInteractionFlowOpen(true)}
                   />
                 </div>
+                <SideChatTriggerButton
+                  open={sideChatOpen}
+                  hasHistory={sideChat.hasAnyHistoryForPrefix(`botgroup:${activeGroup.id}:`)}
+                  generating={sideChat.isAnyGeneratingForPrefix(`botgroup:${activeGroup.id}:`)}
+                  onToggle={toggleSideChat}
+                />
                 <Tooltip>
                   <TooltipTrigger render={
                     <Button variant={filesSheetOpen ? "secondary" : "ghost"} size="icon-sm"
@@ -4784,6 +5069,7 @@ export function BotGroupsView({
                                     onRememberConclusion={handleRememberConclusionForRow}
                                     onTransferMessage={handleTransferMessageForRow}
                                     onQuoteMessage={handleQuoteMessageForRow}
+                                    onSideChatQuote={handleSideChatQuoteForRow}
                                   />
                                   </ConsoleErrorBoundary>
                                 </div>
@@ -4854,7 +5140,7 @@ export function BotGroupsView({
                   {active && feedOwnedByActiveGroup && (
                     <BotGroupDemandRail key={activeGroup.id} groupId={activeGroup.id} viewport={feedViewportNode}
                       hidden={!!(groupEditorMode || filesSheetOpen || rosterOpen || schedulesSheetOpen ||
-                        sessionsSheetOpen || gitSheetOpen || todoOpen || taskBoardDrawerOpen || previewImage)}
+                        sessionsSheetOpen || gitSheetOpen || todoOpen || taskBoardDrawerOpen || sideChatOpen || previewImage)}
                       messages={visibleMessages} live={!historyFeed.detached} jump={handleJumpToMessage} />
                   )}
                   {historyFeed.detached
@@ -4881,6 +5167,7 @@ export function BotGroupsView({
                 expandedBotId={expandedLiveBotId}
                 defaultExpanded={processExpanded}
                 onSelectBot={(botId) => setExpandedLiveBotId(botId)}
+                onSideChatMember={(botId) => openSideChatForBot(botId)}
                 onClearExpanded={() => setExpandedLiveBotId(null)}
                 onExpandedChange={setLiveWorkCardsExpanded}
                 onInterrupt={handleInterrupt}
@@ -5066,10 +5353,27 @@ export function BotGroupsView({
                   }))
                 }}
               />
+              <BotGroupActiveInputStrip
+                entries={activeGroupInputs}
+                onDismiss={(inputKey) => {
+                  if (!activeGroup) return
+                  setActiveInputsByGroup((prev) => ({
+                    ...prev,
+                    [activeGroup.id]: (prev[activeGroup.id] ?? []).filter(
+                      (i) => (i.inputId || i.clientInputId) !== inputKey
+                    ),
+                  }))
+                }}
+              />
               <BotGroupSteerPreviewBar
                 busyMentionedMembers={busyMentionedMembers}
                 preferQueue={preferQueueInsteadOfSteer}
                 onTogglePreferQueue={() => setPreferQueueInsteadOfSteer((prev) => !prev)}
+                onAskSideChat={(targetBotId) => {
+                  const targetMember = busyMentionedMembers.find((m) => m.botId === targetBotId)
+                  const carried = stripLeadingMentionForSideChat(draft, targetMember)
+                  openSideChatForBot(targetBotId, carried ? { draft: carried } : undefined)
+                }}
               />
               <div className="relative">
                 {mentionOpen && mentionCandidates.length > 0 && (
@@ -5483,6 +5787,46 @@ export function BotGroupsView({
           </>
         )}
       </section>
+
+      {activeGroup && activeSideChatTargetMember && (
+        <SideChatDrawer
+          open={sideChatOpen}
+          scopeType="botgroup"
+          targetName={activeSideChatTargetMember.name}
+          targetBotId={activeSideChatTargetMember.botId}
+          targetAvatar={activeSideChatTargetMember.avatar}
+          targetBusy={activeSideChatTargetMember.busy}
+          groupMembers={sideChatGroupMembers}
+          hasHistoryForBot={(botId) =>
+            sideChat.hasAnyHistoryForPrefix(`botgroup:${activeGroup.id}:${botId}`)
+          }
+          onSelectGroupMember={(botId) => {
+            setSideChatTargetByGroup((prev) => ({ ...prev, [activeGroup.id]: botId }))
+            setSideChatFocusSignal((n) => n + 1)
+          }}
+          entry={sideChat.entry}
+          focusSignal={sideChatFocusSignal}
+          onClose={() => setSideChatOpen(false)}
+          onDraftChange={sideChat.setDraft}
+          onClearQuote={() => sideChat.setQuote(null)}
+          onSend={sideChat.send}
+          onRetryTurn={sideChat.retryTurn}
+          onAbort={sideChat.abort}
+          onRequestClear={sideChat.requestClear}
+          onCancelClearConfirm={sideChat.cancelClearConfirm}
+          onConfirmClearAndAbort={sideChat.confirmClearAndAbort}
+          onLoadMore={sideChat.loadMore}
+          onInsertReply={handleSideChatCarryOverToMainline}
+          onMovePromptToMainline={handleSideChatCarryOverToMainline}
+          onSelectThread={sideChat.selectThread}
+          onNewThread={sideChat.startNewThread}
+          onRequestDeleteThread={sideChat.requestDeleteThread}
+          onDismissWindowTrimNotice={sideChat.dismissWindowTrimNotice}
+          onOpenHistory={sideChat.openHistory}
+          modelPreference={sideChatModelPref.preference}
+          onModelPreferenceChange={sideChatModelPref.setPreference}
+        />
+      )}
 
       {activeGroup && active && <BotGroupTodoDrawer key={activeGroup.id} group={activeGroup.id} drafts={todoDrafts} open={todoOpen}
         signal={todoRefresh} change={todoBadge} publish={publishTodo} close={()=>{setTodoOpen(false);writeBotGroupRightDrawerPref(null)}} settings={toggleEditGroupDrawer} jump={handleJumpToMessage}/>}

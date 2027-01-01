@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import '../theme/app_theme_tokens.dart';
 
 /// Provider 与模型品牌图标注册表 —— 与 Console `console-provider-icon.js` 保持一致。
 class ProviderIcon extends StatelessWidget {
@@ -63,15 +64,6 @@ class ProviderIcon extends StatelessWidget {
     ),
   };
 
-  static const _fallbackColors = [
-    Color(0xFF6366F1),
-    Color(0xFFEC4899),
-    Color(0xFFF59E0B),
-    Color(0xFF10B981),
-    Color(0xFF8B5CF6),
-    Color(0xFFEF4444),
-  ];
-
   /// 仅按模型 ID / 名称推断具体模型家族品牌（如 Antigravity 下混排 Gemini / Claude / GPT）。
   static String resolveModelBrandKey(String? modelIdOrLabel) {
     final label = (modelIdOrLabel ?? '').trim().toLowerCase();
@@ -79,8 +71,9 @@ class ProviderIcon extends StatelessWidget {
     if (RegExp(r'claude|anthropic|sonnet|opus|haiku').hasMatch(label)) {
       return 'anthropic';
     }
-    if (RegExp(r'gpt|openai|o[134](?:-|\b)|chatgpt|dall-e|codex')
-        .hasMatch(label)) {
+    if (RegExp(
+      r'gpt|openai|o[134](?:-|\b)|chatgpt|dall-e|codex',
+    ).hasMatch(label)) {
       return 'openai';
     }
     if (RegExp(r'gemini|gemma|palm|google|bard|orchestrator').hasMatch(label)) {
@@ -191,8 +184,7 @@ class ProviderIcon extends StatelessWidget {
       );
     }
 
-    // Fallback: 彩色首字母圆形
-    final color = _fallbackColor(providerKey);
+    final color = context.appThemeTokens.primary;
     final letter = providerKey.isNotEmpty ? providerKey[0].toUpperCase() : '?';
     return Container(
       width: size,
@@ -202,21 +194,15 @@ class ProviderIcon extends StatelessWidget {
       child: Text(
         letter,
         style: TextStyle(
-          color: Colors.white,
+          color: ThemeData.estimateBrightnessForColor(color) == Brightness.dark
+              ? Colors.white
+              : Colors.black,
           fontSize: size * 0.46,
           fontWeight: FontWeight.w700,
           height: 1,
         ),
       ),
     );
-  }
-
-  Color _fallbackColor(String text) {
-    var hash = 0;
-    for (final ch in text.codeUnits) {
-      hash = (hash * 31 + ch) & 0x7FFFFFFF;
-    }
-    return _fallbackColors[hash % _fallbackColors.length];
   }
 }
 
@@ -235,16 +221,14 @@ class ProviderBrandMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     if (ProviderIcon.hasKnownBrand(brandKey)) {
       return Opacity(
         opacity: selected ? 1.0 : 0.72,
         child: ProviderIcon(providerKey: brandKey, size: size),
       );
     }
-    final color = selected
-        ? (isDark ? const Color(0xFF8B9DFF) : const Color(0xFF4F46E5))
-        : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.48);
+    final tokens = context.appThemeTokens;
+    final color = selected ? tokens.primary : tokens.textMuted;
     return Icon(Icons.auto_awesome_rounded, size: size, color: color);
   }
 }
@@ -261,11 +245,7 @@ class _ProviderAssetBrand {
 }
 
 class _ProviderInlineBrand {
-  const _ProviderInlineBrand(
-    this.svg,
-    this.color, {
-    this.invertInDark = false,
-  });
+  const _ProviderInlineBrand(this.svg, this.color, {this.invertInDark = false});
   final String svg;
   final Color color;
   final bool invertInDark;

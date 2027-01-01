@@ -130,25 +130,22 @@ Widget buildFocusHeader(
                 style: FilledButton.styleFrom(
                   backgroundColor: tokens.danger,
                   foregroundColor: Theme.of(context).colorScheme.onError,
-                  minimumSize: const Size(0, 32),
+                  minimumSize: const Size(44, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 10),
-                  visualDensity: VisualDensity.compact,
+                  visualDensity: VisualDensity.standard,
                 ),
                 child: Text(context.tr('确认打断？')),
               )
-            : OutlinedButton(
+            : TextButton(
                 key: ValueKey('botgroup-live-interrupt-bot-${focus.botId}'),
                 onPressed: isInterruptingThis
                     ? null
                     : () => handleInterruptBot(focus.botId),
-                style: OutlinedButton.styleFrom(
+                style: TextButton.styleFrom(
                   foregroundColor: tokens.danger,
-                  side: BorderSide(
-                    color: tokens.danger.withValues(alpha: 0.45),
-                  ),
-                  minimumSize: const Size(0, 32),
+                  minimumSize: const Size(44, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 10),
-                  visualDensity: VisualDensity.compact,
+                  visualDensity: VisualDensity.standard,
                 ),
                 child: isInterruptingThis
                     ? const SizedBox.square(
@@ -267,7 +264,7 @@ Widget buildApprovalCard(
                 SizedBox(
                   width: double.infinity,
                   height: 44,
-                  child: OutlinedButton(
+                  child: TextButton(
                     key: ValueKey('botgroup-approval-always-${pending.id}'),
                     onPressed: busy
                         ? null
@@ -292,12 +289,12 @@ Widget buildApprovalCard(
               SizedBox(
                 width: double.infinity,
                 height: 44,
-                child: OutlinedButton(
+                child: TextButton(
                   key: ValueKey('botgroup-approval-reject-${pending.id}'),
                   onPressed: busy
                       ? null
                       : () => handleApproval(pending, 'rejected'),
-                  style: OutlinedButton.styleFrom(
+                  style: TextButton.styleFrom(
                     foregroundColor: tokens.danger,
                     side: BorderSide(
                       color: tokens.danger.withValues(alpha: 0.45),

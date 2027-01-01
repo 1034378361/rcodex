@@ -167,6 +167,11 @@ extension _SessionsShellBody on _SessionsScreenState {
           'embedded-taskbot-${widget.namespaceId}-${activeTaskBot.id}',
         ),
         child: TaskBotDetailScreen(
+          focusRequest:
+              _requestFocus?.$1 == 'bot' &&
+                  _requestFocus?.$2 == activeTaskBot.id
+              ? _requestFocus?.$3
+              : null,
           key: ValueKey(
             'taskbot-screen-${widget.namespaceId}-${activeTaskBot.id}',
           ),
@@ -199,11 +204,22 @@ extension _SessionsShellBody on _SessionsScreenState {
           'embedded-botgroup-${widget.namespaceId}-${activeBotGroup.id}',
         ),
         child: BotGroupDetailScreen(
+          focusRequest:
+              _requestFocus?.$1 == 'group' &&
+                  _requestFocus?.$2 == activeBotGroup.id
+              ? _requestFocus?.$3
+              : null,
           key: ValueKey(
-            'botgroup-screen-${widget.namespaceId}-${activeBotGroup.id}-$anchor',
+            'botgroup-screen-${widget.namespaceId}-${activeBotGroup.id}-$anchor-$_boardVisit',
           ),
           config: widget.config,
           initialGroup: activeBotGroup,
+          groups: _shell.catalog.groups,
+          boardRoot: _boardAnchor?.group == activeBotGroup.id
+              ? _boardAnchor?.root
+              : null,
+          onSwitchGroup: (group) => _switchGroup(group),
+          onBoardJump: (jump) => _visitBoard(jump),
           initialMessageSeq: anchor,
           namespaceId: widget.namespaceId,
           availableBots: _shell.catalog.bots,

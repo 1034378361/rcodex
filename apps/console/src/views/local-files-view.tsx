@@ -497,7 +497,7 @@ export function LocalFilesView({
           mobileShowPreview && "hidden md:flex"
         )}
       >
-        <div className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3">
+        <div className="rc-header-fade flex h-[52px] shrink-0 items-center justify-between gap-2 px-3">
           <div className="flex min-w-0 items-center gap-1.5">
             <h1 className="truncate text-sm font-semibold text-foreground">{t("本地文件")}</h1>
           </div>
@@ -534,7 +534,7 @@ export function LocalFilesView({
 
         {/* 从对话目录链接跳转进入时显示的轻量返回原对话条 */}
         {returnBanner && (
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-muted/45 px-2.5 py-1.5">
+          <div className="flex shrink-0 items-center justify-between gap-2 bg-muted/45 px-2.5 py-1.5">
             <Button
               type="button"
               size="xs"
@@ -562,7 +562,7 @@ export function LocalFilesView({
         )}
 
         {/* 目录切换区（限高独立滚动，保障下方文件树 ≥ 60% 视野） */}
-        <div className="max-h-44 shrink-0 overflow-y-auto border-b border-border/70 px-2.5 pt-2.5 pb-4">
+        <div className="max-h-44 shrink-0 overflow-y-auto px-2.5 pt-2.5 pb-4">
           {loadingRoots ? (
             <div className="flex flex-col gap-1.5 px-1 py-1">
               <Skeleton className="h-7 w-full rounded-lg" />

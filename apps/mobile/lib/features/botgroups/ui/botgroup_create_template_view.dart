@@ -1,3 +1,5 @@
+import '../../../theme/app_radius_tokens.dart';
+import '../../../widgets/native_form_controls.dart';
 import 'package:flutter/material.dart';
 
 import '../../../l10n/app_text.dart';
@@ -112,39 +114,35 @@ class BotGroupTemplateCreateView extends StatelessWidget {
           ),
           const SizedBox(height: 10),
         ],
-        TextField(
-          key: const ValueKey('botgroup-template-search'),
-          controller: searchController,
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.search_rounded, size: 18),
-            suffixIcon: searchController.text.isNotEmpty
-                ? IconButton(
-                    tooltip: context.tr('清除'),
-                    onPressed: () => searchController.clear(),
-                    icon: const Icon(Icons.close_rounded, size: 16),
-                  )
-                : null,
-            hintText: context.tr('搜索团队模板'),
-            isDense: true,
-            filled: true,
-            fillColor: tokens.surfaceSoft,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
+        WellInput(
+          child: TextField(
+            key: const ValueKey('botgroup-template-search'),
+            controller: searchController,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search_rounded, size: 18),
+              suffixIcon: searchController.text.isNotEmpty
+                  ? IconButton(
+                      tooltip: context.tr('清除'),
+                      onPressed: () => searchController.clear(),
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                    )
+                  : null,
+              hintText: context.tr('搜索团队模板'),
+              isDense: true,
             ),
           ),
         ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
-          runSpacing: 6,
+          runSpacing: 4,
           children: [
             for (final entry in [
               ('all', context.tr('全部')),
               ('builtin', context.tr('官方')),
               ('custom', context.tr('自定义')),
             ])
-              ChoiceChip(
+              SelectionPill(
                 key: ValueKey('botgroup-template-source-${entry.$1}'),
                 label: Text(entry.$2),
                 selected: sourceFilter == entry.$1,
@@ -189,7 +187,7 @@ class BotGroupTemplateCreateView extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
             decoration: BoxDecoration(
               color: tokens.surfaceSoft,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: context.appRadiusTokens.lgRadius,
             ),
             child: Column(
               children: [
@@ -241,10 +239,10 @@ class BotGroupTemplateCreateView extends StatelessWidget {
               final isLoading = loadingDetailId == item.id;
               return Material(
                 color: isSelected ? tokens.primarySoft : tokens.surfaceSoft,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: context.appRadiusTokens.mdRadius,
                 child: InkWell(
                   key: ValueKey('botgroup-template-card-${item.id}'),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: context.appRadiusTokens.mdRadius,
                   onTap: submitting || loadingDetailId != null
                       ? null
                       : () => onSelectBlueprint(item),
@@ -254,13 +252,13 @@ class BotGroupTemplateCreateView extends StatelessWidget {
                       vertical: 10,
                     ),
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: isSelected
-                            ? tokens.primary.withValues(alpha: 0.42)
-                            : tokens.border.withValues(alpha: 0.72),
-                        width: 0.85,
-                      ),
+                      borderRadius: context.appRadiusTokens.mdRadius,
+                      border: isSelected
+                          ? Border.all(
+                              color: tokens.primary.withValues(alpha: .45),
+                              width: .85,
+                            )
+                          : null,
                     ),
                     child: Row(
                       children: [

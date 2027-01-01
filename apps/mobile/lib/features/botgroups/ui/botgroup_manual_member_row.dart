@@ -113,19 +113,25 @@ extension _ManualMemberRow on _BotGroupManualCreateViewState {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (!item.isLead)
-                      ActionChip(
+                      SoftPill(
                         key: ValueKey(
                           'botgroup-manual-member-lead-${item.bot.id}',
                         ),
-                        avatar: Icon(
-                          Icons.stars_rounded,
-                          size: 15,
-                          color: tokens.primary,
-                        ),
-                        label: Text(context.tr('设为负责人')),
                         onPressed: widget.submitting
                             ? null
                             : () => widget.onPromoteLead(item),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.stars_rounded,
+                              size: 15,
+                              color: tokens.primary,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(child: Text(context.tr('设为负责人'))),
+                          ],
+                        ),
                       ),
                     if (_hasWorkspace && !item.isLead)
                       Row(
@@ -170,22 +176,20 @@ extension _ManualMemberRow on _BotGroupManualCreateViewState {
                   ],
                 ),
                 const SizedBox(height: 6),
-                TextField(
-                  key: ValueKey('botgroup-manual-member-focus-${item.bot.id}'),
-                  controller: item.focusController,
-                  enabled: !widget.submitting,
-                  maxLength: 300,
-                  style: Theme.of(context).textTheme.bodySmall,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    counterText: '',
-                    labelText: context.tr('职能专长'),
-                    hintText: context.tr('例如：前端交互、API 设计与质量审查'),
-                    filled: true,
-                    fillColor: tokens.surface,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide.none,
+                WellInput(
+                  child: TextField(
+                    key: ValueKey(
+                      'botgroup-manual-member-focus-${item.bot.id}',
+                    ),
+                    controller: item.focusController,
+                    enabled: !widget.submitting,
+                    maxLength: 300,
+                    style: Theme.of(context).textTheme.bodySmall,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      counterText: '',
+                      labelText: context.tr('职能专长'),
+                      hintText: context.tr('例如：前端交互、API 设计与质量审查'),
                     ),
                   ),
                 ),

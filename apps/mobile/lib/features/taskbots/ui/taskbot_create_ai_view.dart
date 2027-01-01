@@ -1,3 +1,7 @@
+import '../../../theme/app_contrast.dart';
+import '../../../theme/app_radius_tokens.dart';
+import '../../../widgets/mobile_sheet_controls.dart';
+import '../../../widgets/native_form_controls.dart';
 import 'package:flutter/material.dart';
 
 import '../../../l10n/app_text.dart';
@@ -36,23 +40,20 @@ class TaskBotCreateSelectorTile extends StatelessWidget {
     final tokens = context.appThemeTokens;
     final hasValue = value != null && value!.trim().isNotEmpty;
     final display = hasValue ? value!.trim() : (placeholder ?? '');
+    final bg = highlightWarning
+        ? Color.alphaBlend(tokens.warningSoft, tokens.surface)
+        : tokens.surfaceSoft;
+    final muted = readable(tokens.textMuted, tokens.textSecondary, bg);
+    final ink = readable(tokens.textPrimary, muted, bg);
     return Material(
-      color: tokens.surfaceSoft,
-      borderRadius: BorderRadius.circular(12),
+      color: bg,
+      borderRadius: context.appRadiusTokens.mdRadius,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: context.appRadiusTokens.mdRadius,
         onTap: busy ? null : onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: highlightWarning
-                  ? tokens.warning.withValues(alpha: 0.45)
-                  : tokens.border.withValues(alpha: 0.72),
-              width: 0.8,
-            ),
-          ),
+
           child: Row(
             children: [
               Icon(icon, size: 17, color: tokens.textSecondary),
@@ -67,7 +68,7 @@ class TaskBotCreateSelectorTile extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: tokens.textMuted,
+                        color: muted,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -77,7 +78,7 @@ class TaskBotCreateSelectorTile extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: hasValue ? tokens.textPrimary : tokens.textMuted,
+                        color: hasValue ? ink : muted,
                         fontWeight: hasValue
                             ? FontWeight.w600
                             : FontWeight.w400,
@@ -95,11 +96,7 @@ class TaskBotCreateSelectorTile extends StatelessWidget {
                     height: 28,
                   ),
                   padding: EdgeInsets.zero,
-                  icon: Icon(
-                    Icons.close_rounded,
-                    size: 16,
-                    color: tokens.textMuted,
-                  ),
+                  icon: Icon(Icons.close_rounded, size: 16, color: muted),
                 ),
               if (busy)
                 const SizedBox.square(
@@ -107,11 +104,7 @@ class TaskBotCreateSelectorTile extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 1.8),
                 )
               else
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: tokens.textMuted,
-                ),
+                Icon(Icons.chevron_right_rounded, size: 18, color: muted),
             ],
           ),
         ),
@@ -162,6 +155,23 @@ class TaskBotAiCreateView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
+    final warningBg = Color.alphaBlend(tokens.warningSoft, tokens.surface);
+    final warningInk = readable(
+      tokens.warningText,
+      tokens.textPrimary,
+      warningBg,
+    );
+    final progressBg = Color.alphaBlend(tokens.primarySoft, tokens.surface);
+    final progressInk = readable(
+      tokens.primary,
+      tokens.textPrimary,
+      progressBg,
+    );
+    final labelInk = readable(
+      tokens.textSecondary,
+      tokens.textPrimary,
+      tokens.surfaceWell,
+    );
     final busy =
         phase == TaskBotAiDraftPhase.generating ||
         phase == TaskBotAiDraftPhase.creating;
@@ -175,26 +185,18 @@ class TaskBotAiCreateView extends StatelessWidget {
             key: const ValueKey('taskbot-ai-no-model-banner'),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: tokens.warningSoft,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: tokens.warning.withValues(alpha: 0.35),
-                width: 0.8,
-              ),
+              color: warningBg,
+              borderRadius: context.appRadiusTokens.mdRadius,
             ),
             child: Row(
               children: [
-                Icon(
-                  Icons.info_outline_rounded,
-                  size: 17,
-                  color: tokens.warning,
-                ),
+                Icon(Icons.info_outline_rounded, size: 17, color: warningInk),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     context.tr('请先在模型配置中启用至少一个模型'),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: tokens.warning,
+                      color: warningInk,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -211,11 +213,7 @@ class TaskBotAiCreateView extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: tokens.surfaceSoft,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: tokens.border.withValues(alpha: 0.8),
-                width: 0.8,
-              ),
+              borderRadius: context.appRadiusTokens.mdRadius,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -253,7 +251,7 @@ class TaskBotAiCreateView extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton(
+                      child: SoftPill(
                         key: const ValueKey('taskbot-ai-to-manual-btn'),
                         onPressed: onSwitchToManualFromDraft,
                         child: Text(context.tr('转手动调整')),
@@ -274,32 +272,35 @@ class TaskBotAiCreateView extends StatelessWidget {
           ),
           const SizedBox(height: 12),
         ],
-        TextField(
-          key: const ValueKey('taskbot-ai-prompt-input'),
-          controller: promptController,
-          enabled: !busy,
-          minLines: 4,
-          maxLines: 6,
-          textInputAction: TextInputAction.newline,
-          decoration: InputDecoration(
-            labelText: context.tr('想要一个什么样的智能体？'),
-            hintText: context.tr('描述职责分工、常用工作流或性格偏好，例如：每天巡检 PR 与单测的研发助手'),
-            alignLabelWithHint: true,
-            filled: true,
-            fillColor: tokens.surfaceSoft,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: tokens.border.withValues(alpha: 0.72),
-                width: 0.8,
+        WellInput(
+          child: TextField(
+            key: const ValueKey('taskbot-ai-prompt-input'),
+            controller: promptController,
+            readOnly: busy,
+            canRequestFocus: !busy,
+            style: TextStyle(
+              color: readable(
+                tokens.textPrimary,
+                tokens.textSecondary,
+                tokens.surfaceWell,
               ),
             ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: tokens.border.withValues(alpha: 0.72),
-                width: 0.8,
+            minLines: 4,
+            maxLines: 6,
+            textInputAction: TextInputAction.newline,
+            decoration: InputDecoration(
+              labelStyle: TextStyle(color: labelInk),
+              floatingLabelStyle: TextStyle(color: labelInk),
+              hintStyle: TextStyle(
+                color: readable(
+                  tokens.textMuted,
+                  tokens.textPrimary,
+                  tokens.surfaceWell,
+                ),
               ),
+              labelText: context.tr('想要一个什么样的智能体？'),
+              hintText: context.tr('描述职责分工、常用工作流或性格偏好，例如：每天巡检 PR 与单测的研发助手'),
+              alignLabelWithHint: true,
             ),
           ),
         ),
@@ -333,8 +334,8 @@ class TaskBotAiCreateView extends StatelessWidget {
                   height: 44,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   decoration: BoxDecoration(
-                    color: tokens.primarySoft,
-                    borderRadius: BorderRadius.circular(999),
+                    color: progressBg,
+                    borderRadius: context.appRadiusTokens.pillRadius,
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -343,14 +344,14 @@ class TaskBotAiCreateView extends StatelessWidget {
                         dimension: 15,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: tokens.primary,
+                          color: progressInk,
                         ),
                       ),
                       const SizedBox(width: 8),
                       Text(
                         context.tr('正在生成配置…'),
                         style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: tokens.primary,
+                          color: progressInk,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -359,20 +360,15 @@ class TaskBotAiCreateView extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              OutlinedButton(
+              SoftPill(
                 key: const ValueKey('taskbot-ai-cancel-btn'),
                 onPressed: onCancelGenerating,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(76, 44),
-                  shape: const StadiumBorder(),
-                ),
                 child: Text(context.tr('取消')),
               ),
             ],
           ),
           const AiDraftWaitNotice(active: true),
-        ]
-        else if (phase == TaskBotAiDraftPhase.creating)
+        ] else if (phase == TaskBotAiDraftPhase.creating)
           FilledButton.icon(
             onPressed: null,
             style: FilledButton.styleFrom(

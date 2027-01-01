@@ -139,7 +139,7 @@ export function PluginLogsDialog({
         )}
 
         {/* 轻量工具条 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
           <Label className="cursor-pointer text-xs font-normal text-muted-foreground">
             <Switch
               size="sm"

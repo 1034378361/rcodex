@@ -669,7 +669,7 @@ export function OfficeAssetsView({
               ))}
             </div>
           ) : (
-            <div className="office-card-surface divide-y divide-[var(--office-hairline)] overflow-hidden rounded-2xl">
+            <div className="office-card-surface overflow-hidden rounded-2xl">
               {assets.map((item) => (
                 <AssetListRow
                   key={item.id}

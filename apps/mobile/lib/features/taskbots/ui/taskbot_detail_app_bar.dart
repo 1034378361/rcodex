@@ -5,6 +5,7 @@ class TaskBotDetailAppBar extends StatelessWidget
     implements PreferredSizeWidget {
   const TaskBotDetailAppBar({
     super.key,
+    this.sideButton,
     required this.bot,
     required this.avatarStateKey,
     this.heartbeatEnabled = false,
@@ -56,6 +57,7 @@ class TaskBotDetailAppBar extends StatelessWidget
   final bool showEdgeFade;
   final TaskBotHeaderMode centerMode;
 
+  final Widget? sideButton;
   @override
   Size get preferredSize =>
       const Size.fromHeight(AppFloatingStyle.toolbarHeight);
@@ -135,12 +137,13 @@ class TaskBotDetailAppBar extends StatelessWidget
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      key: const ValueKey('taskbot-worklogs-button'),
-                      tooltip: context.tr('工作流水'),
-                      onPressed: onOpenWorklogs,
-                      icon: const Icon(Icons.assignment_outlined),
-                    ),
+                    sideButton ??
+                        IconButton(
+                          key: const ValueKey('taskbot-worklogs-button'),
+                          tooltip: context.tr('工作流水'),
+                          onPressed: onOpenWorklogs,
+                          icon: const Icon(Icons.assignment_outlined),
+                        ),
                     IconButton(
                       key: const ValueKey('taskbot-more-menu-button'),
                       tooltip: context.tr('更多操作'),
@@ -148,6 +151,7 @@ class TaskBotDetailAppBar extends StatelessWidget
                         showTaskBotActionsSheet(
                           context,
                           bot: bot,
+                          onOpenWorklogs: onOpenWorklogs,
                           heartbeatEnabled: heartbeatEnabled,
                           heartbeatRunning: heartbeatRunning,
                           heartbeatEveryMinutes: heartbeatEveryMinutes,

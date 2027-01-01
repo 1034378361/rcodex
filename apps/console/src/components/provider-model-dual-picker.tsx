@@ -397,7 +397,7 @@ export function ProviderModelDualPicker({
 
           {/* 右栏：模型搜索与选择 */}
           <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-            <div className="shrink-0 border-b border-border/70 p-2">
+            <div className="shrink-0 p-2">
               <InputGroup className="h-8">
                 <InputGroupAddon align="inline-start">
                   <SearchIcon className="size-3.5" />
@@ -482,7 +482,7 @@ export function ProviderModelDualPicker({
         </div>
 
         {/* 底部静默影响预览 */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-foreground/[0.06] bg-[var(--surface-l4)] px-3 py-2 text-[11px] text-muted-foreground tabular-nums dark:border-white/[0.06]">
+        <div className="flex shrink-0 items-center justify-between gap-2 bg-[var(--surface-l4)] px-3 py-2 text-[11px] text-muted-foreground tabular-nums">
           <span>
             {footerHint
               ? footerHint

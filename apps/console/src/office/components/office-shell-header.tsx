@@ -41,7 +41,7 @@ export function OfficeShellHeader({
     <header
       className={cn(
         "relative z-10 flex h-[48px] shrink-0 items-center justify-between gap-3 px-3 sm:px-6",
-        activeView !== "home" && "border-b border-[var(--office-hairline)]"
+        activeView !== "home" && ""
       )}
     >
       <div className="flex min-w-0 items-center gap-2.5">

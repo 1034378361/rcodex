@@ -44,9 +44,9 @@ List<Widget> buildLiveSheetControls(
                   style: FilledButton.styleFrom(
                     backgroundColor: tokens.danger,
                     foregroundColor: onError,
-                    minimumSize: const Size(0, 34),
+                    minimumSize: const Size(44, 44),
                     padding: const EdgeInsets.symmetric(horizontal: 12),
-                    visualDensity: VisualDensity.compact,
+                    visualDensity: VisualDensity.standard,
                   ),
                   child: interruptingAll
                       ? SizedBox.square(
@@ -66,9 +66,9 @@ List<Widget> buildLiveSheetControls(
               onPressed: interruptingAll ? null : handleInterruptAll,
               style: TextButton.styleFrom(
                 foregroundColor: tokens.danger,
-                minimumSize: const Size(0, 34),
+                minimumSize: const Size(44, 44),
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                visualDensity: VisualDensity.compact,
+                visualDensity: VisualDensity.standard,
               ),
               child: Text(
                 activities.length > 1 ? context.tr('全部打断') : context.tr('打断'),

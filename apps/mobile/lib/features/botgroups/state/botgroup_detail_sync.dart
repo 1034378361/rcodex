@@ -66,6 +66,7 @@ extension BotGroupDetailSync<T extends BotGroupDetailTarget>
       });
     }
     try {
+      final pauseVersion = detailChat.pauseVersion;
       final resp = await _requestTimeline();
       if (!mounted ||
           epoch != activeGroupEpoch ||
@@ -101,7 +102,7 @@ extension BotGroupDetailSync<T extends BotGroupDetailTarget>
       }
       final shouldScroll = !silent || _autoFollowBottom;
       mutate(() {
-        detailChat.group = resp.group;
+        detailChat.applyTimeline(resp.group, pauseVersion);
         detailChat.messages = deduped;
         detailChat.latestSeq = resp.latestSeq;
         hasMore = resp.hasMore;
@@ -156,6 +157,7 @@ extension BotGroupDetailSync<T extends BotGroupDetailTarget>
     _syncInFlight = true;
     var needSilentFullFallback = false;
     try {
+      final pauseVersion = detailChat.pauseVersion;
       final resp = await _requestTimeline(afterSeq: detailChat.latestSeq);
       if (!mounted ||
           epoch != activeGroupEpoch ||
@@ -208,7 +210,7 @@ extension BotGroupDetailSync<T extends BotGroupDetailTarget>
       if (appended.isNotEmpty) detailTrace.refreshCallbacks();
       final shouldScroll = appended.isNotEmpty && _autoFollowBottom;
       mutate(() {
-        detailChat.group = resp.group;
+        detailChat.applyTimeline(resp.group, pauseVersion);
         if (appended.isNotEmpty) {
           detailChat.messages = mergedPreview;
           if (!_autoFollowBottom) {

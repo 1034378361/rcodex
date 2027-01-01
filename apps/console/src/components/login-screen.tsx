@@ -668,7 +668,7 @@ export function LoginScreen({
                 </form>
               )}
 
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-x-1 gap-y-1 border-t border-border/70 pt-4.5">
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-x-1 gap-y-1 pt-4.5">
                 {mode === "qr" ? (
                   <>
                     <button

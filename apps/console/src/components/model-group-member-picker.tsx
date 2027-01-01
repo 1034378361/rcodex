@@ -448,7 +448,7 @@ export function MemberFooter({
         ? "创建并纳管"
         : "创建分组"
   return (
-    <footer className="shrink-0 border-t border-foreground/[0.06] dark:border-white/[0.06]">
+    <footer className="rc-footer-fade shrink-0">
       {k > 0 && (
         <div
           role="status"

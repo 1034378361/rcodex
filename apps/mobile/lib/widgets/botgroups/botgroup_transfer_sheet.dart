@@ -1,3 +1,4 @@
+import '../sheet_decisions.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -58,7 +59,8 @@ class _BotGroupTransferSheet extends StatefulWidget {
   State<_BotGroupTransferSheet> createState() => _BotGroupTransferSheetState();
 }
 
-class _BotGroupTransferSheetState extends State<_BotGroupTransferSheet> {
+class _BotGroupTransferSheetState extends State<_BotGroupTransferSheet>
+    with DraftDiscard<_BotGroupTransferSheet> {
   late final TextEditingController _contentController;
   late final TextEditingController _searchController;
   late final String _idempotencyKey;
@@ -156,28 +158,13 @@ class _BotGroupTransferSheetState extends State<_BotGroupTransferSheet> {
       AppToast.show(context, context.tr('正在转交，关闭窗口不会中断已发出的请求'));
       return true;
     }
+    if (deciding) return false;
     if (!_isDirty) return true;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: Text(context.tr('放弃当前转交内容？')),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: Text(context.tr('继续编辑')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(true),
-            child: Text(context.tr('放弃')),
-          ),
-        ],
-      ),
-    );
-    return confirmed == true;
+    return askDiscard();
   }
 
   Future<void> _submit() async {
-    if (_submitting) return;
+    if (_submitting || deciding) return;
     final targetId = _targetGroupId;
     if (targetId == null || targetId.isEmpty) {
       setState(() => _errorText = context.tr('请选择目标协作群'));
@@ -238,6 +225,7 @@ class _BotGroupTransferSheetState extends State<_BotGroupTransferSheet> {
     final keyboardBottom = MediaQuery.viewInsetsOf(context).bottom;
     final selectedGroup = _selectedGroup;
     final canSubmit =
+        !deciding &&
         !_submitting &&
         selectedGroup != null &&
         _contentController.text.trim().isNotEmpty;
@@ -294,6 +282,7 @@ class _BotGroupTransferSheetState extends State<_BotGroupTransferSheet> {
               ),
             ),
 
+            discardNotice(context.tr('放弃当前转交内容？')),
             // 可滚动表单主体
             Flexible(
               child: SingleChildScrollView(
@@ -316,8 +305,9 @@ class _BotGroupTransferSheetState extends State<_BotGroupTransferSheet> {
                         ),
                         child: Text(
                           _errorText!,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: tokens.danger),
+                          style: Theme.of(
+                            context,
+                          ).textTheme.bodySmall?.copyWith(color: tokens.danger),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -423,75 +413,79 @@ class _BotGroupTransferSheetState extends State<_BotGroupTransferSheet> {
                       Wrap(
                         spacing: 8,
                         runSpacing: 4,
-                        children: _sortedMembers.map((member) {
-                          final key = member.handle.isNotEmpty
-                              ? member.handle
-                              : member.botId;
-                          final picked = _selectedMentions.contains(key);
-                          return ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 44),
-                            child: Center(
-                              widthFactor: 1,
-                              child: Material(
-                                color: picked
-                                    ? tokens.primary
-                                    : tokens.surfaceSoft,
-                                borderRadius: BorderRadius.circular(999),
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(999),
-                                  onTap: () {
-                                    AppHaptics.tick();
-                                    setState(() {
-                                      if (picked) {
-                                        _selectedMentions.remove(key);
-                                      } else {
-                                        _selectedMentions.add(key);
-                                      }
-                                    });
-                                  },
-                                  child: Container(
-                                    height: 36,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (member.isLead) ...[
-                                          Container(
-                                            width: 6,
-                                            height: 6,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: picked
-                                                  ? tokens.onDarkAction
-                                                  : tokens.primary,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 6),
-                                        ],
-                                        Text(
-                                          member.name.isNotEmpty
-                                              ? member.name
-                                              : member.handle,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodySmall
-                                              ?.copyWith(
-                                                color: picked
-                                                    ? tokens.onDarkAction
-                                                    : tokens.textPrimary,
-                                                fontWeight: FontWeight.w500,
-                                              ),
+                        children: _sortedMembers
+                            .map((member) {
+                              final key = member.handle.isNotEmpty
+                                  ? member.handle
+                                  : member.botId;
+                              final picked = _selectedMentions.contains(key);
+                              return ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: 44,
+                                ),
+                                child: Center(
+                                  widthFactor: 1,
+                                  child: Material(
+                                    color: picked
+                                        ? tokens.primary
+                                        : tokens.surfaceSoft,
+                                    borderRadius: BorderRadius.circular(999),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(999),
+                                      onTap: () {
+                                        AppHaptics.tick();
+                                        setState(() {
+                                          if (picked) {
+                                            _selectedMentions.remove(key);
+                                          } else {
+                                            _selectedMentions.add(key);
+                                          }
+                                        });
+                                      },
+                                      child: Container(
+                                        height: 36,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
                                         ),
-                                      ],
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (member.isLead) ...[
+                                              Container(
+                                                width: 6,
+                                                height: 6,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: picked
+                                                      ? tokens.onDarkAction
+                                                      : tokens.primary,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                            ],
+                                            Text(
+                                              member.name.isNotEmpty
+                                                  ? member.name
+                                                  : member.handle,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .bodySmall
+                                                  ?.copyWith(
+                                                    color: picked
+                                                        ? tokens.onDarkAction
+                                                        : tokens.textPrimary,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ),
-                          );
-                        }).toList(growable: false),
+                              );
+                            })
+                            .toList(growable: false),
                       ),
                     ],
 

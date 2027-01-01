@@ -585,7 +585,7 @@ export function SystemComponentsPanel({
           </Accordion>
 
           {/* 底部操作区 */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3">
             <Button
               type="button"
               size="sm"

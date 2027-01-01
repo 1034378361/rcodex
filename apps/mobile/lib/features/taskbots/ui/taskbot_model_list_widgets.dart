@@ -262,7 +262,7 @@ class _CompactModelRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     final label = model.label.trim().isEmpty ? model.id : model.label;
     final brandKey = ProviderIcon.resolveProviderKey(
       provider: provider.provider,
@@ -270,30 +270,18 @@ class _CompactModelRow extends StatelessWidget {
       providerLabel: provider.label,
     );
     final bgColor = selected
-        ? (isDark
-              ? Colors.white.withValues(alpha: 0.09)
-              : const Color(0xFF4F46E5).withValues(alpha: 0.08))
-        : Colors.transparent;
-    final borderColor = selected
-        ? (isDark
-              ? Colors.white.withValues(alpha: 0.14)
-              : const Color(0xFF4F46E5).withValues(alpha: 0.22))
+        ? SessionRuntimeControlPanel.selectedFill(tokens)
         : Colors.transparent;
     final effortColor = isUltra
-        ? (isDark ? const Color(0xFFC084FC) : const Color(0xFF9333EA))
-        : (selected
-              ? (isDark ? const Color(0xFF93A4FF) : const Color(0xFF4F46E5))
-              : (isDark ? const Color(0xFF818CF8) : const Color(0xFF6366F1)));
+        ? SessionRuntimeControlPanel.resolveUltraAccent(tokens)
+        : tokens.primary;
 
     return Semantics(
       button: true,
       selected: selected,
       child: Material(
         color: bgColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: borderColor, width: 1),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: rowKey,

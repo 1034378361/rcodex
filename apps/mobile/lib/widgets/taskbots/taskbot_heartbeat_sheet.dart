@@ -1,3 +1,5 @@
+import '../../shared/settings/settings_panel_rows.dart';
+import '../native_form_controls.dart';
 import 'package:flutter/material.dart';
 
 import '../../features/taskbots/state/taskbot_access.dart';
@@ -230,9 +232,9 @@ class _TaskBotHeartbeatSheetBodyState
                     ),
                     Text(
                       context.tr('按周期检查 HEARTBEAT.md 清单，无异常静默不打扰'),
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: tokens.textMuted,
-                      ),
+                      style: Theme.of(
+                        context,
+                      ).textTheme.labelSmall?.copyWith(color: tokens.textMuted),
                     ),
                   ],
                 ),
@@ -280,16 +282,18 @@ class _TaskBotHeartbeatSheetBodyState
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(context.tr('开启主动巡检')),
-                        subtitle: Text(
-                          _state.running
-                              ? context.tr('巡检正在执行中…')
-                              : context.tr('定期按清单后台巡查状态与异常'),
-                        ),
-                        value: _enabled,
-                        onChanged: (v) => setState(() => _enabled = v),
+                      SettingsPanel(
+                        children: [
+                          SettingsSwitchRow(
+                            title: context.tr('开启主动巡检'),
+                            subtitle: _state.running
+                                ? context.tr('巡检正在执行中…')
+                                : context.tr('定期按清单后台巡查状态与异常'),
+                            value: _enabled,
+                            onChanged: (v) => setState(() => _enabled = v),
+                            icon: Icons.tune_rounded,
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -300,9 +304,10 @@ class _TaskBotHeartbeatSheetBodyState
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
+                        runSpacing: 4,
                         children: [15, 30, 60, 120]
                             .map(
-                              (mins) => ChoiceChip(
+                              (mins) => SelectionPill(
                                 label: Text(
                                   mins < 60 ? '$mins 分钟' : '${mins ~/ 60} 小时',
                                 ),
@@ -314,56 +319,69 @@ class _TaskBotHeartbeatSheetBodyState
                             .toList(growable: false),
                       ),
                       const SizedBox(height: 12),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(context.tr('仅在活跃时段巡检')),
-                        value: _activeHoursEnabled,
-                        onChanged: (v) =>
-                            setState(() => _activeHoursEnabled = v),
+                      SettingsPanel(
+                        children: [
+                          SettingsSwitchRow(
+                            title: context.tr('仅在活跃时段巡检'),
+                            value: _activeHoursEnabled,
+                            onChanged: (v) =>
+                                setState(() => _activeHoursEnabled = v),
+                            icon: Icons.tune_rounded,
+                          ),
+                        ],
                       ),
                       if (_activeHoursEnabled)
                         Row(
                           children: [
                             Expanded(
-                              child: TextField(
-                                controller: _startController,
-                                decoration: InputDecoration(
-                                  labelText: context.tr('开始时间'),
-                                  hintText: '09:00',
-                                  isDense: true,
+                              child: WellInput(
+                                child: TextField(
+                                  controller: _startController,
+                                  decoration: InputDecoration(
+                                    labelText: context.tr('开始时间'),
+                                    hintText: '09:00',
+                                    isDense: true,
+                                  ),
                                 ),
                               ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: TextField(
-                                controller: _endController,
-                                decoration: InputDecoration(
-                                  labelText: context.tr('结束时间'),
-                                  hintText: '22:00',
-                                  isDense: true,
+                              child: WellInput(
+                                child: TextField(
+                                  controller: _endController,
+                                  decoration: InputDecoration(
+                                    labelText: context.tr('结束时间'),
+                                    hintText: '22:00',
+                                    isDense: true,
+                                  ),
                                 ),
                               ),
                             ),
                           ],
                         ),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(context.tr('无异常静默（HEARTBEAT_OK）')),
-                        value: _suppressOk,
-                        onChanged: (v) => setState(() => _suppressOk = v),
-                      ),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(context.tr('智能体忙碌时跳过本轮')),
-                        value: _skipWhenBusy,
-                        onChanged: (v) => setState(() => _skipWhenBusy = v),
-                      ),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(context.tr('发现异常时推送通知')),
-                        value: _notifyOnAlert,
-                        onChanged: (v) => setState(() => _notifyOnAlert = v),
+                      SettingsPanel(
+                        children: [
+                          SettingsSwitchRow(
+                            title: context.tr('无异常静默（HEARTBEAT_OK）'),
+                            value: _suppressOk,
+                            onChanged: (v) => setState(() => _suppressOk = v),
+                            icon: Icons.tune_rounded,
+                          ),
+                          SettingsSwitchRow(
+                            title: context.tr('智能体忙碌时跳过本轮'),
+                            value: _skipWhenBusy,
+                            onChanged: (v) => setState(() => _skipWhenBusy = v),
+                            icon: Icons.tune_rounded,
+                          ),
+                          SettingsSwitchRow(
+                            title: context.tr('发现异常时推送通知'),
+                            value: _notifyOnAlert,
+                            onChanged: (v) =>
+                                setState(() => _notifyOnAlert = v),
+                            icon: Icons.tune_rounded,
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 12),
                       Text(
@@ -372,15 +390,16 @@ class _TaskBotHeartbeatSheetBodyState
                             ?.copyWith(fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 6),
-                      TextField(
-                        controller: _checklistController,
-                        minLines: 5,
-                        maxLines: 10,
-                        decoration: InputDecoration(
-                          hintText: context.tr(
-                            '- 检查最近任务是否有失败或超时\n- 检查服务健康状态',
+                      WellInput(
+                        child: TextField(
+                          controller: _checklistController,
+                          minLines: 5,
+                          maxLines: 10,
+                          decoration: InputDecoration(
+                            hintText: context.tr(
+                              '- 检查最近任务是否有失败或超时\n- 检查服务健康状态',
+                            ),
                           ),
-                          border: const OutlineInputBorder(),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -447,12 +466,8 @@ class _TaskBotHeartbeatSheetBodyState
                                     run.summary!.trim(),
                                     maxLines: 3,
                                     overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
-                                        ?.copyWith(
-                                          color: tokens.textSecondary,
-                                        ),
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(color: tokens.textSecondary),
                                   ),
                                 ],
                               ],

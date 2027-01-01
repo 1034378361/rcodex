@@ -214,7 +214,7 @@ export function OfficePromptLibraryModal({
           className="relative z-[71] flex h-[min(700px,86vh)] w-[min(1040px,94vw)] flex-col overflow-hidden rounded-[var(--radius-2xl)] bg-[var(--office-card)] text-[var(--office-fg)] shadow-[var(--office-shadow-lift)]"
         >
           {/* 顶栏 56px */}
-          <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--office-hairline)] px-4">
+          <div className="flex h-14 shrink-0 items-center justify-between gap-3 px-4">
             <div className="flex min-w-0 items-center gap-3">
               <h2 className="shrink-0 text-[15px] font-semibold tracking-[-0.01em]">制作提示词库</h2>
               <div role="tablist" aria-label="提示词分类" className="inline-flex h-8 shrink-0 items-center rounded-[10px] bg-[var(--office-secondary)] p-[3px]">
@@ -338,7 +338,7 @@ export function OfficePromptLibraryModal({
                   />
                   <div
                     className={cn(
-                      "flex h-14 shrink-0 items-center justify-between gap-3 border-t border-[var(--office-hairline)] px-5 transition-colors duration-150 motion-reduce:transition-none",
+                      "flex h-14 shrink-0 items-center justify-between gap-3 px-5 transition-colors duration-150 motion-reduce:transition-none",
                       guardOpen ? "bg-[var(--office-vermilion-tint)]" : "bg-[var(--office-card)]"
                     )}
                   >

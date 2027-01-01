@@ -296,8 +296,8 @@ void main() {
       findsOneWidget,
     );
 
-    // 点击助手消息头部 `...` 按钮弹出「复制全文」并写入剪贴板
-    await tester.tap(find.byKey(const ValueKey('taskbot-msg-actions-m-bot')));
+    // 长按助手消息头部进入操作底单，保留正文选区。
+    await tester.longPress(find.byKey(const ValueKey('taskbot-msg-header-m-bot')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('taskbot-msg-menu-m-bot')), findsOneWidget);
     expect(find.text('复制全文'), findsOneWidget);

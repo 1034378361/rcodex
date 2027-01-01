@@ -1,3 +1,5 @@
+import '../features/side_chat/sheet.dart';
+import '../features/side_chat/transport.dart';
 import '../features/computer_use/ui/browser_host.dart';
 import '../features/taskbots/ui/taskbot_feed_viewport.dart';
 import '../features/taskbots/ui/taskbot_detail_composer.dart';
@@ -66,6 +68,7 @@ class TaskBotDetailScreen extends StatefulWidget
     implements TaskBotDetailTarget {
   const TaskBotDetailScreen({
     super.key,
+    this.focusRequest,
     required this.config,
     required this.bot,
     this.namespaceId = 'default',
@@ -82,6 +85,7 @@ class TaskBotDetailScreen extends StatefulWidget
     this.pins,
   });
 
+  final int? focusRequest;
   @override
   final AuthConfig config;
   @override
@@ -157,25 +161,43 @@ class _TaskBotDetailPresentation
     extends TaskBotDetailCoordinator<TaskBotDetailScreen>
     implements TaskBotDetailEffects {
   _TaskBotDetailPresentation(this._context);
+  final sideHub = SideHub();
   final BuildContext Function() _context;
   @override
   WidgetsBinding get binding => _dependencies.binding;
   BuildContext get context => _context();
   void start(TaskBotDetailScreen target) {
     initialize(target, this);
+    addListener(_syncSideTarget);
+    _syncSideTarget();
   }
 
   void replace(TaskBotDetailScreen target) {
     final oldWidget = widget;
     if (oldWidget.bot.id != target.bot.id ||
-        oldWidget.config != target.config) {
+        oldWidget.config.connectionIdentity(oldWidget.gatewayApi.providerId) !=
+            target.config.connectionIdentity(target.gatewayApi.providerId)) {
       _dispatchSession = null;
     }
     update(target);
+    _syncSideTarget();
+  }
+
+  void _syncSideTarget() {
+    if (!mounted) return;
+    sideHub.bind((
+      widget.config.connectionIdentity(widget.gatewayApi.providerId),
+      widget.namespaceId,
+      detailBot.id,
+      detailView?.thread.id ?? 'primary',
+      detailBot.workspacePath,
+    ));
   }
 
   @override
   void dispose() {
+    removeListener(_syncSideTarget);
+    sideHub.dispose();
     super.dispose();
     _localPins.dispose();
   }

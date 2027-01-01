@@ -1,3 +1,5 @@
+import '../../../theme/app_elevation_tokens.dart';
+import '../../../widgets/app_icon_action.dart';
 import 'package:flutter/material.dart';
 
 import '../../../l10n/app_text.dart';
@@ -148,10 +150,10 @@ class _TargetSchedulesSheetBodyState extends State<_TargetSchedulesSheetBody> {
                   ],
                 ),
               ),
-              FilledButton.tonalIcon(
+              AppIconAction(
                 onPressed: _c.mutating ? null : _openCreateDialog,
-                icon: const Icon(Icons.add_rounded, size: 16),
-                label: Text(context.tr('新建')),
+                tooltip: context.tr('新建定时任务'),
+                icon: Icons.add_rounded,
               ),
               const SizedBox(width: 4),
               IconButton(
@@ -182,9 +184,10 @@ class _TargetSchedulesSheetBodyState extends State<_TargetSchedulesSheetBody> {
                             style: TextStyle(color: tokens.danger),
                           ),
                           const SizedBox(height: 8),
-                          FilledButton(
+                          AppIconAction(
                             onPressed: _c.load,
-                            child: Text(context.tr('重试')),
+                            tooltip: context.tr('重试'),
+                            icon: Icons.refresh_rounded,
                           ),
                         ],
                       ),
@@ -229,17 +232,10 @@ class _TargetSchedulesSheetBodyState extends State<_TargetSchedulesSheetBody> {
                       return InkWell(
                         borderRadius: BorderRadius.circular(12),
                         onTap: () => _openTaskDetail(task),
-                        child: Container(
+                        child: AppSurfaceBox(
+                          level: AppElevationLevel.well,
+                          radius: BorderRadius.circular(12),
                           padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: tokens.surfaceSoft,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: running
-                                  ? tokens.primary.withValues(alpha: 0.45)
-                                  : tokens.border,
-                            ),
-                          ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -307,7 +303,7 @@ class _TargetSchedulesSheetBodyState extends State<_TargetSchedulesSheetBody> {
                                     ),
                                   ),
                                   const SizedBox(width: 4),
-                                  IconButton.filledTonal(
+                                  IconButton(
                                     onPressed: _c.mutating || running
                                         ? null
                                         : () => _c.runNow(task),
@@ -318,10 +314,10 @@ class _TargetSchedulesSheetBodyState extends State<_TargetSchedulesSheetBody> {
                                     ),
                                     icon: const Icon(
                                       Icons.play_arrow_rounded,
-                                      size: 18,
+                                      size: 20,
                                     ),
                                   ),
-                                  IconButton.outlined(
+                                  IconButton(
                                     onPressed: _c.mutating
                                         ? null
                                         : () => _c.toggleStatus(task),
@@ -336,7 +332,7 @@ class _TargetSchedulesSheetBodyState extends State<_TargetSchedulesSheetBody> {
                                       paused
                                           ? Icons.play_circle_outline_rounded
                                           : Icons.pause_circle_outline_rounded,
-                                      size: 18,
+                                      size: 20,
                                     ),
                                   ),
                                   IconButton(
@@ -350,7 +346,7 @@ class _TargetSchedulesSheetBodyState extends State<_TargetSchedulesSheetBody> {
                                     ),
                                     icon: Icon(
                                       Icons.delete_outline_rounded,
-                                      size: 18,
+                                      size: 20,
                                       color: tokens.danger,
                                     ),
                                   ),

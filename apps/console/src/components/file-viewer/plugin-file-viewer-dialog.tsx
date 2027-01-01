@@ -252,7 +252,7 @@ export function PluginFileViewerDialog({
           </DialogDescription>
 
           {/* 44px 单行薄顶栏 */}
-          <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-card px-3 sm:px-4">
+          <header className="rc-header-fade flex h-11 shrink-0 items-center justify-between gap-2 bg-card px-3 [--rc-fade-surface:var(--card)] sm:px-4">
             <div className="flex min-w-0 items-center gap-2">
               <FileCode2Icon className="size-4 shrink-0 text-primary/80" />
               <span className="truncate text-xs font-semibold text-foreground sm:text-[13px]">

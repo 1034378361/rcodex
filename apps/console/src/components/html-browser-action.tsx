@@ -103,7 +103,7 @@ export function BrowserPermissionBanner({ action, close, download, downloading }
   const { t } = useI18n()
   if (!action?.guide) return null
   return (
-    <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warning-border bg-warning-soft px-3 py-2 text-xs text-warning-foreground">
+    <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 bg-warning-soft px-3 py-2 text-xs text-warning-foreground">
       <span className="mr-auto">{t("需先开启「允许本机默认应用打开文件」权限。")}</span>
       <Button type="button" size="xs" variant="secondary" onClick={() => {
         close()

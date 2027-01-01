@@ -22,7 +22,7 @@ extension on _TaskBotsScreenState {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
           decoration: BoxDecoration(
-            color: tokens.warning.withValues(alpha: 0.16),
+            color: Color.alphaBlend(tokens.warningSoft, tokens.surface),
             borderRadius: BorderRadius.circular(999),
           ),
           child: Text(
@@ -36,7 +36,7 @@ extension on _TaskBotsScreenState {
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
               fontSize: 10,
               fontWeight: FontWeight.w700,
-              color: tokens.warning,
+              color: tokens.warningText,
             ),
           ),
         ),
@@ -66,17 +66,18 @@ extension on _TaskBotsScreenState {
       taskBotConsoleSortScoreMs(bot) > 0 ? bot.lastMessageAt : null,
     );
     final needsAttention = bot.needsAttention;
-    final cardColor = needsAttention ? tokens.warningSoft : tokens.surface;
+    final cardColor = needsAttention
+        ? Color.alphaBlend(tokens.warningSoft, tokens.surface)
+        : tokens.surface;
     final subtitleColor = sub.attention
-        ? tokens.warning
+        ? tokens.warningText
         : sub.highlight
         ? tokens.primary
         : tokens.textMuted;
 
-    return Material(
+    return AppSurfaceBox(
       color: cardColor,
-      borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
+      radius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onLongPress: () => _pins.showActions(
@@ -124,13 +125,15 @@ extension on _TaskBotsScreenState {
                                       ),
                                 ),
                               ),
-                              if (bot.isPinned)
+                              if (bot.isPinned) ...[
+                                const SizedBox(width: 4),
                                 Icon(
                                   Icons.push_pin_rounded,
                                   size: 13,
                                   color: tokens.textMuted,
                                   semanticLabel: context.tr('已置顶智能体'),
                                 ),
+                              ],
                               _buildStatusBadge(context, bot),
                             ],
                           ),

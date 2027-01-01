@@ -45,6 +45,19 @@ Future<void> _mount(
 }
 
 void main() {
+  testWidgets('文件操作底单保留复制与引用，点外取消仍停在差异页', (tester) async {
+    await _mount(tester, _Api());
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.text('复制路径'), findsOneWidget);
+    expect(find.text('引用此文件追问'), findsOneWidget);
+    await tester.tapAt(const Offset(8, 8));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byType(SessionFileDiffScreen), findsOneWidget);
+  });
+
   testWidgets('追加差异跨页保持hunk行号，切换代码保留页码与滚动', (tester) async {
     final api = _Api()
       ..multiChunk = true

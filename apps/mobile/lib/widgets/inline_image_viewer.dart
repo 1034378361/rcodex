@@ -1,9 +1,14 @@
 part of 'inline_image_gallery.dart';
 
 class _Viewer extends StatefulWidget {
-  const _Viewer({required this.tile, required this.initial});
+  const _Viewer({
+    required this.tile,
+    required this.initial,
+    this.initialFile,
+  });
   final _Tile tile;
   final InlineBytes initial;
+  final Map<String, dynamic>? initialFile;
   @override
   State<_Viewer> createState() => _ViewerState();
 }
@@ -57,6 +62,7 @@ class _ViewerState extends State<_Viewer> {
                       },
                       openFile: tile.openFile,
                       initial: i == tile.index ? widget.initial : null,
+                      initialFile: i == tile.index ? widget.initialFile : null,
                     ),
             ),
           ),

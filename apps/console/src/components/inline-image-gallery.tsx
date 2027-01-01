@@ -8,6 +8,7 @@ import { useI18n } from "@/lib/i18n"
 import { fileName } from "@/lib/inline-media"
 import {
   loadPicture,
+  peekCachedOriginal,
   type Owner,
   type Picture,
 } from "@/lib/inline-image-loader"
@@ -192,7 +193,14 @@ function Frame({
       controller = new AbortController()
       const { signal } = controller
       fail(0)
-      loadPicture({ group, bot, session }, href, width, signal, attempt > 0)
+      const job = modal
+        ? peekCachedOriginal({ group, bot, session }, href, signal).then(
+            (cached) =>
+              cached ??
+              loadPicture({ group, bot, session }, href, width, signal, attempt > 0)
+          )
+        : loadPicture({ group, bot, session }, href, width, signal, attempt > 0)
+      job
         .then((p) => {
           if (signal.aborted) return
           url = URL.createObjectURL(p.blob)

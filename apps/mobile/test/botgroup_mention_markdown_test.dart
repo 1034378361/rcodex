@@ -5,6 +5,8 @@ import 'package:remote_vibecoding_mobile/models/auth_config.dart';
 import 'package:remote_vibecoding_mobile/models/botgroup.dart';
 import 'package:remote_vibecoding_mobile/screens/botgroup_detail_screen.dart';
 import 'package:remote_vibecoding_mobile/theme/app_theme_factory.dart';
+import 'package:remote_vibecoding_mobile/widgets/botgroups/botgroup_composer_bar.dart';
+import 'package:remote_vibecoding_mobile/widgets/botgroups/botgroup_mention_draft.dart';
 import 'package:remote_vibecoding_mobile/widgets/botgroups/botgroup_mention_matcher.dart';
 import 'package:remote_vibecoding_mobile/widgets/botgroups/botgroup_mention_widgets.dart';
 import 'package:remote_vibecoding_mobile/widgets/botgroups/botgroup_workflow_cards.dart';
@@ -265,6 +267,59 @@ void main() {
         await tester.pump();
       },
       timeout: const Timeout(Duration(seconds: 5)),
+    );
+
+    testWidgets(
+      'BotGroupComposerBar 支持中文后免空格输入 @ 弹出候选，邮箱不误触',
+      (tester) async {
+        final controller = BotGroupMentionDraft(() => members);
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppThemeFactory.warmPaper(),
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: BotGroupComposerBar(
+                  controller: controller,
+                  hintText: '输入消息',
+                  members: members,
+                  liveActivities: const [],
+                  submitting: false,
+                  onSubmit: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 邮箱左侧紧邻 ASCII 字母，不应弹出候选
+        controller.value = const TextEditingValue(
+          text: '联系foo@',
+          selection: TextSelection.collapsed(offset: 6),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('产品经理 · PM'), findsNothing);
+
+        // 中文后紧接 @，无需前置空格即可弹出候选
+        controller.value = const TextEditingValue(
+          text: '这地打断按钮太奇怪了@',
+          selection: TextSelection.collapsed(offset: 11),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('产品经理 · PM'), findsOneWidget);
+
+        // 继续输入 handle 过滤，仅保留匹配成员
+        controller.value = const TextEditingValue(
+          text: '这地打断按钮太奇怪了@rd-l',
+          selection: TextSelection.collapsed(offset: 15),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('架构师 Lead-nmb'), findsOneWidget);
+        expect(find.text('产品经理 · PM'), findsNothing);
+      },
     );
   });
 }

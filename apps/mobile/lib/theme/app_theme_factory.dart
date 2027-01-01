@@ -1,3 +1,4 @@
+import 'app_radius_tokens.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -41,6 +42,8 @@ class AppThemeFactory {
     );
   }
 
+  static ThemeData fromTokens(AppThemeTokens tokens, Brightness brightness) =>
+      _build(tokens: tokens, brightness: brightness);
   static ThemeData _build({
     required AppThemeTokens tokens,
     required Brightness brightness,
@@ -108,6 +111,7 @@ class AppThemeFactory {
       textTheme: textTheme,
       scaffoldBackgroundColor: tokens.pageBackground,
       extensions: <ThemeExtension<dynamic>>[
+        AppRadiusTokens.standard,
         tokens,
         AppDensityTokens(AppDisplayDensity.platformDefault),
       ],

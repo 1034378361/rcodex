@@ -50,7 +50,7 @@ export function WelcomeGate({ onSelectOffice, onSelectDev }: WelcomeGateProps) {
                 写方案、做表格与演示稿、修图与定时汇总，一站完成。
               </p>
             </div>
-            <div className="relative z-10 mt-6 flex items-center justify-between border-t border-black/10 pt-3.5 text-xs font-semibold dark:border-white/15">
+            <div className="relative z-10 mt-6 flex items-center justify-between pt-3.5 text-xs font-semibold">
               <span>进入办公模式</span>
               <ArrowRightIcon className="size-4 transition-transform duration-150 group-hover:translate-x-0.5" />
             </div>
@@ -72,7 +72,7 @@ export function WelcomeGate({ onSelectOffice, onSelectDev }: WelcomeGateProps) {
                 写代码、看改动对比、跑终端、管理节点与仓库配置，保留全量工程能力。
               </p>
             </div>
-            <div className="relative z-10 mt-6 flex items-center justify-between border-t border-white/15 pt-3.5 text-xs font-semibold">
+            <div className="relative z-10 mt-6 flex items-center justify-between pt-3.5 text-xs font-semibold">
               <span>进入研发模式</span>
               <ArrowRightIcon className="size-4 transition-transform duration-150 group-hover:translate-x-0.5" />
             </div>

@@ -1436,3 +1436,64 @@ test("轻量路由仅采信传入的三条近期根序号，不增加请求", as
     assert.equal(result.continueTaskRootSeq, root === 11 ? 11 : undefined);
   }
 });
+
+test("extractMentionedMembers 支持中文紧贴免空格 @handle/@全称昵称、标点后 @，且不误伤邮箱与 @@all", () => {
+  const members: BotGroupConfig["members"] = [
+    { botId: "ui-1", isLead: false, handle: "ui", focus: "UI 视觉与设计系统" },
+    { botId: "ui-2", isLead: false, handle: "ux", focus: "UX 交互体验" },
+    { botId: "be-1", isLead: false, handle: "senior-backend-engineer", focus: "后端开发" },
+    { botId: "fe-1", isLead: false, handle: "rd-dev-claude", focus: "前端开发" },
+  ];
+  const names = new Map([
+    ["ui-1", "UI 视觉与设计系统专家"],
+    ["ui-2", "UI 交互体验专家"],
+    ["be-1", "资深后端开发工程师 · Backend"],
+    ["fe-1", "资深前端研发工程师 · Frontend"],
+  ]);
+
+  // 1. 中文紧贴 @handle 与含空格/中点的完整昵称
+  assert.deepEqual(extractMentionedMembers("帮我看看@ui", members, undefined, names).botIds, ["ui-1"]);
+  assert.deepEqual(extractMentionedMembers("太奇怪了@rd-dev-claude", members, undefined, names).botIds, ["fe-1"]);
+  assert.deepEqual(
+    extractMentionedMembers("这地打断按钮也太奇怪了@UI 视觉与设计系统专家 介入。", members, undefined, names).botIds,
+    ["ui-1"],
+  );
+  assert.deepEqual(
+    extractMentionedMembers("看看@资深后端开发工程师 · Backend 怎么说", members, undefined, names).botIds,
+    ["be-1"],
+  );
+  assert.deepEqual(extractMentionedMembers("你好！@ux，帮看下", members, undefined, names).botIds, ["ui-2"]);
+
+  // 2. 邮箱地址与 @@all 严格不误触
+  assert.deepEqual(
+    extractMentionedMembers("联系foo@bar.com、user.name@gmail.com、a.b+1@foo.io以及@@all和@@ui", members, undefined, names).botIds,
+    [],
+  );
+  assert.deepEqual(
+    extractMentionedMembers("发给ui@example.com就行", members, undefined, names).botIds,
+    [],
+  );
+
+  // 3. 紧贴中文的 @handle 也能在 ask_user 拍板识别前被正确剥离
+  const askRes = routeGroupMessage({
+    group: { ...SAMPLE_GROUP, members },
+    availableMembers: members,
+    memberNamesByBotId: names,
+    content: "同意@ui",
+    recentMessages: [],
+    pendingAsks: [
+      {
+        seq: 42,
+        messageId: "m42",
+        botId: "ui-1",
+        senderName: "UI 视觉与设计系统专家",
+        question: "请确认是否修改？",
+        options: ["同意", "拒绝"],
+      },
+    ],
+  });
+  return askRes.then((r) => {
+    assert.equal(r.matchedAskSeq, 42);
+    assert.deepEqual(r.targetBotIds, ["ui-1"]);
+  });
+});

@@ -1,3 +1,6 @@
+import '../../shared/settings/settings_panel_rows.dart';
+import '../mobile_sheet_controls.dart';
+import '../native_form_controls.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -227,8 +230,7 @@ class _WebhookSheetState extends State<_WebhookSheet> {
             ),
             if (_busy) const LinearProgressIndicator(),
             if (_ready) ...[
-              ListTile(
-                contentPadding: EdgeInsets.zero,
+              SheetRow(
                 title: Text(context.tr('入站 Hook')),
                 subtitle: SelectableText(endpoint.toString()),
                 trailing: IconButton(
@@ -239,13 +241,12 @@ class _WebhookSheetState extends State<_WebhookSheet> {
                   icon: const Icon(Icons.copy_outlined),
                 ),
               ),
-              OutlinedButton(
+              SoftPill(
                 onPressed: _busy ? null : _rotate,
                 child: Text(context.tr('轮换 Hook 令牌')),
               ),
               if (_token != null)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
+                SheetRow(
                   title: Text(context.tr('新令牌（仅此次显示）')),
                   subtitle: SelectableText(_token!),
                   trailing: IconButton(
@@ -255,55 +256,68 @@ class _WebhookSheetState extends State<_WebhookSheet> {
                   ),
                 ),
               const Divider(),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.tr('启用出站 Webhook')),
-                value: _enabled,
-                onChanged: _busy
-                    ? null
-                    : (value) => setState(() => _enabled = value),
+              SettingsPanel(
+                children: [
+                  SettingsSwitchRow(
+                    title: context.tr('启用出站 Webhook'),
+                    value: _enabled,
+                    onChanged: _busy
+                        ? null
+                        : (value) => setState(() => _enabled = value),
+                    icon: Icons.tune_rounded,
+                  ),
+                ],
               ),
-              TextField(
-                controller: _url,
-                enabled: !_busy,
-                maxLength: 2048,
-                keyboardType: TextInputType.url,
-                decoration: InputDecoration(
-                  labelText: context.tr('回调地址'),
-                  counterText: '',
+              WellInput(
+                child: TextField(
+                  controller: _url,
+                  enabled: !_busy,
+                  maxLength: 2048,
+                  keyboardType: TextInputType.url,
+                  decoration: InputDecoration(
+                    labelText: context.tr('回调地址'),
+                    counterText: '',
+                  ),
                 ),
               ),
-              TextField(
-                controller: _secret,
-                enabled: !_busy && !_removeSecret,
-                obscureText: true,
-                enableSuggestions: false,
-                autocorrect: false,
-                maxLength: 256,
-                decoration: InputDecoration(
-                  labelText: context.tr(_hasSecret ? '替换签名密钥' : '签名密钥'),
-                  counterText: '',
+              WellInput(
+                child: TextField(
+                  controller: _secret,
+                  enabled: !_busy && !_removeSecret,
+                  obscureText: true,
+                  enableSuggestions: false,
+                  autocorrect: false,
+                  maxLength: 256,
+                  decoration: InputDecoration(
+                    labelText: context.tr(_hasSecret ? '替换签名密钥' : '签名密钥'),
+                    counterText: '',
+                  ),
                 ),
               ),
               if (_hasSecret)
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(context.tr('移除签名密钥')),
-                  value: _removeSecret,
-                  onChanged: _busy
-                      ? null
-                      : (value) => setState(() {
-                          _removeSecret = value ?? false;
-                          if (_removeSecret) _secret.clear();
-                        }),
+                SettingsPanel(
+                  children: [
+                    SettingsSwitchRow(
+                      icon: Icons.key_off_outlined,
+                      title: context.tr('移除签名密钥'),
+                      value: _removeSecret,
+                      onChanged: _busy
+                          ? null
+                          : (value) => setState(() {
+                              _removeSecret = value;
+                              if (value) _secret.clear();
+                            }),
+                    ),
+                  ],
                 ),
               const SizedBox(height: 12),
               Text(context.tr('订阅事件')),
               Wrap(
                 spacing: 8,
+                runSpacing: 4,
                 children: [
                   for (final event in _events.entries)
-                    FilterChip(
+                    SelectionPill(
                       label: Text(context.tr(event.value)),
                       selected: _selected.contains(event.key),
                       onSelected: _busy
@@ -320,6 +334,7 @@ class _WebhookSheetState extends State<_WebhookSheet> {
               ),
               Wrap(
                 spacing: 8,
+                runSpacing: 4,
                 children: [
                   FilledButton(
                     onPressed: _busy ? null : _save,
@@ -327,19 +342,19 @@ class _WebhookSheetState extends State<_WebhookSheet> {
                   ),
                   ValueListenableBuilder<TextEditingValue>(
                     valueListenable: _url,
-                    builder: (context, value, child) => OutlinedButton(
+                    builder: (context, value, child) => SoftPill(
+                      key: const ValueKey("webhook-test-send"),
                       onPressed: _busy || value.text.trim().isEmpty
                           ? null
                           : () => _send(),
-                      child: child,
+                      child: child!,
                     ),
                     child: Text(context.tr('测试回调')),
                   ),
                 ],
               ),
               const Divider(),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
+              SheetRow(
                 title: Text(context.tr('最近任务')),
                 trailing: IconButton(
                   tooltip: context.tr(_tasks == null ? '加载最近任务' : '刷新'),
@@ -350,8 +365,7 @@ class _WebhookSheetState extends State<_WebhookSheet> {
               if (_tasks?.isEmpty == true) Text(context.tr('暂无任务')),
               for (final task in _tasks ?? const <Map<String, dynamic>>[])
                 if (task['id'] is String)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
+                  SheetRow(
                     title: Text(
                       task['title'] as String? ?? '',
                       maxLines: 2,

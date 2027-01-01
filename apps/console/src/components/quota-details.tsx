@@ -67,7 +67,7 @@ function QuotaReadings({ item }: { item: QuotaSummaryItem }) {
   if (item.kind === "antigravity") {
     const groups = antigravity?.groups || []
     if (groups.length) return groups.map((group, index) => (
-      <div key={index} className={cn("flex flex-col gap-1.5", index > 0 && "border-t border-border/70 pt-2")}>
+      <div key={index} className={cn("flex flex-col gap-1.5", index > 0 && "pt-2")}>
         {groups.length > 1 && group.name && (
           <span className="truncate text-[11px] font-medium text-muted-foreground/90">{group.name}</span>
         )}

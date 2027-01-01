@@ -233,7 +233,7 @@ export function OfficeProcessCard({
       {!collapsed && (
         <>
           {planViews.length > 0 && (
-            <div className="mt-2 space-y-1.5 border-t border-[var(--office-hairline)] pt-2">
+            <div className="mt-2 space-y-1.5 pt-2">
               {planViews.slice(0, 12).map((item) => (
                 <div key={item.index} className="flex items-start gap-2 text-xs leading-[1.5]">
                   {item.status === "completed" ? (
@@ -267,7 +267,7 @@ export function OfficeProcessCard({
           )}
 
           {collapsedResult.visibleSteps.length > 0 && (
-            <div className="mt-2 space-y-1.5 border-t border-[var(--office-hairline)] pt-2">
+            <div className="mt-2 space-y-1.5 pt-2">
               {!expandedAll && collapsedResult.hiddenBeforeExpandCount > 0 && (
                 <button
                   type="button"

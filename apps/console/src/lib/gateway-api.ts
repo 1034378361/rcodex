@@ -593,11 +593,12 @@ export async function requestBlob(
   signal?: AbortSignal,
   timeoutMs = DEFAULT_READ_TIMEOUT_MS,
   onHeaders?: (headers: Headers) => void,
-  extraHeaders?: Record<string, string>
+  extraHeaders?: Record<string, string>,
+  previous?: Blob
 ): Promise<Blob> {
   const immutable = attachmentRoute.test(apiPath)
   if (onHeaders || extraHeaders || (!immutable && !fileRoute.test(apiPath))) {
-    return fetchBlob(apiPath, accept, signal, timeoutMs, onHeaders, extraHeaders)
+    return fetchBlob(apiPath, accept, signal, timeoutMs, onHeaders, extraHeaders, previous)
   }
   signal?.throwIfAborted()
   const token = getStoredToken()
@@ -1700,6 +1701,7 @@ export interface BotGroupMember {
   model?: string
   reasoningEffort?: string
   canSteer?: boolean
+  agyNativeAppend?: boolean
   avatar?: TaskBotAvatar
   /** 成员当前活跃/绑定会话实际使用的模型 */
   activeSessionModel?: string
@@ -2342,6 +2344,9 @@ export interface BotGroupPendingApproval {
 
 export interface BotGroupLiveActivity {
   turnId?: string
+  runtimeTurnId?: string
+  taskId?: string
+  intentId?: string
   botId: string
   botName: string
   isLead?: boolean
@@ -3521,6 +3526,86 @@ export const gatewayApi = {
         }),
       }
     ),
+  submitBotGroupActiveInput: (
+    groupId: string,
+    taskId: string,
+    body: {
+      clientInputId: string
+      intentId: string
+      expectedTurnId: string
+      mode: "append_current"
+      text: string
+    }
+  ) =>
+    requestJson<{
+      ok: true
+      inputId: string
+      clientInputId: string
+      taskId: string
+      intentId: string
+      expectedTurnId: string
+      mode: "append_current"
+      status:
+        | "recorded"
+        | "sending"
+        | "accepted"
+        | "rejected_not_applied"
+        | "uncertain"
+        | "revoked"
+      version: number
+      reasonCode?: string
+      createdAt: string
+      updatedAt: string
+    }>(
+      `/botgroups/${encodeURIComponent(groupId)}/tasks/${encodeURIComponent(taskId)}/inputs`,
+      {
+        method: "POST",
+        cache: "no-store",
+        body: JSON.stringify(body),
+      }
+    ),
+  listBotGroupActiveInputs: (
+    groupId: string,
+    taskId: string,
+    options?: { limit?: number; cursor?: string; signal?: AbortSignal }
+  ) => {
+    const params = new URLSearchParams()
+    if (options?.limit) params.set("limit", String(options.limit))
+    if (options?.cursor) params.set("cursor", options.cursor)
+    const qs = params.toString()
+    return requestJson<{
+      ok: true
+      taskId: string
+      items: Array<{
+        inputId: string
+        clientInputId: string
+        taskId: string
+        intentId: string
+        expectedTurnId: string
+        mode: "append_current"
+        status:
+          | "recorded"
+          | "sending"
+          | "accepted"
+          | "rejected_not_applied"
+          | "uncertain"
+          | "revoked"
+        version: number
+        reasonCode?: string
+        createdAt: string
+        updatedAt: string
+      }>
+      nextCursor?: string
+      hasMore?: boolean
+    }>(
+      `/botgroups/${encodeURIComponent(groupId)}/tasks/${encodeURIComponent(taskId)}/inputs${qs ? `?${qs}` : ""}`,
+      {
+        method: "GET",
+        cache: "no-store",
+        signal: options?.signal,
+      }
+    )
+  },
   dismissBotGroupAsk: (
     groupId: string,
     askRef: number | string,

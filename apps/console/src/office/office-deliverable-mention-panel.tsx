@@ -373,7 +373,7 @@ export function OfficeUnifiedMentionPanel({
               className
             )}
           >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--office-hairline)] px-2.5 py-1.5">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-2.5 py-1.5">
         <div className="flex items-center gap-1">
           {(
             [
@@ -455,7 +455,7 @@ export function OfficeUnifiedMentionPanel({
         )}
 
         {showExperts && showDeliverablesSection && (
-          <div className="my-1.5 border-t border-[var(--office-hairline)]" />
+          <div className="my-1.5" />
         )}
 
         {showDeliverablesSection && (

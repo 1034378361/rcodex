@@ -607,7 +607,7 @@ function TemplatesViewInner({
   return (
     <div className="relative flex h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-background tonal-form">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="min-h-[52px] shrink-0 border-b border-border/70 px-4 py-2 md:px-6">
+        <header className="rc-header-fade min-h-[52px] shrink-0 px-4 py-2 md:px-6">
           <div className="flex min-h-[35px] flex-wrap items-center gap-2 max-md:justify-between md:gap-4">
             <div className="flex min-h-[35px] items-center gap-2">
               <span className="hidden size-8 items-center justify-center rounded-lg bg-primary/10 md:flex text-primary">
@@ -664,7 +664,7 @@ function TemplatesViewInner({
           </div>
         </header>
 
-        <div className="flex min-h-[42px] shrink-0 flex-wrap items-center gap-1.5 border-b border-border/70 px-4 py-1 md:px-6">
+        <div className="flex min-h-[42px] shrink-0 flex-wrap items-center gap-1.5 px-4 py-1 md:px-6">
           {isOfficeMarket && <>
             <CompactFilter className="md:hidden" label={t("市场范围")} value={officeScope} options={scopes} onChange={chooseScope} />
             <div className="hidden rounded-lg bg-muted p-0.5 md:flex">
@@ -880,7 +880,7 @@ function TemplatesViewInner({
             mobileDetailOpen ? "flex" : "hidden"
           )}
         >
-          <div className="flex shrink-0 items-center border-b border-border/70 px-3 py-2 md:hidden">
+          <div className="flex shrink-0 items-center px-3 py-2 md:hidden">
             <Button size="xs" variant="ghost" onClick={() => setMobileDetailOpen(false)}>
               <ArrowLeftIcon data-icon="inline-start" />
               返回列表
@@ -1021,7 +1021,7 @@ function TemplatesViewInner({
                 </div>
               </ScrollArea>
 
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-card px-6 py-3">
+              <div className="rc-footer-fade flex shrink-0 flex-wrap items-center justify-between gap-2 bg-card px-6 py-3 [--rc-fade-surface:var(--card)]">
                 <div>
                   {blueprintDetail.source === "custom" && (
                     <Button
@@ -1145,7 +1145,7 @@ function TemplatesViewInner({
                 </div>
               </ScrollArea>
 
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-card px-6 py-3">
+              <div className="rc-footer-fade flex shrink-0 flex-wrap items-center justify-between gap-2 bg-card px-6 py-3 [--rc-fade-surface:var(--card)]">
                 <div>
                   {roleDetail.source === "custom" && (
                     <Button

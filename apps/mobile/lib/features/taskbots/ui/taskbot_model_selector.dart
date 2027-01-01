@@ -14,12 +14,15 @@ import '../../../widgets/session_runtime_config_sheet.dart';
 import '../../../widgets/session_runtime_control_panel.dart';
 import '../../../widgets/session_runtime_panel_surface.dart';
 import '../../../widgets/session_runtime_reasoning_slider.dart';
-import '../../../widgets/session_runtime_unified_panel.dart';
+
 import '../../../widgets/session_selection_label.dart';
 
 part 'taskbot_model_panel.dart';
+part 'taskbot_model_follow.dart';
 part 'taskbot_model_list_widgets.dart';
 part 'taskbot_model_effort_control.dart';
+
+typedef ModelFollowOption = ({String label, bool selected, VoidCallback onTap});
 
 typedef TaskBotModelSelectionCallback =
     void Function(
@@ -46,11 +49,15 @@ class TaskBotModelSelector extends StatefulWidget {
     required this.refreshing,
     required this.onTriggerTap,
     required this.onSelected,
+    this.follow,
+    this.menuHorizontalAlignment = AlignmentDirectional.bottomEnd,
     this.onRefresh,
     this.onMenuOpenChanged,
     this.onMenuClosed,
   });
 
+  final ModelFollowOption? follow;
+  final AlignmentDirectional menuHorizontalAlignment;
   final Key menuKey;
   final MenuController menuController;
   final RuntimeModelCatalogModel? catalog;
@@ -125,14 +132,24 @@ class _TaskBotModelSelectorState extends State<TaskBotModelSelector> {
             effectiveSize.width - media.padding.horizontal,
           ),
         );
+        final start =
+            widget.menuHorizontalAlignment == AlignmentDirectional.bottomStart;
+        final anchorRect = _anchorRectInOverlay;
         final menuMaxHeight = math.min(
           _menuMaxHeight,
           math.max(
             0.0,
-            effectiveSize.height -
-                media.padding.vertical -
-                media.viewInsets.bottom -
-                64,
+            start && anchorRect != null
+                ? math.min(
+                        anchorRect.top,
+                        effectiveSize.height - media.viewInsets.bottom,
+                      ) -
+                      media.padding.top -
+                      16
+                : effectiveSize.height -
+                      media.padding.vertical -
+                      media.viewInsets.bottom -
+                      64,
           ),
         );
         const menuPadding = EdgeInsets.symmetric(
@@ -145,6 +162,9 @@ class _TaskBotModelSelectorState extends State<TaskBotModelSelector> {
             final nextRect = _measureAnchorRectInOverlay();
             if (nextRect != null &&
                 (_anchorRectInOverlay == null ||
+                    (start &&
+                        (nextRect.top - _anchorRectInOverlay!.top).abs() >
+                            .5) ||
                     (nextRect.left - _anchorRectInOverlay!.left).abs() > 0.5 ||
                     (nextRect.right - _anchorRectInOverlay!.right).abs() >
                         0.5)) {
@@ -152,30 +172,39 @@ class _TaskBotModelSelectorState extends State<TaskBotModelSelector> {
             }
           });
         }
-        final anchorRect = _anchorRectInOverlay;
         final textDirection = Directionality.of(menuContext);
-        double horizontalOffset = -menuWidth;
+        double horizontalOffset = start ? 0 : -menuWidth;
         if (anchorRect != null) {
           final allowedLeft = media.padding.left;
           final allowedRight = effectiveSize.width - media.padding.right;
           final maxMenuLeft = math.max(allowedLeft, allowedRight - menuWidth);
-          // 贴齐视口右侧安全线弹出，确保卡片右缘与底栏保留等距呼吸空间。
-          final desiredMenuLeft = switch (textDirection) {
-            TextDirection.ltr =>
-              (math.min(
-                        allowedRight,
-                        anchorRect.right + _trailingSnapAllowance,
-                      ) -
-                      menuWidth)
-                  .clamp(allowedLeft, maxMenuLeft),
-            TextDirection.rtl =>
-              math
-                  .max(allowedLeft, anchorRect.left - _trailingSnapAllowance)
-                  .clamp(allowedLeft, maxMenuLeft),
-          };
+          // 旁聊按触发器起边定位并抵消阴影留白，智能体沿用末端吸附。
+          final desiredMenuLeft = start
+              ? ((textDirection == TextDirection.ltr
+                        ? anchorRect.left - menuPadding.left
+                        : anchorRect.right + menuPadding.right - menuWidth)
+                    .clamp(allowedLeft, maxMenuLeft))
+              : switch (textDirection) {
+                  TextDirection.ltr =>
+                    (math.min(
+                              allowedRight,
+                              anchorRect.right + _trailingSnapAllowance,
+                            ) -
+                            menuWidth)
+                        .clamp(allowedLeft, maxMenuLeft),
+                  TextDirection.rtl =>
+                    math
+                        .max(
+                          allowedLeft,
+                          anchorRect.left - _trailingSnapAllowance,
+                        )
+                        .clamp(allowedLeft, maxMenuLeft),
+                };
           horizontalOffset = textDirection == TextDirection.rtl
-              ? anchorRect.left - menuWidth - desiredMenuLeft
-              : desiredMenuLeft - anchorRect.right;
+              ? (start ? anchorRect.right : anchorRect.left) -
+                    menuWidth -
+                    desiredMenuLeft
+              : desiredMenuLeft - (start ? anchorRect.left : anchorRect.right);
         }
         final catalog = widget.catalog;
         final selection = widget.selection;
@@ -209,7 +238,7 @@ class _TaskBotModelSelectorState extends State<TaskBotModelSelector> {
             widget.onMenuClosed?.call();
           },
           crossAxisUnconstrained: false,
-          alignmentOffset: Offset(horizontalOffset, 4),
+          alignmentOffset: Offset(horizontalOffset, start ? -3 : 4),
           reservedPadding: const EdgeInsets.symmetric(vertical: 8),
           style: MenuStyle(
             minimumSize: WidgetStatePropertyAll(Size(menuWidth, 0)),
@@ -225,13 +254,15 @@ class _TaskBotModelSelectorState extends State<TaskBotModelSelector> {
                 borderRadius: SessionRuntimePanelSurface.borderRadius,
               ),
             ),
-            alignment: AlignmentDirectional.bottomEnd,
+            alignment: widget.menuHorizontalAlignment,
           ),
           menuChildren: [
             if (catalog != null && selection != null)
               ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: contentMaxHeight),
                 child: _TaskBotModelPanel(
+                  follow: widget.follow,
+                  availableHeight: contentMaxHeight,
                   catalog: catalog,
                   selection: selection,
                   providerKey: widget.providerKey,
@@ -245,6 +276,26 @@ class _TaskBotModelSelectorState extends State<TaskBotModelSelector> {
               const SizedBox.shrink(),
           ],
           builder: (context, controller, child) {
+            final follow = widget.follow;
+            if (follow != null) {
+              return _FollowTrigger(
+                key: _anchorButtonKey,
+                selector: widget,
+                open: _menuOpen,
+                onTap: () {
+                  final rect = _measureAnchorRectInOverlay();
+                  _anchorRectInOverlay = rect;
+                  if (media.viewInsets.bottom > 0 &&
+                      rect != null &&
+                      rect.top - media.padding.top < 220) {
+                    AppScope.read(
+                      context,
+                    ).binding.focusManager.primaryFocus?.unfocus();
+                  }
+                  widget.onTriggerTap();
+                },
+              );
+            }
             return Material(
               key: _anchorButtonKey,
               color: Colors.transparent,
@@ -264,8 +315,8 @@ class _TaskBotModelSelectorState extends State<TaskBotModelSelector> {
                 borderRadius: BorderRadius.circular(8),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(
-                    minHeight: 30,
-                    maxHeight: 34,
+                    minHeight: 44,
+                    minWidth: 44,
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(

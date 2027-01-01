@@ -1,3 +1,6 @@
+import '../../../theme/app_contrast.dart';
+import '../../../widgets/mobile_sheet_controls.dart';
+import '../../../widgets/native_form_controls.dart';
 import 'package:flutter/material.dart';
 
 import '../../../l10n/app_text.dart';
@@ -80,6 +83,17 @@ class _BotGroupAiCreateViewState extends State<BotGroupAiCreateView> {
 
   Widget _buildInputForm(BuildContext context) {
     final tokens = context.appThemeTokens;
+    final progressBg = Color.alphaBlend(tokens.primarySoft, tokens.surface);
+    final progressInk = readable(
+      tokens.primary,
+      tokens.textPrimary,
+      progressBg,
+    );
+    final labelInk = readable(
+      tokens.textSecondary,
+      tokens.textPrimary,
+      tokens.surfaceWell,
+    );
     final generating = widget.phase == BotGroupAiPhase.generating;
 
     return Column(
@@ -92,48 +106,51 @@ class _BotGroupAiCreateViewState extends State<BotGroupAiCreateView> {
           ),
           const SizedBox(height: 12),
         ],
-        TextField(
-          key: const ValueKey('botgroup-ai-prompt-input'),
-          controller: widget.promptController,
-          enabled: !generating,
-          minLines: 4,
-          maxLines: 6,
-          maxLength: 2000,
-          buildCounter:
-              (
-                context, {
-                required currentLength,
-                required isFocused,
-                required maxLength,
-              }) {
-                if (currentLength <= 1800) return null;
-                return Text(
-                  '$currentLength/$maxLength',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.labelSmall?.copyWith(color: tokens.textMuted),
-                );
-              },
-          textInputAction: TextInputAction.newline,
-          decoration: InputDecoration(
-            labelText: context.tr('想要组建什么样的团队？'),
-            hintText: context.tr('例如：负责 Flutter 客户端与后端迭代的产品研发群'),
-            alignLabelWithHint: true,
-            filled: true,
-            fillColor: tokens.surfaceSoft,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: tokens.border.withValues(alpha: 0.72),
-                width: 0.8,
+        WellInput(
+          child: TextField(
+            key: const ValueKey('botgroup-ai-prompt-input'),
+            controller: widget.promptController,
+            readOnly: generating,
+            canRequestFocus: !generating,
+            style: TextStyle(
+              color: readable(
+                tokens.textPrimary,
+                tokens.textSecondary,
+                tokens.surfaceWell,
               ),
             ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: tokens.border.withValues(alpha: 0.72),
-                width: 0.8,
+            minLines: 4,
+            maxLines: 6,
+            maxLength: 2000,
+            buildCounter:
+                (
+                  context, {
+                  required currentLength,
+                  required isFocused,
+                  required maxLength,
+                }) {
+                  if (currentLength <= 1800) return null;
+                  return Text(
+                    '$currentLength/$maxLength',
+                    style: Theme.of(
+                      context,
+                    ).textTheme.labelSmall?.copyWith(color: labelInk),
+                  );
+                },
+            textInputAction: TextInputAction.newline,
+            decoration: InputDecoration(
+              labelStyle: TextStyle(color: labelInk),
+              floatingLabelStyle: TextStyle(color: labelInk),
+              hintStyle: TextStyle(
+                color: readable(
+                  tokens.textMuted,
+                  tokens.textPrimary,
+                  tokens.surfaceWell,
+                ),
               ),
+              labelText: context.tr('想要组建什么样的团队？'),
+              hintText: context.tr('例如：负责 Flutter 客户端与后端迭代的产品研发群'),
+              alignLabelWithHint: true,
             ),
           ),
         ),
@@ -178,7 +195,7 @@ class _BotGroupAiCreateViewState extends State<BotGroupAiCreateView> {
                   height: 44,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   decoration: BoxDecoration(
-                    color: tokens.primarySoft,
+                    color: progressBg,
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Row(
@@ -188,7 +205,7 @@ class _BotGroupAiCreateViewState extends State<BotGroupAiCreateView> {
                         dimension: 15,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: tokens.primary,
+                          color: progressInk,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -199,7 +216,7 @@ class _BotGroupAiCreateViewState extends State<BotGroupAiCreateView> {
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.labelLarge
                               ?.copyWith(
-                                color: tokens.primary,
+                                color: progressInk,
                                 fontWeight: FontWeight.w600,
                               ),
                         ),
@@ -221,8 +238,7 @@ class _BotGroupAiCreateViewState extends State<BotGroupAiCreateView> {
             ],
           ),
           const AiDraftWaitNotice(active: true),
-        ]
-        else
+        ] else
           FilledButton.icon(
             key: const ValueKey('botgroup-ai-submit-btn'),
             onPressed:

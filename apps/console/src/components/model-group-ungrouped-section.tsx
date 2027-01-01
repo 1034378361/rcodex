@@ -87,7 +87,7 @@ export const ModelGroupUngroupedSection = React.memo(
         </button>
 
         {open && (
-          <div className="flex flex-col gap-1 border-t border-border/70 px-3 py-2.5">
+          <div className="flex flex-col gap-1 px-3 py-2.5">
             {selectedIds.length > 0 && (
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-info-soft px-3 py-2 text-xs text-info-foreground">
                 <span className="flex items-center gap-2 tabular-nums">

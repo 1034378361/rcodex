@@ -752,7 +752,7 @@ export function BotGroupInteractionFlowPanel({
         <div className="min-h-0 overflow-hidden">
           <div className="pointer-events-auto flex max-h-[58vh] flex-col overflow-hidden rounded-[var(--radius-xl)] bg-[var(--surface-l4)] shadow-[var(--rc-elev-l4)]">
             {/* 顶部控制栏：最近 5 轮切换 + 概览 + 视口控制 + 收尾 */}
-            <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-[var(--trail-drawer-hairline)] bg-[var(--surface-l1)]/80 px-3 py-1.5">
+            <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 bg-[var(--surface-l1)]/80 px-3 py-1.5">
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                 {rounds.length > 0 ? (
                   <TrailSegmented<string>
@@ -1180,7 +1180,7 @@ export function BotGroupInteractionFlowPanel({
             </div>
 
             {/* 底栏图例与快捷提示 */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--trail-drawer-hairline)] bg-[var(--surface-l1)]/80 px-3 py-1.5 text-[11px] text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-l1)]/80 px-3 py-1.5 text-[11px] text-muted-foreground">
               <div className="flex flex-wrap items-center gap-3">
                 <span className="inline-flex items-center gap-1.5">
                   <span className={cn("h-0.5 w-3.5 rounded-full", STATUS_STYLES.running.marker)} />
@@ -1223,7 +1223,7 @@ export function BotGroupInteractionFlowPanel({
               floatingCard.locked ? "pointer-events-auto select-text" : "pointer-events-none"
             )}
           >
-            <div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--trail-drawer-hairline)] pb-2">
+            <div className="mb-2 flex items-center justify-between gap-2 pb-2">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="truncate text-xs font-semibold">{floatingCard.node.name}</span>
                 {floatingCard.node.seq != null && (
@@ -1303,7 +1303,7 @@ export function BotGroupInteractionFlowPanel({
             )}
 
             {floatingCard.locked && floatingCard.node.kind !== "folded" && (
-              <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5 border-t border-[var(--trail-drawer-hairline)] pt-2">
+              <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5 pt-2">
                 {floatingCard.node.isVirtual ? (
                   <>
                     {floatingCard.node.dispatchSeq != null && (

@@ -155,7 +155,7 @@ export function StatusBarUsageArea({ enabled = true, quota, refreshRef }: { enab
       </div>
     </div>
     <PopoverContent side="top" align="start" sideOffset={6} className={quotaPopoverClass}>
-      <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2.5"><div className="flex items-center gap-2 text-xs font-semibold">模型额度 {loading && <><Spinner className="size-2.5" /><span className="text-[11px] font-normal text-muted-foreground">同步中</span></>}</div><Button size="xs" variant="ghost" disabled={loading} onClick={() => load(true)} className="gap-1"><RefreshCwIcon className={loading ? "size-3 animate-spin" : "size-3"} />刷新</Button></div>
+      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5"><div className="flex items-center gap-2 text-xs font-semibold">模型额度 {loading && <><Spinner className="size-2.5" /><span className="text-[11px] font-normal text-muted-foreground">同步中</span></>}</div><Button size="xs" variant="ghost" disabled={loading} onClick={() => load(true)} className="gap-1"><RefreshCwIcon className={loading ? "size-3 animate-spin" : "size-3"} />刷新</Button></div>
       <QuotaDetails quota={quota} selectedProviderId={selectedProviderId} />
       <span className="sr-only" aria-live="polite">{loading ? "正在同步额度" : "额度已更新"}</span>
     </PopoverContent>
@@ -169,5 +169,5 @@ export function AppStatusBar({ enabled = true, rightSlot }: { enabled?: boolean;
   const quota = useQuotaSummary(enabled)
   if (!enabled && !hasPlugins && !rightSlot) return null
   const plugins = <>{hasPlugins && <StatusBarPluginStrip />}{rightSlot}</>
-  return <div role="region" aria-label="状态栏" className="flex h-7 w-full shrink-0 items-center gap-2 border-t border-border/70 bg-sidebar/75 px-2.5 text-[11px] leading-none text-muted-foreground select-none whitespace-nowrap"><div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden"><StatusBarUsageArea enabled={enabled} quota={quota} refreshRef={refreshRef} /></div><div className="flex min-w-0 max-w-[40%] shrink-0 items-center gap-1">{enabled && (hasPlugins || rightSlot) && <span aria-hidden="true" className="mx-0.5 h-3 w-px shrink-0 bg-border/80" />}{plugins}</div></div>
+  return <div role="region" aria-label="状态栏" className="flex h-7 w-full shrink-0 items-center gap-2 bg-sidebar/75 px-2.5 text-[11px] leading-none text-muted-foreground select-none whitespace-nowrap"><div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden"><StatusBarUsageArea enabled={enabled} quota={quota} refreshRef={refreshRef} /></div><div className="flex min-w-0 max-w-[40%] shrink-0 items-center gap-1">{enabled && (hasPlugins || rightSlot) && <span aria-hidden="true" className="mx-0.5 h-3 w-px shrink-0 bg-border/80" />}{plugins}</div></div>
 }

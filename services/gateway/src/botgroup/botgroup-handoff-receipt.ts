@@ -67,5 +67,12 @@ export function closeReceipts(t:PersistedTaskRecord,state:"cancelled"|"interrupt
 export function recordSession(t:PersistedTaskRecord,id:string,sessionId:string,turnId:string) {
   const i=t.intents.find(i=>i.intentId===id);
   requireValid(i && (i.status==="dispatched" || i.status==="cancelled"));
-  i.accepted ??= {sessionId,turnId,at:new Date().toISOString()};
+  if (!i.accepted) {
+    i.accepted = { sessionId, turnId, at: new Date().toISOString() };
+    return;
+  }
+  // 会话重试或切号重建期间，仅对仍在 dispatched 的意图刷新为最新真实 sessionId/turnId，避免锁死旧 turnId。
+  if (i.status === "dispatched" && (i.accepted.sessionId !== sessionId || i.accepted.turnId !== turnId)) {
+    i.accepted = { sessionId, turnId, at: new Date().toISOString() };
+  }
 }

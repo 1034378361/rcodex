@@ -9,7 +9,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   late Directory root;
+  late Directory thumbRoot;
+  late Directory originalRoot;
   late GeneratedImageCacheService imageCache;
+  late GeneratedImageCacheService inlineThumbCache;
+  late GeneratedImageCacheService inlineOriginalCache;
   late AttachmentFileCacheService files;
   AttachmentFileCacheKey key(String ns) => AttachmentFileCacheKey(
     namespaceId: ns,
@@ -21,27 +25,44 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     root = await Directory.systemTemp.createTemp('rcodex-app-cache-test-');
+    thumbRoot = await Directory.systemTemp.createTemp('rcodex-thumb-cache-');
+    originalRoot = await Directory.systemTemp.createTemp('rcodex-orig-cache-');
     files = AttachmentFileCacheService(rootDirectoryProvider: () async => root);
     imageCache = GeneratedImageCacheService(
       rootDirectoryProvider: () async => root,
     );
+    inlineThumbCache = GeneratedImageCacheService(
+      maxBytes: 100 * 1024 * 1024,
+      rootDirectoryProvider: () async => thumbRoot,
+    );
+    inlineOriginalCache = GeneratedImageCacheService(
+      maxBytes: 256 * 1024 * 1024,
+      rootDirectoryProvider: () async => originalRoot,
+    );
   });
 
   tearDown(() async {
-    if (await root.exists()) {
-      await root.delete(recursive: true);
+    for (final dir in [root, thumbRoot, originalRoot]) {
+      if (await dir.exists()) {
+        await dir.delete(recursive: true);
+      }
     }
   });
 
-  test('聚合全局与当前空间缓存并只清理指定空间', () async {
+  test('聚合全局与当前空间缓存（含内联缩略图与原图）并只清理指定空间', () async {
     final clearedAt = DateTime.utc(2026, 7, 28, 8, 30);
     final service = AppCacheManagementService(
       attachmentCache: files,
       imageCache: imageCache,
+      inlineThumbCache: inlineThumbCache,
+      inlineOriginalCache: inlineOriginalCache,
       clock: () => clearedAt,
     );
     await _putImage(imageCache, 'space-a', [1, 2, 3]);
     await _putImage(imageCache, 'space-b', [4, 5, 6, 7]);
+    await _putImage(inlineThumbCache, 'space-a', [10, 11]);
+    await _putImage(inlineOriginalCache, 'space-a', [20, 21, 22, 23, 24]);
+    await _putImage(inlineOriginalCache, 'space-b', [30, 31]);
 
     await files.putBytes(key('space-a'), [1, 2]);
     await files.putBytes(key('space-b'), [3]);
@@ -62,8 +83,9 @@ void main() {
           before.faviconFileCount +
           2,
     );
-    expect(before.imageFileCount, 2);
-    expect(before.currentNamespaceImageFileCount, 1);
+    expect(before.imageFileCount, 5);
+    expect(before.currentNamespaceImageFileCount, 3);
+    expect(before.currentNamespaceImageBytes, 3 + 2 + 5);
     expect(before.lastClearedAt, isNull);
 
     await service.clearNamespace('space-a');
@@ -72,21 +94,27 @@ void main() {
     expect(after.currentNamespaceBytes, 0);
     expect(after.attachmentBytes, 1);
     expect(after.currentNamespaceAttachmentFileCount, 0);
-    expect(after.imageFileCount, 1);
+    expect(after.imageFileCount, 2);
+    expect(after.imageBytes, 4 + 2);
     expect(after.lastClearedAt, clearedAt);
   });
 
-  test('清理全部缓存不影响 SharedPreferences 中的账号设置', () async {
+  test('清理全部缓存（含原图）不影响 SharedPreferences 中的账号设置', () async {
     SharedPreferences.setMockInitialValues({'gateway_token': 'keep-me'});
     final service = AppCacheManagementService(
       attachmentCache: files,
       imageCache: imageCache,
+      inlineThumbCache: inlineThumbCache,
+      inlineOriginalCache: inlineOriginalCache,
     );
     await _putImage(imageCache, 'space-a', [8, 9]);
+    await _putImage(inlineThumbCache, 'space-a', [12]);
+    await _putImage(inlineOriginalCache, 'space-a', [13, 14, 15]);
 
     await files.putBytes(key('space-a'), [8, 9]);
     await service.clearAll();
     expect((await files.getUsage()).fileCount, 0);
+    expect((await inlineOriginalCache.getUsage()).fileCount, 0);
 
     final usage = await service.loadUsage(namespaceId: 'space-a');
     final preferences = await SharedPreferences.getInstance();

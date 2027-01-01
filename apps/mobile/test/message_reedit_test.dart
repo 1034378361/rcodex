@@ -1,3 +1,4 @@
+import 'package:remote_vibecoding_mobile/features/botgroups/ui/botgroup_hit_targets.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,12 +50,11 @@ void main() {
         ),
       ),
     );
-    final avatar = find.byWidgetPredicate(
-      (w) =>
-          w is GestureDetector &&
-          w.onLongPress != null &&
-          w.child is SizedBox &&
-          (w.child as SizedBox).width == 44,
+    final avatar = find.descendant(
+      of: find.byType(MessageHitTarget),
+      matching: find.byWidgetPredicate(
+        (w) => w is GestureDetector && w.onLongPress != null,
+      ),
     );
     expect(tester.getSize(avatar), const Size(44, 44));
     await tester.longPress(avatar);

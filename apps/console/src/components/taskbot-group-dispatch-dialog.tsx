@@ -24,7 +24,6 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { Popover, PopoverContent } from "@/components/ui/popover"
-import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
@@ -586,7 +585,7 @@ export function TaskBotGroupDispatchPopover({
           )}
         </div>
 
-        <Separator />
+        <div aria-hidden="true" className="h-1" />
 
         {errorText && (
           <Alert variant="destructive" role="alert" className="px-2.5 py-1.5 text-xs">
@@ -660,7 +659,7 @@ export function TaskBotGroupDispatchPopover({
                     匹配
                   </div>
                   {recommendedItems.map(renderGroupRow)}
-                  <Separator className="my-1" />
+                  <div aria-hidden="true" className="h-1" />
                   {otherItems.map(renderGroupRow)}
                 </>
               ) : (
@@ -673,7 +672,7 @@ export function TaskBotGroupDispatchPopover({
               onOpenChange={(nextOpen) => {
                 if (!busy) setAdvancedExpanded(nextOpen)
               }}
-              className="border-t border-border/70 pt-1.5"
+              className="pt-1.5"
             >
               <CollapsibleTrigger
                 render={

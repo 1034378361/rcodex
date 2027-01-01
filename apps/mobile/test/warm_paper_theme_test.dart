@@ -43,10 +43,10 @@ void main() {
     final tokens = WarmPaperTheme.tokens;
     final theme = AppThemeFactory.warmPaper();
 
-    expect(tokens.pageBackground, const Color(0xFFF4F3EE));
+    expect(tokens.pageBackground, const Color(0xFFEFECE5));
     expect(tokens.surface, Colors.white);
-    expect(tokens.surfaceSoft, const Color(0xFFF5F4F0));
-    expect(tokens.surfaceWell, const Color(0xFFEBE9E2));
+    expect(tokens.surfaceSoft, const Color(0xFFE7E4DC));
+    expect(tokens.surfaceWell, const Color(0xFFE2DED5));
     expect(tokens.surfaceRaised, Colors.white);
     expect(tokens.pageBackground, isNot(tokens.surface));
     expect(theme.scaffoldBackgroundColor, tokens.pageBackground);
@@ -61,7 +61,7 @@ void main() {
     final popupShape = theme.popupMenuTheme.shape! as RoundedRectangleBorder;
     expect(theme.popupMenuTheme.color, tokens.surface);
     expect(theme.popupMenuTheme.elevation, 3);
-    expect(popupShape.borderRadius, BorderRadius.circular(26));
+    expect(popupShape.borderRadius, BorderRadius.circular(24));
     expect(popupShape.side, BorderSide.none);
 
     final focusedBorder =
@@ -75,7 +75,7 @@ void main() {
 
     final dialogShape = theme.dialogTheme.shape! as RoundedRectangleBorder;
     expect(theme.dialogTheme.backgroundColor, tokens.surface);
-    expect(dialogShape.borderRadius, BorderRadius.circular(26));
+    expect(dialogShape.borderRadius, BorderRadius.circular(24));
     expect(dialogShape.side, BorderSide.none);
   });
 
@@ -97,6 +97,21 @@ void main() {
       );
     }
 
+    Color? panelColor() =>
+        (tester
+                    .widget<DecoratedBox>(
+                      find
+                          .descendant(
+                            of: find.byKey(
+                              const ValueKey('settings-panel-surface'),
+                            ),
+                            matching: find.byType(DecoratedBox),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration)
+            .color;
     await pumpPanel(AppThemeFactory.warmPaper());
     final warmPaperMaterial = tester.widget<Material>(
       find.descendant(
@@ -104,7 +119,7 @@ void main() {
         matching: find.byType(Material),
       ),
     );
-    expect(warmPaperMaterial.color, WarmPaperTheme.tokens.surface);
+    expect(panelColor(), WarmPaperTheme.tokens.surface);
     expect(warmPaperMaterial.elevation, 0);
 
     await pumpPanel(AppThemeFactory.professionalLight());
@@ -114,7 +129,7 @@ void main() {
         matching: find.byType(Material),
       ),
     );
-    expect(lightMaterial.color, AppThemeTokens.professionalLight.surface);
+    expect(panelColor(), AppThemeTokens.professionalLight.surface);
     expect(lightMaterial.elevation, 0);
   });
 
@@ -175,11 +190,11 @@ void main() {
       expectActionFitsCapsule();
       expect(
         capsuleRadius.topLeft.x,
-        greaterThanOrEqualTo(tester.getSize(surface).height / 2),
+        closeTo(tester.getSize(surface).height / 2, .5),
       );
       expect(
         idleDecoration.border!.top.color,
-        WarmPaperTheme.tokens.border.withValues(alpha: 0.88),
+        WarmPaperTheme.tokens.shadow.withValues(alpha: 0.08),
       );
       final field = find.byKey(const ValueKey('session-composer-text-field'));
       // 未聚焦态同样必须彻底去框去底，禁止继承主题 OutlineInputBorder 形成双层内框线。
@@ -217,11 +232,11 @@ void main() {
       expectActionFitsCapsule();
       expect(
         capsuleRadius.topLeft.x,
-        greaterThanOrEqualTo(tester.getSize(surface).height / 2),
+        closeTo(tester.getSize(surface).height / 2, .5),
       );
       expect(
         surfaceDecoration().border!.top.color,
-        WarmPaperTheme.tokens.primary.withValues(alpha: 0.28),
+        WarmPaperTheme.tokens.primary,
       );
       await tester.tap(find.byTooltip('发送'));
       await tester.pump();

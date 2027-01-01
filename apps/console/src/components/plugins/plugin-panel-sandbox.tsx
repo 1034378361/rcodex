@@ -478,7 +478,7 @@ export function PluginPanelSandbox(props: PluginPanelSandboxProps) {
         )}
 
         {deniedCapabilityHint && phase === "ready" && (
-          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-warning-border bg-warning-soft px-3 py-1.5 text-xs text-warning-foreground">
+          <div className="flex shrink-0 items-center justify-between gap-2 bg-warning-soft px-3 py-1.5 text-xs text-warning-foreground">
             <div className="flex items-center gap-1.5">
               <ShieldAlertIcon className="size-3.5 shrink-0" />
               <span>该插件尝试访问未授权能力</span>

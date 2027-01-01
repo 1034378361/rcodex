@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import '../di/platform_binding.dart';
 import '../theme/app_modal_style.dart';
 import '../theme/app_motion.dart';
+import '../theme/app_elevation_tokens.dart';
+import '../theme/app_radius_tokens.dart';
 import '../theme/app_theme_tokens.dart';
 import '../utils/app_haptics.dart';
 
@@ -319,15 +321,20 @@ class _MenuBodyState extends State<_MenuBody> {
     final decoration = AppModalStyle.popoverDecoration(
       context.appThemeTokens,
       downward: p.downward,
+      radius: context.appRadiusTokens.xl,
     );
     Widget panel = DecoratedBox(
       key: widget.menuKey,
       decoration: decoration,
       child: Material(
         type: MaterialType.transparency,
-        borderRadius: BorderRadius.circular(AppModalStyle.popoverOuterRadius),
+        borderRadius: context.appRadiusTokens.xlRadius,
         clipBehavior: Clip.antiAlias,
-        child: Builder(builder: widget.builder),
+        child: AppSurfaceBox.highlight(
+          context,
+          AppElevationLevel.l4,
+          Builder(builder: widget.builder),
+        ),
       ),
     );
     if (widget.keep) panel = TextFieldTapRegion(child: panel);

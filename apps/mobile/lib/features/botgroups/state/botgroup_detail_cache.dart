@@ -122,6 +122,14 @@ extension BotGroupDetailCache<T extends BotGroupDetailTarget>
         }
         return;
       }
+      if (event.type == 'pause_updated') {
+        final payload = event.payload;
+        if (payload?['groupId'] == groupId &&
+            payload!.containsKey('pauseState')) {
+          mutate(() => detailChat.applyPause(payload['pauseState']));
+        }
+        return;
+      }
       if (event.type == 'ask_updated') {
         final targetGroupId = event.payload?['groupId']?.toString().trim();
         if (targetGroupId != null &&

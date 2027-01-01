@@ -55,8 +55,8 @@ class SessionReasoningEffortIcon extends StatelessWidget {
     final resolvedActive =
         activeColor ??
         (normalized == 'ultra'
-            ? SessionRuntimeControlPanel.ultraAccent
-            : tokens.accent);
+            ? SessionRuntimeControlPanel.resolveUltraAccent(tokens)
+            : tokens.primary);
     final resolvedInactive =
         inactiveColor ?? tokens.textMuted.withValues(alpha: 0.28);
     final iconColor = level == 0

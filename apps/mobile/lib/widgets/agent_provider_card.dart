@@ -9,8 +9,10 @@ import '../models/runtime_settings.dart';
 import '../theme/app_settings_style.dart';
 import '../theme/app_theme_tokens.dart';
 import 'provider_icon.dart';
-import '../features/providers/state/provider_draft_helpers.dart' show agentProviderTypeLabel;
-export '../features/providers/state/provider_draft_helpers.dart' show agentProviderTypeLabel;
+import '../features/providers/state/provider_draft_helpers.dart'
+    show agentProviderTypeLabel;
+export '../features/providers/state/provider_draft_helpers.dart'
+    show agentProviderTypeLabel;
 import '../models/account_cooldown.dart';
 
 class AgentProviderCard extends StatelessWidget {
@@ -48,7 +50,7 @@ class AgentProviderCard extends StatelessWidget {
     final cooldown = current?.resolveActiveCooldowns().firstOrNull;
     final tokens = context.appThemeTokens;
     return Material(
-      color: tokens.surface,
+      type: MaterialType.transparency,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: ValueKey('agent-provider-card-${provider.id}'),

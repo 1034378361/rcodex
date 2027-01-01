@@ -950,7 +950,7 @@ export function OfficeDeliverableFlowMenu({
 
           {groups.length > 0 && (
             <>
-              <div className="mt-1 border-t border-[var(--office-hairline)] px-3 pt-2 pb-1 text-[11px] font-medium text-[var(--office-fg-muted)]">
+              <div className="mt-1 px-3 pt-2 pb-1 text-[11px] font-medium text-[var(--office-fg-muted)]">
                 发到协作群讨论
               </div>
               {groups.map((grp) => (
@@ -971,7 +971,7 @@ export function OfficeDeliverableFlowMenu({
           )}
 
           {/* 第 3 组：推送到微信 / 飞书 / 企微群（不新增平级大按钮） */}
-          <div className="mt-1 border-t border-[var(--office-hairline)] px-3 pt-2 pb-1 text-[11px] font-medium text-[var(--office-fg-muted)]">
+          <div className="mt-1 px-3 pt-2 pb-1 text-[11px] font-medium text-[var(--office-fg-muted)]">
             推送到微信 / 飞书 / 企微
           </div>
           {!isTextFormat && (

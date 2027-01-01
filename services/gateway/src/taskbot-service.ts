@@ -252,6 +252,8 @@ export interface TaskBotServiceOptions {
   inspectChanges?: typeof inspectWorkspaceChanges;
   memoryBridge?: MemoryBridge;
   onRevokeMemorySession?: (sessionId: string) => void;
+  /** 项目切换/清项目/重置历史递增 contextEpoch 后通知外部只读服务（如旁聊）失效旧状态。 */
+  onContextEpochChanged?: (botId: string, nextEpoch: number, boundProjectId?: string) => void;
   listAuthorizedProjects?: (bot: TaskBotConfig) => Promise<TaskBotChatProjectOption[]>;
   isForbiddenProjectId?: (projectId: string) => Promise<boolean>;
   accountFailover?: BotTurnFailoverBridge;
@@ -629,6 +631,7 @@ export class TaskBotService {
   private readonly inspectChangesImpl: typeof inspectWorkspaceChanges;
   private readonly memoryBridge?: MemoryBridge;
   private readonly onRevokeMemorySession?: (sessionId: string) => void;
+  private readonly onContextEpochChanged?: (botId: string, nextEpoch: number, boundProjectId?: string) => void;
   private readonly listAuthorizedProjectsFn?: (bot: TaskBotConfig) => Promise<TaskBotChatProjectOption[]>;
   private readonly isForbiddenProjectIdFn?: (projectId: string) => Promise<boolean>;
   private readonly accountFailover?: BotTurnFailoverBridge;
@@ -713,6 +716,7 @@ export class TaskBotService {
     this.inspectChangesImpl = options.inspectChanges ?? inspectWorkspaceChanges;
     this.memoryBridge = options.memoryBridge;
     this.onRevokeMemorySession = options.onRevokeMemorySession;
+    this.onContextEpochChanged = options.onContextEpochChanged;
     this.listAuthorizedProjectsFn = options.listAuthorizedProjects;
     this.isForbiddenProjectIdFn = options.isForbiddenProjectId;
     this.accountFailover = options.accountFailover;
@@ -1138,6 +1142,7 @@ export class TaskBotService {
       for (const oldSessionId of oldSessionIds) {
         this.memoryBridge?.notifyContextEpochChanged?.(finalResolved.scope, oldSessionId, nextContextEpoch);
       }
+      this.onContextEpochChanged?.(bot.id, nextContextEpoch, nextBoundProjectId ?? undefined);
       this.emitChatRuntimeUpdate(bot.id);
       return {
         thread: this.withComputerUseProjection(bot.id, {

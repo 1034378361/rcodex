@@ -101,7 +101,7 @@ export function OfficePromptMobileSheet({
             </div>
           </div>
 
-          <div role="tablist" aria-label="提示词分类" className="office-no-scrollbar flex shrink-0 gap-1.5 overflow-x-auto border-b border-[var(--office-hairline)] px-3 pb-2.5">
+          <div role="tablist" aria-label="提示词分类" className="office-no-scrollbar flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2.5">
             <button
               type="button"
               role="tab"
@@ -172,7 +172,7 @@ export function OfficePromptMobileSheet({
       ) : (
         <>
           {/* 单顶栏 52px */}
-          <div className="flex h-[52px] shrink-0 items-center gap-1 border-b border-[var(--office-hairline)] px-2">
+          <div className="rc-header-fade flex h-[52px] shrink-0 items-center gap-1 px-2">
             <button
               type="button"
               aria-label="返回提示词列表"
@@ -208,7 +208,7 @@ export function OfficePromptMobileSheet({
           {/* 单底栏 56px + 安全区，支持草稿保护原地变形 */}
           <div
             className={cn(
-              "flex shrink-0 items-center gap-2 border-t border-[var(--office-hairline)] px-3 pt-2 pb-[calc(10px+env(safe-area-inset-bottom))] transition-colors duration-150 motion-reduce:transition-none",
+              "flex shrink-0 items-center gap-2 px-3 pt-2 pb-[calc(10px+env(safe-area-inset-bottom))] transition-colors duration-150 motion-reduce:transition-none",
               guardOpen ? "bg-[var(--office-vermilion-tint)]" : "bg-[var(--office-card)]"
             )}
           >

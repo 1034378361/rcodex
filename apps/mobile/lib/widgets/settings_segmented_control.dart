@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_contrast.dart';
 
 import '../theme/app_settings_style.dart';
 import '../theme/app_theme_tokens.dart';
@@ -25,10 +26,9 @@ class SettingsSegmentedControl<T> extends StatelessWidget {
         ThemeData.estimateBrightnessForColor(tokens.pageBackground) ==
         Brightness.dark;
     // 明暗双主题轨道统一接入凹槽令牌 surfaceWell，与画布和浮块形成清晰景深。
-    final trackColor = tokens.surfaceWell;
-    final thumbColor = isDark
-        ? Color.lerp(tokens.surfaceRaised, tokens.primary, 0.14)!
-        : tokens.surface;
+    final colors = SegmentColors(tokens);
+    final trackColor = colors.track;
+    final thumbColor = colors.selected;
     final thumbShadow = BoxShadow(
       color: tokens.shadow.withValues(alpha: isDark ? 0.24 : 0.06),
       blurRadius: 4,
@@ -74,26 +74,31 @@ class SettingsSegmentedControl<T> extends StatelessWidget {
                         style: TextButton.styleFrom(
                           backgroundColor: Colors.transparent,
                           foregroundColor: isSelected
-                              ? tokens.textPrimary
-                              : tokens.textSecondary,
+                              ? colors.selectedInk
+                              : colors.idleInk,
+                          disabledForegroundColor: isSelected
+                              ? colors.selectedInk
+                              : colors.idleInk,
                           shape: innerShape,
                           minimumSize: minItemSize,
                           padding: itemPadding,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           textStyle: compact
-                              ? Theme.of(context).textTheme.labelMedium
-                                    ?.copyWith(
-                                      fontSize: 13,
-                                      fontWeight: isSelected
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
-                                    )
-                              : Theme.of(context).textTheme.labelLarge
-                                    ?.copyWith(
-                                      fontWeight: isSelected
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
-                                    ),
+                              ? Theme.of(
+                                  context,
+                                ).textTheme.labelMedium?.copyWith(
+                                  fontSize: 13,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                )
+                              : Theme.of(
+                                  context,
+                                ).textTheme.labelLarge?.copyWith(
+                                  fontWeight: isSelected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
                         ),
                         child: DefaultTextStyle.merge(
                           textAlign: TextAlign.center,

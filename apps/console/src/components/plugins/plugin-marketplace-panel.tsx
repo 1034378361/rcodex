@@ -483,7 +483,7 @@ function CatalogSources({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2">
+                <div className="flex items-center justify-between gap-2 pt-2">
                   <PluginFeatures
                     permissions={item.capabilities}
                     allowlist={item.networkEgressAllowlist}

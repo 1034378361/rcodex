@@ -1,3 +1,4 @@
+import 'app_radius_tokens.dart';
 import 'package:flutter/material.dart';
 
 import 'app_button_style.dart';
@@ -81,6 +82,7 @@ abstract final class WarmCharcoalTheme {
         ),
       ),
       extensions: [
+        AppRadiusTokens.standard,
         tokens,
         AppComposerTheme(
           idle: composer(

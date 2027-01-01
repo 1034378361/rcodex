@@ -266,6 +266,17 @@ class _SessionProviderModelPickerState
                         hintText: context.tr('搜索 Provider 或模型'),
                         prefixIcon: const Icon(Icons.search_rounded),
                         isDense: true,
+                        filled: true,
+                        fillColor:
+                            Theme.of(context).brightness == Brightness.dark
+                            ? tokens.surfaceWell
+                            : tokens.surfaceSoft,
+                        border: SessionRuntimeControlPanel.searchBorder,
+                        enabledBorder: SessionRuntimeControlPanel.searchBorder,
+                        focusedBorder:
+                            SessionRuntimeControlPanel.focusedSearchBorder(
+                              tokens,
+                            ),
                       ),
                       onChanged: (value) {
                         _cancelSelection();
@@ -302,15 +313,16 @@ class _SessionProviderModelPickerState
                                 duration: sessionSelectionMotionDuration(
                                   context,
                                 ),
-                                style: Theme.of(context).textTheme.titleSmall!
-                                    .copyWith(
-                                      color: _previewReasoningEffort == 'ultra'
-                                          ? SessionRuntimeControlPanel
-                                                .ultraAccent
-                                          : SessionRuntimeControlPanel
-                                                .standardAccent,
-                                      fontWeight: FontWeight.w800,
-                                    ),
+                                style: Theme.of(context).textTheme.titleSmall!.copyWith(
+                                  color: _previewReasoningEffort == 'ultra'
+                                      ? SessionRuntimeControlPanel.resolveUltraAccent(
+                                          tokens,
+                                        )
+                                      : SessionRuntimeControlPanel.resolveStandardAccent(
+                                          tokens,
+                                        ),
+                                  fontWeight: FontWeight.w800,
+                                ),
                                 child: Text(
                                   _previewReasoningEffort == null
                                       ? context.tr('选择推理强度')
@@ -335,9 +347,18 @@ class _SessionProviderModelPickerState
                                     ),
                                 ],
                                 selectedEffort: _previewReasoningEffort,
+                                gradientColors:
+                                    SessionRuntimeControlPanel.resolveReasoningGradient(
+                                      tokens,
+                                      ultra: _previewReasoningEffort == 'ultra',
+                                    ),
                                 activeColor: _previewReasoningEffort == 'ultra'
-                                    ? SessionRuntimeControlPanel.ultraAccent
-                                    : SessionRuntimeControlPanel.standardAccent,
+                                    ? SessionRuntimeControlPanel.resolveUltraAccent(
+                                        tokens,
+                                      )
+                                    : SessionRuntimeControlPanel.resolveStandardAccent(
+                                        tokens,
+                                      ),
                                 fastEnabled: false,
                                 enabled: widget.enabled,
                                 onPreviewIndex: (index) {
@@ -432,9 +453,11 @@ class _SessionProviderModelPickerState
                               animationDuration: sessionSelectionMotionDuration(
                                 context,
                               ),
-                              color: tokens.accent.withValues(
-                                alpha: selected ? 0.08 : 0,
-                              ),
+                              color: selected
+                                  ? SessionRuntimeControlPanel.selectedFill(
+                                      tokens,
+                                    )
+                                  : Colors.transparent,
                               borderRadius: BorderRadius.circular(8),
                               child: ListTile(
                                 key: ValueKey((

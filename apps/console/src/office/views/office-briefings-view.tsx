@@ -786,7 +786,7 @@ export function OfficeBriefingsView({
         >
           {readerSchedule && (
             <>
-              <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--office-hairline)] px-5 py-4 pr-12">
+              <div className="flex shrink-0 items-start justify-between gap-3 px-5 py-4 pr-12">
                 <div className="min-w-0">
                   <h3 className="office-serif truncate text-[17px] font-semibold">
                     {readerSchedule.name}
@@ -835,7 +835,7 @@ export function OfficeBriefingsView({
               </div>
 
               {hasRunningRun && (
-                <div className="flex shrink-0 items-center gap-2 border-b border-[var(--office-hairline)] bg-[var(--info-soft)] px-5 py-2 text-xs text-[var(--info-foreground)]">
+                <div className="flex shrink-0 items-center gap-2 bg-[var(--info-soft)] px-5 py-2 text-xs text-[var(--info-foreground)]">
                   <Spinner className="size-3.5" />
                   <AiShimmerStatus running stageKey="generating-banner" label="正在生成最新一期汇报，不影响阅读往期内容…" />
                 </div>
@@ -843,7 +843,7 @@ export function OfficeBriefingsView({
 
               {/* 期次切换条 */}
               {runs.length > 0 && (
-                <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--office-hairline)] bg-[var(--office-card-warm)] px-5 py-2.5">
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5 bg-[var(--office-card-warm)] px-5 py-2.5">
                   {(runs.length > 5 ? runs.slice(0, 3) : runs).map((run) => {
                     const selected = run.runId === activeRun?.runId
                     const dotClass =
@@ -951,7 +951,7 @@ export function OfficeBriefingsView({
 
               {/* 底部固定行动栏（仅成功有正文时显现，右侧唯一炭墨主按钮） */}
               {activeRun && activeRun.status === "succeeded" && activeRun.hasOutput && activeRunText.trim() && (
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--office-hairline)] bg-[var(--office-card)] px-5 py-3">
+                <div className="rc-footer-fade flex shrink-0 flex-wrap items-center justify-between gap-2 bg-[var(--office-card)] px-5 py-3 [--rc-fade-surface:var(--office-card)]">
                   <div className="flex flex-wrap items-center gap-2">
                     {onPlayBriefing && (
                       <button

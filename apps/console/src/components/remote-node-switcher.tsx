@@ -11,7 +11,7 @@ export function ActiveRemoteNodeBanner() {
   if (active.id === LOCAL_NODE_ID) return null
   const node = nodes.find((entry) => entry.id === active.id)
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-border bg-muted/50 px-3 py-1.5 text-xs" role="status">
+    <div className="flex shrink-0 items-center gap-2 bg-muted/50 px-3 py-1.5 text-xs" role="status">
       <ServerIcon className="size-3.5" />
       <span>{t("远程")}</span>
       <span aria-hidden="true">·</span>

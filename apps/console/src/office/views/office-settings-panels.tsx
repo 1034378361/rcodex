@@ -189,7 +189,7 @@ export function OfficeSkillsPanel({
       <div className="flex flex-col gap-4">
         <h3 className="px-1 text-xs font-medium text-[var(--office-fg-muted)]">扩展与通道</h3>
         <section className="office-card-surface overflow-hidden rounded-2xl">
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--office-hairline)] px-5 py-4">
+          <div className="flex items-center justify-between gap-2 px-5 py-4">
             <h4 className="text-sm font-semibold text-[var(--office-fg)]">技能</h4>
             {!loading && skills.length > 0 && (
               <span className="inline-flex items-center rounded-full bg-[var(--office-muted)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--office-fg-secondary)] tabular-nums">
@@ -207,7 +207,7 @@ export function OfficeSkillsPanel({
               暂未安装技能
             </div>
           ) : (
-            <div className="divide-y divide-[var(--office-hairline)]">
+            <div className="">
               {skills.map((skill) => (
                 <div key={skill.id} className="flex items-center justify-between gap-4 px-5 py-3.5">
                   <div className="min-w-0">
@@ -233,7 +233,7 @@ export function OfficeSkillsPanel({
         </section>
 
         <section className="office-card-surface overflow-hidden rounded-2xl">
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--office-hairline)] px-5 py-4">
+          <div className="flex items-center justify-between gap-2 px-5 py-4">
             <h4 className="text-sm font-semibold text-[var(--office-fg)]">扩展插件</h4>
             {!loading && plugins.length > 0 && (
               <span className="inline-flex items-center rounded-full bg-[var(--office-muted)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--office-fg-secondary)] tabular-nums">
@@ -246,7 +246,7 @@ export function OfficeSkillsPanel({
               暂未安装扩展插件
             </div>
           ) : (
-            <div className="divide-y divide-[var(--office-hairline)]">
+            <div className="">
               {plugins.map((plugin) => (
                 <div key={plugin.id} className="flex items-center justify-between gap-4 px-5 py-3.5">
                   <div className="min-w-0">
@@ -408,7 +408,7 @@ export function OfficeMemoryPanel({
           </button>
         </div>
 
-        <div className="divide-y divide-[var(--office-hairline)] overflow-hidden rounded-xl bg-[var(--office-muted)]">
+        <div className="overflow-hidden rounded-xl bg-[var(--office-muted)]">
           {loading ? (
             <div className="flex items-center justify-center gap-2 px-4 py-6 text-xs text-[var(--office-fg-muted)]">
               <Spinner className="size-4" />

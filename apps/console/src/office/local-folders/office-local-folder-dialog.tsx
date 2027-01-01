@@ -403,7 +403,7 @@ export function OfficeLocalFolderDialog({
         className="flex w-[calc(100vw-16px)] max-h-[88dvh] flex-col gap-0 overflow-hidden rounded-[var(--radius-2xl)] bg-[var(--office-card)] p-0 text-[var(--office-fg)] shadow-[var(--office-shadow-lift)] ring-1 ring-[var(--office-hairline)] sm:h-[min(520px,82dvh)] sm:max-w-[680px]"
       >
         {/* 顶栏（极简标题 + 关闭钮，零废话副标题） */}
-        <div className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-[var(--office-hairline)] px-5 pr-3.5">
+        <div className="rc-header-fade flex h-[52px] shrink-0 items-center justify-between gap-3 px-5 pr-3.5">
           <DialogTitle className="text-[15px] font-semibold text-[var(--office-fg)]">
             添加本地文件夹
           </DialogTitle>
@@ -425,7 +425,7 @@ export function OfficeLocalFolderDialog({
         {allShortcuts.length > 0 && (
           <div
             aria-label="常用位置"
-            className="flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-[var(--office-hairline)] px-3 py-2 sm:hidden [scrollbar-width:none]"
+            className="flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto px-3 py-2 sm:hidden [scrollbar-width:none]"
           >
             {allShortcuts.map((sc) => {
               const active = browse?.currentPath === sc.path
@@ -514,7 +514,7 @@ export function OfficeLocalFolderDialog({
           {/* 右侧浏览区 */}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--office-card)]">
             {/* 浏览顶栏：可点中文面包屑（或原地粘贴路径输入框）+ 筛选/粘贴图标 */}
-            <div className="flex min-h-[46px] shrink-0 items-center justify-between gap-2 border-b border-[var(--office-hairline)] px-3.5 py-1.5">
+            <div className="flex min-h-[46px] shrink-0 items-center justify-between gap-2 px-3.5 py-1.5">
               {pasteOpen ? (
                 <form
                   onSubmit={handlePasteSubmit}
@@ -684,7 +684,7 @@ export function OfficeLocalFolderDialog({
 
             {/* 按需展开的当前层筛选栏 */}
             {filterOpen && !pasteOpen && (
-              <div className="flex shrink-0 items-center gap-2 border-b border-[var(--office-hairline)] bg-[var(--office-card-warm)] px-3.5 py-1.5">
+              <div className="flex shrink-0 items-center gap-2 bg-[var(--office-card-warm)] px-3.5 py-1.5">
                 <SearchIcon className="size-3.5 shrink-0 text-[var(--office-fg-muted)]" />
                 <input
                   ref={filterInputRef}
@@ -864,7 +864,7 @@ export function OfficeLocalFolderDialog({
             {statusNotice && (
               <div
                 className={cn(
-                  "flex min-h-[34px] shrink-0 items-center border-t border-[var(--office-hairline)] bg-[var(--office-card-warm)] px-4 py-1.5 text-xs tabular-nums",
+                  "flex min-h-[34px] shrink-0 items-center bg-[var(--office-card-warm)] px-4 py-1.5 text-xs tabular-nums",
                   statusNotice.tone === "warning"
                     ? "text-[var(--warning-foreground)]"
                     : "text-[var(--office-fg-muted)]"
@@ -877,7 +877,7 @@ export function OfficeLocalFolderDialog({
         </div>
 
         {/* 底栏（桌面单行、移动两行叠放：显示名称 + 取消 + 全弹窗唯一实底主钮） */}
-        <div className="flex shrink-0 flex-col gap-2.5 border-t border-[var(--office-hairline)] bg-[var(--office-card)] px-4 py-3 sm:min-h-[64px] sm:flex-row sm:items-center sm:gap-3">
+        <div className="rc-footer-fade flex shrink-0 flex-col gap-2.5 bg-[var(--office-card)] px-4 py-3 [--rc-fade-surface:var(--office-card)] sm:min-h-[64px] sm:flex-row sm:items-center sm:gap-3">
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <label
               htmlFor="office-folder-alias-input"

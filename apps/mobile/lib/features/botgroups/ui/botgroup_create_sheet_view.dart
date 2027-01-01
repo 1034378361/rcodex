@@ -1,3 +1,5 @@
+import '../../../theme/app_contrast.dart';
+import '../../../widgets/compact_segment_bar.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -143,6 +145,8 @@ class _BotGroupCreateSheetState extends State<BotGroupCreateSheet> {
 
   Widget _buildContent(BuildContext context) {
     final tokens = context.appThemeTokens;
+    final errorBg = Color.alphaBlend(tokens.dangerSoft, tokens.surface);
+    final errorInk = readable(tokens.dangerText, tokens.textPrimary, errorBg);
     final body = PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -183,7 +187,7 @@ class _BotGroupCreateSheetState extends State<BotGroupCreateSheet> {
                   vertical: 9,
                 ),
                 decoration: BoxDecoration(
-                  color: tokens.dangerSoft,
+                  color: errorBg,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
                     color: tokens.danger.withValues(alpha: 0.4),
@@ -195,14 +199,14 @@ class _BotGroupCreateSheetState extends State<BotGroupCreateSheet> {
                     Icon(
                       Icons.error_outline_rounded,
                       size: 16,
-                      color: tokens.danger,
+                      color: errorInk,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         _c.errorMessage!,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: tokens.danger,
+                          color: errorInk,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -211,52 +215,26 @@ class _BotGroupCreateSheetState extends State<BotGroupCreateSheet> {
                 ),
               ),
             ],
-            Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: tokens.surfaceSoft,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Row(
-                children: [
-                  for (final entry in [
-                    (BotGroupCreateMode.ai, context.tr('AI 创建')),
-                    (BotGroupCreateMode.template, context.tr('从模板')),
-                    (BotGroupCreateMode.manual, context.tr('手动创建')),
-                  ])
-                    Expanded(
-                      child: GestureDetector(
-                        key: ValueKey('botgroup-create-mode-${entry.$1.name}'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _c.isBusy ? null : () => _c.switchMode(entry.$1),
-                        child: Container(
-                          height: 34,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: _c.mode == entry.$1
-                                ? tokens.surfaceRaised
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            entry.$2,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.labelMedium
-                                ?.copyWith(
-                                  fontWeight: _c.mode == entry.$1
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                  color: _c.mode == entry.$1
-                                      ? tokens.textPrimary
-                                      : tokens.textMuted,
-                                ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+            CompactSegmentBar<BotGroupCreateMode>(
+              value: _c.mode,
+              onChanged: _c.isBusy ? null : _c.switchMode,
+              options: [
+                (
+                  BotGroupCreateMode.ai,
+                  context.tr('AI 创建'),
+                  'botgroup-create-mode-ai',
+                ),
+                (
+                  BotGroupCreateMode.template,
+                  context.tr('从模板'),
+                  'botgroup-create-mode-template',
+                ),
+                (
+                  BotGroupCreateMode.manual,
+                  context.tr('手动创建'),
+                  'botgroup-create-mode-manual',
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             Flexible(

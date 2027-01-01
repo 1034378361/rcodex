@@ -319,7 +319,7 @@ export function AssetListRow({
         </div>
       </div>
       {expanded && !selectMode && (
-        <div className="space-y-1.5 border-t border-[var(--office-hairline)] bg-[var(--office-muted)] px-4 py-2.5 pl-14 text-xs text-[var(--office-fg-secondary)]">
+        <div className="space-y-1.5 bg-[var(--office-muted)] px-4 py-2.5 pl-14 text-xs text-[var(--office-fg-secondary)]">
           {versionRows.length === 0 ? (
             <div className="text-[var(--office-fg-muted)]">当前仅保留最新版本</div>
           ) : (

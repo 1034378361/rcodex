@@ -146,9 +146,9 @@ class BotGroupMemoryTraceBar extends StatelessWidget {
           api: gatewayApi,
         ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 36),
+          constraints: const BoxConstraints(minHeight: 44),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
+            padding: const EdgeInsets.only(top: 6, bottom: 14),
             child: Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 6,

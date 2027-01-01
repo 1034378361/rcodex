@@ -61,7 +61,7 @@ void main() {
     ]) {
       for (final paper in [false, true]) {
         final d = AppModalStyle.popoverDecoration(t, wallpaper: paper);
-        expect(d.border == null, !paper && !AppModalStyle.isDark(t));
+        expect(d.border?.isUniform, isTrue);
         expect(d.boxShadow, hasLength(2));
         if (AppModalStyle.isDark(t)) expect(d.color, isNot(t.surface));
       }
@@ -167,7 +167,7 @@ void main() {
                       icon: const Icon(Icons.add),
                       onPressed: () => showAttachmentMenu(
                         anchor,
-                        remaining: 5,
+                        remaining: kMaxSessionAttachments,
                       ),
                     ),
                   )
@@ -183,7 +183,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('相册'), findsOneWidget);
       expect(find.text('文件'), findsOneWidget);
-      expect(find.text('还可添加 5 个'), findsNothing);
+      expect(find.text('还可添加 $kMaxSessionAttachments 个'), findsNothing);
       if (rotate) {
         tester.view.physicalSize = const Size(500, 800);
       } else {

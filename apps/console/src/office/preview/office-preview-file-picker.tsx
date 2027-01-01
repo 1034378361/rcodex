@@ -246,7 +246,7 @@ export function OfficePreviewFilePicker({
       </div>
 
       {onUploadFile && (
-        <div className="mt-1 border-t border-[var(--office-hairline)] px-1 pt-1.5">
+        <div className="mt-1 px-1 pt-1.5">
           <button
             type="button"
             onClick={() => {

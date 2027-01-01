@@ -17,7 +17,7 @@ void main() {
     (name: '无时间短回复无分支菜单', width: 390.0, time: '', branch: false, scale: 1.0),
     (name: '窄屏大字号带分支菜单', width: 320.0, time: today, branch: true, scale: 2.0),
   ]) {
-    testWidgets('App 回复复制按钮靠右：${scenario.name}', (tester) async {
+    testWidgets('App 回复操作组靠右：${scenario.name}', (tester) async {
       await _pumpConversation(
         tester,
         width: scenario.width,
@@ -29,9 +29,18 @@ void main() {
       final copyRect = tester.getRect(
         find.byKey(const ValueKey('chat-message-copy-button-hit-area')),
       );
-      // 使用正式聊天视口的 20px 列表 padding 和助手气泡的 8px 右边距。
-      // 必须精确贴齐内容右边缘，不能只检查按钮位于屏幕右半边。
-      expect(copyRect.right, closeTo(scenario.width - 28, 0.01));
+      expect(copyRect.size, const Size.square(44));
+      final last = scenario.branch
+          ? tester.getRect(
+              find.byKey(const ValueKey('chat-message-branch-menu-reply')),
+            )
+          : copyRect;
+      expect(last.right, closeTo(scenario.width - 28, .01));
+      if (scenario.branch) {
+        expect(last.left - copyRect.right, 4);
+        expect(last.center.dy, copyRect.center.dy);
+        expect(last.size, const Size.square(44));
+      }
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });

@@ -1,3 +1,4 @@
+import '../features/style_packs/store.dart';
 import '../theme/app_theme_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -109,6 +110,7 @@ enum AppTextScalePreset {
 }
 
 class AppAppearanceSettingsService extends ChangeNotifier {
+  final stylePacks = StylePacks();
   AppAppearanceSettingsService({this.appIcon});
   final AppIconService? appIcon;
 

@@ -1,3 +1,4 @@
+import 'app_radius_tokens.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -10,7 +11,8 @@ enum AppDisplayDensity {
 }
 
 class AppDensityTokens extends ThemeExtension<AppDensityTokens> {
-  const AppDensityTokens(this.mode);
+  const AppDensityTokens(this.mode, {this.packRadius});
+  final String? packRadius;
   final AppDisplayDensity mode;
   bool get compact => mode == AppDisplayDensity.compact;
   VisualDensity get visualDensity => compact
@@ -22,8 +24,9 @@ class AppDensityTokens extends ThemeExtension<AppDensityTokens> {
   EdgeInsets get sectionLabelPadding => compact
       ? const EdgeInsets.fromLTRB(6, 0, 6, 5)
       : const EdgeInsets.fromLTRB(8, 0, 8, 7);
-  double get panelRadius => compact ? 16 : 20;
-  double get controlRadius => compact ? 10 : 12;
+  AppRadiusTokens get _radii => AppRadiusTokens.fromPack(packRadius);
+  double get panelRadius => _radii.lg;
+  double get controlRadius => _radii.md;
   double get rowMinHeight => compact ? 46 : 52;
   EdgeInsets get rowPadding => compact
       ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
@@ -45,7 +48,7 @@ class AppDensityTokens extends ThemeExtension<AppDensityTokens> {
   EdgeInsets get noticePadding => compact
       ? const EdgeInsets.symmetric(horizontal: 12, vertical: 9)
       : const EdgeInsets.all(12);
-  double get noticeRadius => compact ? 12 : 16;
+  double get noticeRadius => _radii.md;
   double get floatingToolbarHeight => compact ? 56 : 64;
   double get controlHeight => compact ? 44 : 48;
   ThemeData apply(ThemeData base) {
@@ -60,8 +63,11 @@ class AppDensityTokens extends ThemeExtension<AppDensityTokens> {
         );
     return base.copyWith(
       extensions: [
-        ...base.extensions.values.where((e) => e is! AppDensityTokens),
+        ...base.extensions.values.where(
+          (e) => e is! AppDensityTokens && e is! AppRadiusTokens,
+        ),
         this,
+        _radii,
       ],
       visualDensity: visualDensity,
       // 菜单子树可能包含 LayoutBuilder，避免负密度打破固定宽度而触发固有尺寸计算。
@@ -88,7 +94,7 @@ class AppDensityTokens extends ThemeExtension<AppDensityTokens> {
 
   @override
   AppDensityTokens copyWith({AppDisplayDensity? mode}) =>
-      AppDensityTokens(mode ?? this.mode);
+      AppDensityTokens(mode ?? this.mode, packRadius: packRadius);
   @override
   AppDensityTokens lerp(AppDensityTokens? other, double t) =>
       t < .5 ? this : other ?? this;

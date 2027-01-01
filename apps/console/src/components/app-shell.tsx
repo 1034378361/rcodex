@@ -844,7 +844,7 @@ export function AppShell({
         </Sidebar>
 
         <SidebarInset className="min-h-0 min-w-0 overflow-hidden bg-background">
-          <div className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3 md:hidden">
+          <div className="rc-header-fade flex h-[52px] shrink-0 items-center justify-between gap-2 px-3 md:hidden">
             <div className="flex min-w-0 items-center gap-1.5">
               <SidebarTrigger
                 aria-label="打开导航菜单"

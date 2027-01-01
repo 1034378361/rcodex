@@ -1,3 +1,4 @@
+import '../theme/app_elevation_tokens.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -199,64 +200,67 @@ class _ReplyCodeBlockState extends State<ReplyCodeBlock> {
       at = token.end;
     }
     if (at < source.length) spans.add(TextSpan(text: source.substring(at)));
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                language.isEmpty ? context.tr('代码') : language,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+    return AppSurfaceBox(
+      level: AppElevationLevel.well,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  language.isEmpty ? context.tr('代码') : language,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-            if (preview)
-              IconButton(
-                tooltip: context.tr('网页预览'),
-                icon: const Icon(Icons.web_asset_outlined, size: 20),
-                onPressed: () => unawaited(
-                  AppRouter.pushPage<void>(
-                    context,
-                    (_) => BotGroupHtmlPreviewScreen(
-                      title: context.tr('网页预览'),
-                      pathLabel:
-                          'preview.${language.isEmpty ? 'html' : language}',
-                      htmlContent: source,
-                      wrapFragment: widget.htmlWrapFragment,
-                      webViewBuilder: widget.htmlWebViewBuilder,
+              if (preview)
+                IconButton(
+                  tooltip: context.tr('网页预览'),
+                  icon: const Icon(Icons.web_asset_outlined, size: 20),
+                  onPressed: () => unawaited(
+                    AppRouter.pushPage<void>(
+                      context,
+                      (_) => BotGroupHtmlPreviewScreen(
+                        title: context.tr('网页预览'),
+                        pathLabel:
+                            'preview.${language.isEmpty ? 'html' : language}',
+                        htmlContent: source,
+                        wrapFragment: widget.htmlWrapFragment,
+                        webViewBuilder: widget.htmlWebViewBuilder,
+                      ),
                     ),
                   ),
                 ),
-              ),
-            if (widget.drawioPreview)
-              IconButton(
-                tooltip: context.tr('图表预览'),
-                icon: const Icon(Icons.account_tree_outlined, size: 20),
-                onPressed: () => unawaited(
-                  AppRouter.pushPage<void>(
-                    context,
-                    (_) => DrawioPreviewScreen(
-                      title: 'Draw.io',
-                      pathLabel: 'diagram.drawio',
-                      diagramContent: source,
-                      gatewayConfig: widget.gatewayConfig,
-                      gatewayApi: widget.gatewayApi,
-                      bundleFetcher: widget.drawioBundleFetcher,
+              if (widget.drawioPreview)
+                IconButton(
+                  tooltip: context.tr('图表预览'),
+                  icon: const Icon(Icons.account_tree_outlined, size: 20),
+                  onPressed: () => unawaited(
+                    AppRouter.pushPage<void>(
+                      context,
+                      (_) => DrawioPreviewScreen(
+                        title: 'Draw.io',
+                        pathLabel: 'diagram.drawio',
+                        diagramContent: source,
+                        gatewayConfig: widget.gatewayConfig,
+                        gatewayApi: widget.gatewayApi,
+                        bundleFetcher: widget.drawioBundleFetcher,
+                      ),
                     ),
                   ),
                 ),
-              ),
-            _AnimatedCodeCopyButton(source: source),
-          ],
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          child: SelectableText.rich(TextSpan(style: style, children: spans)),
-        ),
-      ],
+              _AnimatedCodeCopyButton(source: source),
+            ],
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: SelectableText.rich(TextSpan(style: style, children: spans)),
+          ),
+        ],
+      ),
     );
   }
 }

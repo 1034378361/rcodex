@@ -438,15 +438,17 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('botgroup-live-interrupt-all-btn')));
-    await tester.pump();
+    await tester.pumpAndSettle();
     final interruptAllBtn = tester.widget<FilledButton>(
-      find.byKey(const ValueKey('botgroup-live-interrupt-all-btn')),
+      find.byKey(const ValueKey('botgroup-live-confirm-all-btn')),
     );
     expect(
       interruptAllBtn.style?.foregroundColor?.resolve({}),
       darkTheme.colorScheme.onError,
     );
 
+    await tester.tap(find.text('继续运行'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('botgroup-live-interrupt-bot-b1')));
     await tester.pump();
     final interruptOneBtn = tester.widget<FilledButton>(

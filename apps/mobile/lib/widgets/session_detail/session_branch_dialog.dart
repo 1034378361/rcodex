@@ -1,3 +1,9 @@
+import '../app_modal_bottom_sheet.dart';
+import '../mobile_sheet_controls.dart';
+import '../sheet_decisions.dart';
+import '../provider_icon.dart';
+import '../session_runtime_control_panel.dart';
+import '../../theme/app_theme_tokens.dart';
 import 'package:flutter/material.dart';
 
 import '../../features/sessions/state/branch_access.dart';
@@ -51,9 +57,12 @@ Future<RemoteSessionModel?> branchWithProviderChoice({
   if (targets.isEmpty) {
     throw Exception(context.tr('没有可接手的 Provider，请先配置并启用模型。'));
   }
-  final chosen = await showDialog<({String? id, String? model})>(
+  final chosen = await showAppModalBottomSheet<({String? id, String? model})>(
     context: context,
-    builder: (_) => _BranchDialog(targets: targets, allowNative: allowNative),
+    showDragHandle: true,
+    isScrollControlled: true,
+    maxHeightRatio: .85,
+    builder: (_) => _BranchSheet(targets: targets, allowNative: allowNative),
   );
   if (chosen == null || !context.mounted || !isCurrent()) return null;
   if (chosen.id == null) return create(lastTurnId);
@@ -64,37 +73,26 @@ Future<RemoteSessionModel?> branchWithProviderChoice({
     final fixed = e.lastTurnId ?? cutoff;
     if (e.code != 'handoff_summary_unavailable' || fixed == null) rethrow;
     if (!context.mounted || !isCurrent()) return null;
-    final approved = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(dialog.tr('使用对话摘录？')),
-        content: Text(dialog.tr('原 Provider 未能整理上下文。可以把截至这条回复的对话摘录交给所选模型。')),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: Text(dialog.tr('取消')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(dialog.tr('使用对话摘录')),
-          ),
-        ],
-      ),
+    final approved = await confirmSheet(
+      context,
+      title: context.tr('使用对话摘录？'),
+      detail: context.tr('原 Provider 未能整理上下文。可以把截至这条回复的对话摘录交给所选模型。'),
+      confirm: context.tr('使用对话摘录'),
     );
     if (approved != true || !context.mounted || !isCurrent()) return null;
     return create(fixed, target: chosen.id, model: chosen.model, excerpt: true);
   }
 }
 
-class _BranchDialog extends StatefulWidget {
-  const _BranchDialog({required this.targets, required this.allowNative});
+class _BranchSheet extends StatefulWidget {
+  const _BranchSheet({required this.targets, required this.allowNative});
   final List<RuntimeModelProviderModel> targets;
   final bool allowNative;
   @override
-  State<_BranchDialog> createState() => _BranchDialogState();
+  State<_BranchSheet> createState() => _BranchSheetState();
 }
 
-class _BranchDialogState extends State<_BranchDialog> {
+class _BranchSheetState extends State<_BranchSheet> {
   RuntimeModelProviderModel? provider;
   String? model;
 
@@ -111,69 +109,110 @@ class _BranchDialogState extends State<_BranchDialog> {
 
   @override
   Widget build(BuildContext context) {
-    DropdownMenuItem<String> option(String id, String label) =>
-        DropdownMenuItem(
-          value: id,
-          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-        );
-    return AlertDialog(
-      scrollable: true,
-      title: Text(context.tr('分支到新聊天')),
-      content: SizedBox(
-        width: 360,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DropdownButtonFormField<String>(
-              initialValue: provider?.providerConfigId ?? '',
-              decoration: InputDecoration(labelText: context.tr('Provider')),
-              isExpanded: true,
-              menuMaxHeight: 320,
-              items: [
-                if (widget.allowNative) option('', context.tr('沿用当前 Provider')),
-                for (final p in widget.targets)
-                  option(p.providerConfigId!, p.label),
-              ],
-              onChanged: (id) => setState(
-                () => select(
-                  widget.targets
-                      .where((p) => p.providerConfigId == id)
-                      .firstOrNull,
-                ),
+    final t = context.appThemeTokens;
+    final options = [
+      for (final p in widget.targets)
+        for (final m in p.models) (p, m),
+    ];
+    Widget option(String title, bool active, VoidCallback tap, {Widget? icon}) {
+      return SheetRow(
+        height: 48,
+        title: Text(title),
+        leading: icon,
+        onTap: tap,
+        selected: active,
+        selectedColor: SessionRuntimeControlPanel.selectedFill(t),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          sheetHeading(context, context.tr('分支到新聊天')),
+          const SizedBox(height: 4),
+          Text(
+            context.tr('新聊天会带上截至这条回复的摘要，等你发言再继续。'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.4,
+              color: t.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Flexible(
+            child: softBox(
+              t.surfaceSoft,
+              ListView.separated(
+                shrinkWrap: true,
+                primary: false,
+                itemCount: options.length + (widget.allowNative ? 1 : 0),
+                separatorBuilder: (_, _) => divided(context, indent: 12),
+                itemBuilder: (_, i) {
+                  if (widget.allowNative && i == 0) {
+                    return option(
+                      context.tr('沿用当前 Provider'),
+                      provider == null,
+                      () => setState(() => select(null)),
+                    );
+                  }
+                  final index = i - (widget.allowNative ? 1 : 0);
+                  final (p, m) = options[index];
+                  final first = index == 0 || options[index - 1].$1 != p;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (first)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                          child: Row(
+                            children: [
+                              ProviderBrandMark(
+                                brandKey: p.providerType ?? p.provider,
+                                size: 15,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  p.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: t.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      option(
+                        m.label,
+                        provider == p && model == m.id,
+                        () => setState(() {
+                          provider = p;
+                          model = m.id;
+                        }),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
-            if (provider != null) ...[
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: ValueKey(provider!.providerConfigId),
-                initialValue: model,
-                decoration: InputDecoration(labelText: context.tr('模型')),
-                isExpanded: true,
-                menuMaxHeight: 320,
-                items: [
-                  for (final m in provider!.models) option(m.id, m.label),
-                ],
-                onChanged: (value) => setState(() => model = value),
-              ),
-              const SizedBox(height: 12),
-              Text(context.tr('新聊天会带上截至这条回复的摘要，等你发言再继续。')),
-            ],
-          ],
-        ),
+          ),
+          SheetDecisionButtons(
+            label: context.tr('创建分支'),
+            confirm: () => Navigator.pop(context, (
+              id: provider?.providerConfigId,
+              model: model,
+            )),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(context.tr('取消')),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, (
-            id: provider?.providerConfigId,
-            model: model,
-          )),
-          child: Text(context.tr('创建分支')),
-        ),
-      ],
     );
   }
 }

@@ -1,3 +1,9 @@
+import '../features/sessions/ui/request_sheet.dart';
+import '../features/side_chat/transport.dart';
+import '../models/botgroup.dart';
+import '../features/task_board/board.dart';
+import '../features/task_board/board_view.dart';
+import '../features/task_board/directory.dart';
 import '../widgets/drawer_canvas.dart';
 import 'dart:async';
 
@@ -137,11 +143,24 @@ class _SessionsScreenState extends State<SessionsScreen>
   late TaskBotPins _pins = TaskBotPins();
 
   late final SessionsShellController _shell;
+  late final _packs = AppScope.read(context).appearanceSettings.stylePacks;
+  void _syncStyles() => _packs.bind(
+    widget.namespaceId,
+    MobileTransport(widget.config, _shell.gatewayApi),
+  );
   String? _needsToast;
+  (String, String, int)? _requestFocus;
+  void _updateNavigation(VoidCallback update) => setState(update);
+  BoardJump? _boardAnchor;
+  int _boardVisit = 0;
   (String, int)? _groupAnchor;
   void _locateGroupMessage(String groupId, int seq) {
-    setState(() => _groupAnchor = (groupId, seq));
+    setState(() {
+      _boardAnchor = null;
+      _groupAnchor = (groupId, seq);
+    });
   }
+
   late final _binding = AppScope.read(context).binding;
   @override
   void initState() {
@@ -154,6 +173,7 @@ class _SessionsScreenState extends State<SessionsScreen>
       _binding,
     );
     _shell.initialize();
+    _syncStyles();
     _shell.needs.addListener(_syncNeedsToast);
   }
 
@@ -162,20 +182,33 @@ class _SessionsScreenState extends State<SessionsScreen>
     super.didUpdateWidget(oldWidget);
     final previous = _shell.needs;
     _shell.update(widget);
+    if (oldWidget.namespaceId != widget.namespaceId ||
+        oldWidget.config.token != widget.config.token ||
+        previous != _shell.needs) {
+      _syncStyles();
+    }
     if (previous != _shell.needs) {
       _clearNeedsToast();
+      _requestFocus = null;
       _groupAnchor = null;
+      _boardAnchor = null;
       _shell.needs.addListener(_syncNeedsToast);
     }
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) =>
-      _shell.didChangeAppLifecycleState(state);
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _shell.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed) {
+      _packs.refresh();
+    }
+  }
+
   @override
   void dispose() {
     _binding.removeObserver(this);
     _clearNeedsToast();
+    _packs.unbind(widget.namespaceId);
     _shell.dispose();
     _pins.dispose();
     _scrollController.dispose();

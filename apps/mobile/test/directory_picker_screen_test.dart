@@ -43,8 +43,9 @@ class _DirectoryApi extends GatewayApi {
   @override
   Future<({String path, WorkspaceRootsModel roots})> addWorkspaceRoot(
     AuthConfig config,
-    String path,
-  ) {
+    String path, {
+    String? label,
+  }) {
     added.add(path);
     return authorization.future;
   }

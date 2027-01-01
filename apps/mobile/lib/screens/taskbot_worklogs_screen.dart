@@ -1,3 +1,5 @@
+import '../widgets/app_floating_app_bar.dart';
+import '../widgets/app_floating_scaffold.dart';
 import '../features/taskbots/state/taskbot_worklogs_controller.dart';
 import '../widgets/target_controller_state.dart';
 import 'dart:async';
@@ -74,21 +76,36 @@ class _TaskBotWorklogsScreenState extends State<TaskBotWorklogsScreen>
       if (result != null) ...result.availableDates,
     }.toList(growable: false);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(context.tr('工作流水')),
-            Text(
-              widget.bot.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(
-                context,
-              ).textTheme.labelSmall?.copyWith(color: tokens.textMuted),
-            ),
-          ],
+    return AppFloatingScaffold(
+      scrollBodyBehindAppBar: true,
+      appBar: AppFloatingAppBar(
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.tr('工作流水'),
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              Text(
+                widget.bot.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: tokens.textMuted,
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           IconButton(
@@ -98,110 +115,116 @@ class _TaskBotWorklogsScreenState extends State<TaskBotWorklogsScreen>
           ),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: c.loading && result == null
-            ? const Center(child: CircularProgressIndicator())
-            : c.error != null && result == null
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(c.error!, textAlign: TextAlign.center),
-                      const SizedBox(height: 12),
-                      FilledButton(
-                        onPressed: () => unawaited(c.load()),
-                        child: Text(context.tr('重试')),
-                      ),
-                    ],
+      body: AppFloatingInsetBody(
+        child: SafeArea(
+          top: false,
+          child: c.loading && result == null
+              ? const Center(child: CircularProgressIndicator())
+              : c.error != null && result == null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(c.error!, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: () => unawaited(c.load()),
+                          child: Text(context.tr('重试')),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              )
-            : RefreshIndicator(
-                onRefresh: () => c.load(),
-                child: ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
-                  children: [
-                    if (dates.isNotEmpty)
+                )
+              : RefreshIndicator(
+                  onRefresh: () => c.load(),
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+                    children: [
+                      if (dates.isNotEmpty)
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: dates
+                                .map((date) {
+                                  final selected = date == c.selectedDate;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: ChoiceChip(
+                                      key: ValueKey(
+                                        'taskbot-worklog-date-$date',
+                                      ),
+                                      label: Text(date),
+                                      selected: selected,
+                                      onSelected: (_) =>
+                                          unawaited(c.load(date: date)),
+                                    ),
+                                  );
+                                })
+                                .toList(growable: false),
+                          ),
+                        ),
+                      const SizedBox(height: 8),
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
-                          children: dates
-                              .map((date) {
-                                final selected = date == c.selectedDate;
+                          children: _sources
+                              .map((pair) {
+                                final selected = pair.$1 == c.selectedSource;
                                 return Padding(
                                   padding: const EdgeInsets.only(right: 8),
-                                  child: ChoiceChip(
-                                    key: ValueKey('taskbot-worklog-date-$date'),
-                                    label: Text(date),
+                                  child: FilterChip(
+                                    key: ValueKey(
+                                      'taskbot-worklog-source-${pair.$1}',
+                                    ),
+                                    label: Text(context.tr(pair.$2)),
                                     selected: selected,
                                     onSelected: (_) =>
-                                        unawaited(c.load(date: date)),
+                                        unawaited(c.load(source: pair.$1)),
                                   ),
                                 );
                               })
                               .toList(growable: false),
                         ),
                       ),
-                    const SizedBox(height: 8),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: _sources
-                            .map((pair) {
-                              final selected = pair.$1 == c.selectedSource;
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: FilterChip(
-                                  key: ValueKey(
-                                    'taskbot-worklog-source-${pair.$1}',
-                                  ),
-                                  label: Text(context.tr(pair.$2)),
-                                  selected: selected,
-                                  onSelected: (_) =>
-                                      unawaited(c.load(source: pair.$1)),
-                                ),
-                              );
-                            })
-                            .toList(growable: false),
+                      const SizedBox(height: 10),
+                      _buildSummaryCard(context, result!),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Text(
+                            BotMemoryText.worklogTimelineHeader(
+                              result.totalCount,
+                            ),
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    _buildSummaryCard(context, result!),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Text(
-                          BotMemoryText.worklogTimelineHeader(result.totalCount),
-                          style: Theme.of(context).textTheme.titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    if (result.entries.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 40),
-                        child: Text(
-                          context.tr('该筛选条件下暂无工作记录'),
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: tokens.textMuted),
-                        ),
-                      )
-                    else
-                      for (final entry in result.entries)
-                        _WorklogEntryTile(
-                          entry: entry,
-                          timeLabel: _formatTime(entry.createdAt),
-                          durationLabel: _formatDuration(entry.durationMs),
-                        ),
-                  ],
+                      const SizedBox(height: 8),
+                      if (result.entries.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 40),
+                          child: Text(
+                            context.tr('该筛选条件下暂无工作记录'),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: tokens.textMuted),
+                          ),
+                        )
+                      else
+                        for (final entry in result.entries)
+                          _WorklogEntryTile(
+                            entry: entry,
+                            timeLabel: _formatTime(entry.createdAt),
+                            durationLabel: _formatDuration(entry.durationMs),
+                          ),
+                    ],
+                  ),
                 ),
-              ),
+        ),
       ),
     );
   }

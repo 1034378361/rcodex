@@ -115,7 +115,7 @@ extension _SessionsDrawerShell on _SessionsScreenState {
               ),
             Padding(
               padding: compactSidebarMode
-                  ? const EdgeInsets.fromLTRB(12, 2, 12, 6)
+                  ? const EdgeInsets.fromLTRB(14, 2, 14, 6)
                   : const EdgeInsets.fromLTRB(14, 2, 14, 10),
               child: Row(
                 children: [
@@ -271,22 +271,35 @@ extension _SessionsDrawerShell on _SessionsScreenState {
     );
   }
 
-  Future<void> _showDrawerCreateSessionQuickMenu(
-    BuildContext anchor,
-    bool compact,
-  ) async {
-    final controller = _shell.creation;
-    if (!controller.active || controller.creating) return;
-    final choice = await showDrawerCreateSessionQuickMenu(
-      anchor,
-      preferAbove: !compact,
+  Future<void> _startRequest() async {
+    final catalog = _shell.catalog;
+    final choice = await showRequestSheet(
+      context,
+      catalog.bots,
+      catalog.groups,
+      config: widget.config,
     );
-    if (!controller.active) return;
-    if (!mounted || controller.creating || choice == null) return;
-    if (choice == 'create') {
-      unawaited(_openCreateSessionDraftForWorkspace());
-    } else if (choice == 'import') {
-      _showImportThreadsSheet();
+    if (!mounted || catalog != _shell.catalog || choice == null) return;
+    switch (choice) {
+      case StartAction.direct:
+        await _openCreateSessionDraftForWorkspace();
+      case StartAction.importThread:
+        _showImportThreadsSheet();
+      case StartAction.newBot:
+        await _openCreateTaskBotFromDrawer();
+      case StartAction.newGroup:
+        await _openCreateBotGroupFromDrawer();
+      case final TaskBotModel bot:
+        _updateNavigation(
+          () => _requestFocus = ('bot', bot.id, (_requestFocus?.$3 ?? 0) + 1),
+        );
+        await _shell.openTaskBotDetail(bot);
+      case final BotGroupModel group:
+        _updateNavigation(
+          () =>
+              _requestFocus = ('group', group.id, (_requestFocus?.$3 ?? 0) + 1),
+        );
+        _switchGroup(group);
     }
   }
 
@@ -299,10 +312,7 @@ extension _SessionsDrawerShell on _SessionsScreenState {
       tab: _shell.activeDrawerTab,
       compact: compact,
       creating: _shell.creation.creating,
-      createSession: () => _openCreateSessionDraftForWorkspace(),
-      quickMenu: (button) => _showDrawerCreateSessionQuickMenu(button, compact),
-      createBot: _openCreateTaskBotFromDrawer,
-      createGroup: _openCreateBotGroupFromDrawer,
+      startRequest: _startRequest,
       confirm: AppHaptics.confirm,
     ),
   );
@@ -346,6 +356,37 @@ extension _SessionsDrawerShell on _SessionsScreenState {
     );
   }
 
+  void _switchGroup(BotGroupModel group) {
+    if (!mounted) return;
+    _updateNavigation(() {
+      _boardAnchor = null;
+      _groupAnchor = null;
+    });
+    unawaited(_shell.openBotGroupDetail(group));
+  }
+
+  Future<void> _visitBoard(BoardJump jump) async {
+    final catalog = _shell.catalog;
+    BotGroupModel? find() =>
+        catalog.groups.where((g) => g.id == jump.group).firstOrNull;
+    if (find() == null) await catalog.loadGroups();
+    if (!mounted || catalog != _shell.catalog) return;
+    final group = find();
+    if (group == null) {
+      AppToast.show(context, context.tr('该协作群暂不可用'));
+      return;
+    }
+    _updateNavigation(() {
+      _boardVisit++;
+      _boardAnchor = jump;
+      _groupAnchor = jump.target > 0 ? (jump.group, jump.target) : null;
+    });
+    await _shell.openBotGroupDetail(group);
+    if (mounted && jump.target == 0) {
+      AppToast.show(context, context.tr('最新进度暂不可见，已定位至群聊底部'));
+    }
+  }
+
   Widget _buildDrawerBotGroupsTab(BuildContext context, double listBottom) {
     final groups = sortDrawerBotGroupsForTab(_shell.catalog.groups);
     final tabFailed = _shell.catalog.lastGroupsLoadFailed;
@@ -360,17 +401,36 @@ extension _SessionsDrawerShell on _SessionsScreenState {
                   onRetry: () => unawaited(_shell.catalog.loadGroups()),
                 ))
         : (_shell.home.errorMessage == null ? null : _buildErrorCard(context));
-    return drawerBotGroupsTab(
-      context,
-      listBottom: listBottom,
-      refresh: _shell.refreshAllDrawerLists,
-      controller: _botGroupsDrawerScrollController,
-      loading: _shell.catalog.loadingGroups,
-      selectedId: _shell.home.selectedBotGroup?.id,
-      error: tabError,
-      create: _openCreateBotGroupFromDrawer,
-      open: _shell.openBotGroupDetail,
-      sortedGroups: groups,
+    final catalog = _shell.catalog;
+    final net = MobileTransport(widget.config, _shell.gatewayApi);
+    return GroupDirectory(
+      key: ObjectKey(catalog),
+      net: net,
+      groups: groups,
+      active: _shell.activeDrawerTab == DrawerCategoryTab.botgroups,
+      open: () async {
+        final jump = await openBoard(this.context, net);
+        if (mounted && catalog == _shell.catalog && jump != null) {
+          await _visitBoard(jump);
+        }
+      },
+      builder: (filtered, searching, refreshBadge) => drawerBotGroupsTab(
+        context,
+        listBottom: listBottom,
+        refresh: () async {
+          await Future.wait([_shell.refreshAllDrawerLists(), refreshBadge()]);
+        },
+        controller: _botGroupsDrawerScrollController,
+        loading: _shell.catalog.loadingGroups,
+        selectedId: _shell.home.selectedBotGroup?.id,
+        error: tabError,
+        create: _openCreateBotGroupFromDrawer,
+        open: (group) async {
+          _switchGroup(group);
+        },
+        sortedGroups: filtered,
+        searching: searching,
+      ),
     );
   }
 }

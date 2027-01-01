@@ -46,6 +46,7 @@ extension _ComposerLayout on _UnifiedChatComposerShellState {
       context,
       compact: compact,
     );
+    // 用单行高度定圆角，输入多行后仍保持原来的胶囊弧度。
     final composerRadius = BorderRadius.circular(
       singleLineHeight / 2 + (compact ? 3 : 4),
     );
@@ -139,7 +140,12 @@ extension _ComposerLayout on _UnifiedChatComposerShellState {
                                       )
                                     : null,
                               ),
-                        child: child,
+                        child: AppSurfaceBox.highlight(
+                          context,
+                          AppElevationLevel.l4,
+                          child!,
+                          radius: composerRadius,
+                        ),
                       );
                       if (widget.auraOverlayBuilder == null) {
                         return surface;
@@ -158,7 +164,11 @@ extension _ComposerLayout on _UnifiedChatComposerShellState {
                       behavior: HitTestBehavior.opaque,
                       excludeFromSemantics: true,
                       onTap: () {
-                        if (voiceInSession || !widget.enabled || widget.submitting) return;
+                        if (voiceInSession ||
+                            !widget.enabled ||
+                            widget.submitting) {
+                          return;
+                        }
                         widget.controller.selection = TextSelection.collapsed(
                           offset: widget.controller.text.length,
                         );
@@ -278,17 +288,17 @@ extension _ComposerLayout on _UnifiedChatComposerShellState {
                                         return const SizedBox.shrink();
                                       }
                                       return SizedBox(
-                                        width: compact ? 32 : 36,
+                                        width: 44,
                                         height: actionSize,
                                         child: IconButton(
                                           tooltip: context.tr('收起键盘'),
                                           onPressed: _dismissKeyboard,
                                           constraints: BoxConstraints.tightFor(
-                                            width: compact ? 32 : 36,
+                                            width: 44,
                                             height: actionSize,
                                           ),
                                           padding: EdgeInsets.zero,
-                                          visualDensity: VisualDensity.compact,
+                                          visualDensity: VisualDensity.standard,
                                           color: tokens.textSecondary,
                                           icon: const Icon(
                                             Icons.keyboard_hide_rounded,

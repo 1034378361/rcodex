@@ -600,7 +600,7 @@ export function SystemAboutPanel({ fallbackVersion }: { fallbackVersion?: string
             </div>
 
             {canToggleNotes && notesExpanded && (
-              <ul className="mt-2 flex flex-col gap-1.5 border-t border-border/70 pt-2">
+              <ul className="mt-2 flex flex-col gap-1.5 pt-2">
                 {presentation.releaseHighlights.map((item, idx) => (
                   <li
                     key={`${idx}-${item}`}

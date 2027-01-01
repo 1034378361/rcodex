@@ -545,7 +545,7 @@ export function TaskBotSkillsPanel({
         )}
 
         {expanded && (
-          <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-[var(--trail-drawer-hairline)] pt-2 pl-5 text-[11px] text-muted-foreground">
+          <div className="mt-2 flex flex-wrap items-center gap-2 pt-2 pl-5 text-[11px] text-muted-foreground">
             {repoUrl && (
               <a
                 href={repoUrl}

@@ -31,8 +31,61 @@ class SessionRuntimeControlPanel extends StatefulWidget {
     required this.onFastChanged,
   });
 
-  static const Color standardAccent = Color(0xFF3B6DF6);
-  static const Color ultraAccent = Color(0xFF7C4DFF);
+  /// 标准推理/选中强调色：严格跟随当前风格包或用户主题强调色。
+  static Color resolveStandardAccent(AppThemeTokens tokens) => tokens.primary;
+
+  /// Ultra 高阶档位强调色：
+  /// 1) 若风格包定义了独立 accent（与 primary 不同），直接使用 tokens.accent；
+  /// 2) 若 accent 与 primary 同色，则对 primary 做 +28° 色相偏移（暖赤陶→琥珀玫瑰、青绿→晴青蓝、蓝→靛紫），
+  ///    既一眼区分 Ultra 档位，又与当前风格包同属和谐色族。
+  static Color resolveUltraAccent(AppThemeTokens tokens) {
+    if (tokens.accent.toARGB32() != tokens.primary.toARGB32()) {
+      return tokens.accent;
+    }
+    final hsl = HSLColor.fromColor(tokens.primary);
+    final shiftedHue = (hsl.hue + 28.0) % 360.0;
+    final boostedSat = (hsl.saturation * 1.08).clamp(0.32, 0.85);
+    return hsl.withHue(shiftedHue).withSaturation(boostedSat).toColor();
+  }
+
+  /// 推理强度滑轨 3 阶同色系流光渐变（标准 / Ultra）。
+  static List<Color> resolveReasoningGradient(
+    AppThemeTokens tokens, {
+    required bool ultra,
+  }) {
+    final base = ultra ? resolveUltraAccent(tokens) : tokens.primary;
+    final hsl = HSLColor.fromColor(base);
+    final dark =
+        ThemeData.estimateBrightnessForColor(tokens.pageBackground) ==
+        Brightness.dark;
+    final start = hsl
+        .withLightness(
+          (hsl.lightness + (dark ? -0.08 : 0.08)).clamp(0.18, 0.82),
+        )
+        .toColor();
+    final end = hsl
+        .withHue((hsl.hue + (ultra ? 22.0 : 16.0)) % 360.0)
+        .withLightness((hsl.lightness + (dark ? 0.10 : 0.06)).clamp(0.24, 0.84))
+        .toColor();
+    return [start, base, end];
+  }
+
+  static Color selectedFill(AppThemeTokens tokens) =>
+      ThemeData.estimateBrightnessForColor(tokens.pageBackground) ==
+          Brightness.dark
+      ? tokens.primary.withValues(alpha: 0.18)
+      : tokens.primarySoft;
+  static const searchBorder = OutlineInputBorder(
+    borderRadius: BorderRadius.all(Radius.circular(12)),
+    borderSide: BorderSide.none,
+  );
+  static OutlineInputBorder focusedSearchBorder(AppThemeTokens tokens) =>
+      searchBorder.copyWith(
+        borderSide: BorderSide(
+          color: tokens.primary.withValues(alpha: 0.45),
+          width: 1.5,
+        ),
+      );
 
   final String modelLabel;
   final String? reasoningEffort;
@@ -148,8 +201,8 @@ class _SessionRuntimeControlPanelState
     final hasReasoning = widget.reasoningOptions.isNotEmpty;
     final isUltra = selectedOption?.value == 'ultra';
     final activeColor = isUltra
-        ? SessionRuntimeControlPanel.ultraAccent
-        : SessionRuntimeControlPanel.standardAccent;
+        ? SessionRuntimeControlPanel.resolveUltraAccent(tokens)
+        : SessionRuntimeControlPanel.resolveStandardAccent(tokens);
     final effortLabel = !hasReasoning
         ? context.tr('模型')
         : selectedOption?.label ?? context.tr('选择推理强度');
@@ -249,6 +302,11 @@ class _SessionRuntimeControlPanelState
                 options: widget.reasoningOptions,
                 selectedEffort: _reasoningEffort,
                 activeColor: activeColor,
+                gradientColors:
+                    SessionRuntimeControlPanel.resolveReasoningGradient(
+                      tokens,
+                      ultra: isUltra,
+                    ),
                 fastEnabled: _fastEnabled,
                 enabled: widget.enabled,
                 onPreviewIndex: _previewReasoning,
@@ -317,7 +375,7 @@ class _FastToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
     final color = selected
-        ? SessionRuntimeControlPanel.standardAccent
+        ? SessionRuntimeControlPanel.resolveStandardAccent(tokens)
         : tokens.textMuted.withValues(alpha: enabled ? 0.82 : 0.42);
     return Tooltip(
       message: context.tr('快速'),
@@ -327,7 +385,7 @@ class _FastToggle extends StatelessWidget {
         toggled: selected,
         label: context.tr('快速'),
         child: Material(
-          color: Colors.transparent,
+          color: selected ? tokens.primarySoft : tokens.surfaceSoft,
           child: InkWell(
             key: const ValueKey('session-runtime-fast-toggle'),
             onTap: enabled ? onTap : null,

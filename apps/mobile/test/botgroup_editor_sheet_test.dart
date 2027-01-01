@@ -120,6 +120,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
       await tap(find.text('继续编辑'));
       await tap(key('editor-save-btn'));
       final members = (result!['members'] as List).cast<Map<String, dynamic>>();
@@ -148,9 +149,10 @@ void main() {
       await tap(key('member-picker-close'));
       await tester.drag(find.text('编辑协作群'), const Offset(0, 90));
       await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
       await tap(find.text('继续编辑'));
       await tap(find.text('取消'));
-      await tap(find.text('放弃修改'));
+      await tap(find.text('放弃'));
       expect(find.byType(BotGroupEditorSheet), findsNothing);
     });
   }

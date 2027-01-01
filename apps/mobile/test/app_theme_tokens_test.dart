@@ -8,9 +8,9 @@ void main() {
   test('professional light theme uses logo blue low-color palette', () {
     const tokens = AppThemeTokens.professionalLight;
 
-    expect(tokens.pageBackground, const Color(0xFFF5F7FA));
+    expect(tokens.pageBackground, const Color(0xFFEEF2F6));
     expect(tokens.pageBackgroundAlt, const Color(0xFFEDF2F7));
-    expect(tokens.surfaceSoft, const Color(0xFFF3F6FA));
+    expect(tokens.surfaceSoft, const Color(0xFFE5EBF2));
     expect(tokens.surfaceRaised, Colors.white);
     expect(tokens.primary, const Color(0xFF2563EB));
     expect(tokens.accent, const Color(0xFF334155));

@@ -81,6 +81,7 @@ Future<bool> showClearTaskBotChatConfirmDialog(
 Future<void> showTaskBotActionsSheet(
   BuildContext context, {
   required TaskBotModel bot,
+  VoidCallback? onOpenWorklogs,
   required bool heartbeatEnabled,
   bool heartbeatRunning = false,
   int? heartbeatEveryMinutes,
@@ -160,6 +161,12 @@ Future<void> showTaskBotActionsSheet(
                 subtitle: metaParts.isNotEmpty ? metaParts.join(' · ') : null,
                 metaLabel: ctx.tr('智能体'),
               ),
+              if (onOpenWorklogs != null)
+                AppActionSheetRow(
+                  icon: Icons.assignment_outlined,
+                  title: ctx.tr('工作流水'),
+                  onTap: () => runOnce(onOpenWorklogs),
+                ),
               if (onTogglePin != null)
                 AppActionSheetRow(
                   icon: bot.isPinned

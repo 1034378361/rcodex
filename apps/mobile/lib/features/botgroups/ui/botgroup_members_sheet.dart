@@ -3,6 +3,7 @@ part of 'botgroup_detail_sheets.dart';
 /// 展示 BOT 群成员清单底部弹窗（Tier 3 悬浮内容抽屉），支持点击成员快捷 @ 提及。
 Future<void> showBotGroupMembersSheet(
   BuildContext context, {
+  ValueChanged<String>? onSide,
   required AuthConfig config,
   required BotGroupModel group,
   required ValueChanged<BotGroupMemberModel> onMentionMember,
@@ -239,6 +240,14 @@ Future<void> showBotGroupMembersSheet(
                                       ],
                                     ),
                                   ),
+                                  if (m.available && onSide != null)
+                                    TextButton(
+                                      onPressed: () {
+                                        Navigator.pop(ctx);
+                                        onSide(m.botId);
+                                      },
+                                      child: Text(ctx.tr('旁聊 TA')),
+                                    ),
                                   if (!m.available)
                                     Text(
                                       ctx.tr('不可用'),

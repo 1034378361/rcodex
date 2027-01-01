@@ -5,6 +5,9 @@ class BotGroupDetailAppBar extends StatelessWidget
     implements PreferredSizeWidget {
   const BotGroupDetailAppBar({
     super.key,
+    this.sideButton,
+    this.onBoard,
+    this.onSwitch,
     required this.group,
     this.titleAccessory,
     this.onOpenSessionList,
@@ -34,6 +37,8 @@ class BotGroupDetailAppBar extends StatelessWidget
   final VoidCallback onEditGroup;
   final VoidCallback onDeleteGroup;
 
+  final Widget? sideButton;
+  final VoidCallback? onBoard, onSwitch;
   @override
   Size get preferredSize =>
       const Size.fromHeight(AppFloatingStyle.toolbarHeight);
@@ -106,7 +111,8 @@ class BotGroupDetailAppBar extends StatelessWidget
           child: InkWell(
             key: const ValueKey('botgroup-app-bar-scroll-target'),
             borderRadius: BorderRadius.circular(999),
-            onTap: onScrollToTop ?? onOpenMembers,
+            onTap: onSwitch ?? onScrollToTop ?? onOpenMembers,
+            onDoubleTap: onSwitch == null ? null : onScrollToTop,
             child: ConstrainedBox(
               constraints: const BoxConstraints(
                 minHeight: AppFloatingStyle.controlHeight,
@@ -122,7 +128,7 @@ class BotGroupDetailAppBar extends StatelessWidget
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      group.name,
+                      onSwitch == null ? group.name : '${group.name} ⌄',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
@@ -161,13 +167,14 @@ class BotGroupDetailAppBar extends StatelessWidget
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    ?titleAccessory,
-                    IconButton(
-                      key: const ValueKey('botgroup-members-button'),
-                      tooltip: context.tr('群成员'),
-                      onPressed: onOpenMembers,
-                      icon: const Icon(Icons.groups_outlined),
-                    ),
+                    if (sideButton == null) ...[?titleAccessory],
+                    sideButton ??
+                        IconButton(
+                          key: const ValueKey('botgroup-members-button'),
+                          tooltip: context.tr('群成员'),
+                          onPressed: onOpenMembers,
+                          icon: const Icon(Icons.groups_outlined),
+                        ),
                     IconButton(
                       key: const ValueKey('botgroup-more-button'),
                       tooltip: context.tr('更多操作'),
@@ -175,6 +182,10 @@ class BotGroupDetailAppBar extends StatelessWidget
                         showBotGroupActionsSheet(
                           context,
                           group: group,
+                          onBoard: onBoard,
+                          connection: sideButton == null
+                              ? null
+                              : titleAccessory,
                           onOpenTodos: onOpenTodos,
                           ready: ready,
                           onOpenFiles: onOpenFiles,

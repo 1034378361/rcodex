@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_modal_style.dart';
 import '../theme/app_system_ui.dart';
+import '../theme/app_elevation_tokens.dart';
+import '../theme/app_radius_tokens.dart';
 import '../theme/app_theme_tokens.dart';
 
 /// 统一弹窗顶部拖拽条与内容留白，键盘安全区仍只在外壳消耗一次。
@@ -150,16 +152,19 @@ Future<T?> showAppModalBottomSheet<T>({
                         key: const ValueKey('app-modal-sheet-surface'),
                         decoration: AppModalStyle.sheetDecoration(
                           tokens,
+                          radius: surfaceCtx.appRadiusTokens.sheet,
                           backgroundColor: backgroundColor,
                         ),
                         child: ClipRRect(
                           clipBehavior: clipBehavior ?? Clip.antiAlias,
-                          borderRadius: BorderRadius.circular(
-                            AppModalStyle.sheetOuterRadius,
-                          ),
+                          borderRadius: surfaceCtx.appRadiusTokens.sheetRadius,
                           child: Material(
                             type: MaterialType.transparency,
-                            child: child,
+                            child: AppSurfaceBox.highlight(
+                              surfaceCtx,
+                              AppElevationLevel.l4,
+                              child!,
+                            ),
                           ),
                         ),
                       );

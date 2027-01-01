@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../l10n/app_text.dart';
-import 'app_modal_bottom_sheet.dart';
 
 class MessageReeditScope extends InheritedWidget {
   const MessageReeditScope({
@@ -193,41 +191,4 @@ class _ReeditBarState extends State<ReeditBar> {
       ],
     );
   }
-}
-
-Future<void> showReeditSheet(BuildContext context, String text) async {
-  final scope = context.getInheritedWidgetOfExactType<MessageReeditScope>();
-  if (scope == null) return;
-  await showAppModalBottomSheet<void>(
-    context: context,
-    builder: (ctx) => Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * .22,
-          ),
-          child: SingleChildScrollView(child: SelectableText(text)),
-        ),
-        ListTile(
-          minTileHeight: 48,
-          leading: const Icon(Icons.edit_outlined),
-          title: Text(scope.label(ctx)),
-          onTap: () {
-            Navigator.pop(ctx);
-            scope.edit(text);
-          },
-        ),
-        ListTile(
-          minTileHeight: 48,
-          leading: const Icon(Icons.copy_rounded),
-          title: Text(ctx.tr('复制全文')),
-          onTap: () {
-            Navigator.pop(ctx);
-            Clipboard.setData(ClipboardData(text: text));
-          },
-        ),
-      ],
-    ),
-  );
 }

@@ -45,7 +45,7 @@ export function PluginPageView({
   if (!slot) {
     return (
       <div className="flex h-full min-h-0 flex-col bg-background">
-        <div className="flex min-h-[52px] shrink-0 items-center gap-3 border-b border-border/70 px-4 py-2 md:px-6">
+        <div className="rc-header-fade flex min-h-[52px] shrink-0 items-center gap-3 px-4 py-2 md:px-6">
           <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">扩展工具</h1>
         </div>
         <div className="flex flex-1 items-center justify-center p-6">
@@ -76,7 +76,7 @@ export function PluginPageView({
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       {/* 桌面端由左侧栏与插件自身顶栏承担导航与操作，避免双层重复标题条；仅窄屏保留抽屉触发栏 */}
-      <div className="flex min-h-[52px] shrink-0 items-center justify-between gap-3 border-b border-border/70 px-4 py-2 md:hidden">
+      <div className="rc-header-fade flex min-h-[52px] shrink-0 items-center justify-between gap-3 px-4 py-2 md:hidden">
         <div className="flex min-w-0 items-center gap-2.5">
           <h1 className="truncate text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">
             {slot.panel.title || slot.plugin.name}

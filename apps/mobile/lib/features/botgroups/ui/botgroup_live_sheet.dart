@@ -21,6 +21,7 @@ import 'botgroup_live_trace_cards.dart';
 Future<void> showBotGroupLiveSheet(
   BuildContext context, {
   required ValueListenable<BotGroupLiveSheetSnapshot> snapshotListenable,
+  ValueChanged<String>? onSide,
   String? initialBotId,
   String? initialApprovalId,
   required ValueChanged<String?> onFocusSessionChanged,
@@ -41,6 +42,7 @@ Future<void> showBotGroupLiveSheet(
     builder: (sheetCtx) => TaskBotAvatarScope(
       config: inheritedConfig,
       child: _BotGroupLiveSheetBody(
+        onSide: onSide,
         snapshotListenable: snapshotListenable,
         initialBotId: initialBotId,
         initialApprovalId: initialApprovalId,
@@ -55,6 +57,7 @@ Future<void> showBotGroupLiveSheet(
 class _BotGroupLiveSheetBody extends StatefulWidget {
   const _BotGroupLiveSheetBody({
     required this.snapshotListenable,
+    this.onSide,
     this.initialBotId,
     this.initialApprovalId,
     required this.onFocusSessionChanged,
@@ -63,6 +66,7 @@ class _BotGroupLiveSheetBody extends StatefulWidget {
   });
 
   final ValueListenable<BotGroupLiveSheetSnapshot> snapshotListenable;
+  final ValueChanged<String>? onSide;
   final String? initialBotId;
   final String? initialApprovalId;
   final ValueChanged<String?> onFocusSessionChanged;
@@ -77,6 +81,14 @@ class _BotGroupLiveSheetBodyState extends State<_BotGroupLiveSheetBody> {
   String? _selectedBotId;
   String? _selectedApprovalId;
   bool _confirmInterruptAll = false;
+  bool _choosingAll = false;
+  Set<(String, String)> _confirmed = {};
+  Set<(String, String)> get _running => {
+    for (final a in widget.snapshotListenable.value.activities)
+      (a.botId, a.liveKey),
+  };
+  bool get _sameTargets => setEquals(_confirmed, _running);
+
   String? _confirmInterruptBotId;
   bool _interruptingAll = false;
   String? _interruptingBotId;
@@ -118,6 +130,10 @@ class _BotGroupLiveSheetBodyState extends State<_BotGroupLiveSheetBody> {
   void _onSnapshotChanged() {
     if (!mounted) return;
     final activities = widget.snapshotListenable.value.activities;
+    if ((_confirmInterruptAll || _confirmInterruptBotId != null) &&
+        !_sameTargets) {
+      setState(_resetInterruptConfirmations);
+    }
     // 成员退出时释放旧选择，避免其重新加入后抢走当前焦点。
     if (_selectedBotId != null &&
         !activities.any((a) => a.botId == _selectedBotId)) {
@@ -186,8 +202,56 @@ class _BotGroupLiveSheetBodyState extends State<_BotGroupLiveSheetBody> {
   }
 
   Future<void> _handleInterruptAll() async {
-    if (_interruptingAll) return;
-    if (!_confirmInterruptAll) {
+    if (_interruptingAll || _choosingAll || _interruptingBotId != null) return;
+    final names = {
+      for (final a in widget.snapshotListenable.value.activities)
+        a.botId: a.botName,
+    };
+    if (names.isEmpty) return;
+    if (names.length > 1) {
+      setState(_resetInterruptConfirmations);
+      _confirmed = _running;
+      _choosingAll = true;
+      final accepted = await showAppModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        maxHeightRatio: .72,
+        showDragHandle: true,
+        builder: (ctx) => ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          children: [
+            Text(ctx.tr('确认全部中止？'), style: Theme.of(ctx).textTheme.titleMedium),
+            Text(
+              ctx
+                  .tr('将同时中止 {n} 位成员的当前任务')
+                  .replaceFirst('{n}', names.length.toString()),
+            ),
+            for (final name in names.values) ListTile(title: Text(name)),
+            FilledButton(
+              key: const ValueKey('botgroup-live-confirm-all-btn'),
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.error,
+                foregroundColor: Theme.of(ctx).colorScheme.onError,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(ctx.tr('确认全部中止')),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(ctx.tr('继续运行')),
+            ),
+          ],
+        ),
+      );
+      _choosingAll = false;
+      if (!mounted) return;
+      if (accepted != true || !_sameTargets) {
+        _onSnapshotChanged();
+        return;
+      }
+    } else if (!_confirmInterruptAll || !_sameTargets) {
+      _confirmed = _running;
       AppHaptics.tick();
       _confirmAllTimer?.cancel();
       setState(() {
@@ -213,8 +277,9 @@ class _BotGroupLiveSheetBodyState extends State<_BotGroupLiveSheetBody> {
   }
 
   Future<void> _handleInterruptBot(String botId) async {
-    if (_interruptingBotId != null) return;
-    if (_confirmInterruptBotId != botId) {
+    if (_interruptingBotId != null || _choosingAll || _interruptingAll) return;
+    if (_confirmInterruptBotId != botId || !_sameTargets) {
+      _confirmed = _running;
       AppHaptics.tick();
       _confirmBotTimer?.cancel();
       setState(() {
@@ -311,6 +376,27 @@ class _BotGroupLiveSheetBodyState extends State<_BotGroupLiveSheetBody> {
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (widget.onSide != null)
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        widget.onSide!(focus.botId);
+                      },
+                      child: Text(context.tr('旁聊 TA')),
+                    ),
+                  if (_confirmInterruptAll || _confirmInterruptBotId != null)
+                    Semantics(
+                      liveRegion: true,
+                      label: context.tr('确认打断？'),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () =>
+                              setState(_resetInterruptConfirmations),
+                          child: Text(context.tr('取消')),
+                        ),
+                      ),
+                    ),
                   ...buildLiveSheetControls(
                     context,
                     activities: activities,

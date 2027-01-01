@@ -62,7 +62,12 @@ test("最多四个任务，取消不抢占名额", async () => {
   assert.equal(results.filter((x) => x.status === "rejected").length, 1)
 })
 
-import { loadPicture } from "../src/lib/inline-image-loader.ts"
+import {
+  clearInlineImageMemoryCache,
+  loadPicture,
+  peekCachedOriginal,
+} from "../src/lib/inline-image-loader.ts"
+import { clearAttachmentCache } from "../src/lib/attachment-cache.ts"
 import { saveStoredToken } from "../src/lib/gateway-api.ts"
 import {
   selectRemoteNode,
@@ -124,4 +129,141 @@ test("禁用图片请求时员工与群聊均保留 Markdown 原文，不生成�
     assert.deepEqual(markdownMediaBlocks(text, owner), [["workspace/a.png", "b.jpg"]])
   }
   assert.deepEqual(markdownMediaBlocks(text, {}), [text])
+})
+
+test("原图（width=0）缓存命中、修订变更失效、fileToken 变更不破缓存、生成图 304 复用", async (t) => {
+  await clearAttachmentCache(true)
+  clearInlineImageMemoryCache()
+  let downloads = 0
+  let tokenNo = 0
+  let rev = "etag-v1"
+  let genEtag = '"gen-1"'
+  const seenIfNoneMatch: (string | null)[] = []
+
+  t.mock.method(globalThis, "fetch", async (path: string, init?: RequestInit) => {
+    const url = new URL(path, "http://localhost")
+    if (url.pathname.endsWith("/resolve")) {
+      tokenNo += 1
+      return Response.json({
+        file: {
+          scope: "workspace",
+          relativePath: "docs/hero.png",
+          fileToken: `ephemeral-token-${tokenNo}`,
+          etag: rev,
+          size: 4096,
+        },
+      })
+    }
+    if (url.searchParams.get("path")?.includes("generated-images/")) {
+      const inm = new Headers(init?.headers).get("if-none-match")
+      seenIfNoneMatch.push(inm)
+      if (inm === genEtag) {
+        return new Response(null, { status: 304 })
+      }
+      downloads += 1
+      return new Response(new Blob(["gen-bytes"], { type: "image/png" }), {
+        headers: {
+          etag: genEtag,
+          "X-Image-Original-Bytes": "9",
+          "X-Image-Variant": "original",
+        },
+      })
+    }
+    downloads += 1
+    return new Response(new Blob(["orig-bytes"], { type: "image/png" }), {
+      headers: {
+        etag: rev,
+        "X-Image-Original-Bytes": "4096",
+        "X-Image-Variant": "original",
+        "X-Image-Width": "800",
+        "X-Image-Height": "400",
+      },
+    })
+  })
+
+  // 1. 首次拉取原图并持久化；清掉内存后再次打开同修订（即使 fileToken 变了）应零下载命中
+  const first = await loadPicture({ group: "g-orig" }, "docs/hero.png", 0, new AbortController().signal)
+  assert.equal(first.thumb, false)
+  assert.equal(first.size, 4096)
+  assert.equal(first.ratio, 2)
+  assert.equal(downloads, 1)
+
+  clearInlineImageMemoryCache()
+  const second = await loadPicture({ group: "g-orig" }, "docs/hero.png", 0, new AbortController().signal)
+  assert.equal(second.size, 4096)
+  assert.equal(second.ratio, 2)
+  assert.equal(downloads, 1)
+
+  // 2. 修订变更后应重新下载
+  rev = "etag-v2"
+  clearInlineImageMemoryCache()
+  await loadPicture({ group: "g-orig" }, "docs/hero.png", 0, new AbortController().signal)
+  assert.equal(downloads, 2)
+
+  // 3. 生成图清内存后带 If-None-Match 命中 304
+  const genFile = `.rcodex/generated-images/s1/${"a".repeat(64)}.png`
+  const gen1 = await loadPicture(
+    { group: "g-gen", session: "s1" },
+    genFile,
+    0,
+    new AbortController().signal
+  )
+  assert.equal(gen1.size, 9)
+  assert.equal(downloads, 3)
+
+  clearInlineImageMemoryCache()
+  const gen2 = await loadPicture(
+    { group: "g-gen", session: "s1" },
+    genFile,
+    0,
+    new AbortController().signal
+  )
+  assert.equal(gen2.size, 9)
+  assert.equal(downloads, 3)
+  assert.deepEqual(seenIfNoneMatch, [null, '"gen-1"'])
+
+  await clearAttachmentCache(true)
+  clearInlineImageMemoryCache()
+})
+
+test("peekCachedOriginal 仅查内存/持久化原图且绝不发起网络请求", async (t) => {
+  await clearAttachmentCache(true)
+  clearInlineImageMemoryCache()
+  let calls = 0
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    calls += 1
+    const url = new URL(path, "http://localhost")
+    if (url.pathname.endsWith("/resolve")) {
+      return Response.json({
+        file: {
+          scope: "workspace",
+          relativePath: "docs/peek.png",
+          etag: '"p1"',
+          size: 2048,
+        },
+      })
+    }
+    return new Response(new Blob(["peek-orig"], { type: "image/png" }), {
+      headers: {
+        etag: '"p1"',
+        "X-Image-Original-Bytes": "2048",
+        "X-Image-Variant": url.searchParams.has("variant") ? "thumb" : "original",
+      },
+    })
+  })
+
+  // 未缓存时返回 undefined 且不发请求
+  assert.equal(await peekCachedOriginal({ group: "g-peek" }, "docs/peek.png"), undefined)
+  assert.equal(calls, 0)
+
+  // 下载原图后再查缩略图（模拟重开灯箱）
+  await loadPicture({ group: "g-peek" }, "docs/peek.png", 0, new AbortController().signal)
+  const callsAfterOrig = calls
+  const hit = await peekCachedOriginal({ group: "g-peek" }, "docs/peek.png")
+  assert.equal(hit?.thumb, false)
+  assert.equal(hit?.size, 2048)
+  assert.equal(calls, callsAfterOrig)
+
+  await clearAttachmentCache(true)
+  clearInlineImageMemoryCache()
 })

@@ -29,7 +29,6 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 import {
@@ -823,7 +822,7 @@ export function ModelPickerPopover({
         {/* 底部一体化推理强度星光粒子滑轨 + Fast 加速开关（内联模式已就地展示时保持紧凑，仅在非内联模式下渲染） */}
         {!inlineRuntimeControls && hasRuntimeControls && (
           <div className="flex shrink-0 flex-col gap-2">
-            <Separator />
+            <div aria-hidden="true" className="h-1" />
             <div className="flex flex-col gap-2.5 px-1 pb-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-muted-foreground">
@@ -879,7 +878,7 @@ export function ModelPickerPopover({
       <div data-slot="model-field" className="overflow-hidden rounded-[var(--radius-xl)] bg-[var(--input-bg)] shadow-[var(--rc-elev-input)] transition-[background-color,box-shadow] duration-[var(--rc-motion-micro)] motion-reduce:transition-none focus-within:shadow-[var(--rc-elev-input-focus)]">
         {popoverNode}
         {hasRuntimeControls && (
-          <div className="flex flex-col gap-2.5 border-t border-foreground/[0.06] px-3.5 py-3 dark:border-white/[0.06]">
+          <div className="flex flex-col gap-2.5 px-3.5 py-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium text-muted-foreground">

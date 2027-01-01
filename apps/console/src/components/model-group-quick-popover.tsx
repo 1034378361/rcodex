@@ -294,7 +294,7 @@ function QuickPopoverBody({
 
   return (
     <>
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2.5">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-3.5 py-2.5">
         <span className="text-xs font-semibold text-foreground">{t("模型调度")}</span>
         {store.groups.length > 0 && (
           <span className="text-[11px] text-muted-foreground tabular-nums">
@@ -304,7 +304,7 @@ function QuickPopoverBody({
       </div>
 
       {store.groups.length > 8 && (
-        <div className="shrink-0 border-b border-border/70 px-3 py-2">
+        <div className="shrink-0 px-3 py-2">
           <InputGroup className="h-8">
             <InputGroupAddon align="inline-start">
               <SearchIcon className="size-3.5" />
@@ -395,7 +395,7 @@ function QuickPopoverBody({
         </div>
       </ScrollArea>
 
-      <div className="flex shrink-0 items-center justify-end border-t border-foreground/[0.06] px-3 py-2 dark:border-white/[0.06]">
+      <div className="flex shrink-0 items-center justify-end px-3 py-2">
         <Button
           type="button"
           size="xs"

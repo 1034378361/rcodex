@@ -228,16 +228,15 @@ class TaskBotDrawerTile extends StatelessWidget {
     );
     final needsAttention = bot.needsAttention;
     final rail = SessionRailStyle.of(context);
+    final warningSurface = Color.alphaBlend(tokens.warningSoft, tokens.surface);
     final cutoutColor = selected
         ? tokens.paper
         : needsAttention
-        ? tokens.warningSoft
+        ? warningSurface
         : rail?.background ?? tokens.pageBackground;
-    final badgeBackground = (!selected && needsAttention)
-        ? tokens.warning.withValues(alpha: 0.16)
-        : tokens.warningSoft;
+    final badgeBackground = warningSurface;
     final subtitleColor = sub.attention
-        ? tokens.warning
+        ? tokens.warningText
         : sub.highlight
         ? tokens.primary
         : tokens.textMuted;
@@ -249,16 +248,18 @@ class TaskBotDrawerTile extends StatelessWidget {
         child: AnimatedContainer(
           duration: AppMotion.resolve(context, AppMotion.standard),
           curve: AppMotion.stateCurve,
-          decoration: tokens.drawerTile(
-            selected,
-            needsAttention ? tokens.warningSoft : Colors.transparent,
-          ),
+          decoration: tokens
+              .drawerTile(
+                selected,
+                needsAttention ? warningSurface : Colors.transparent,
+              )
+              .copyWith(borderRadius: AppLayoutTokens.panelRadius),
           child: Material(
             key: ValueKey('drawer-taskbot-tile-${bot.id}'),
             color: Colors.transparent,
-            borderRadius: AppLayoutTokens.controlRadius,
+            borderRadius: AppLayoutTokens.panelRadius,
             child: InkWell(
-              borderRadius: AppLayoutTokens.controlRadius,
+              borderRadius: AppLayoutTokens.panelRadius,
               onTap: onOpen,
               onLongPress: onLongPress,
               child: ConstrainedBox(
@@ -272,10 +273,10 @@ class TaskBotDrawerTile extends StatelessWidget {
                     children: [
                       TaskBotAvatarStatusBox(
                         bot: bot,
-                        size: 36,
+                        size: 38,
                         cutoutColor: cutoutColor,
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -286,13 +287,6 @@ class TaskBotDrawerTile extends StatelessWidget {
                                 Expanded(
                                   child: Row(
                                     children: [
-                                      if (bot.isPinned)
-                                        Icon(
-                                          Icons.push_pin_rounded,
-                                          size: 13,
-                                          color: tokens.brandAccentText,
-                                          semanticLabel: context.tr('已置顶智能体'),
-                                        ),
                                       Flexible(
                                         child: Text(
                                           bot.name,
@@ -302,8 +296,8 @@ class TaskBotDrawerTile extends StatelessWidget {
                                               .textTheme
                                               .bodyMedium
                                               ?.copyWith(
-                                                fontSize: 13.5,
-                                                height: 1.25,
+                                                fontSize: 14,
+                                                height: 1.28,
                                                 color: bot.enabled
                                                     ? tokens.textPrimary
                                                     : tokens.textMuted,
@@ -311,6 +305,15 @@ class TaskBotDrawerTile extends StatelessWidget {
                                               ),
                                         ),
                                       ),
+                                      if (bot.isPinned) ...[
+                                        const SizedBox(width: 4),
+                                        Icon(
+                                          Icons.push_pin_rounded,
+                                          size: 13,
+                                          color: tokens.brandAccentText,
+                                          semanticLabel: context.tr('已置顶智能体'),
+                                        ),
+                                      ],
                                       if (!bot.enabled) ...[
                                         const SizedBox(width: 6),
                                         Text(
@@ -353,7 +356,7 @@ class TaskBotDrawerTile extends StatelessWidget {
                                                 ?.copyWith(
                                                   fontSize: 10,
                                                   fontWeight: FontWeight.w700,
-                                                  color: tokens.warning,
+                                                  color: tokens.warningText,
                                                 ),
                                           ),
                                         ),
@@ -396,7 +399,7 @@ class TaskBotDrawerTile extends StatelessWidget {
                                   style: Theme.of(context).textTheme.labelSmall
                                       ?.copyWith(
                                         fontSize: 12,
-                                        height: 1.25,
+                                        height: 1.28,
                                         fontWeight:
                                             (sub.attention || sub.highlight)
                                             ? FontWeight.w500

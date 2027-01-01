@@ -1,3 +1,4 @@
+import 'select_sheet_field.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/app_text.dart';
@@ -153,24 +154,17 @@ class _PiModelEditDialogState extends State<PiModelEditDialog> {
     ValueChanged<String> change,
   ) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 5),
-    child: DropdownButtonFormField<String>(
+    child: SelectSheetField<String>(
       key: ValueKey('pi-model-$label-$value'),
-      initialValue: value,
-      isExpanded: true,
-      decoration: InputDecoration(labelText: AppText.current(label)),
-      items: [
-        for (final option in options.entries)
-          DropdownMenuItem(
-            value: option.key,
-            child: Text(
-              AppText.current(option.value),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-      ],
       onChanged: (next) {
-        if (next != null) setState(() => change(next));
+        setState(() => change(next));
       },
+      value: value,
+      label: AppText.current(label),
+      options: [
+        for (final option in options.entries)
+          SelectOption(value: option.key, title: AppText.current(option.value)),
+      ],
     ),
   );
 

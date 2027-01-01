@@ -9,6 +9,7 @@ import '../../models/session_attachment.dart';
 import '../../models/workspace_file_reference.dart';
 import '../../utils/app_haptics.dart';
 import '../../theme/app_composer_theme.dart';
+import '../../theme/app_elevation_tokens.dart';
 import '../../theme/app_floating_style.dart';
 import '../../theme/app_layout_tokens.dart';
 import '../../theme/app_motion.dart';

@@ -9,11 +9,11 @@ void main() {
     const tokens = AppThemeTokens.warmCharcoal;
     final theme = AppThemeFactory.warmCharcoal();
 
-    expect(tokens.pageBackground, const Color(0xFF121211));
-    expect(tokens.surfaceWell, const Color(0xFF171716));
-    expect(tokens.surface, const Color(0xFF20201E));
-    expect(tokens.surfaceSoft, const Color(0xFF242422));
-    expect(tokens.surfaceRaised, const Color(0xFF282826));
+    expect(tokens.pageBackground, const Color(0xFF10100F));
+    expect(tokens.surfaceWell, const Color(0xFF171715));
+    expect(tokens.surface, const Color(0xFF1F1F1D));
+    expect(tokens.surfaceSoft, const Color(0xFF2B2B28));
+    expect(tokens.surfaceRaised, const Color(0xFF2A2A27));
     expect(tokens.surface, isNot(tokens.surfaceRaised));
     expect(theme.scaffoldBackgroundColor, tokens.pageBackground);
     expect(theme.colorScheme.onPrimary, tokens.onDarkAction);
@@ -37,22 +37,13 @@ void main() {
       contrast(tokens.textMuted, tokens.surfaceSoft),
       greaterThanOrEqualTo(4.5),
     );
+    expect(contrast(tokens.info, tokens.surface), greaterThanOrEqualTo(4.5));
+    expect(contrast(tokens.success, tokens.surface), greaterThanOrEqualTo(4.5));
+    expect(contrast(tokens.warning, tokens.surface), greaterThanOrEqualTo(4.5));
+    expect(contrast(tokens.danger, tokens.surface), greaterThanOrEqualTo(4.5));
     expect(
-      contrast(tokens.info, tokens.surface),
-      greaterThanOrEqualTo(4.5),
+      identical(WarmCharcoalTheme.tokens, AppThemeTokens.warmCharcoal),
+      isTrue,
     );
-    expect(
-      contrast(tokens.success, tokens.surface),
-      greaterThanOrEqualTo(4.5),
-    );
-    expect(
-      contrast(tokens.warning, tokens.surface),
-      greaterThanOrEqualTo(4.5),
-    );
-    expect(
-      contrast(tokens.danger, tokens.surface),
-      greaterThanOrEqualTo(4.5),
-    );
-    expect(identical(WarmCharcoalTheme.tokens, AppThemeTokens.warmCharcoal), isTrue);
   });
 }

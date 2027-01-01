@@ -61,7 +61,7 @@ export function SkillInstallQueuePill() {
     >
       {expanded && (
         <div className="w-full rounded-[var(--radius-xl)] border-0 bg-[var(--surface-l4)] p-2.5 text-popover-foreground shadow-[var(--rc-elev-l4)]">
-          <div className="mb-2 flex items-center justify-between gap-2 border-b border-border/70 pb-1.5">
+          <div className="mb-2 flex items-center justify-between gap-2 pb-1.5">
             <span className="text-xs font-semibold tabular-nums">
               技能队列（{doneCount}/{totalCount}）
             </span>

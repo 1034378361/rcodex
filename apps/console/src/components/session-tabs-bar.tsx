@@ -100,7 +100,7 @@ export function SessionTabsBar({
   return (
     <div
       data-slot="session-tabs-bar"
-      className="flex h-10 shrink-0 items-center gap-1 border-b border-border/70 bg-muted/25 px-2"
+      className="flex h-10 shrink-0 items-center gap-1 bg-muted/25 px-2"
     >
       <div
         ref={scrollerRef}

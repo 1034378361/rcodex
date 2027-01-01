@@ -34,7 +34,6 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Separator } from "@/components/ui/separator"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
@@ -709,7 +708,7 @@ export function ProviderEditSheet({
 
                       {providerRequiresApiKey(provider) && (
                         <>
-                          <Separator className="bg-border/60" />
+                          <div aria-hidden="true" className="h-1" />
                           <Field>
                             <div className="flex items-center justify-between gap-2">
                               <FieldLabel>API Key</FieldLabel>
@@ -775,7 +774,7 @@ export function ProviderEditSheet({
 
                       {provider.type === "deepseek-harness" && (
                         <>
-                          <Separator className="bg-border/60" />
+                          <div aria-hidden="true" className="h-1" />
                           <Field>
                             <div className="flex items-center justify-between gap-2">
                               <FieldLabel>Auth Token</FieldLabel>

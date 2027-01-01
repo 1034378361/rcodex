@@ -18,6 +18,8 @@ import {
   prependQuoteContextToPrompt,
   type MessageQuoteRef,
 } from "../message-quote.js";
+import type { AntigravityRuntimeClient } from "../antigravity-runtime-client.js";
+import { BotGroupActiveInputBridge } from "./botgroup-active-input-bridge.js";
 import { BotGroupTodoService } from "./botgroup-todo-service.js";
 import { BotGroupInterruptCoordinator } from "./botgroup-interrupt-coordinator.js";
 import { groupPetActivity } from "./botgroup-pet-activity.js";
@@ -424,6 +426,10 @@ export interface BotGroupServiceOptions {
   maxTurnWallClockMs?: number;
   /** 可选中断单会话超时上限（毫秒），默认 7000ms。 */
   interruptSessionTimeoutMs?: number;
+  /** 可选 Antigravity 运行时客户端（仅用于灰度开关命中的 AG-04 原生运行中追加，默认关闭）。 */
+  antigravityClient?: AntigravityRuntimeClient;
+  /** 可选环境变量覆盖（仅供运行中追加灰度开关与测试注入）。 */
+  activeInputEnv?: NodeJS.ProcessEnv;
   memoryBridge?: MemoryBridge;
   claimMemoryToolCalls?: (input: {
     groupId: string;
@@ -732,6 +738,7 @@ export class BotGroupService {
   private readonly restartReminderWatermarkByGroup = new Map<string, Map<string, string>>();
   private readonly liveThrottleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly interrupts: BotGroupInterruptCoordinator;
+  readonly activeInputs: BotGroupActiveInputBridge;
   private readonly streamListeners = new Map<string, Set<(event: BotGroupStreamEvent) => void>>();
   private readonly liveStreamStore = new BotGroupLiveStreamStore({
     hasListeners: (groupId) => (this.streamListeners.get(groupId)?.size ?? 0) > 0,
@@ -767,6 +774,9 @@ export class BotGroupService {
 
   ledger(id: string) {
     return new BotGroupTaskLedger(this.store.groupDir(id), id, {
+      onTasksArchived: (taskIds) => {
+        void this.activeInputs.cleanupArchivedTasks(id, taskIds);
+      },
       onCommitted: (file) => {
         const nextSnapshots = extractLedgerTaskBoardSnapshots(file);
         const nextSig = buildLedgerSnapshotsSignature(nextSnapshots);
@@ -796,6 +806,7 @@ export class BotGroupService {
   }
 
   private async restoreLedger(id: string) {
+    await this.activeInputs.recoverGroupOnStartup(id);
     const ledger = this.ledger(id);
     // 先读取消息索引触发待拍板自愈，再以权威活跃 pendingAsks 对账清理台账悬空 pendingAskSeqs。
     const index = await this.store.getStoredMessageIndex(id);
@@ -1243,6 +1254,16 @@ export class BotGroupService {
       },
       flushNow: (groupId) => this.broadcastLiveSnapshotNow(groupId),
       timeoutMs: options.interruptSessionTimeoutMs,
+    });
+
+    this.activeInputs = new BotGroupActiveInputBridge({
+      groupStore: this.store,
+      taskBotStore: this.taskBotStore,
+      getLedger: (gid) => this.ledger(gid),
+      getLiveActivities: (gid) => this.getEffectiveLiveActivities(gid),
+      broadcast: (gid, event) => this.broadcast(gid, event),
+      antigravityClient: options.antigravityClient,
+      env: options.activeInputEnv,
     });
 
     this.taskBoardStore = new BotGroupTaskBoardStore({
@@ -2376,9 +2397,10 @@ export class BotGroupService {
         model: bot.model,
         ...sessionModelFields,
         ...(effectiveReasoningEffort ? { reasoningEffort: effectiveReasoningEffort } : {}),
-        canSteer:
-          providerCapabilitiesForSessionProvider(bot.provider).actions.steer
-          && providerCapabilitiesForSessionProvider(bot.provider).actions.midTurnInputMode !== "queue_default",
+        canSteer: this.canBotSteerInGroup(group.id, bot),
+        ...(this.activeInputs.isMemberNativeAppendEnabled(group.id, bot.id, bot.provider)
+          ? { agyNativeAppend: true }
+          : {}),
         available: bot.enabled,
         ...(bot.enabled ? {} : { unavailableReason: "关联的智能体已停用" }),
       });
@@ -2520,6 +2542,25 @@ export class BotGroupService {
       if (summarizeGroupLiveActivities([...activities.values()]).runningWorkerCount > 0) count++;
     }
     return count;
+  }
+
+  /** 只读提取指定群成员当前内存中的主线实时活动摘要（O(1) 零磁盘 I/O，供旁聊上下文注入）。 */
+  getMemberLiveSummaryReadOnly(groupId: string, botId: string): string | undefined {
+    const map = this.liveActivitiesByGroup.get(groupId);
+    if (!map) return undefined;
+    for (const activity of map.values()) {
+      if (activity.botId !== botId) continue;
+      const statusText = activity.status === "waiting_approval"
+        ? "等待审批"
+        : activity.status === "waiting_input"
+          ? "等待输入"
+          : activity.status === "queued"
+            ? "排队中"
+            : "执行中";
+      const detail = (activity.preview || activity.label || "").replace(/\s+/g, " ").trim().slice(0, 240);
+      return detail ? `${statusText}：${detail}` : statusText;
+    }
+    return undefined;
   }
 
   /** 返回当前内存中活跃群成员会话的只读归属快照（O(1) 无磁盘 I/O，供插件遥测关联使用）。 */
@@ -2816,6 +2857,7 @@ export class BotGroupService {
       }
       if (owned.size) await this.flushSessions?.();
       this.initialized.delete(id);
+      this.activeInputs.forgetGroup(id);
       this.petResults.delete(id);
       clearTimeout(this.liveThrottleTimers.get(id));
       this.liveThrottleTimers.delete(id);
@@ -4653,6 +4695,7 @@ export class BotGroupService {
             bot: memberBotsById.get(targetBotId),
             prompt: steerPromptText,
             attachments,
+            activeTaskScope,
           });
           if (steerRes.status === "steered") {
             steeredBotIds.push(targetBotId);
@@ -7976,6 +8019,12 @@ export class BotGroupService {
     return actions.steer && actions.midTurnInputMode !== "queue_default";
   }
 
+  /** 群维度统一 steer 能力：既有原生 steer（如 Codex）或白名单 AGY 运行中原生追加。 */
+  private canBotSteerInGroup(groupId: string, bot: TaskBotConfig | undefined): boolean {
+    return this.canBotSteer(bot)
+      || Boolean(bot && this.activeInputs.isMemberNativeAppendEnabled(groupId, bot.id, bot.provider));
+  }
+
   private collectBusyBotSummaries(
     groupId: string,
     busyBotIds: ReadonlySet<string>,
@@ -8000,22 +8049,29 @@ export class BotGroupService {
       const taskSummary = rawSummary.replace(/\s+/g, " ").trim().slice(0, 120) || "正在执行当前任务";
       result.set(botId, {
         taskSummary,
-        canSteer: this.canBotSteer(memberBotsById.get(botId)),
+        canSteer: this.canBotSteerInGroup(groupId, memberBotsById.get(botId)),
       });
     }
     return result;
   }
 
-  /** 对正在运行且支持 steer 的群成员会话尝试中途实时注入指令，失败或未运行则降级排队。 */
+  /** 对正在运行且支持 steer（或白名单 AGY 原生追加）的群成员会话尝试中途实时注入指令，失败或未运行则降级排队。 */
   private async trySteerActiveBot(input: {
     groupId: string;
     targetBotId: string;
     bot?: TaskBotConfig;
     prompt: string;
     attachments?: SessionAttachment[];
+    activeTaskScope?: ActiveTurnTaskScope;
   }): Promise<{ status: "steered"; sessionId: string } | { status: "unsupported" | "fallback" }> {
     const bot = input.bot ?? (await this.taskBotStore.getBot(input.targetBotId));
-    if (!this.canBotSteer(bot)) {
+    const supportsNativeSteer = this.canBotSteer(bot);
+    const supportsAgyNativeAppend = Boolean(
+      !supportsNativeSteer
+      && bot
+      && this.activeInputs.isMemberNativeAppendEnabled(input.groupId, bot.id, bot.provider),
+    );
+    if (!supportsNativeSteer && !supportsAgyNativeAppend) {
       return { status: "unsupported" };
     }
 
@@ -8023,6 +8079,26 @@ export class BotGroupService {
     const liveSession = activeBinding
       ? this.sessions.getSessionById(activeBinding.sessionId)
       : undefined;
+    if (supportsAgyNativeAppend) {
+      if (
+        !activeBinding
+        || !liveSession
+        || liveSession.status !== "running"
+        || !liveSession.activeTurnId?.trim()
+      ) {
+        return { status: "fallback" };
+      }
+      return this.activeInputs.steerViaActiveInput({
+        groupId: input.groupId,
+        targetBotId: input.targetBotId,
+        sessionId: activeBinding.sessionId,
+        expectedTurnId: liveSession.activeTurnId.trim(),
+        taskScope: input.activeTaskScope,
+        prompt: input.prompt,
+        hasAttachments: Boolean(input.attachments && input.attachments.length > 0),
+      });
+    }
+
     if (
       activeBinding
       && liveSession
@@ -8124,6 +8200,8 @@ export class BotGroupService {
       this.interruptedChatGroups.add(id);
       this.pauseExtensionCountByGroup.delete(id);
     }
+    // 立即同步标记停止代次并异步落盘撤销 recorded 追加，确保停止优先且不阻塞快速中断路径。
+    const revokeActiveInputsPromise = this.activeInputs.revokeForStop(id, targetBotId);
     // 立即同步断开绑定、清理 liveStreams/live 并启动有界会话中断，不被磁盘台账/pauseState I/O 阻塞。
     const interruptPromise = this.interrupts.interrupt(id, {
       botId: targetBotId,
@@ -8151,6 +8229,7 @@ export class BotGroupService {
       await this.clearGroupPauseState(id).catch(() => undefined);
     }
     const result = await interruptPromise;
+    await revokeActiveInputsPromise;
     if (targetBotId) {
       if (options?.resetSession !== false) {
         await this.store.clearMemberSessions(id, targetBotId).catch(() => undefined);
@@ -8958,9 +9037,14 @@ export class BotGroupService {
             : {}),
         });
 
-        // 已运行的会话先绑定，避免等待受理台账写入时漏接同任务追加消息。
+        // 已运行的会话先绑定，避免等待受理台账写入时漏接同任务追加消息；
+        // 台账 intent.accepted.turnId 须使用底层运行时真实回合 ID（如 ACP active.id），保留 activityKey 专作群活动主键。
+        const runtimeTurnId =
+          session.activeTurnId?.trim()
+          || this.sessions.getSessionById(session.id)?.activeTurnId?.trim()
+          || undefined;
         await input.onSessionAccepted?.({
-          turnId:activityKey,
+          turnId: runtimeTurnId || activityKey,
           sessionId: session.id,
           reusedSession,
           attempt,
@@ -9009,6 +9093,9 @@ export class BotGroupService {
         const live = this.liveActivitiesByGroup.get(group.id)?.get(activityKey);
         if (live) {
           live.sessionId = session.id;
+          if (runtimeTurnId) live.runtimeTurnId = runtimeTurnId;
+          if (input.taskScope?.taskId) live.taskId = input.taskScope.taskId;
+          if (input.taskScope?.intentId) live.intentId = input.taskScope.intentId;
           live.updatedAt = this.nowIso();
           this.scheduleLiveBroadcast(group.id);
         }

@@ -109,9 +109,12 @@ Future<void> fileFilters(
               Row(
                 children: [
                   Expanded(
-                    child: TextButton(
-                      onPressed: reset,
-                      child: Text(context.tr('重置筛选')),
+                    child: Center(
+                      child: fileButton(
+                        Icons.restart_alt_rounded,
+                        context.tr('重置筛选'),
+                        reset,
+                      ),
                     ),
                   ),
                   Expanded(

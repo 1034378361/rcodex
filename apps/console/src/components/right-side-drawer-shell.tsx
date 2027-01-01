@@ -404,7 +404,7 @@ export function RightSideDrawerDiscardBanner({
   onConfirm: () => void
 }) {
   return (
-    <div className="flex flex-col gap-2 border-t border-[var(--warning-border)] bg-[var(--warning-soft)] px-4 py-2.5">
+    <div className="flex flex-col gap-2 bg-[var(--warning-soft)] px-4 py-2.5">
       <p className="text-xs font-medium text-[var(--warning-foreground)]">{title}</p>
       <div className="flex items-center justify-end gap-2">
         <Button

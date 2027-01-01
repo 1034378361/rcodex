@@ -1,6 +1,37 @@
 part of '../../../screens/taskbot_detail_screen.dart';
 
 extension _TaskBotDetailScaffoldView on _TaskBotDetailPresentation {
+  void _openSide([TaskBotChatMessage? msg]) {
+    final epoch = targetEpoch;
+    unawaited(
+      sideHub.open(
+        context,
+        MobileTransport(widget.config, widget.gatewayApi),
+        {
+          'scopeType': 'taskbot',
+          'scopeId': detailBot.id,
+          'threadId': detailView?.thread.id ?? 'primary',
+        },
+        {detailBot.id: detailBot.name},
+        (text) {
+          if (!current(epoch)) return;
+          final value = inputController.text;
+          inputController.value = TextEditingValue(
+            text: value.isEmpty ? text : '$value\n$text',
+            selection: TextSelection.collapsed(
+              offset: value.isEmpty
+                  ? text.length
+                  : value.length + 1 + text.length,
+            ),
+          );
+        },
+        avatars: {detailBot.id: detailBot.avatar},
+        message: msg?.id,
+        excerpt: msg?.content ?? '',
+      ),
+    );
+  }
+
   Widget build(BuildContext context) {
     final view = detailView;
     final thread = view?.thread;
@@ -84,6 +115,7 @@ extension _TaskBotDetailScaffoldView on _TaskBotDetailPresentation {
                   extendBodyBehindAppBar: true,
                   backgroundColor: Colors.transparent,
                   appBar: TaskBotDetailAppBar(
+                    sideButton: SideButton(sideHub, () => _openSide()),
                     bot: pinnedBot,
                     onTogglePin: _pinAction(pinnedBot),
                     avatarStateKey: avatarStateKey,
@@ -200,6 +232,7 @@ extension _TaskBotDetailScaffoldView on _TaskBotDetailPresentation {
                                 ? '${detailBot.name} ${context.tr('执行中，可随时插话或排队')}'
                                 : '${context.tr('给')}「${detailBot.name}」${context.tr('发消息')}';
                             final composerWidget = taskBotDetailComposer(
+                              focusRequest: widget.focusRequest,
                               readBot: () => detailBot,
                               view: view,
                               isWaitingInput: isWaitingInput,

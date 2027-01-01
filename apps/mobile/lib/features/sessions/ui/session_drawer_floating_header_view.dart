@@ -1,3 +1,4 @@
+import '../../../widgets/compact_tap_target.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';

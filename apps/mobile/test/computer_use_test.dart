@@ -116,6 +116,37 @@ const picture = {
   'dataBase64': 'AQ==',
 };
 void main() {
+  testWidgets('停止浏览器需确认，取消不请求，确认只停止当前会话一次', (tester) async {
+    final api = _Api();
+    final c = BrowserController(api, target);
+    await tester.pump();
+    final ready = c.approve('chat', 'approval', 'task');
+    await tester.pump();
+    await ready;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeFactory.warmCharcoal(),
+        home: BrowserView(owner: c, split: true),
+      ),
+    );
+    final stop = find.byTooltip('停止浏览器');
+    await tester.tap(stop);
+    await tester.pumpAndSettle();
+    expect(find.text('停止当前浏览器会话？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(api.calls.where((s) => s.endsWith('/stop')), isEmpty);
+    await tester.tap(stop);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认停止'));
+    await tester.pumpAndSettle();
+    expect(api.calls.where((s) => s.endsWith('/stop')), [
+      '/computer-use/sessions/task/stop',
+    ]);
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+
   testWidgets('节点能力隔离、智能体专属登录态与跨线程推送过滤', (tester) async {
     final api = _Api();
     const bot = (session: null, bot: 'bot', thread: 'one');

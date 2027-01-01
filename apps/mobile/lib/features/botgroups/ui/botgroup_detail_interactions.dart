@@ -77,10 +77,10 @@ extension _BotGroupDetailInteractions on _BotGroupDetailPresentation {
     );
   }
 
-  Future<void> _jumpToMessageSeq(int seq) async {
+  Future<void> _jumpToMessageSeq(int seq, {int? boardRoot}) async {
     final target = detailChat;
     var exists = detailChat.messages.any((m) => m.seq == seq);
-    if (!exists && widget.fetchTimeline == null) {
+    if (seq > 0 && !exists && widget.fetchTimeline == null) {
       final epoch = activeGroupEpoch;
       final groupId = detailChat.group.id;
       try {
@@ -117,11 +117,23 @@ extension _BotGroupDetailInteractions on _BotGroupDetailPresentation {
     if (!target.isCurrent()) return;
     if (!exists) {
       if (!mounted || !context.mounted) return;
+      if (boardRoot != null) {
+        if (boardRoot > 0 && boardRoot != seq) {
+          await _jumpToMessageSeq(boardRoot, boardRoot: boardRoot);
+          return;
+        }
+        if (scrollController.hasClients) scrollController.jumpTo(0);
+        AppToast.show(context, context.tr('最新进度暂不可见，已定位至群聊底部'));
+        return;
+      }
       AppToast.show(context, context.tr('回复在更早消息中，上滑可查看'));
       return;
     }
     if (!mounted) return;
 
+    if (boardRoot != null && boardRoot == seq && context.mounted) {
+      AppToast.show(context, context.tr('已定位至原需求'));
+    }
     void highlightTarget() {
       if (!target.isCurrent()) return;
       highlightTimer?.cancel();
@@ -182,10 +194,7 @@ extension _BotGroupDetailInteractions on _BotGroupDetailPresentation {
     if (mounted) highlightTarget();
   }
 
-  void _prefillDraftAndFocus(
-    String draft, {
-    PendingAskReplyTarget? askTarget,
-  }) {
+  void _prefillDraftAndFocus(String draft, {PendingAskReplyTarget? askTarget}) {
     _composerController.restore(draft);
     if (askTarget != null) {
       detailOutbound.bindPendingAskReply(
@@ -252,6 +261,7 @@ extension _BotGroupDetailInteractions on _BotGroupDetailPresentation {
     try {
       await showBotGroupLiveSheet(
         context,
+        onSide: (id) => _openSide(bot: id),
         snapshotListenable: liveSheetNotifier,
         initialBotId: initialBotId,
         initialApprovalId: initialApprovalId,
@@ -332,14 +342,13 @@ extension _BotGroupDetailInteractions on _BotGroupDetailPresentation {
     _composerFocusNode.requestFocus();
   }
 
-  Future<void> _showMessageLongPressMenu(
-    BotGroupMessageModel msg,
-  ) async {
+  Future<void> _showMessageLongPressMenu(BotGroupMessageModel msg) async {
     final chat = detailChat;
     await showMessageLongPressMenu(
       context,
       msg,
       tick: () => AppHaptics.tick(),
+      onSide: () => _openSide(bot: msg.senderBotId, msg: msg),
       task: detailTrace.callbacks[msg.seq],
       returnReply: _returnReply,
       current: chat.isCurrent,
@@ -360,7 +369,10 @@ extension _BotGroupDetailInteractions on _BotGroupDetailPresentation {
       sourceGroup: sourceGroup,
       message: msg,
     );
-    if (result == null || !mounted || !context.mounted || epoch != activeGroupEpoch) {
+    if (result == null ||
+        !mounted ||
+        !context.mounted ||
+        epoch != activeGroupEpoch) {
       return;
     }
     final targetName = result.targetGroupName.isNotEmpty
@@ -372,14 +384,19 @@ extension _BotGroupDetailInteractions on _BotGroupDetailPresentation {
         action: SnackBarAction(
           label: context.tr('去查看'),
           onPressed: () {
-            unawaited(_openGroupById(result.targetGroupId, fallbackName: targetName));
+            unawaited(
+              _openGroupById(result.targetGroupId, fallbackName: targetName),
+            );
           },
         ),
       ),
     );
   }
 
-  Future<void> _openGroupById(String groupId, {String fallbackName = ''}) async {
+  Future<void> _openGroupById(
+    String groupId, {
+    String fallbackName = '',
+  }) async {
     try {
       final groups = await widget.gatewayApi.fetchBotGroups(widget.config);
       if (!mounted || !context.mounted) return;

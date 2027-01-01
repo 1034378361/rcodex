@@ -363,7 +363,7 @@ export function TaskBotWebhookPanel({
       </button>
 
       {open && (
-        <div className="flex flex-col gap-5 border-t border-[var(--trail-drawer-hairline)] p-5">
+        <div className="flex flex-col gap-5 p-5">
           {/* 1. 入站开放 Hook */}
           <div className="flex flex-col gap-3 rounded-xl bg-muted/35 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -770,7 +770,7 @@ export function TaskBotWebhookPanel({
                       )}
 
                       {isExpanded && (
-                        <div className="flex flex-col gap-1 border-t border-[var(--trail-drawer-hairline)] pt-1.5 text-[11px] text-muted-foreground">
+                        <div className="flex flex-col gap-1 pt-1.5 text-[11px] text-muted-foreground">
                           {isLoadingDetail ? (
                             <div className="flex items-center gap-1.5 py-1">
                               <Spinner className="size-3" />

@@ -249,7 +249,7 @@ export function PrecisionCompareView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[var(--office-stage-well)]">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--office-hairline)] bg-[var(--office-card)] px-5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--office-card)] px-5 py-2.5">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <select
             aria-label="选择左侧旧版本"

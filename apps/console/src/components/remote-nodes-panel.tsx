@@ -104,7 +104,7 @@ export function RemoteNodesPanel({ embedded = false }: { embedded?: boolean } = 
             <Button variant="ghost" size="sm" onClick={() => setCandidates(null)}>关闭</Button>
           </div>
           {candidates.length === 0 && <p className="text-sm text-muted-foreground">未找到可导入的 SSH 主机。</p>}
-          <ul className="max-h-64 divide-y divide-border/50 overflow-auto">
+          <ul className="max-h-64 overflow-auto">
             {candidates.map((candidate) => {
               const imported = candidate.alreadyImported || remoteNodes.some((node) => node.sshHost?.toLowerCase() === candidate.alias.toLowerCase())
               return (
@@ -123,7 +123,7 @@ export function RemoteNodesPanel({ embedded = false }: { embedded?: boolean } = 
         </div>
       )}
       {remoteNodes.length === 0 && !loadFailed && <Empty className="rounded-[var(--radius-2xl)] border-0 bg-[var(--surface-l2)] text-sm text-muted-foreground shadow-[var(--rc-elev-l2)]">尚未添加远程主机。</Empty>}
-      <div className="divide-y divide-border/50 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] px-4 shadow-[var(--rc-elev-l2)] empty:hidden">
+      <div className="rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] px-4 shadow-[var(--rc-elev-l2)] empty:hidden">
         {remoteNodes.map((node) => {
           const connected = node.status === "connected"
           const selected = node.id === active.id

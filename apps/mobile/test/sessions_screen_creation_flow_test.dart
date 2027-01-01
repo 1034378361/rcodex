@@ -37,6 +37,9 @@ Future<void> _openDraft(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 16));
   await tester.pump(const Duration(milliseconds: 400));
   await tester.tap(_key('session-drawer-create-session'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.tap(_key('request-0'));
   await _waitFor(
     tester,
     () => _key('session-create-prompt').evaluate().isNotEmpty,
@@ -51,6 +54,11 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('com.llfbandit.record/messages'),
+          (call) async => null,
+        );
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMessageHandler(
           'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle',
@@ -236,7 +244,7 @@ void main() {
             .defaultBinaryMessenger
             .setMockMethodCallHandler(SystemChannels.platform, null),
       );
-      await tester.tap(find.byTooltip('会话列表').first);
+      await tester.tap(find.byTooltip('会话列表').hitTestable().first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(hapticCalls, ['HapticFeedbackType.lightImpact']);

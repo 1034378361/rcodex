@@ -32,7 +32,6 @@ import {
 } from "@/components/ui/field"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { DynamicHeightBox } from "@/components/ui/motion/dynamic-height-box"
-import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { TrailSegmented } from "@/components/ui/trail-segmented"
@@ -247,7 +246,7 @@ export function AddProviderDialog({
             </div>
           </div>
 
-          <Separator />
+          <div aria-hidden="true" className="h-1" />
 
           <div className="flex flex-col gap-2">
             <span className="text-xs font-medium text-muted-foreground">自定义接口与配置导入</span>
@@ -267,7 +266,7 @@ export function AddProviderDialog({
 
           {onSelectVoicePreset && (
             <>
-              <Separator />
+              <div aria-hidden="true" className="h-1" />
               <div className="flex flex-col gap-2">
                 <span className="text-xs font-medium text-muted-foreground">语音服务</span>
                 <div className="flex flex-col gap-1.5">

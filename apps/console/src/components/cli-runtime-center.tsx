@@ -149,7 +149,7 @@ export function CliRuntimeCenter({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
       {/* 单头顶栏（高 54px，零多余说明条） */}
-      <header className="flex min-h-[54px] shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-border/70 bg-card px-4 py-2.5 sm:px-5">
+      <header className="rc-header-fade flex min-h-[54px] shrink-0 flex-wrap items-center justify-between gap-2.5 bg-card px-4 py-2.5 [--rc-fade-surface:var(--card)] sm:px-5">
         <div className="flex min-w-0 items-baseline gap-2.5">
           <SheetTitle className="truncate text-[15px] font-semibold text-foreground">
             {t("CLI 运行时")}
@@ -274,7 +274,7 @@ export function CliRuntimeCenter({
                 return (
                   <div
                     key={rt.id}
-                    className="flex flex-col gap-2.5 border-b border-border/70 px-4 py-3.5 transition-colors last:border-b-0 hover:bg-accent/35"
+                    className="flex flex-col gap-2.5 px-4 py-3.5 transition-colors hover:bg-accent/35"
                   >
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       {/* 左区：34x34 品牌方托 + 信息双行 */}

@@ -237,7 +237,8 @@ class TaskBotDetailCoordinator<T extends TaskBotDetailTarget>
     final targetChanged =
         oldWidget.bot.id != widget.bot.id ||
         oldWidget.namespaceId != widget.namespaceId ||
-        oldWidget.config != widget.config;
+        oldWidget.config.connectionIdentity(oldWidget.gatewayApi.providerId) !=
+            widget.config.connectionIdentity(widget.gatewayApi.providerId);
     if (!targetChanged) {
       if (oldWidget.bot != widget.bot && !detailModels.savingModel) {
         // 父页随消息刷新统计时可能仍携带保存前的配置。

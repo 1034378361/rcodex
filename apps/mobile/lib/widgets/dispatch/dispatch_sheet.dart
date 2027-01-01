@@ -1,3 +1,4 @@
+import '../native_form_controls.dart';
 import 'package:rcodex_protocol/models/session_returned_attachment.dart';
 import 'dart:async';
 
@@ -17,19 +18,25 @@ import 'dispatch_common.dart';
 
 part 'dispatch_sheet_sections.dart';
 
-List<TaskBotGroupDispatchAttachmentSource> manualDispatchFiles(TaskBotChatMessage message) {
+List<TaskBotGroupDispatchAttachmentSource> manualDispatchFiles(
+  TaskBotChatMessage message,
+) {
   final refs = <String, TaskBotGroupDispatchAttachmentSource>{};
   for (final att in message.attachments) {
     final id = att.id.trim();
     if (id.isNotEmpty) {
-      refs['chat:$id'] = TaskBotGroupDispatchAttachmentSource('chat_attachment', attachmentId: id);
+      refs['chat:$id'] = TaskBotGroupDispatchAttachmentSource(
+        'chat_attachment',
+        attachmentId: id,
+      );
     }
   }
   if (message.role == 'assistant') {
     for (final att in message.returnedAttachments) {
       final file = att.fileSource;
       if (file == null) continue;
-      refs['${file.source}:${file.path}'] = TaskBotGroupDispatchAttachmentSource(file.source, path: file.path);
+      refs['${file.source}:${file.path}'] =
+          TaskBotGroupDispatchAttachmentSource(file.source, path: file.path);
     }
   }
   return refs.values.toList();
@@ -179,7 +186,8 @@ class _DispatchQuickForwardSheetState
       widget.proposal?.content ?? widget.message.content;
   late final Set<String> _mentions = {...?widget.proposal?.mentions};
   late final List<TaskBotGroupDispatchAttachmentSource> _files =
-      widget.proposal?.attachments.toList() ?? manualDispatchFiles(widget.message);
+      widget.proposal?.attachments.toList() ??
+      manualDispatchFiles(widget.message);
 
   bool _dirty = false;
   bool _sending = false;
@@ -248,9 +256,7 @@ class _DispatchQuickForwardSheetState
   }
 
   String _compactHeaderSummary(BuildContext context) {
-    final text = _contentController.text
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
+    final text = _contentController.text.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (text.isNotEmpty) return text;
     return context.tr('附件消息');
   }

@@ -134,22 +134,36 @@ void main() {
       }),
     ),
   );
-  Future<void> mount(WidgetTester t, {bool dark = false}) async {
+  Future<void> mount(
+    WidgetTester t, {
+    bool dark = false,
+    double scale = 1,
+    List<TaskBotModel> items = bots,
+  }) async {
     await t.pumpWidget(
       MaterialApp(
         theme: dark ? ThemeData.dark() : ThemeData.light(),
-        home: Scaffold(
-          body: CustomScrollView(
-            slivers: [
-              TaskBotCatalog(
-                config: config,
-                api: api,
-                bots: bots,
-                refresh: () async {},
-                open: (_) async {},
-                tile: (bot) => Text(bot.name),
+        home: MediaQuery(
+          data: MediaQueryData(
+            textScaler: TextScaler.linear(scale),
+            disableAnimations: scale > 1,
+          ),
+          child: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: CustomScrollView(
+                slivers: [
+                  TaskBotCatalog(
+                    config: config,
+                    api: api,
+                    bots: items,
+                    refresh: () async {},
+                    open: (_) async {},
+                    tile: (bot) => Text(bot.name),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -175,16 +189,104 @@ void main() {
     await tap(t, '全部 · 3');
   }
 
-  testWidgets('平铺时置顶项紧接工具栏，普通项紧接置顶项', (t) async {
+  testWidgets('搜索栏展开和收起时首项均留 6dp，列表项间距不变', (t) async {
     await mount(t);
     final pinned = find.text('Alpha');
     expect(pinned, findsOneWidget);
     expect(find.text('置顶 · 1'), findsNothing);
-    expect(
-      t.getTopLeft(pinned).dy,
-      t.getBottomLeft(find.byType(IconButton).last).dy,
-    );
+    final search = find.byTooltip('搜索智能体');
+    void checkGap(Finder bar) {
+      expect(t.getTopLeft(pinned).dy - t.getBottomLeft(bar).dy, 6);
+    }
+
+    checkGap(search);
+    await t.tap(search);
+    await t.pumpAndSettle();
+    final cancel = find.text('取消');
+    checkGap(find.ancestor(of: cancel, matching: find.byType(Row)).first);
+    await t.tap(cancel);
+    await t.pumpAndSettle();
+    checkGap(search);
     expect(t.getTopLeft(find.text('Beta')).dy, t.getBottomLeft(pinned).dy);
+  });
+
+  testWidgets('组合筛选独立清除、取消与底单重置', (t) async {
+    await t.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await mount(t);
+    final button = find.byTooltip('搜索智能体');
+    final field = find.byType(TextField);
+    Future<void> press(Finder target) async {
+      await t.tap(target);
+      await t.pumpAndSettle();
+    }
+
+    expect(t.getSize(button), const Size.square(44));
+    await press(find.byIcon(Icons.tune_rounded));
+    await tap(t, 'Ops · 1');
+    final clearTag = find.byTooltip('清空筛选');
+    expect(t.getSize(clearTag), const Size.square(44));
+    final menu = find
+        .ancestor(
+          of: find.byIcon(Icons.tune_rounded),
+          matching: find.byType(InkWell),
+        )
+        .first;
+    expect(t.getRect(menu).right, t.getRect(clearTag).left);
+    expect(t.getSize(menu).height, 44);
+    await press(button);
+    expect(t.testTextInput.isVisible, isTrue);
+    await t.enterText(field, 'Beta');
+    await t.pumpAndSettle();
+    expect(find.text(' · 0'), findsOneWidget);
+    await press(clearTag);
+    expect(find.text('Beta'), findsNWidgets(2));
+    await press(find.byTooltip('清空'));
+    expect(t.testTextInput.isVisible, isTrue);
+    await press(menu);
+    await tap(t, '未分类 · 1');
+    await t.enterText(field, 'gam');
+    await t.pumpAndSettle();
+    await tap(t, '取消');
+    expect(field, findsNothing);
+    expect(t.testTextInput.isVisible, isFalse);
+    expect(find.text('未分类'), findsOneWidget);
+    expect(find.text('Alpha'), findsNothing);
+    await press(button);
+    await t.enterText(field, 'zzz');
+    await t.pumpAndSettle();
+    await press(menu);
+    await tap(t, '重置');
+    expect(field, findsNothing);
+    expect(find.text(' · 3'), findsOneWidget);
+    await press(button);
+    await press(button);
+    expect(field, findsNothing);
+  });
+
+  testWidgets('英文暗色大字长标签保留数量和完整语义', (t) async {
+    AppText.setLocalePreset(AppLocalePreset.en);
+    addTearDown(() => AppText.setLocalePreset(AppLocalePreset.system));
+    await t.binding.setSurfaceSize(const Size(280, 640));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    const long = 'International Engineering';
+    await mount(
+      t,
+      dark: true,
+      scale: 1.4,
+      items: const [
+        TaskBotModel(id: 'l', name: 'Long', tags: [long]),
+      ],
+    );
+    await t.tap(find.byIcon(Icons.tune_rounded));
+    await t.pumpAndSettle();
+    await tap(t, '$long · 1');
+    await t.tap(find.byTooltip('Search agents'));
+    await t.pumpAndSettle();
+    expect(find.bySemanticsLabel(RegExp(long)), findsOneWidget);
+    expect(find.text(' · 1'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('旧分组缓存不覆盖新版平铺，显式切换分组持久化', (t) async {
@@ -297,7 +399,7 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await mount(t);
     expect(find.text('Beta'), findsNothing);
-    await t.tap(find.byIcon(Icons.search));
+    await t.tap(find.byTooltip('搜索智能体'));
     await t.pump();
     await t.enterText(find.byType(TextField), 'zzz');
     await t.pumpAndSettle();
@@ -321,7 +423,8 @@ void main() {
     await tap(t, 'Ops · 1');
     expect(find.text('Alpha'), findsOneWidget);
     expect(find.text('Dev · 1'), findsNothing);
-    await tap(t, 'Ops · 1 ×');
+    await t.tap(find.byTooltip('清空筛选'));
+    await t.pumpAndSettle();
     expect(find.text('Alpha'), findsNothing);
     expect(find.text('Beta'), findsOneWidget);
   });

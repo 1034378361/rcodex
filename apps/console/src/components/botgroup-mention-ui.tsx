@@ -9,6 +9,7 @@ import {
   CircleStopIcon,
   GitBranchIcon,
   ListChecksIcon,
+  MessageCircleDashedIcon,
   PaperclipIcon,
   RefreshCwIcon,
   ShieldAlertIcon,
@@ -1366,6 +1367,7 @@ export function BotGroupLiveWorkCards({
   expandedBotId,
   defaultExpanded = false,
   onSelectBot,
+  onSideChatMember,
   onClearExpanded,
   onExpandedChange,
   onInterrupt,
@@ -1379,6 +1381,7 @@ export function BotGroupLiveWorkCards({
   expandedBotId: string | null
   defaultExpanded?: boolean
   onSelectBot?: (botId: string) => void
+  onSideChatMember?: (botId: string) => void
   onClearExpanded?: () => void
   onExpandedChange?: (expanded: boolean) => void
   onInterrupt: () => void
@@ -1647,13 +1650,13 @@ export function BotGroupLiveWorkCards({
             />
 
             {isPanelExpanded && (
-              <span className="inline-flex shrink-0 items-center">
+              <span className="mr-1.5 inline-flex shrink-0 items-center">
                 <Button
                   type="button"
-                  size="xs"
+                  size="icon-xs"
                   data-testid="botgroup-interrupt-all-button"
                   data-confirming={confirmInterrupt || undefined}
-                  variant={confirmInterrupt ? "danger" : "danger-soft"}
+                  variant={confirmInterrupt ? "danger" : "ghost"}
                   onClick={handleInterruptClick}
                   aria-label={
                     confirmInterrupt
@@ -1670,29 +1673,18 @@ export function BotGroupLiveWorkCards({
                         : "强制终止当前成员（再次点击确认）"
                   }
                   className={cn(
-                    "h-6 shrink-0 gap-1 rounded-[var(--radius-md)] transition-[background-color,border-color,color,opacity] duration-[var(--rc-motion-micro)] motion-reduce:transition-none pointer-coarse:min-h-[34px] pointer-coarse:min-w-[34px]",
+                    "size-6 shrink-0 rounded-full border-0 transition-[background-color,color,opacity,transform] duration-[var(--rc-motion-micro)] active:scale-[0.94] motion-reduce:transition-none pointer-coarse:min-h-[34px] pointer-coarse:min-w-[34px]",
                     confirmInterrupt
-                      ? "border border-transparent bg-[var(--danger-solid)] px-2 text-[var(--danger-solid-fg)] whitespace-nowrap shadow-xs hover:opacity-92 focus-visible:ring-2 focus-visible:ring-destructive/50"
-                      : "w-6 border border-destructive-border bg-destructive-soft px-0 text-destructive-foreground hover:border-destructive/55 hover:bg-destructive/15 focus-visible:ring-2 focus-visible:ring-destructive/40 sm:w-auto sm:px-1.5 dark:hover:bg-destructive/25"
+                      ? "bg-[var(--danger-solid)] text-[var(--danger-solid-fg)] shadow-xs hover:opacity-92 focus-visible:ring-2 focus-visible:ring-destructive/50"
+                      : "bg-transparent text-destructive/75 hover:bg-destructive-soft hover:text-destructive-foreground focus-visible:ring-2 focus-visible:ring-destructive/35"
                   )}
                 >
                   {orderedActivities.length > 1 ? (
                     <CircleStopIcon className={cn("size-3.5", confirmInterrupt && "animate-pulse motion-reduce:animate-none")} />
                   ) : (
-                    <SquareIcon className={cn("size-3", confirmInterrupt && "fill-current animate-pulse motion-reduce:animate-none")} />
-                  )}
-                  {confirmInterrupt ? (
-                    <span className="text-[11px] font-semibold leading-none">确认打断</span>
-                  ) : (
-                    <span className="hidden text-[11px] font-medium leading-none sm:inline">
-                      {orderedActivities.length > 1 ? "全部打断" : "打断"}
-                    </span>
+                    <SquareIcon className={cn("size-2.5 fill-current", confirmInterrupt && "animate-pulse motion-reduce:animate-none")} />
                   )}
                 </Button>
-                <span
-                  aria-hidden="true"
-                  className="mx-2 h-3 w-px shrink-0 bg-border/65 sm:mx-2.5"
-                />
               </span>
             )}
 
@@ -1725,7 +1717,7 @@ export function BotGroupLiveWorkCards({
               {orderedActivities.length > 1 && (
                 <div
                   data-testid="botgroup-live-agent-tabs"
-                  className="flex max-h-[96px] shrink-0 flex-wrap items-center gap-1.5 overflow-y-auto border-b border-border/50 px-3 py-2"
+                  className="flex max-h-[96px] shrink-0 flex-wrap items-center gap-1.5 overflow-y-auto bg-foreground/[0.025] px-3 py-2 dark:bg-white/[0.03]"
                 >
                   {orderedActivities.map((act) => {
                     const m = memberById.get(act.botId)
@@ -1819,6 +1811,19 @@ export function BotGroupLiveWorkCards({
                     ) : (
                       <LiveFocusSilentStatusBadge startedAt={focusActivityTimestamp} />
                     )}
+                    {onSideChatMember && (
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={`向 ${focusActivity.botName} 发起旁聊`}
+                        title={`向 ${focusActivity.botName} 发起旁聊（不打断）`}
+                        onClick={() => onSideChatMember(focusActivity.botId)}
+                        className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
+                      >
+                        <MessageCircleDashedIcon className="size-3.5" />
+                      </Button>
+                    )}
                     {onInterruptBot && activities.length > 1 && (
                       <Button
                         type="button"
@@ -1826,7 +1831,7 @@ export function BotGroupLiveWorkCards({
                         data-testid="botgroup-interrupt-member-button"
                         data-confirming={confirmInterruptBotId === focusActivity.botId || undefined}
                         variant={
-                          confirmInterruptBotId === focusActivity.botId ? "destructive" : "ghost"
+                          confirmInterruptBotId === focusActivity.botId ? "danger" : "ghost"
                         }
                         onClick={() => handleInterruptSingleBotClick(focusActivity.botId)}
                         aria-label={
@@ -1840,16 +1845,17 @@ export function BotGroupLiveWorkCards({
                             : `仅打断 ${focusActivity.botName}（不影响其他进行中的成员）`
                         }
                         className={cn(
-                          "size-6 shrink-0",
-                          confirmInterruptBotId !== focusActivity.botId &&
-                            "text-muted-foreground hover:text-destructive"
+                          "size-6 shrink-0 rounded-full border-0 transition-[background-color,color,opacity,transform] duration-[var(--rc-motion-micro)] active:scale-[0.94] motion-reduce:transition-none pointer-coarse:min-h-[34px] pointer-coarse:min-w-[34px]",
+                          confirmInterruptBotId === focusActivity.botId
+                            ? "bg-[var(--danger-solid)] text-[var(--danger-solid-fg)] shadow-xs hover:opacity-92 focus-visible:ring-2 focus-visible:ring-destructive/50"
+                            : "bg-transparent text-destructive/75 hover:bg-destructive-soft hover:text-destructive-foreground focus-visible:ring-2 focus-visible:ring-destructive/35"
                         )}
                       >
                         <SquareIcon
                           className={cn(
-                            "size-3",
+                            "size-2.5 fill-current",
                             confirmInterruptBotId === focusActivity.botId &&
-                              "fill-current animate-pulse motion-reduce:animate-none"
+                              "animate-pulse motion-reduce:animate-none"
                           )}
                         />
                       </Button>

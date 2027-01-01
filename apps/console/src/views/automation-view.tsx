@@ -60,7 +60,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Separator } from "@/components/ui/separator"
 import {
   Sheet,
   SheetContent,
@@ -565,7 +564,7 @@ export function AutomationView() {
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden md:flex-row">
       {/* 左侧目录：定时任务 + 通知渠道 */}
       <aside className={cn("flex h-full min-h-0 w-full shrink-0 flex-col md:h-auto md:w-64 md:border-r md:border-border/85", SIDEBAR_RAIL_SURFACE_CLASS, detailOpen && "max-md:hidden")}>
-        <div className="flex h-[52px] border-b border-border/70 shrink-0 items-center justify-between px-3">
+        <div className="rc-header-fade flex h-[52px] shrink-0 items-center justify-between px-3">
           <div className="flex items-center gap-1.5">
             <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">定时任务</h1>
             {schedules.length > 0 && (
@@ -869,7 +868,7 @@ export function AutomationView() {
                 </div>
               </div>
 
-              <Separator />
+              <div aria-hidden="true" className="h-1" />
 
               <div className="flex flex-col gap-3">
                 <h3 className="text-sm font-semibold">最近执行记录（{runs.length}）</h3>

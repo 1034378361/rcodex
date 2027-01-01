@@ -1059,6 +1059,11 @@ export class BotGroupStore {
     }
   }
 
+  /** O(1) 只读查询内存待刷盘索引中的最新 latestSeq（无锁、零磁盘 I/O，消除 deferIndex 500ms 窗口漏读最新消息）。 */
+  getLatestSeqReadOnly(groupId: string): number | undefined {
+    return this.dirtyIndexes.get(groupId)?.index.latestSeq;
+  }
+
   private deferIndex(id: string, index: BotGroupMessageIndex) {
     this.inboxAsks.set(id, index.pendingAsks ?? []);
     const dirty = this.dirtyIndexes.get(id);

@@ -53,7 +53,7 @@ extension on _MemoryCenterScreenState {
       for (final p in status?.projects ?? const <MemoryProjectFacetModel>[])
         p.projectId: p.name.isEmpty ? p.projectId : p.name,
     };
-    final radius = BorderRadius.circular(14);
+    final radius = context.appRadiusTokens.mdRadius;
     final border = OutlineInputBorder(
       borderRadius: radius,
       borderSide: BorderSide.none,
@@ -65,9 +65,10 @@ extension on _MemoryCenterScreenState {
           top: 6,
           bottom: 6,
           child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: t.surfaceSoft,
-              borderRadius: BorderRadius.circular(10),
+            decoration: AppElevationTokens.decoration(
+              t,
+              AppElevationLevel.well,
+              radius: radius,
             ),
           ),
         ),
@@ -94,7 +95,7 @@ extension on _MemoryCenterScreenState {
           onSubmitted: (_) => _c.reloadEntries(),
           decoration: InputDecoration(
             filled: true,
-            fillColor: t.surface,
+            fillColor: t.surfaceWell,
             isDense: true,
             border: border,
             enabledBorder: border,
@@ -159,12 +160,15 @@ extension on _MemoryCenterScreenState {
                     key: const ValueKey('memory-project-filter'),
                     onTap: () => _chooseProject(context, projects),
                     child: Container(
-                      constraints: const BoxConstraints(minHeight: 34),
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 34,
+                      ),
                       margin: const EdgeInsets.symmetric(vertical: 5),
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       decoration: BoxDecoration(
                         color: t.surface,
-                        borderRadius: BorderRadius.circular(99),
+                        borderRadius: context.appRadiusTokens.pillRadius,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -206,12 +210,7 @@ extension on _MemoryCenterScreenState {
   }) {
     final t = context.appThemeTokens;
     final selected = (scope ? _c.scope : _c.statusFilter) == item.$1;
-    final color = Theme.of(context).brightness == Brightness.dark
-        ? Color.alphaBlend(
-            t.textPrimary.withValues(alpha: .10),
-            t.surfaceRaised,
-          )
-        : t.surface;
+    final c = SegmentColors(t);
     return Semantics(
       selected: selected,
       button: true,
@@ -228,8 +227,12 @@ extension on _MemoryCenterScreenState {
           constraints: BoxConstraints(minWidth: 44, minHeight: scope ? 32 : 28),
           padding: EdgeInsets.symmetric(horizontal: scope ? 12 : 5),
           decoration: BoxDecoration(
-            color: selected ? color : null,
-            borderRadius: BorderRadius.circular(scope ? 10 : 8),
+            color: selected
+                ? c.selected
+                : scope
+                ? c.track
+                : null,
+            borderRadius: context.appRadiusTokens.smRadius,
           ),
           child: Center(
             child: Text(
@@ -237,7 +240,7 @@ extension on _MemoryCenterScreenState {
               style: TextStyle(
                 fontSize: scope ? 13 : 12,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                color: selected ? t.textPrimary : t.textSecondary,
+                color: selected ? c.selectedInk : c.idleInk,
               ),
             ),
           ),

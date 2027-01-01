@@ -1,3 +1,4 @@
+import '../../../theme/app_elevation_tokens.dart';
 import 'package:flutter/material.dart';
 import '../../../l10n/app_text.dart';
 import '../../../theme/app_theme_tokens.dart';
@@ -110,18 +111,10 @@ Widget buildDismissedView(
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
           child: expanded
-              ? Container(
+              ? AppSurfaceBox(
                   key: const ValueKey('botgroup-ask-dismissed-detail'),
-                  margin: const EdgeInsets.only(top: 2),
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                  decoration: BoxDecoration(
-                    color: surface.resolvedExpandedBg,
-                    borderRadius: BorderRadius.circular(13),
-                    border: Border.all(
-                      color: surface.resolvedExpandedBorder,
-                      width: 0.75,
-                    ),
-                  ),
+                  level: AppElevationLevel.well,
+                  padding: const EdgeInsets.all(12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -272,18 +265,10 @@ Widget buildResolvedView(
         ),
         if (reduceMotion)
           if (expanded)
-            Container(
+            AppSurfaceBox(
               key: const ValueKey('botgroup-ask-resolved-detail'),
-              margin: const EdgeInsets.only(top: 2),
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-              decoration: BoxDecoration(
-                color: surface.resolvedExpandedBg,
-                borderRadius: BorderRadius.circular(13),
-                border: Border.all(
-                  color: surface.resolvedExpandedBorder,
-                  width: 0.75,
-                ),
-              ),
+              level: AppElevationLevel.well,
+              padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -334,18 +319,10 @@ Widget buildResolvedView(
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
             child: expanded
-                ? Container(
+                ? AppSurfaceBox(
                     key: const ValueKey('botgroup-ask-resolved-detail'),
-                    margin: const EdgeInsets.only(top: 2),
-                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                    decoration: BoxDecoration(
-                      color: surface.resolvedExpandedBg,
-                      borderRadius: BorderRadius.circular(13),
-                      border: Border.all(
-                        color: surface.resolvedExpandedBorder,
-                        width: 0.75,
-                      ),
-                    ),
+                    level: AppElevationLevel.well,
+                    padding: const EdgeInsets.all(12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [

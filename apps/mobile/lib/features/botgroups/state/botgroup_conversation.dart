@@ -29,6 +29,43 @@ class BotGroupConversation {
   }
 
   BotGroupModel group;
+  int pauseVersion = 0;
+  bool pauseConflict = false;
+  String? dismissedPauseId, resumingId, failedId;
+  BotGroupPauseState? visiblePause({
+    required bool live,
+    required bool pending,
+  }) {
+    final stats = group.stats, p = stats.pauseState;
+    if (live ||
+        pending ||
+        stats.pendingAskCount > 0 ||
+        stats.pendingAsk ||
+        p == null ||
+        p.id == dismissedPauseId) {
+      return null;
+    }
+    return p;
+  }
+
+  void applyPause(Object? value) {
+    pauseVersion++;
+    final next = BotGroupPauseState.parse(value);
+    group = group.copyWithStats(
+      group.stats.copyWith(pauseState: next, clearPause: next == null),
+    );
+  }
+
+  // 请求发出后收到实时停摆事件时，仅合并快照的其他字段。
+  void applyTimeline(BotGroupModel next, int version) {
+    final pause = group.stats.pauseState;
+    group = version == pauseVersion
+        ? next
+        : next.copyWithStats(
+            next.stats.copyWith(pauseState: pause, clearPause: pause == null),
+          );
+  }
+
   List<BotGroupMessageModel> messages = const [];
   int latestSeq = 0;
   int? focusedPendingAskSeq;

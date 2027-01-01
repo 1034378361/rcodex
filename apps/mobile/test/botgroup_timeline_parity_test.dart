@@ -690,7 +690,7 @@ void main() {
       // 1. ux-1 展平为独立左对齐接手消息；dev-1 因在 steeredBotIds 中被过滤不重复生成接手消息
       expect(find.byKey(const ValueKey('botgroup-claim-msg-1-ux-1')), findsOneWidget);
       expect(find.byKey(const ValueKey('botgroup-claim-msg-1-dev-1')), findsNothing);
-      expect(find.text('已中途追加给 @主程'), findsOneWidget);
+      expect(find.text('已提交追加给 @主程'), findsOneWidget);
 
       // 2. Ask 卡片正确解析选项
       expect(find.byKey(const ValueKey('botgroup-ask-option-1')), findsOneWidget);

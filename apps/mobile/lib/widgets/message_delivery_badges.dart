@@ -12,12 +12,17 @@ enum DeliveryChipKind { steered, fallback, queued }
 
 class DeliveryChipItem {
   const DeliveryChipItem({
+    this.icon,
+    this.foreground,
+    this.background,
     required this.kind,
     required this.shortText,
     required this.fullText,
     required this.explanation,
   });
 
+  final IconData? icon;
+  final Color? foreground, background;
   final DeliveryChipKind kind;
   final String shortText;
   final String fullText;
@@ -30,9 +35,11 @@ class MessageDeliveryBadges extends StatelessWidget {
     super.key,
     this.compact = false,
     required this.keyPrefix,
+    this.details,
     required this.chips,
   });
 
+  final VoidCallback? details;
   final bool compact;
   final String keyPrefix;
   final List<DeliveryChipItem> chips;
@@ -76,23 +83,26 @@ class MessageDeliveryBadges extends StatelessWidget {
               vertical: compact ? 2 : 3,
             ),
             decoration: BoxDecoration(
-              color: bgColor(chip.kind),
+              color: chip.background ?? bgColor(chip.kind),
               borderRadius: BorderRadius.circular(999),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  chip.kind == DeliveryChipKind.steered
-                      ? Icons.bolt_rounded
-                      : Icons.hourglass_top_rounded,
+                  chip.icon ??
+                      (chip.kind == DeliveryChipKind.steered
+                          ? Icons.bolt_rounded
+                          : Icons.hourglass_top_rounded),
                   size: 12,
-                  color: fgColor(chip.kind),
+                  color: chip.foreground ?? fgColor(chip.kind),
                 ),
                 const SizedBox(width: 4),
                 Text(
                   singleMode ? chip.fullText : chip.shortText,
-                  style: textStyle?.copyWith(color: fgColor(chip.kind)),
+                  style: textStyle?.copyWith(
+                    color: chip.foreground ?? fgColor(chip.kind),
+                  ),
                 ),
               ],
             ),
@@ -120,9 +130,9 @@ class MessageDeliveryBadges extends StatelessWidget {
 
     if (compact) {
       // 限制紧凑芯片最大放大至 1.15×：1.0× 严格 <= 22dp，1.15× 放宽至 24dp 防止裁字。
-      final clampedScale = MediaQuery.textScalerOf(context)
-          .scale(1)
-          .clamp(1.0, 1.15);
+      final clampedScale = MediaQuery.textScalerOf(
+        context,
+      ).scale(1).clamp(1.0, 1.15);
       final double compactHeight = clampedScale <= 1.0
           ? 22
           : (22 + ((clampedScale - 1.0) / 0.15) * 2).clamp(22.0, 24.0);
@@ -163,7 +173,9 @@ class MessageDeliveryBadges extends StatelessWidget {
                     child: GestureDetector(
                       key: ValueKey('$keyPrefix-delivery-badges-hit'),
                       behavior: HitTestBehavior.opaque,
-                      onTap: () => _showDeliveryDetailsSheet(context, chips),
+                      onTap:
+                          details ??
+                          () => _showDeliveryDetailsSheet(context, chips),
                       child: const SizedBox.expand(),
                     ),
                   ),
@@ -184,7 +196,7 @@ class MessageDeliveryBadges extends StatelessWidget {
         child: InkWell(
           key: ValueKey('$keyPrefix-delivery-badges-hit'),
           borderRadius: BorderRadius.circular(999),
-          onTap: () => _showDeliveryDetailsSheet(context, chips),
+          onTap: details ?? () => _showDeliveryDetailsSheet(context, chips),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             child: Align(

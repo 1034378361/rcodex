@@ -2498,7 +2498,7 @@ export function BotGroupSettingsDrawer({
             {commitErrorMessage && (
               <div
                 role="alert"
-                className="flex items-start gap-2 border-t border-[var(--destructive-border)] bg-[var(--destructive-soft)] px-4 py-2.5 text-xs text-[var(--destructive-foreground)]"
+                className="flex items-start gap-2 bg-[var(--destructive-soft)] px-4 py-2.5 text-xs text-[var(--destructive-foreground)]"
               >
                 <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" />
                 <span className="leading-snug">{commitErrorMessage}</span>
@@ -2506,7 +2506,7 @@ export function BotGroupSettingsDrawer({
             )}
 
             {saveTemplateDirtyPrompt && isDirty && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--warning-border)] bg-[var(--warning-soft)] px-4 py-2.5 text-xs text-[var(--warning-foreground)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--warning-soft)] px-4 py-2.5 text-xs text-[var(--warning-foreground)]">
                 <span>请先保存当前修改，再存为专家团队</span>
                 <div className="flex items-center gap-1.5">
                   <Button

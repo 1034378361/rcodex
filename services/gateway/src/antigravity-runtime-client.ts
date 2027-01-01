@@ -10,6 +10,11 @@ import {
 import { ACP_SESSION_OPEN_TIMEOUT, type AcpProcess } from "./acp/acp-process.js";
 import { toAcpError } from "./acp/acp-profile.js";
 import {
+  matchActiveBoundSlot,
+  type AppendActivePromptResult,
+  type BoundSlotMatchResult,
+} from "./acp/agy-active-input.js";
+import {
   AcpRuntimeClient,
   DEFAULT_ACP_MAX_PROCESSES,
   type AcpProbeHelpers,
@@ -163,6 +168,70 @@ export class AntigravityRuntimeClient {
       }
       if (this.totalPoolProcesses() < this.configuredMaxProcesses) break;
     }
+  }
+
+  /** 只读查询已绑定会话对应的账号 ID（零新建副作用）。 */
+  getBoundAccountIdReadOnly(sessionId: string): string | undefined {
+    return this.sessionToAccountId.get(sessionId);
+  }
+
+  /**
+   * AG-04 硬阀 2：严格只读精确查找已绑定的活跃槽位（严禁调用 getOrCreatePoolEntry / getEntryForSession）。
+   */
+  findActiveBoundSlot(
+    sessionId: string,
+    expectedAccountId: string,
+    expectedTurnId: string,
+    expectedProcessEpoch?: number,
+  ): BoundSlotMatchResult & { client?: AcpRuntimeClient; accountId?: string } {
+    const mappedAccountId = this.sessionToAccountId.get(sessionId);
+    if (!mappedAccountId || mappedAccountId !== expectedAccountId.trim()) {
+      return { matched: false, reasonCode: "binding_drifted" };
+    }
+    const pool = this.pools.get(mappedAccountId);
+    if (!pool) return { matched: false, reasonCode: "binding_drifted" };
+    const slot = pool.client.getBoundSlotReadOnly(sessionId);
+    const match = matchActiveBoundSlot({ slot, expectedTurnId, expectedProcessEpoch });
+    return match.matched ? { ...match, client: pool.client, accountId: mappedAccountId } : match;
+  }
+
+  /** AG-04 原生追加入口：仅通过只读精确查表投递，绝不新建池或切换账号。 */
+  async appendActivePrompt(input: {
+    sessionId: string;
+    expectedAccountId: string;
+    expectedTurnId: string;
+    expectedProcessEpoch?: number;
+    inputId: string;
+    text: string;
+    groupId?: string;
+    botId?: string;
+    env?: NodeJS.ProcessEnv;
+    hasPendingAskOrInput?: boolean;
+    observeTimeoutMs?: number;
+    onAcceptedEvidence?: (evidence: "early_yield" | "direct_reply") => void;
+  }): Promise<AppendActivePromptResult> {
+    const found = this.findActiveBoundSlot(
+      input.sessionId,
+      input.expectedAccountId,
+      input.expectedTurnId,
+      input.expectedProcessEpoch,
+    );
+    if (!found.matched || !found.client) {
+      return { outcome: "rejected_not_applied", reasonCode: found.reasonCode ?? "binding_drifted" };
+    }
+    return found.client.appendActivePrompt({
+      sessionId: input.sessionId,
+      inputId: input.inputId,
+      expectedTurnId: input.expectedTurnId,
+      expectedProcessEpoch: input.expectedProcessEpoch,
+      prompt: [{ type: "text", text: input.text }],
+      groupId: input.groupId,
+      botId: input.botId,
+      env: input.env,
+      hasPendingAskOrInput: input.hasPendingAskOrInput,
+      observeTimeoutMs: input.observeTimeoutMs,
+      onAcceptedEvidence: input.onAcceptedEvidence,
+    });
   }
 
   getMaxProcesses(): number {

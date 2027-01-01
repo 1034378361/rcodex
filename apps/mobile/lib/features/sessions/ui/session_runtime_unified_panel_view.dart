@@ -14,7 +14,7 @@ import '../../../widgets/session_runtime_reasoning_slider.dart';
 
 part 'session_runtime_panel_options.dart';
 
-/// 单层一体化模型与推理等级选择面板（对齐 Console 新版设计：品牌小图标 + 模型单列 + 蓝紫星光右飘滑轨 + Fast 胶囊）。
+/// 单层一体化模型与推理等级选择面板（对齐 Console 新版设计：品牌小图标 + 模型单列 + 主题色星光右飘滑轨 + Fast 胶囊）。
 class SessionRuntimeUnifiedPanel extends StatefulWidget {
   const SessionRuntimeUnifiedPanel({
     super.key,
@@ -38,18 +38,6 @@ class SessionRuntimeUnifiedPanel extends StatefulWidget {
     this.onRefresh,
     this.refreshing = false,
   });
-
-  static const List<Color> standardGradient = [
-    Color(0xFF4B61E8),
-    Color(0xFF7D5CF6),
-    Color(0xFFB56DF5),
-  ];
-
-  static const List<Color> ultraGradient = [
-    Color(0xFF5B45E0),
-    Color(0xFF9333EA),
-    Color(0xFFD946EF),
-  ];
 
   final List<RuntimeModelOptionModel> models;
   final String? selectedModel;
@@ -299,30 +287,10 @@ class _SessionRuntimeUnifiedPanelState
                     filled: true,
                     fillColor: isDark ? tokens.surfaceWell : tokens.surfaceSoft,
                     isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(
-                        color: isDark
-                            ? Colors.white.withValues(alpha: 0.08)
-                            : tokens.border.withValues(alpha: 0.72),
-                        width: 0.5,
-                      ),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(
-                        color: isDark
-                            ? Colors.white.withValues(alpha: 0.08)
-                            : tokens.border.withValues(alpha: 0.72),
-                        width: 0.5,
-                      ),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(
-                        color: tokens.primary.withValues(alpha: 0.42),
-                      ),
-                    ),
+                    border: SessionRuntimeControlPanel.searchBorder,
+                    enabledBorder: SessionRuntimeControlPanel.searchBorder,
+                    focusedBorder:
+                        SessionRuntimeControlPanel.focusedSearchBorder(tokens),
                     prefixIcon: const Icon(Icons.search_rounded, size: 18),
                     suffixIcon: _query.isEmpty
                         ? null
@@ -409,8 +377,7 @@ class _SessionRuntimeUnifiedPanelState
                         },
                       ),
               ),
-            if (showFooter)
-              ..._footer(context, showModels, hasReasoning, isDark),
+            if (showFooter) ..._footer(context, showModels, hasReasoning),
           ],
         ),
       ),

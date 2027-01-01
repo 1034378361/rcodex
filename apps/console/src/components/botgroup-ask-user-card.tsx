@@ -510,7 +510,7 @@ export const BotGroupAskUserCard = React.memo(function BotGroupAskUserCard({
         <div className="rc-ask-collapse-inner" inert={isBodyCollapsed}>
           <CardContent
             data-testid={dismissed && dismissedExpanded ? "botgroup-ask-dismissed-detail" : undefined}
-            className={cn("flex flex-col gap-2.5", isSettled && "border-t border-border/70 py-3")}
+            className={cn("flex flex-col gap-2.5", isSettled && "py-3")}
           >
             {!isSettled && errorMessage && (
               <p

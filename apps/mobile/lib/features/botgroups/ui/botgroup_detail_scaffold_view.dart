@@ -1,7 +1,54 @@
 part of '../../../screens/botgroup_detail_screen.dart';
 
 extension _BotGroupDetailScaffoldView on _BotGroupDetailPresentation {
+  void _openSide({String? bot, BotGroupMessageModel? msg}) {
+    final chat = detailChat;
+    final members = {
+      for (final m in chat.group.members)
+        if (m.available) m.botId: m.displayName,
+    };
+    final busy = {for (final a in liveActivities) a.botId};
+    final order = [
+      ...busy,
+      ...chat.messages.reversed
+          .map((m) => m.senderBotId)
+          .whereType<String>()
+          .take(1),
+      ...chat.group.members.where((m) => m.isLead).map((m) => m.botId),
+      ...members.keys,
+    ];
+    unawaited(
+      sideHub.open(
+        context,
+        MobileTransport(widget.config, widget.gatewayApi),
+        {'scopeType': 'botgroup', 'scopeId': chat.group.id},
+        {
+          for (final id in order)
+            if (members.containsKey(id)) id: members[id]!,
+        },
+        (text) {
+          if (!chat.isCurrent()) return;
+          final value = _composerController.text;
+          _composerController.restore(value.isEmpty ? text : '$value\n$text');
+        },
+        avatars: {for (final m in chat.group.members) m.botId: m.avatar},
+        roles: {
+          for (final m in chat.group.members)
+            m.botId: m.isLead ? context.tr("负责人") : m.handle,
+        },
+        bot: bot,
+        seq: msg?.seq,
+        excerpt: msg?.content ?? '',
+        busy: busy,
+      ),
+    );
+  }
+
   Widget build(BuildContext context) {
+    return ReceiptScope(notifier: receipts, child: _buildScaffold(context));
+  }
+
+  Widget _buildScaffold(BuildContext context) {
     final tokens = context.appThemeTokens;
     final filesTarget = detailChat.group.id;
     final filesConfig = widget.config;
@@ -23,6 +70,7 @@ extension _BotGroupDetailScaffoldView on _BotGroupDetailPresentation {
             extendBodyBehindAppBar: true,
             backgroundColor: Colors.transparent,
             appBar: BotGroupDetailAppBar(
+              sideButton: SideButton(sideHub, () => _openSide()),
               group: detailChat.group,
               ready: todos.change?.ready ?? 0,
               interrupted: (todos.change?.interrupted ?? 0) > 0,
@@ -32,11 +80,37 @@ extension _BotGroupDetailScaffoldView on _BotGroupDetailPresentation {
               titleAccessory: widget.titleAccessory,
               onOpenSessionList: widget.onOpenSessionList,
               onScrollToTop: _scrollToTop,
+              onSwitch: widget.groups.length > 1 && widget.onSwitchGroup != null
+                  ? () => switchGroup(
+                      context,
+                      widget.groups,
+                      filesTarget,
+                      _scrollToTop,
+                      widget.onSwitchGroup!,
+                    )
+                  : null,
+              onBoard: () async {
+                final chat = detailChat;
+                final jump = await openBoard(
+                  context,
+                  MobileTransport(widget.config, widget.gatewayApi),
+                  group: filesTarget,
+                );
+                if (jump == null || !chat.isCurrent()) return;
+                if (jump.group == filesTarget) {
+                  await _jumpToMessageSeq(jump.target, boardRoot: jump.root);
+                } else if (widget.onBoardJump != null) {
+                  widget.onBoardJump!(jump);
+                } else if (context.mounted) {
+                  AppToast.show(context, context.tr('请从协作群目录打开全局看板'));
+                }
+              },
               onOpenMembers: () => unawaited(
                 showBotGroupMembersSheet(
                   context,
                   config: widget.config,
                   group: detailChat.group,
+                  onSide: (id) => _openSide(bot: id),
                   onMentionMember: _insertMemberMention,
                 ),
               ),
@@ -90,12 +164,12 @@ extension _BotGroupDetailScaffoldView on _BotGroupDetailPresentation {
                       horizontal: 14,
                       vertical: 6,
                     ),
-                    color: tokens.warningSoft,
+                    color: Color.alphaBlend(tokens.warningSoft, tokens.surface),
                     child: Text(
                       detailChat.group.diversityHint!.trim(),
-                      style: Theme.of(
-                        context,
-                      ).textTheme.labelSmall?.copyWith(color: tokens.warning),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: tokens.warningText,
+                      ),
                     ),
                   ),
                 Expanded(
@@ -207,8 +281,14 @@ extension _BotGroupDetailScaffoldView on _BotGroupDetailPresentation {
                                     _composerFocusNode.requestFocus();
                                   },
                                   onLongPressMessage:
-                                      hasMessageMenu(msg, task, canTransfer: true)
-                                      ? () => unawaited(_showMessageLongPressMenu(msg))
+                                      hasMessageMenu(
+                                        msg,
+                                        task,
+                                        canTransfer: true,
+                                      )
+                                      ? () => unawaited(
+                                          _showMessageLongPressMenu(msg),
+                                        )
                                       : null,
                                 );
                                 if (msg.seq <= 0) return card;
@@ -261,6 +341,11 @@ extension _BotGroupDetailScaffoldView on _BotGroupDetailPresentation {
                                 openLiveSheet: _openLiveSheet,
                                 voiceAuthConfig: widget.config,
                                 openCapsule: _openCapsule,
+                                net: MobileTransport(
+                                  widget.config,
+                                  widget.gatewayApi,
+                                ),
+                                updatePause: mutate,
                                 syncIncremental: syncIncremental,
                                 jumpToMessageSeq: _jumpToMessageSeq,
                                 scrollToBottom: () => _scrollToBottom(),

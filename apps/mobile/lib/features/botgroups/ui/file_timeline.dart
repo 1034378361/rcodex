@@ -165,7 +165,7 @@ class _Timeline extends State<FileTimeline> {
               Stack(
                 children: [
                   fileButton(
-                    Icons.tune,
+                    Icons.tune_rounded,
                     context.tr('筛选'),
                     () => fileFilters(context, c, reset),
                   ),
@@ -287,12 +287,13 @@ class _Timeline extends State<FileTimeline> {
                 ),
               ),
               if (c.failed)
-                TextButton(
-                  onPressed: c.cursor == null ? c.refresh : c.next,
-                  child: Text(context.tr('重新加载')),
+                fileButton(
+                  Icons.refresh_rounded,
+                  context.tr('重新加载'),
+                  c.cursor == null ? c.refresh : c.next,
                 )
               else if (filtered)
-                TextButton(onPressed: reset, child: Text(context.tr('重置筛选')))
+                fileButton(Icons.restart_alt_rounded, context.tr('重置筛选'), reset)
               else ...[
                 if (!empty)
                   TextButton(

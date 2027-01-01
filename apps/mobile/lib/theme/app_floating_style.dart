@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'app_layout_tokens.dart';
+import 'app_radius_tokens.dart';
 import 'app_theme_tokens.dart';
 import 'app_wallpaper_probe.dart';
 
@@ -26,7 +26,42 @@ abstract final class AppFloatingStyle {
     return Color.lerp(tokens.surface, Colors.white, 0.055)!;
   }
 
-  /// 主输入胶囊 / Tier B 弹层四组合质感（亮/暗 × 无壁纸/有壁纸），锁死 1dp 描边防聚焦跳动。
+  /// 无壁纸的浮层与底单共享同一组接触影和扩散影。
+  static BoxDecoration overlay(
+    AppThemeTokens t,
+    BorderRadius radius, {
+    bool downward = true,
+  }) {
+    final dark = _isDark(t);
+    final ink = dark ? Colors.black : t.shadow;
+    final sign = downward ? 1.0 : -1.0;
+    return BoxDecoration(
+      color: t.surfaceOverlay,
+      borderRadius: radius,
+      border: Border.all(
+        color: (dark ? Colors.white : t.shadow).withValues(
+          alpha: dark ? .14 : .08,
+        ),
+        width: dark ? 1 : .75,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: ink.withValues(alpha: dark ? .34 : .07),
+          blurRadius: 8,
+          spreadRadius: -1,
+          offset: Offset(0, 2 * sign),
+        ),
+        BoxShadow(
+          color: ink.withValues(alpha: dark ? .58 : .15),
+          blurRadius: dark ? 32 : 28,
+          spreadRadius: dark ? -8 : -6,
+          offset: Offset(0, (dark ? 12 : 10) * sign),
+        ),
+      ],
+    );
+  }
+
+  /// 主输入胶囊 / Tier B 弹层四组合质感（亮/暗 × 无壁纸/有壁纸），输入框预留 1.5dp 描边防聚焦跳动。
   static BoxDecoration surface(
     AppThemeTokens tokens, {
     bool circular = false,
@@ -38,32 +73,26 @@ abstract final class AppFloatingStyle {
   }) {
     final isDark = _isDark(tokens);
     final hasWallpaper = wallpaperActive ?? _hasWallpaper(isDark);
-    final base = _baseSurface(tokens, isDark: isDark);
-
+    final base = tokens.surfaceOverlay;
+    if (!hasWallpaper) {
+      final normal = overlay(tokens, radius);
+      return BoxDecoration(
+        color: base,
+        shape: circular ? BoxShape.circle : BoxShape.rectangle,
+        borderRadius: circular ? null : radius,
+        border: focused || reserveFocusBorder
+            ? Border.all(
+                color: focused ? tokens.primary : normal.border!.top.color,
+                width: 1.5,
+              )
+            : normal.border,
+        boxShadow: showShadow ? normal.boxShadow : null,
+      );
+    }
     final double bgAlpha;
     final Color borderColor;
     final List<BoxShadow> shadows;
-
-    if (!isDark && !hasWallpaper) {
-      bgAlpha = focused ? 0.99 : 0.97;
-      borderColor = focused
-          ? tokens.primary.withValues(alpha: 0.26)
-          : tokens.border.withValues(alpha: 0.85);
-      shadows = [
-        BoxShadow(
-          color: tokens.shadow.withValues(alpha: focused ? 0.06 : 0.045),
-          blurRadius: focused ? 4 : 3,
-          spreadRadius: -1,
-          offset: const Offset(0, 1),
-        ),
-        BoxShadow(
-          color: tokens.shadow.withValues(alpha: focused ? 0.085 : 0.06),
-          blurRadius: focused ? 12 : 10,
-          spreadRadius: -2,
-          offset: const Offset(0, 4),
-        ),
-      ];
-    } else if (!isDark && hasWallpaper) {
+    if (!isDark) {
       bgAlpha = focused ? 1.00 : 0.985;
       borderColor = focused
           ? tokens.primary.withValues(alpha: 0.34)
@@ -80,25 +109,6 @@ abstract final class AppFloatingStyle {
           blurRadius: focused ? 14 : 12,
           spreadRadius: -2,
           offset: Offset(0, focused ? 5 : 4),
-        ),
-      ];
-    } else if (isDark && !hasWallpaper) {
-      bgAlpha = focused ? 0.98 : 0.96;
-      borderColor = focused
-          ? tokens.primary.withValues(alpha: 0.42)
-          : Colors.white.withValues(alpha: 0.11);
-      shadows = [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: focused ? 0.28 : 0.24),
-          blurRadius: focused ? 5 : 4,
-          spreadRadius: -1,
-          offset: const Offset(0, 1),
-        ),
-        BoxShadow(
-          color: Colors.black.withValues(alpha: focused ? 0.36 : 0.30),
-          blurRadius: focused ? 12 : 10,
-          spreadRadius: -2,
-          offset: const Offset(0, 4),
         ),
       ];
     } else {
@@ -126,7 +136,10 @@ abstract final class AppFloatingStyle {
       color: base.withValues(alpha: bgAlpha),
       shape: circular ? BoxShape.circle : BoxShape.rectangle,
       borderRadius: circular ? null : radius,
-      border: Border.all(width: 1.0, color: borderColor),
+      border: Border.all(
+        width: focused || reserveFocusBorder ? 1.5 : 1,
+        color: focused ? tokens.primary : borderColor,
+      ),
       boxShadow: showShadow ? shadows : null,
     );
   }
@@ -375,8 +388,11 @@ abstract final class AppFloatingStyle {
     );
   }
 
-  static BoxDecoration panel(AppThemeTokens tokens) =>
-      surface(tokens, radius: AppLayoutTokens.panelRadius);
+  static BoxDecoration panel(AppThemeTokens tokens, {AppRadiusTokens? radii}) =>
+      surface(
+        tokens,
+        radius: radii?.xlRadius ?? AppRadiusTokens.standard.lgRadius,
+      );
 
   /// Tier 0 轻透附属材质：零阴影、轻透底、极克制 0.5dp 轮廓，专供输入框上方元信息行与快捷轻签。
   static BoxDecoration subtleMetaStrip(
@@ -408,7 +424,9 @@ abstract final class AppFloatingStyle {
         color: tintAccent.withValues(alpha: isDark ? 0.22 : 0.18),
       );
     } else if (!isDark && !hasWallpaper) {
-      fill = tokens.surface.withValues(alpha: interactiveHairline ? 0.72 : 0.64);
+      fill = tokens.surface.withValues(
+        alpha: interactiveHairline ? 0.72 : 0.64,
+      );
       border = interactiveHairline
           ? Border.all(width: 0.5, color: tokens.border.withValues(alpha: 0.55))
           : null;

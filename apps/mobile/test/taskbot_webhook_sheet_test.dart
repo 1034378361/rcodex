@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:remote_vibecoding_mobile/widgets/mobile_sheet_controls.dart';
 import 'package:remote_vibecoding_mobile/models/auth_config.dart';
 import 'package:remote_vibecoding_mobile/services/gateway_api.dart';
 import 'package:remote_vibecoding_mobile/widgets/taskbots/taskbot_webhook_sheet.dart';
@@ -89,7 +90,7 @@ void main() {
     await waitFor(url);
     await tester.pumpAndSettle();
 
-    final button = find.widgetWithText(OutlinedButton, '测试回调');
+    final button = find.byKey(const ValueKey('webhook-test-send'));
     Future<void> edit(String value) async {
       await tester.ensureVisible(url);
       await tester.enterText(url, value);
@@ -99,7 +100,7 @@ void main() {
     }
 
     await edit('');
-    expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
+    expect(tester.widget<SoftPill>(button).onPressed, isNull);
     await edit('invalid-url');
     await tester.tap(button);
     await tester.pumpAndSettle();

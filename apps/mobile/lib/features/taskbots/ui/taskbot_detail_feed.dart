@@ -13,6 +13,7 @@ extension _TaskBotDetailFeed on _TaskBotDetailPresentation {
       context,
       msg,
       bot: widget.bot,
+      onSide: () => _openSide(msg),
       receipt: queueDetail?.messageId == msg.id ? queueDetail?.receipt : null,
       tick: () => AppHaptics.tick(),
       interruptible: isViewInterruptible(detailView),

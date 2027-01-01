@@ -23,6 +23,34 @@ Need item(String id, String kind) => {
   'target': <String, dynamic>{'sessionId': 's', 'approvalId': 'a'},
 };
 void main() {
+  testWidgets('持久授权需二次确认，取消不会提交', (t) async {
+    final s = inbox()
+      ..loaded = true
+      ..total = 1
+      ..items = [
+        {
+          ...item('a', 'approval'),
+          'inlinePayload': <String, dynamic>{'allowAlways': true},
+        },
+      ];
+    addTearDown(s.dispose);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: NeedsSheet(state: s)),
+      ),
+    );
+    await t.tap(find.byIcon(Icons.more_horiz));
+    await t.pumpAndSettle();
+    await t.tap(find.text('同类始终允许'));
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('确认始终允许'), findsOneWidget);
+    await t.tap(find.text('取消'));
+    await t.pumpAndSettle();
+    expect(s.busy, isEmpty);
+    expect(s.items, hasLength(1));
+  });
+
   for (final floating in [false, true]) {
     testWidgets('待办图标随数量显隐，运行中不占位 floating=$floating', (tester) async {
       final state = inbox()..running = 4;

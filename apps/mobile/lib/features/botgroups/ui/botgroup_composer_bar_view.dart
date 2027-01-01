@@ -1,3 +1,4 @@
+import '../../../theme/app_radius_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rcodex_protocol/models/auth_config.dart';
@@ -124,7 +125,7 @@ class _BotGroupComposerBarState extends State<BotGroupComposerBar> {
   int _activeIndex = 0;
 
   static final RegExp _mentionPattern = RegExp(
-    r'(?:^|[\s,，。:：;；(（])@([^\s@]{0,32})$',
+    r'(?<![A-Za-z0-9._%+@\-])@([^\s@]{0,32})$',
   );
 
   @override
@@ -231,10 +232,10 @@ class _BotGroupComposerBarState extends State<BotGroupComposerBar> {
                       padding: EdgeInsets.only(
                         bottom:
                             (busyMentioned.isNotEmpty ||
-                                    boundAsk != null ||
-                                    boundQuote != null)
-                                ? 6
-                                : 8,
+                                boundAsk != null ||
+                                boundQuote != null)
+                            ? 6
+                            : 8,
                       ),
                       child: Align(
                         alignment: Alignment.centerLeft,
@@ -247,8 +248,8 @@ class _BotGroupComposerBarState extends State<BotGroupComposerBar> {
                       onClear: widget.onClearPendingAskReply,
                       bottomMargin:
                           (busyMentioned.isNotEmpty || boundQuote != null)
-                              ? 6
-                              : 8,
+                          ? 6
+                          : 8,
                     ),
                   if (boundQuote != null)
                     Padding(
@@ -420,18 +421,32 @@ class _BotGroupAskReplyBindingBar extends StatelessWidget {
 
     return ListenableBuilder(
       listenable: AppScope.of(context).chatBackgroundSettings,
-      builder: (context, child) => Container(
-        key: const ValueKey('botgroup-ask-reply-binding-bar'),
-        height: 36,
-        margin: EdgeInsets.only(bottom: bottomMargin),
-        padding: const EdgeInsets.only(left: 12, right: 2),
-        decoration: AppFloatingStyle.floatingStrip(
-          tokens,
-          radius: BorderRadius.circular(14),
-          tintAccent: tokens.warning,
-          tintAlpha: isDark ? 0.14 : 0.11,
+      builder: (context, child) => Padding(
+        padding: EdgeInsets.only(
+          bottom: (bottomMargin - 8).clamp(0, 8).toDouble(),
         ),
-        child: child,
+        child: SizedBox(
+          height: 44,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                top: 4,
+                bottom: 4,
+                child: DecoratedBox(
+                  key: const ValueKey('botgroup-ask-reply-binding-bar'),
+                  decoration: AppFloatingStyle.floatingStrip(
+                    tokens,
+                    radius: context.appRadiusTokens.mdRadius,
+                    tintAccent: tokens.warning,
+                    tintAlpha: isDark ? .14 : .11,
+                  ),
+                ),
+              ),
+              Padding(padding: const EdgeInsets.only(left: 12), child: child),
+            ],
+          ),
+        ),
       ),
       child: Row(
         children: [
@@ -466,8 +481,8 @@ class _BotGroupAskReplyBindingBar extends StatelessWidget {
                 color: tokens.textMuted,
               ),
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              visualDensity: VisualDensity.standard,
             ),
         ],
       ),

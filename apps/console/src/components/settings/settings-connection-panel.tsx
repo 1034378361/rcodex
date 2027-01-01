@@ -17,7 +17,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
-import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
@@ -392,7 +391,7 @@ export function SettingsConnectionPanel({
             })()}
           </div>
 
-          <Separator />
+          <div aria-hidden="true" className="h-1" />
 
           <SystemBoardsPanel refreshSignal={refreshSignal + localRefresh} />
         </>

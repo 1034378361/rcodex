@@ -353,7 +353,7 @@ export function OfficeVerticalPageStream({
                     </div>
                   ) : (
                     <div className="flex flex-1 flex-col gap-3 overflow-y-auto pt-1">
-                      <div className="border-b border-[var(--office-hairline)] pb-2">
+                      <div className="pb-2">
                         <h3 className="office-serif text-base font-semibold text-[var(--office-fg)] sm:text-lg">
                           {slide.title}
                         </h3>

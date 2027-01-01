@@ -43,10 +43,14 @@ async function createMinimalValidRepo(rootDir) {
   }
 }
 
-test("合规仓库在 repo 与 export 模式均通过审计", async () => {
+test("含 Flutter 桌面源码和宿主包的合规仓库在 repo 与 export 模式均通过审计", async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "rcodex-oss-pass-"));
   try {
     await createMinimalValidRepo(tmpDir);
+    await fs.mkdir(path.join(tmpDir, "apps/desktop_flutter/lib"), { recursive: true });
+    await fs.writeFile(path.join(tmpDir, "apps/desktop_flutter/lib/main.dart"), "void main() {}\n");
+    await fs.mkdir(path.join(tmpDir, "packages/rcodex_desktop_host"), { recursive: true });
+    await fs.writeFile(path.join(tmpDir, "packages/rcodex_desktop_host/pubspec.yaml"), "name: rcodex_desktop_host\n");
     await fs.writeFile(
       path.join(tmpDir, "services/gateway/src/app.ts"),
       'export const appId = "com.liuwei.remote_vibecoding_mobile";\n',
@@ -130,9 +134,6 @@ test("export 模式拦截残留的内部过程文档而 repo 模式跳过保留"
     await fs.writeFile(path.join(tmpDir, "deploy/version/releases/1.0.0.md"), "# release\n");
     await fs.mkdir(path.join(tmpDir, "apps/desktop_flutter"), { recursive: true });
     await fs.writeFile(path.join(tmpDir, "apps/desktop_flutter/.flutter-plugins-dependencies"), "{}\n");
-    await fs.writeFile(path.join(tmpDir, "apps/desktop_flutter/README.md"), "# legacy desktop\n");
-    await fs.mkdir(path.join(tmpDir, "packages/rcodex_desktop_host"), { recursive: true });
-    await fs.writeFile(path.join(tmpDir, "packages/rcodex_desktop_host/pubspec.yaml"), "name: rcodex_desktop_host\n");
     await fs.writeFile(path.join(tmpDir, "scripts/build_desktop_flutter_local.sh"), "#!/usr/bin/env bash\n");
     await fs.writeFile(path.join(tmpDir, "scripts/build_desktop_flutter_local.ps1"), "# legacy\n");
     await fs.writeFile(path.join(tmpDir, "scripts/package_desktop_gateway_runtime.sh"), "#!/usr/bin/env bash\n");
@@ -150,8 +151,6 @@ test("export 模式拦截残留的内部过程文档而 repo 模式跳过保留"
     assert.equal(exportResult.errors.some((e) => e.includes("scripts/archive_logs.py")), true);
     assert.equal(exportResult.errors.some((e) => e.includes("deploy/version/releases")), true);
     assert.equal(exportResult.errors.some((e) => e.includes("apps/desktop_flutter/.flutter-plugins-dependencies")), true);
-    assert.equal(exportResult.errors.some((e) => e.includes("export 模式不得包含内部文件或目录: apps/desktop_flutter")), true);
-    assert.equal(exportResult.errors.some((e) => e.includes("packages/rcodex_desktop_host")), true);
     assert.equal(exportResult.errors.some((e) => e.includes("scripts/build_desktop_flutter_local.sh")), true);
     assert.equal(exportResult.errors.some((e) => e.includes("scripts/build_desktop_flutter_local.ps1")), true);
     assert.equal(exportResult.errors.some((e) => e.includes("scripts/package_desktop_gateway_runtime.sh")), true);

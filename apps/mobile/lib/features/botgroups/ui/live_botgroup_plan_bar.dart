@@ -1,3 +1,4 @@
+import '../../../widgets/compact_tap_target.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';

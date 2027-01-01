@@ -15,6 +15,7 @@ import '../unified_chat_composer_shell.dart';
 class TaskBotComposerBar extends StatefulWidget {
   const TaskBotComposerBar({
     super.key,
+    this.focusRequest,
     required this.controller,
     required this.hintText,
     required this.enabled,
@@ -64,6 +65,7 @@ class TaskBotComposerBar extends StatefulWidget {
   final ValueChanged<double>? onDockHeightChanged;
   final AuthConfig? voiceAuthConfig;
 
+  final int? focusRequest;
   @override
   State<TaskBotComposerBar> createState() => _TaskBotComposerBarState();
 }
@@ -75,6 +77,7 @@ class _TaskBotComposerBarState extends State<TaskBotComposerBar> {
   @override
   void initState() {
     super.initState();
+    if (widget.focusRequest != null) _focusNode.requestFocus();
     _hasTextNotifier = ValueNotifier<bool>(
       widget.controller.text.trim().isNotEmpty,
     );
@@ -84,6 +87,10 @@ class _TaskBotComposerBarState extends State<TaskBotComposerBar> {
   @override
   void didUpdateWidget(covariant TaskBotComposerBar oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.focusRequest != null &&
+        oldWidget.focusRequest != widget.focusRequest) {
+      _focusNode.requestFocus();
+    }
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_handleTextChanged);
       widget.controller.addListener(_handleTextChanged);
@@ -118,11 +125,7 @@ class _TaskBotComposerBarState extends State<TaskBotComposerBar> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.folder_outlined,
-            size: 14,
-            color: tokens.textSecondary,
-          ),
+          Icon(Icons.folder_outlined, size: 14, color: tokens.textSecondary),
           const SizedBox(width: 4),
           Flexible(
             child: Text(

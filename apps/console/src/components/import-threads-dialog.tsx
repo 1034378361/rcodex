@@ -357,7 +357,7 @@ export function ImportThreadsDialog({
           className="flex h-[92dvh] w-[calc(100vw-16px)] max-w-none flex-col gap-0 overflow-hidden rounded-[var(--radius-2xl)] border-0 p-0 sm:h-[min(82dvh,720px)] sm:w-[min(860px,calc(100vw-24px))] sm:max-w-[860px]"
         >
           {/* 吸顶区（Sticky Header）：零废话副标题 */}
-          <div className="shrink-0 border-b border-border/70 bg-card">
+          <div className="shrink-0 bg-card">
             <div className="flex h-[52px] items-center justify-between gap-3 px-4">
               <div className="flex min-w-0 items-baseline gap-2.5">
                 <DialogTitle className="truncate text-[15px] font-semibold text-foreground">
@@ -603,7 +603,7 @@ export function ImportThreadsDialog({
           {/* 吸底区（Sticky Footer） */}
           <div className="shrink-0 bg-card">
             {unauthorizedSelectedDirs.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-warning-border/60 bg-warning-soft px-4 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-warning-soft px-4 py-2.5">
                 <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-[12.5px] font-medium text-warning-foreground select-none">
                   <button
                     type="button"
@@ -654,7 +654,7 @@ export function ImportThreadsDialog({
               </div>
             )}
 
-            <div className="flex flex-col gap-2.5 border-t border-border/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 {selectedItems.length > 0 && (
                   <>

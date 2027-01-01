@@ -1,3 +1,4 @@
+import '../select_sheet_field.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_text.dart';
@@ -165,36 +166,27 @@ class _ScheduleConfigurationSheetState
     required String id,
     required String label,
     required String? value,
-    required List<DropdownMenuItem<String>> items,
+    required List<SelectOption<String>> items,
     required ValueChanged<String?> onChanged,
     bool disabled = false,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: DropdownButtonFormField<String>(
+      child: SelectSheetField<String>(
         key: ValueKey('$id:$value'),
-        initialValue: value,
-        isExpanded: true,
-        itemHeight: null,
-        decoration: InputDecoration(
-          labelText: label,
-          border: const OutlineInputBorder(),
-        ),
-        items: items,
         onChanged: disabled || _saving ? null : onChanged,
+        value: value,
+        label: label,
+        options: items,
       ),
     );
   }
 
-  DropdownMenuItem<String> _item(
+  SelectOption<String> _item(
     String value,
     String label, {
     bool enabled = true,
-  }) => DropdownMenuItem(
-    value: value,
-    enabled: enabled,
-    child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-  );
+  }) => SelectOption(value: value, enabled: enabled, title: label);
 
   @override
   Widget build(BuildContext context) {

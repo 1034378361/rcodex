@@ -526,7 +526,7 @@ export function SandboxBrowserSecretsForm({
       {/* 固定底栏 */}
       <div
         className={cn(
-          "flex shrink-0 flex-col-reverse gap-2 border-t px-5 py-3.5 sm:flex-row sm:justify-end",
+          "flex shrink-0 flex-col-reverse gap-2 px-5 py-3.5 sm:flex-row sm:justify-end",
           hairlineBorder
         )}
       >

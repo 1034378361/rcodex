@@ -1,3 +1,9 @@
+import {
+  isSideChatHomePath,
+  normalizeProjectScopeSegment,
+  readPrimaryBoundProjectIdReadOnly,
+  resolveCanonicalTaskBotProjectKey,
+} from "./side-chat/side-chat-file-reader.js";
 import { previewHeaders, readPreviewBytes } from "./file-preview-cache.js";
 import { resolveLocalLink, isAbsoluteLink, readonlyRoot, belongsToPeer, verifyRootPath, type FileRoot, type FileFact } from "./file-access/unified-file-resolver.js";
 import { createHash } from "node:crypto";
@@ -237,6 +243,27 @@ async function resolveBotScopeRoot(input: {
   return { bot, rootDir: homeDir, homeDir, workspaceKind: "managed", isBotHomeDir: true };
 }
 
+async function assertSideChatPathAllowedForBot(input: {
+  absPath: string;
+  homeDir: string;
+  workspacePath?: string;
+  notFoundCode: string;
+}): Promise<boolean> {
+  if (!isSideChatHomePath(input.absPath, input.homeDir)) return false;
+  const boundProjectId = await readPrimaryBoundProjectIdReadOnly(input.homeDir);
+  const activeScope = normalizeProjectScopeSegment(
+    resolveCanonicalTaskBotProjectKey({ boundProjectId, workspacePath: input.workspacePath }),
+  );
+  const scRoot = path.resolve(input.homeDir, "workspace", "side-chat");
+  const relFromSc = path.relative(scRoot, path.resolve(input.absPath)).split(path.sep).join("/");
+  if (!relFromSc || relFromSc === ".") return true;
+  const requestedScope = relFromSc.split("/")[0];
+  if (requestedScope && requestedScope !== activeScope) {
+    throw new TaskBotValidationError("找不到指定的文件", input.notFoundCode, 404);
+  }
+  return true;
+}
+
 async function resolveSafeBotPath(input: {
   rootDir: string;
   homeDir: string;
@@ -354,10 +381,23 @@ export async function listTaskBotDirectory(input: {
     throw new TaskBotValidationError("目标目录不存在", "taskbot_directory_not_found", 404);
   }
 
+  const inSideChat = await assertSideChatPathAllowedForBot({
+    absPath: resolved.absolutePath,
+    homeDir,
+    workspacePath: bot.workspacePath,
+    notFoundCode: "taskbot_directory_not_found",
+  });
+  const boundProjectId = inSideChat ? await readPrimaryBoundProjectIdReadOnly(homeDir) : undefined;
+  const activeProjectScope = normalizeProjectScopeSegment(
+    resolveCanonicalTaskBotProjectKey({ boundProjectId, workspacePath: bot.workspacePath }),
+  );
+  const scRoot = path.resolve(homeDir, "workspace", "side-chat");
+  const isSideChatProjectsDir = path.resolve(resolved.absolutePath) === scRoot;
   const rawEntries = await fs.readdir(resolved.absolutePath, { withFileTypes: true });
   const filteredEntries = rawEntries.filter(
     (entry) => !entry.name.startsWith(UPLOAD_TEMP_PREFIX) && entry.name.toLowerCase() !== ARTIFACT_PREFIX
-      && !(resolved.absolutePath === homeDir && isHiddenHomeEntry("", entry.name)),
+      && !(resolved.absolutePath === homeDir && isHiddenHomeEntry("", entry.name))
+      && !(isSideChatProjectsDir && entry.name !== activeProjectScope),
   );
   const sortedEntries = filteredEntries.sort((left, right) => {
     if (left.isDirectory() !== right.isDirectory()) {
@@ -495,6 +535,12 @@ async function resolveRegularBotFile(input: {
       notFoundCode: "taskbot_file_not_found",
     });
   }
+  await assertSideChatPathAllowedForBot({
+    absPath: finalResolved.absolutePath,
+    homeDir,
+    workspacePath: bot.workspacePath,
+    notFoundCode: "taskbot_file_not_found",
+  });
   const stats = await fs.lstat(finalResolved.absolutePath).catch(() => undefined);
   if (!stats) {
     throw new TaskBotValidationError("找不到该文件或文件夹，可能已移动或删除", "taskbot_file_not_found", 404);
@@ -577,6 +623,12 @@ async function resolveBotLinkTargetInScope(input: {
         allowRoot: true,
         notFoundCode: "taskbot_file_not_found",
       });
+  await assertSideChatPathAllowedForBot({
+    absPath: resolved.absolutePath,
+    homeDir,
+    workspacePath: bot.workspacePath,
+    notFoundCode: "taskbot_file_not_found",
+  });
   const stats = await fs.lstat(resolved.absolutePath).catch(() => undefined);
   if (!stats) {
     throw new TaskBotValidationError("找不到该文件或文件夹，可能已移动或删除", "taskbot_file_not_found", 404);
@@ -846,6 +898,17 @@ export async function resolveTaskBotFileLink(input: {
       if (!realRoot || !isPathWithinAllowedRoots(realTarget, [realRoot])) {
         throw new TaskBotValidationError("无法打开符号链接指向的目标", "taskbot_file_symlink_not_allowed", 403);
       }
+      // 外部绝对路径兜底分支同样严守私聊 side-chat/<projectScope>/ 同权核验（无视 scope 参数）。
+      const botForExternal = await input.service.store.getBot(assertValidBotId(input.botId)).catch(() => undefined);
+      if (botForExternal) {
+        const homeDirExt = path.resolve(input.service.store.botDir(botForExternal.id));
+        await assertSideChatPathAllowedForBot({
+          absPath: realTarget,
+          homeDir: homeDirExt,
+          workspacePath: botForExternal.workspacePath,
+          notFoundCode: "taskbot_file_not_found",
+        });
+      }
 
       if (isDir) {
         return {
@@ -1037,22 +1100,29 @@ export async function handleTaskBotFileRoute(input: {
         builtinReadonlyRoots: input.builtinReadonlyRoots,
         dataDir: input.dataDir,
       }, input.req);
+      const botForCache = await input.service.store.getBot(botId).catch(() => undefined);
+      const isSideChatFile = botForCache
+        ? isSideChatHomePath(file.absolutePath, path.resolve(input.service.store.botDir(botForCache.id)))
+        : false;
       const headers = {
-        ...previewHeaders(file.etag, new Date(file.modifiedAt)),
+        ...(isSideChatFile
+          ? { "Cache-Control": "no-store", Pragma: "no-cache" }
+          : previewHeaders(file.etag, new Date(file.modifiedAt))),
         "X-RCodex-File-Path": encodeURIComponent(file.relativePath),
         "X-RCodex-File-Scope": file.scope,
       };
-      if (file.content === null) {
+      if (!isSideChatFile && file.content === null) {
         input.res.writeHead(304, headers);
         input.res.end();
         return true;
       }
+      const bodyText = file.content ?? (await fs.readFile(file.absolutePath, "utf8"));
       input.res.writeHead(200, {
         ...headers,
         "Content-Type": "text/plain; charset=utf-8",
-        "Content-Length": Buffer.byteLength(file.content, "utf8"),
+        "Content-Length": Buffer.byteLength(bodyText, "utf8"),
       });
-      input.res.end(file.content);
+      input.res.end(bodyText);
       return true;
     }
 
@@ -1073,6 +1143,10 @@ export async function handleTaskBotFileRoute(input: {
       throw new TaskBotValidationError("不支持该缩略图格式", "image_variant_unsupported", 415);
     }
     if (inlineRequested && file.previewKind === "image") {
+      const botForImg = await input.service.store.getBot(botId).catch(() => undefined);
+      const isSideChatImg = botForImg
+        ? isSideChatHomePath(file.absolutePath, path.resolve(input.service.store.botDir(botForImg.id)))
+        : false;
       const handle = await fs.open(file.absolutePath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0));
       try {
         const stats = await handle.stat();
@@ -1083,7 +1157,7 @@ export async function handleTaskBotFileRoute(input: {
           throw new TaskBotValidationError("文件已变化，请重新下载", "image_file_changed", 412);
         }
         input.res.setHeader("Vary", "Authorization");
-        if (await serveImageVariant(input.req, input.res, input.searchParams,
+        if (!isSideChatImg && await serveImageVariant(input.req, input.res, input.searchParams,
           { handle, stats, absolutePath: file.absolutePath }, path.dirname(input.service.store.rootDir), false)) return true;
         const fallbackName = file.displayName.replaceAll(/[^A-Za-z0-9._-]/g, "_") || "image";
         const contentDisposition = `inline; filename="${fallbackName}"; filename*=UTF-8''${encodeURIComponent(file.displayName)}`;
@@ -1092,7 +1166,8 @@ export async function handleTaskBotFileRoute(input: {
           immutable: false,
         });
         if (
-          writeNotModifiedIfMatched(input.req, input.res, cacheHeaders, {
+          !isSideChatImg
+          && writeNotModifiedIfMatched(input.req, input.res, cacheHeaders, {
             "Content-Type": file.mimeType,
             "Content-Disposition": contentDisposition,
           })
@@ -1104,9 +1179,8 @@ export async function handleTaskBotFileRoute(input: {
           "Content-Length": stats.size,
           "Content-Disposition": contentDisposition,
           "X-Content-Type-Options": "nosniff",
-          "Cache-Control": cacheHeaders.cacheControl,
-          ETag: cacheHeaders.etag,
-          "Last-Modified": cacheHeaders.lastModified,
+          "Cache-Control": isSideChatImg ? "no-store" : cacheHeaders.cacheControl,
+          ...(isSideChatImg ? { Pragma: "no-cache" } : { ETag: cacheHeaders.etag, "Last-Modified": cacheHeaders.lastModified }),
         });
         if (input.method === "HEAD" || stats.size === 0) {
           input.res.end();
@@ -1125,6 +1199,11 @@ export async function handleTaskBotFileRoute(input: {
       return true;
     }
 
+    const botForDl = await input.service.store.getBot(botId).catch(() => undefined);
+    if (botForDl && isSideChatHomePath(file.absolutePath, path.resolve(input.service.store.botDir(botForDl.id)))) {
+      input.res.setHeader("Cache-Control", "no-store");
+      input.res.setHeader("Pragma", "no-cache");
+    }
     await streamSessionFileDownload(input.req, input.res, file);
     return true;
   } catch (error) {

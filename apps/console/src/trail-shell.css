@@ -76,7 +76,7 @@
     color: var(--foreground);
   }
   .trail-sky h1 { color: inherit; font-size: 16px; line-height: 1.35; }
-  .trail-shell .rail-foot { border-top: 1px solid var(--sidebar-border); padding: 10px 12px; }
+  .trail-shell .rail-foot { padding: 12px 12px 10px; }
   .trail-shell .rail-foot [data-sidebar="menu"] { gap: 4px; }
   .trail-shell .rail-foot button { border-radius: var(--radius-lg); }
   .trail-shell [data-collapsible="icon"] .rail-foot { padding-inline: 16px; }
@@ -106,6 +106,7 @@
     height: 52px;
     padding: 0 16px;
     background-color: var(--surface-l1-rail);
+    --rc-fade-surface: var(--surface-l1-rail);
   }
 
   .trail-switch { display: flex; padding: 3px; background: var(--surface-well); border-radius: var(--radius-xl); box-shadow: var(--rc-elev-well); }

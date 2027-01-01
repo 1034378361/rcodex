@@ -792,7 +792,7 @@ export function PluginHostProvider({
           />
 
           {/* 抽屉顶栏：保活 Tab 条（最多 3 个） + 刷新 / 弹窗放大 / 关闭 */}
-          <div className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-[var(--trail-drawer-hairline)] px-4">
+          <div className="rc-header-fade flex h-[52px] shrink-0 items-center justify-between gap-2 px-4">
             <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
               {drawerKeys.map((key) => {
                 const s = slotByKey.get(key)
@@ -990,7 +990,7 @@ export function PluginHostProvider({
           aria-label={activePopoverSlot.panel.title || activePopoverSlot.plugin.name}
           className="fixed right-4 bottom-9 z-40 flex h-[min(600px,80vh)] w-[440px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[var(--radius-xl)] border-0 bg-[var(--surface-l4)] shadow-[var(--rc-elev-l4)]"
         >
-          <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--trail-drawer-hairline)] px-3">
+          <div className="flex h-10 shrink-0 items-center justify-between gap-2 px-3">
             <div className="flex min-w-0 items-center gap-2">
               <PluginSlotIcon
                 logo={activePopoverSlot.logoSrc}
@@ -1077,7 +1077,7 @@ export function PluginHostProvider({
           showCloseButton={false}
           className="top-[22%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-lg"
         >
-          <div className="flex items-center gap-2 border-b border-[var(--trail-drawer-hairline)] px-3">
+          <div className="flex items-center gap-2 px-3">
             <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
             <Input
               autoFocus

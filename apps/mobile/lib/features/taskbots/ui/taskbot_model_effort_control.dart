@@ -3,11 +3,13 @@ part of 'taskbot_model_selector.dart';
 class _EffortControl extends StatefulWidget {
   const _EffortControl({
     super.key,
+    this.showResetToDefault = false,
     required this.model,
     required this.efforts,
     required this.effort,
     required this.onChanged,
   });
+  final bool showResetToDefault;
   final RuntimeModelOptionModel model;
   final List<String> efforts;
   final String? effort;
@@ -23,7 +25,7 @@ class _EffortControlState extends State<_EffortControl> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     final options = [
       SessionRuntimeReasoningOption(value: null, label: context.tr('默认')),
       for (final value in widget.efforts)
@@ -41,8 +43,8 @@ class _EffortControlState extends State<_EffortControl> {
     final previewVal = previewOpt.value;
     final isUltra = previewVal?.toLowerCase() == 'ultra';
     final activeAccent = isUltra
-        ? SessionRuntimeControlPanel.ultraAccent
-        : SessionRuntimeControlPanel.standardAccent;
+        ? SessionRuntimeControlPanel.resolveUltraAccent(tokens)
+        : SessionRuntimeControlPanel.resolveStandardAccent(tokens);
     final valueLabel = (previewVal == null || previewVal.isEmpty)
         ? previewOpt.label
         : UsageText.reasoningEffortToken(previewVal);
@@ -52,9 +54,9 @@ class _EffortControlState extends State<_EffortControl> {
       children: [
         const SizedBox(height: 6),
         Divider(
-          height: 1,
-          thickness: 1,
-          color: tokens.border.withValues(alpha: isDark ? 0.45 : 0.6),
+          height: 0.5,
+          thickness: 0.5,
+          color: tokens.border.withValues(alpha: 0.45),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(2, 8, 2, 0),
@@ -74,7 +76,47 @@ class _EffortControlState extends State<_EffortControl> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  if (widget.showResetToDefault &&
+                      previewVal != null &&
+                      previewVal.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () {
+                        setState(() => _preview = null);
+                        widget.onChanged(null);
+                      },
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: 30,
+                          minWidth: 44,
+                          maxWidth: 104,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 4,
+                          ),
+                          child: Center(
+                            widthFactor: 1,
+                            heightFactor: 1,
+                            child: Text(
+                              context.tr('恢复默认'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                    color: tokens.textMuted,
+                                  ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  SizedBox(width: widget.showResetToDefault ? 8 : 6),
                   Flexible(
                     flex: 0,
                     child: ConstrainedBox(
@@ -86,11 +128,14 @@ class _EffortControlState extends State<_EffortControl> {
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.end,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w800,
+                          fontWeight:
+                              widget.showResetToDefault && previewVal == null
+                              ? FontWeight.w600
+                              : FontWeight.w800,
                           color: previewVal != null
-                              ? (isUltra && isDark
-                                    ? const Color(0xFFC084FC)
-                                    : activeAccent)
+                              ? activeAccent
+                              : widget.showResetToDefault
+                              ? tokens.textMuted
                               : tokens.textSecondary,
                         ),
                       ),
@@ -103,9 +148,11 @@ class _EffortControlState extends State<_EffortControl> {
                 options: options,
                 selectedEffort: current,
                 activeColor: activeAccent,
-                gradientColors: isUltra
-                    ? SessionRuntimeUnifiedPanel.ultraGradient
-                    : SessionRuntimeUnifiedPanel.standardGradient,
+                gradientColors:
+                    SessionRuntimeControlPanel.resolveReasoningGradient(
+                      tokens,
+                      ultra: isUltra,
+                    ),
                 alwaysShowParticles: true,
                 compact: true,
                 fastEnabled: false,

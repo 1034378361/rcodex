@@ -122,6 +122,20 @@ import type {
 import { AgentResourceMonitor } from "./agent-resource-monitor.js";
 import { handlePlatformRoutes } from "./routes/platform-routes.js";
 import { UiStylePacksStore } from "./ui-style-packs-store.js";
+import { resolveAntigravityScopeFromModel } from "./account-quota-wait-parser.js";
+import { findAntigravityExecutable } from "./antigravity-runtime-installer.js";
+import { SideChatService } from "./side-chat/side-chat-service.js";
+import { createSideChatRealAdapters } from "./side-chat/side-chat-real-adapters.js";
+import {
+  readPrimaryThreadMetaReadOnly,
+  resolveCanonicalTaskBotProjectKey,
+} from "./side-chat/side-chat-file-reader.js";
+import {
+  doesCachedAntigravityQuotaAllowCall,
+  mapSideChatDriverKind,
+  SideChatError,
+  type SideChatDriverKind,
+} from "./side-chat/side-chat-types.js";
 import { OfficeBootstrapStore } from "./office/office-bootstrap.js";
 import { OfficePackService } from "./office/office-pack-service.js";
 import { DeliverablesIndex } from "./office/deliverables-index.js";
@@ -836,12 +850,16 @@ const officeDeliverablesIndex = new DeliverablesIndex(dataDirectoryPath);
 const shouldTriggerOfficeCollect = (sessionId: string, turnKey: string): boolean =>
   sharedOfficeCollectDedupe.claim(`${sessionId}:${turnKey}`);
 
+let sideChatServiceRef: SideChatService | undefined;
 const taskBotService = new TaskBotService({
   resolveAntigravityHomeDir: artifactHomeResolver(config),
   store: taskBotStore,
   sessions: sessionManager,
   memoryBridge,
   onRevokeMemorySession: (sessionId) => memoryToolTokenRegistry.revokeSession(sessionId),
+  onContextEpochChanged: (botId) => {
+    sideChatServiceRef?.invalidateContext({ nodeId: "local", scopeType: "taskbot", scopeId: botId, threadId: "primary" });
+  },
   accountFailover: accountFailoverBridge,
   officeDeliverablesIndex,
   claimOfficeCollectTurn: (turnKey) => sharedOfficeCollectDedupe.claim(turnKey),
@@ -902,6 +920,7 @@ const triggerOfficeDeliverablesScan = (input: {
   sourceGroupId?: string;
   sourceBotName: string;
   sinceMs?: number;
+  excludeSideChatSubtree?: boolean;
 }): void => {
   void officeDeliverablesIndex.scanAndIngestDirectory({
     ...input,
@@ -918,6 +937,7 @@ const botGroupService = new BotGroupService({
   taskBotStore,
   worklog: taskBotService.worklog,
   sessions: sessionManager,
+  antigravityClient: runtimes.antigravityClient,
   memoryBridge,
   accountFailover: accountFailoverBridge,
   botGroupActionToolPolicy,
@@ -932,6 +952,7 @@ const botGroupService = new BotGroupService({
   onRouterUsage: stores.recordLightweightUsage,
   collectTurnDeliverables: async ({ groupId, botName, workspaceDir, startedAtMs, turnKey }) => {
     if (!sharedOfficeCollectDedupe.claim(turnKey)) return [];
+    const managedGroupWorkspace = path.resolve(botGroupStore.workspaceDir(groupId));
     return officeDeliverablesIndex.scanAndIngestDirectory({
       dirPath: workspaceDir,
       sourceSessionId: `group:${groupId}`,
@@ -940,15 +961,18 @@ const botGroupService = new BotGroupService({
       sinceMs: startedAtMs,
       allowedExts: OFFICE_AUTO_INGEST_EXTS,
       maxFiles: 10,
+      excludeSideChatSubtree: path.resolve(workspaceDir) === managedGroupWorkspace,
     }).catch(() => []);
   },
   onBotTurnCompleted: ({ groupId, botName, workspaceDir, startedAtMs }) => {
+    const managedGroupWorkspace = path.resolve(botGroupStore.workspaceDir(groupId));
     triggerOfficeDeliverablesScan({
       dirPath: workspaceDir,
       sourceSessionId: `group:${groupId}`,
       sourceGroupId: groupId,
       sourceBotName: botName,
       sinceMs: startedAtMs,
+      excludeSideChatSubtree: path.resolve(workspaceDir) === managedGroupWorkspace,
     });
   },
   aiDraftFallbackWorkspacePath,
@@ -1481,6 +1505,131 @@ const storageGovernance = new StorageGovernanceService({
 storageGovernance.start();
 
 const uiStylePacksStore = new UiStylePacksStore(dataDirectoryPath);
+const sideChatService = new SideChatService({
+  adapters: createSideChatRealAdapters({
+    getProvider: (id) => runtimes.unifiedProviderService.getStoredSnapshot(id),
+    claudeRuntimeInstaller: runtimes.claudeRuntimeInstaller,
+    piAgentSdkInstaller: runtimes.piAgentSdkInstaller,
+    appServerClient: runtimes.appServerClient,
+    resolveAntigravityExecutable: () => findAntigravityExecutable()?.executable,
+    resolveAntigravityEnv: (accountId) => runtimes.antigravityAccountService.getEnvOverridesForAccount(accountId),
+  }),
+  resolveTarget: async (scope, _principalId, override) => {
+    const resolveAntigravityAuthMeta = (driver: SideChatDriverKind, model?: string) => {
+      if (driver !== "antigravity") return {};
+      const accountId = runtimes.antigravityAccountService.getActiveAccountContext().accountId;
+      if (!accountId) {
+        return {
+          // 未绑定活跃槽位时 Fail-Closed，禁止跳过配额校验。
+          cachedQuotaAllowsCall: () => false,
+        };
+      }
+      return {
+        accountId,
+        // 仅读未过期缓存配额桶并按当前模型组判定，避免其他模型组 0% 误杀可用模型（热路径 0 次 /quota 探测）。
+        cachedQuotaAllowsCall: () => {
+          const snap = runtimes.antigravityAccountService.getCachedQuotaForAccount(accountId);
+          const { scopeKey } = resolveAntigravityScopeFromModel(model, snap);
+          return doesCachedAntigravityQuotaAllowCall(snap, Date.now(), scopeKey);
+        },
+      };
+    };
+    const resolveEffectiveRuntime = (bot: { providerConfigId?: string; provider?: string; model?: string }) => {
+      const overrideProviderId = override?.providerConfigId?.trim();
+      const overrideModel = override?.model?.trim();
+      const reasoningEffort = override?.reasoningEffort?.trim() || undefined;
+      if (overrideProviderId) {
+        const overrideProvider = runtimes.unifiedProviderService.getStoredSnapshot(overrideProviderId);
+        if (!overrideProvider || overrideProvider.enabled === false) {
+          throw new SideChatError({
+            statusCode: 400,
+            errorCode: "side_chat_provider_unavailable",
+            userMessage: "所选旁聊模型服务不存在或已停用。",
+          });
+        }
+        const driver = mapSideChatDriverKind(overrideProvider.type);
+        if (!driver) {
+          throw new SideChatError({
+            statusCode: 503,
+            errorCode: "side_chat_driver_unavailable",
+            userMessage: "所选旁聊模型服务暂不支持只读旁聊。",
+          });
+        }
+        const model = overrideModel || overrideProvider.defaultModel?.trim() || overrideProvider.models?.[0];
+        return {
+          driver,
+          providerConfigId: overrideProviderId,
+          model,
+          ...(reasoningEffort ? { reasoningEffort } : {}),
+          ...resolveAntigravityAuthMeta(driver, model),
+        };
+      }
+      const provider = bot.providerConfigId ? runtimes.unifiedProviderService.getStoredSnapshot(bot.providerConfigId) : undefined;
+      const driver = mapSideChatDriverKind(provider?.type ?? bot.provider);
+      if (!driver) return null;
+      const model = overrideModel || bot.model;
+      return {
+        driver,
+        providerConfigId: bot.providerConfigId,
+        model,
+        ...(reasoningEffort ? { reasoningEffort } : {}),
+        ...resolveAntigravityAuthMeta(driver, model),
+      };
+    };
+    if (scope.scopeType === "taskbot") {
+      const bot = await taskBotStore.getBot(scope.scopeId).catch(() => undefined);
+      if (!bot || bot.enabled === false) return null;
+      const botDir = path.resolve(taskBotStore.botDir(bot.id));
+      const threadMeta = await readPrimaryThreadMetaReadOnly(botDir);
+      const canonicalProject = resolveCanonicalTaskBotProjectKey({
+        boundProjectId: threadMeta.boundProjectId,
+        workspacePath: bot.workspacePath,
+      });
+      const runtimeMeta = resolveEffectiveRuntime(bot);
+      if (!runtimeMeta) return null;
+      return {
+        authorized: true,
+        ...runtimeMeta,
+        botName: bot.name,
+        personaSummary: bot.description || bot.name,
+        botDir,
+        managedBaseDir: botDir,
+        contextEpoch: threadMeta.contextEpoch,
+        boundProjectId: canonicalProject,
+        boundProjectName: bot.workspacePath?.trim() ? path.basename(path.resolve(bot.workspacePath.trim())) : (canonicalProject ? path.basename(canonicalProject) : undefined),
+        taskBotBoundProjectDir: bot.workspacePath?.trim() ? path.resolve(bot.workspacePath.trim()) : undefined,
+      };
+    }
+    const group = await botGroupStore.getGroup(scope.scopeId).catch(() => undefined);
+    if (!group || group.enabled === false || !scope.targetBotId) return null;
+    const member = group.members.find((m) => m.botId === scope.targetBotId);
+    if (!member) return null;
+    const bot = await taskBotStore.getBot(member.botId).catch(() => undefined);
+    if (!bot || bot.enabled === false) return null;
+    const runtimeMeta = resolveEffectiveRuntime(bot);
+    if (!runtimeMeta) return null;
+    const groupWorkspace = path.resolve(botGroupStore.workspaceDir(group.id));
+    const activeWorktree = group.workspacePath ? await botGroupService.getActiveGroupWorktreePath(group).catch(() => undefined) : undefined;
+    const liveSummary = botGroupService.getMemberLiveSummaryReadOnly(group.id, member.botId);
+    const committedLatestSeq = botGroupStore.getLatestSeqReadOnly(group.id);
+    return {
+      authorized: true,
+      ...runtimeMeta,
+      botName: bot.name,
+      personaSummary: bot.description || bot.name,
+      groupName: group.name,
+      groupDescription: group.description,
+      ...(liveSummary ? { liveSummary } : {}),
+      ...(committedLatestSeq !== undefined ? { committedLatestSeq } : {}),
+      groupDir: path.resolve(botGroupStore.groupDir(group.id)),
+      managedBaseDir: groupWorkspace,
+      groupMode: group.worktreeMode === "direct" ? "direct" : (group.workspacePath ? "isolated" : "office_doc_only"),
+      groupActiveWorktreeDir: activeWorktree,
+      groupBoundDir: group.workspacePath ? path.resolve(group.workspacePath) : undefined,
+    };
+  },
+});
+sideChatServiceRef = sideChatService;
 const officeBootstrapStore = new OfficeBootstrapStore(dataDirectoryPath);
 const officePackService = new OfficePackService(officeBootstrapStore);
 const officeAuditLog = new OfficeAuditLog(dataDirectoryPath);
@@ -1578,6 +1727,7 @@ const routeDeps: GatewayRouteDeps = {
   customPetCharacterBridge: userPluginManager,
   skillCenterRouteService,
   uiStylePacksStore,
+  sideChatService,
   officeBootstrapStore,
   officePackService,
   officeDeliverablesIndex,

@@ -54,6 +54,15 @@ void main() {
                 group ? 'botgroup-composer-surface' : 'session-input-surface',
               ),
             );
+            final idleSize = tester.getSize(surface);
+            BorderRadiusGeometry? radius() =>
+                (tester.widget<AnimatedContainer>(surface).decoration!
+                        as BoxDecoration)
+                    .borderRadius;
+            final idleRadius = radius();
+            if (scale == 1.0) {
+              expect(idleRadius, BorderRadius.circular(w <= 380 ? 28 : 31));
+            }
             final hint = find.text(
               tester.widget<TextField>(field).decoration!.hintText!,
             );
@@ -78,10 +87,13 @@ void main() {
               reason: reason,
             );
             final height = tester.getSize(surface).height;
+            expect(tester.getSize(surface), idleSize, reason: reason);
+            expect(radius(), idleRadius, reason: reason);
             expect(height, greaterThanOrEqualTo(44));
             await tester.enterText(field, '第一行\n第二行\n第三行');
             await tester.pumpAndSettle();
             expect(tester.getSize(surface).height, greaterThan(height));
+            expect(radius(), idleRadius, reason: reason);
             expect(tester.takeException(), isNull);
           }
         }

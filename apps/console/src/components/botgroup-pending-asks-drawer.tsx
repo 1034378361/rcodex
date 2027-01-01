@@ -460,7 +460,7 @@ export function BotGroupPendingAsksDrawer({
 
         {/* 底部操作栏 */}
         {current && !allCleared && (
-          <div className="flex items-center justify-between gap-2 border-t border-[var(--trail-drawer-hairline)] bg-[var(--trail-drawer-bg)] px-5 py-3.5">
+          <div className="flex items-center justify-between gap-2 bg-[var(--trail-drawer-bg)] px-5 py-3.5">
             <Button
               type="button"
               variant="ghost"

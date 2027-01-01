@@ -258,7 +258,7 @@ export function OfficeGroupSettingsSheet({
               </div>
             </div>
 
-            <div className="mt-4 border-t border-[var(--office-hairline)] pt-4">
+            <div className="mt-4 pt-4">
               <button
                 type="button"
                 onClick={() => setDeleteConfirmOpen(true)}

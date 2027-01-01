@@ -117,86 +117,80 @@ class _CreateMemoryEntrySheetBodyState
                 Row(
                   children: [
                     Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _scope,
-                        decoration: InputDecoration(
-                          labelText: context.tr('记忆域'),
-                        ),
-                        items: [
-                          DropdownMenuItem(
+                      child: SelectSheetField<String>(
+                        onChanged: (value) {
+                          setState(() {
+                            _scope = value;
+                            if (value == 'project' &&
+                                _projectId == null &&
+                                widget.projects.isNotEmpty) {
+                              _projectId = widget.projects.first.projectId;
+                            }
+                          });
+                        },
+                        value: _scope,
+                        label: context.tr('记忆域'),
+                        options: [
+                          SelectOption(
                             value: 'user',
-                            child: Text(context.tr('个人偏好')),
+                            title: context.tr('个人偏好'),
                           ),
                           if (widget.projects.isNotEmpty)
-                            DropdownMenuItem(
+                            SelectOption(
                               value: 'project',
-                              child: Text(context.tr('项目记忆')),
+                              title: context.tr('项目记忆'),
                             ),
                         ],
-                        onChanged: (value) {
-                          if (value != null) {
-                            setState(() {
-                              _scope = value;
-                              if (value == 'project' &&
-                                  _projectId == null &&
-                                  widget.projects.isNotEmpty) {
-                                _projectId = widget.projects.first.projectId;
-                              }
-                            });
-                          }
-                        },
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _kind,
-                        decoration: InputDecoration(
-                          labelText: context.tr('类别'),
-                        ),
-                        items: [
-                          DropdownMenuItem(
+                      child: SelectSheetField<String>(
+                        onChanged: (value) {
+                          setState(() => _kind = value);
+                        },
+                        value: _kind,
+                        label: context.tr('类别'),
+                        options: [
+                          SelectOption(
                             value: 'experience',
-                            child: Text(context.tr('经验')),
+                            title: context.tr('经验'),
                           ),
-                          DropdownMenuItem(
+                          SelectOption(
                             value: 'preference',
-                            child: Text(context.tr('偏好')),
+                            title: context.tr('偏好'),
                           ),
-                          DropdownMenuItem(
+                          SelectOption(
                             value: 'convention',
-                            child: Text(context.tr('约定')),
+                            title: context.tr('约定'),
                           ),
-                          DropdownMenuItem(
+                          SelectOption(
                             value: 'pitfall',
-                            child: Text(context.tr('避坑')),
+                            title: context.tr('避坑'),
                           ),
-                          DropdownMenuItem(
+                          SelectOption(
                             value: 'decision',
-                            child: Text(context.tr('决策')),
+                            title: context.tr('决策'),
                           ),
                         ],
-                        onChanged: (value) {
-                          if (value != null) setState(() => _kind = value);
-                        },
                       ),
                     ),
                   ],
                 ),
                 if (_scope == 'project' && widget.projects.isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: _projectId ?? widget.projects.first.projectId,
-                    decoration: InputDecoration(labelText: context.tr('目标项目')),
-                    items: widget.projects
+                  SelectSheetField<String>(
+                    onChanged: (value) => setState(() => _projectId = value),
+                    value: _projectId ?? widget.projects.first.projectId,
+                    label: context.tr('目标项目'),
+                    options: widget.projects
                         .map(
-                          (p) => DropdownMenuItem(
+                          (p) => SelectOption(
                             value: p.projectId,
-                            child: Text(p.name.isEmpty ? p.projectId : p.name),
+                            title: p.name.isEmpty ? p.projectId : p.name,
                           ),
                         )
                         .toList(growable: false),
-                    onChanged: (value) => setState(() => _projectId = value),
                   ),
                 ],
                 const SizedBox(height: 10),

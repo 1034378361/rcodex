@@ -23,12 +23,14 @@ void main() {
     expect(AppFloatingStyle.floatingChip(light).boxShadow, isNotEmpty);
     expect(AppFloatingStyle.floatingChip(dark).boxShadow, isNotEmpty);
 
-    // 方案 1 阴影收敛守卫：零主色发光、模糊半径均 <= 14
+    // L4 双层影与回底按钮均使用中性色，回底按钮保持轻量
     for (final (tokens, isDark) in [(light, false), (dark, true)]) {
       final surface = AppFloatingStyle.surface(tokens, focused: true);
       expect(surface.boxShadow?.length, 2);
-      for (final s in surface.boxShadow ?? const <BoxShadow>[]) {
-        expect(s.blurRadius, lessThanOrEqualTo(14));
+      expect(surface.boxShadow!.last.blurRadius, isDark ? 32 : 28);
+      for (final s in surface.boxShadow!) {
+        final neutral = isDark ? Colors.black : tokens.shadow;
+        expect(s.color.toARGB32() & 0xffffff, neutral.toARGB32() & 0xffffff);
       }
       final unreadJump = AppFloatingStyle.jumpBottom(tokens, hasUnread: true);
       final expectedNeutral = isDark ? Colors.black : tokens.shadow;

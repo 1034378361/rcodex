@@ -267,7 +267,7 @@ export function LocalVoicePanel({
             </Button>
           </Alert>
         )}
-        <ItemGroup className="gap-0 divide-y divide-border/50 overflow-hidden rounded-[10px] bg-muted/60">
+        <ItemGroup className="gap-0 overflow-hidden rounded-[10px] bg-muted/60">
           {(["bindAsr", "bindTts"] as const).map((key) => {
             const input = key === "bindAsr"
             const other = input
@@ -338,7 +338,7 @@ export function LocalVoicePanel({
             {t(invalid ? "请填写有效的服务地址" : error)}
           </Alert>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3">
           <Button
             size="sm"
             variant="secondary"

@@ -272,7 +272,7 @@ export default function OfficeArchiveDialog({
 
           {resultSummary ? (
             <div className="flex flex-col gap-2">
-              <div className="max-h-56 divide-y divide-[var(--office-hairline)] overflow-y-auto rounded-xl bg-[var(--office-muted)]">
+              <div className="max-h-56 overflow-y-auto rounded-xl bg-[var(--office-muted)]">
                 {resultSummary.failedItems.map((item) => (
                   <div key={item.artifactId} className="flex items-start gap-2 px-3 py-2.5 text-xs">
                     <AlertCircleIcon className="mt-0.5 size-4 shrink-0 text-[var(--warning-foreground)]" />

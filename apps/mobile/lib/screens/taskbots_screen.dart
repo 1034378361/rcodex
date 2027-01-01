@@ -1,3 +1,7 @@
+import '../theme/app_elevation_tokens.dart';
+import '../widgets/app_segment_track.dart';
+import '../widgets/app_floating_app_bar.dart';
+import '../widgets/app_floating_scaffold.dart';
 import '../features/taskbots/ui/taskbot_catalog.dart';
 import 'dart:async';
 
@@ -106,8 +110,9 @@ class _TaskBotsScreenState extends State<TaskBotsScreen> {
 
     return TaskBotAvatarScope(
       config: widget.config,
-      child: Scaffold(
-        appBar: AppBar(
+      child: AppFloatingScaffold(
+        scrollBodyBehindAppBar: true,
+        appBar: AppFloatingAppBar(
           title: Text(_list.showGroups ? context.tr('协作群') : context.tr('智能体')),
           actions: [
             if (_list.showGroups)
@@ -130,112 +135,104 @@ class _TaskBotsScreenState extends State<TaskBotsScreen> {
             ),
           ],
         ),
-        body: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-              child: SegmentedButton<bool>(
-                segments: [
-                  ButtonSegment<bool>(
-                    value: false,
-                    label: Text(context.tr('智能体')),
-                    icon: const Icon(Icons.smart_toy_outlined, size: 18),
-                  ),
-                  ButtonSegment<bool>(
-                    value: true,
-                    label: Text(context.tr('协作群')),
-                    icon: const Icon(Icons.groups_outlined, size: 18),
-                  ),
-                ],
-                selected: {_list.showGroups},
-                onSelectionChanged: (selection) {
-                  _list.selectGroups(selection.first);
-                },
-              ),
-            ),
-            if (_list.showGroups)
-              Expanded(
-                child: BotGroupListPanel(
-                  key: _groupsKey,
-                  config: widget.config,
-                  availableBots: _list.bots,
-                  gatewayApi: widget.gatewayApi,
-                  initialGroups: widget.initialGroups,
-                  fetchGroups: widget.fetchGroups,
-                  loadModelCatalog: ({bool forceRefresh = false}) =>
-                      (widget.providerRepository ??
-                              TaskListRepository(api: widget.gatewayApi))
-                          .loadModelCatalog(
-                            widget.config,
-                            forceRefresh: forceRefresh,
-                          ),
-                  onGroupCreated: (result) {
-                    if (result.createdBots.isNotEmpty) {
-                      unawaited(_list.refresh());
-                    }
-                  },
+        body: AppFloatingInsetBody(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+                child: AppSegmentTrack(
+                  second: _list.showGroups,
+                  labels: (context.tr('智能体'), context.tr('协作群')),
+                  icons: (Icons.smart_toy_outlined, Icons.groups_outlined),
+                  onChanged: _list.selectGroups,
                 ),
-              )
-            else ...[
-              Expanded(
-                child: _list.loading && _list.bots.isEmpty
-                    ? const TaskBotListSkeleton()
-                    : RefreshIndicator(
-                        onRefresh: _list.refresh,
-                        child: _list.error != null && _list.bots.isEmpty
-                            ? ListView(
-                                physics: const AlwaysScrollableScrollPhysics(),
-                                padding: const EdgeInsets.all(24),
-                                children: [
-                                  const SizedBox(height: 40),
-                                  InitialLoadErrorCard(
-                                    error: _list.error,
-                                    retrying: _list.loading,
-                                    onRetry: _list.refresh,
-                                  ),
-                                ],
-                              )
-                            : CustomScrollView(
-                                physics: const AlwaysScrollableScrollPhysics(),
-                                slivers: [
-                                  if (_list.error != null)
-                                    SliverToBoxAdapter(
-                                      child: StaleCacheBanner(
-                                        error: _list.error,
-                                        retrying: _list.loading,
-                                        onRetry: _list.refresh,
-                                      ),
-                                    ),
-                                  SliverPadding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      16,
-                                      10,
-                                      16,
-                                      28,
-                                    ),
-                                    sliver: TaskBotCatalog(
-                                      key: ValueKey(widget.config),
-                                      config: widget.config,
-                                      api: widget.gatewayApi,
-                                      bots: filtered,
-                                      refresh: _list.refresh,
-                                      open: _openBot,
-                                      tile: (bot) =>
-                                          _buildBotCard(context, bot),
-                                    ),
-                                  ),
-                                  if (filtered.isEmpty)
-                                    SliverToBoxAdapter(
-                                      child: Center(
-                                        child: Text(context.tr('当前还没有智能体')),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                      ),
               ),
+              if (_list.showGroups)
+                Expanded(
+                  child: BotGroupListPanel(
+                    key: _groupsKey,
+                    config: widget.config,
+                    availableBots: _list.bots,
+                    gatewayApi: widget.gatewayApi,
+                    initialGroups: widget.initialGroups,
+                    fetchGroups: widget.fetchGroups,
+                    loadModelCatalog: ({bool forceRefresh = false}) =>
+                        (widget.providerRepository ??
+                                TaskListRepository(api: widget.gatewayApi))
+                            .loadModelCatalog(
+                              widget.config,
+                              forceRefresh: forceRefresh,
+                            ),
+                    onGroupCreated: (result) {
+                      if (result.createdBots.isNotEmpty) {
+                        unawaited(_list.refresh());
+                      }
+                    },
+                  ),
+                )
+              else ...[
+                Expanded(
+                  child: _list.loading && _list.bots.isEmpty
+                      ? const TaskBotListSkeleton()
+                      : RefreshIndicator(
+                          onRefresh: _list.refresh,
+                          child: _list.error != null && _list.bots.isEmpty
+                              ? ListView(
+                                  physics:
+                                      const AlwaysScrollableScrollPhysics(),
+                                  padding: const EdgeInsets.all(24),
+                                  children: [
+                                    const SizedBox(height: 40),
+                                    InitialLoadErrorCard(
+                                      error: _list.error,
+                                      retrying: _list.loading,
+                                      onRetry: _list.refresh,
+                                    ),
+                                  ],
+                                )
+                              : CustomScrollView(
+                                  physics:
+                                      const AlwaysScrollableScrollPhysics(),
+                                  slivers: [
+                                    if (_list.error != null)
+                                      SliverToBoxAdapter(
+                                        child: StaleCacheBanner(
+                                          error: _list.error,
+                                          retrying: _list.loading,
+                                          onRetry: _list.refresh,
+                                        ),
+                                      ),
+                                    SliverPadding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        16,
+                                        10,
+                                        16,
+                                        28,
+                                      ),
+                                      sliver: TaskBotCatalog(
+                                        key: ValueKey(widget.config),
+                                        config: widget.config,
+                                        api: widget.gatewayApi,
+                                        bots: filtered,
+                                        refresh: _list.refresh,
+                                        open: _openBot,
+                                        tile: (bot) =>
+                                            _buildBotCard(context, bot),
+                                      ),
+                                    ),
+                                    if (filtered.isEmpty)
+                                      SliverToBoxAdapter(
+                                        child: Center(
+                                          child: Text(context.tr('当前还没有智能体')),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                        ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

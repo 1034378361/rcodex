@@ -730,7 +730,7 @@ export function SkillsView({
                                 </PopoverTrigger>
 
                                 <PopoverContent align="start" className="w-[280px] gap-2 p-3">
-                                  <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-1.5">
+                                  <div className="flex items-center justify-between gap-2 pb-1.5">
                                     <span className="text-xs font-semibold text-foreground">
                                       引擎投影状态
                                     </span>

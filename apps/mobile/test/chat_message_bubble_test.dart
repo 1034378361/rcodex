@@ -59,14 +59,14 @@ void main() {
     expect(text.style?.color, AppThemeTokens.developerDark.textPrimary);
   });
 
-  testWidgets('复制按钮使用紧凑命中区', (tester) async {
+  testWidgets('复制按钮保留44dp热区', (tester) async {
     await pumpBubble(tester, AppThemeFactory.professionalLight());
 
     final copyButtonSize = tester.getSize(
       find.byKey(const ValueKey('chat-message-copy-button-hit-area')),
     );
 
-    expect(copyButtonSize, const Size.square(22));
+    expect(copyButtonSize, const Size.square(44));
   });
 
   testWidgets('助手消息复制按钮位于底部行最右侧', (tester) async {

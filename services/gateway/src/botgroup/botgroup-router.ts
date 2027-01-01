@@ -103,14 +103,18 @@ export function extractMentionedMembers(
   memberNamesByBotId?: ReadonlyMap<string, string>,
 ): { botIds: string[]; handles: string[] } {
   const byKey = new Map<string, BotGroupMemberBinding>();
+  const displayNameEntries: Array<{ lower: string; member: BotGroupMemberBinding }> = [];
   for (const member of members) {
     byKey.set(member.handle.toLowerCase(), member);
     byKey.set(member.botId.toLowerCase(), member);
     const displayName = memberNamesByBotId?.get(member.botId)?.trim();
     if (displayName) {
-      byKey.set(displayName.toLowerCase(), member);
+      const lower = displayName.toLowerCase();
+      byKey.set(lower, member);
+      displayNameEntries.push({ lower, member });
     }
   }
+  displayNameEntries.sort((a, b) => b.lower.length - a.lower.length);
 
   const picked: BotGroupMemberBinding[] = [];
   const seen = new Set<string>();
@@ -140,8 +144,21 @@ export function extractMentionedMembers(
     }
   }
 
-  const mentionRe = /(?:^|[\s,，。:：;；(（])@([\p{L}\p{N}_.-]{1,32})/gu;
+  // 邮箱安全左边界：允许紧跟中文/标点免空格输入 @，仅排除 ASCII 邮箱/单词字符与 @@。
+  const mentionRe = /(?<![a-zA-Z0-9._%+@-])@([\p{L}\p{N}_.-]{1,32})/gu;
+  const contentLower = content.toLowerCase();
   for (const match of content.matchAll(mentionRe)) {
+    const startIdx = (match.index ?? 0) + 1;
+    // 优先按最长全称昵称匹配，支持紧跟中文后书写含空格/中点「·」的完整昵称。
+    const fullNameMatch = displayNameEntries.find((entry) => {
+      if (!contentLower.startsWith(entry.lower, startIdx)) return false;
+      const nextChar = content[startIdx + entry.lower.length];
+      return !nextChar || /[\s,，。、!！?？:：;；)）~～]/.test(nextChar);
+    });
+    if (fullNameMatch) {
+      addMember(fullNameMatch.member);
+      continue;
+    }
     const key = match[1]?.toLowerCase();
     if (!key) continue;
     if (isAllKeyword(key)) {
@@ -906,7 +923,7 @@ export function extractPendingAskUserContext(
 }
 
 function stripMentionTokensForAskCheck(content: string): string {
-  return content.replace(/(?:^|[\s,，。:：;；(（])@[\p{L}\p{N}_.-]{1,32}/gu, " ").trim();
+  return content.replace(/(?<![a-zA-Z0-9._%+@-])@[\p{L}\p{N}_.-]{1,32}/gu, " ").trim();
 }
 
 function isAskUserReplyMessage(content: string): boolean {
@@ -1309,9 +1326,33 @@ async function selectTargets(input: Parameters<typeof routeGroupMessage>[0], tar
 
   // 1.8 单成员群零风险确定性快通道：仅 1 个可用成员且无多卡待拍板消歧时，直接 0ms 返回该唯一成员，
   // 避免无谓 LLM 路由等待（绝不触碰多成员 LLM 路由 Prompt 与缓存逻辑）。
+  // 当无待拍板卡、非强打断、非显式 queue 且该唯一成员忙碌支持 steer 时，复用轻量模型判 steer/queue（无模型/超时兜底 steer）。
   if (availableMembers.length === 1 && allPendingAsks.length < 2) {
     const soleMember = availableMembers[0]!;
     const soleName = memberNamesByBotId?.get(soleMember.botId)?.trim() || soleMember.handle;
+    const canClassifySoleBusySteer =
+      allPendingAsks.length === 0
+      && !forceInterrupt
+      && deliveryMode !== "queue"
+      && isBotBusy(soleMember.botId, busyBotIds, busyBotSummaries)
+      && busyBotSummaries?.get(soleMember.botId)?.canSteer === true;
+    const soleDecision = canClassifySoleBusySteer
+      ? await classifyExplicitMentionDeliveryIntents({
+          stage: busy.needed(),
+          group,
+          globalSettings,
+          content,
+          steerableBusyIds: [soleMember.botId],
+          recentTasks: input.recentTasks,
+          busyBotSummaries: busyBotSummaries!,
+          memberNamesByBotId,
+          recentMessages,
+          providers: input.providers,
+          fetchImpl: input.fetchImpl,
+          timeoutMs: input.timeoutMs,
+          onUsage: input.onUsage,
+        })
+      : undefined;
     return {
       targetBotIds: [soleMember.botId],
       matchedHandles: [soleMember.handle],
@@ -1324,13 +1365,15 @@ async function selectTargets(input: Parameters<typeof routeGroupMessage>[0], tar
         },
       ],
       reason: "claim",
+      ...(soleDecision?.continueTaskRootSeq ? { continueTaskRootSeq: soleDecision.continueTaskRootSeq } : {}),
       ...buildDeliveryDecisionFields({
         targetBotIds: [soleMember.botId],
         busyBotIds,
         busyBotSummaries,
         forceInterrupt,
         deliveryMode,
-        defaultSteerableIntent: "queue",
+        defaultSteerableIntent: canClassifySoleBusySteer ? "steer" : "queue",
+        llmIntents: soleDecision?.intents,
       }),
     };
   }

@@ -36,23 +36,22 @@ extension _PanelOptions on _SessionRuntimeUnifiedPanelState {
     BuildContext context,
     bool showModels,
     bool hasReasoning,
-    bool isDark,
   ) {
     final tokens = context.appThemeTokens;
     final selectedOption = _selectedOption;
     final activeEffortValue = selectedOption?.value ?? _reasoningEffort;
     final isUltra = activeEffortValue?.toLowerCase() == 'ultra';
     final activeAccent = isUltra
-        ? (isDark ? const Color(0xFFC084FC) : const Color(0xFF9333EA))
-        : (isDark ? const Color(0xFF8B9DFF) : const Color(0xFF4F46E5));
+        ? SessionRuntimeControlPanel.resolveUltraAccent(tokens)
+        : tokens.primary;
 
     return [
       if (showModels) ...[
         const SizedBox(height: 6),
         Divider(
-          height: 1,
-          thickness: 1,
-          color: tokens.border.withValues(alpha: isDark ? 0.45 : 0.6),
+          height: 0.5,
+          thickness: 0.5,
+          color: tokens.border.withValues(alpha: 0.45),
         ),
       ],
       Padding(
@@ -109,7 +108,9 @@ extension _PanelOptions on _SessionRuntimeUnifiedPanelState {
                                   ? activeAccent
                                   : tokens.textSecondary)
                             : (_fastEnabled
-                                  ? SessionRuntimeControlPanel.standardAccent
+                                  ? SessionRuntimeControlPanel.resolveStandardAccent(
+                                      tokens,
+                                    )
                                   : tokens.textSecondary),
                         fontWeight: FontWeight.w800,
                       ),
@@ -123,12 +124,12 @@ extension _PanelOptions on _SessionRuntimeUnifiedPanelState {
               SessionRuntimeReasoningSlider(
                 options: widget.reasoningOptions,
                 selectedEffort: _reasoningEffort,
-                activeColor: isUltra
-                    ? SessionRuntimeControlPanel.ultraAccent
-                    : SessionRuntimeControlPanel.standardAccent,
-                gradientColors: isUltra
-                    ? SessionRuntimeUnifiedPanel.ultraGradient
-                    : SessionRuntimeUnifiedPanel.standardGradient,
+                activeColor: activeAccent,
+                gradientColors:
+                    SessionRuntimeControlPanel.resolveReasoningGradient(
+                      tokens,
+                      ultra: isUltra,
+                    ),
                 alwaysShowParticles: true,
                 compact: true,
                 fastEnabled: _fastEnabled,
@@ -170,22 +171,12 @@ class _UnifiedModelRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgColor = selected
-        ? (isDark
-              ? Colors.white.withValues(alpha: 0.09)
-              : const Color(0xFF4F46E5).withValues(alpha: 0.08))
-        : Colors.transparent;
-    final borderColor = selected
-        ? (isDark
-              ? Colors.white.withValues(alpha: 0.14)
-              : const Color(0xFF4F46E5).withValues(alpha: 0.22))
+        ? SessionRuntimeControlPanel.selectedFill(tokens)
         : Colors.transparent;
     final effortColor = isUltra
-        ? (isDark ? const Color(0xFFC084FC) : const Color(0xFF9333EA))
-        : (selected
-              ? (isDark ? const Color(0xFF93A4FF) : const Color(0xFF4F46E5))
-              : (isDark ? const Color(0xFF818CF8) : const Color(0xFF6366F1)));
+        ? SessionRuntimeControlPanel.resolveUltraAccent(tokens)
+        : tokens.primary;
 
     return Semantics(
       button: true,
@@ -193,10 +184,7 @@ class _UnifiedModelRow extends StatelessWidget {
       enabled: enabled,
       child: Material(
         color: bgColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: borderColor, width: 1),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: enabled ? onTap : null,
@@ -251,13 +239,7 @@ class _UnifiedModelRow extends StatelessWidget {
                         : EdgeInsets.zero,
                     decoration: fastActive
                         ? BoxDecoration(
-                            color: isDark
-                                ? const Color(
-                                    0xFF3B82F6,
-                                  ).withValues(alpha: 0.22)
-                                : const Color(
-                                    0xFF3B82F6,
-                                  ).withValues(alpha: 0.14),
+                            color: tokens.primarySoft,
                             borderRadius: BorderRadius.circular(999),
                           )
                         : null,
@@ -267,11 +249,7 @@ class _UnifiedModelRow extends StatelessWidget {
                         Icon(
                           Icons.bolt_rounded,
                           size: 14,
-                          color: fastActive
-                              ? (isDark
-                                    ? const Color(0xFF60A5FA)
-                                    : const Color(0xFF2563EB))
-                              : tokens.textMuted,
+                          color: fastActive ? tokens.primary : tokens.textMuted,
                         ),
                         if (fastActive) ...[
                           const SizedBox(width: 1),
@@ -279,9 +257,7 @@ class _UnifiedModelRow extends StatelessWidget {
                             context.tr('Fast'),
                             style: Theme.of(context).textTheme.labelSmall
                                 ?.copyWith(
-                                  color: isDark
-                                      ? const Color(0xFF60A5FA)
-                                      : const Color(0xFF2563EB),
+                                  color: tokens.primary,
                                   fontWeight: FontWeight.w700,
                                 ),
                           ),
@@ -313,15 +289,8 @@ class _FastChipButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fg = selected
-        ? (isDark ? const Color(0xFFA5B4FC) : const Color(0xFF4F46E5))
-        : tokens.textSecondary;
-    final bg = selected
-        ? (isDark
-              ? const Color(0xFF6366F1).withValues(alpha: 0.24)
-              : const Color(0xFF4F63E7).withValues(alpha: 0.14))
-        : tokens.surfaceRaised;
+    final fg = selected ? tokens.primary : tokens.textSecondary;
+    final bg = selected ? tokens.primarySoft : tokens.surfaceSoft;
     return Tooltip(
       message: '${context.tr('快速')} · ${context.tr('响应更快，用量更高')}',
       child: Semantics(

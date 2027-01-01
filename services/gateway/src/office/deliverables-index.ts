@@ -54,9 +54,14 @@ export interface PendingPrecisionJob {
 /** 识别 Gateway 对话附件保存副本（如 att_<32位hex>-原文件名.pptx），防止自动采集误把上传附件当新产物。 */
 const CHAT_ATTACHMENT_COPY_NAME_RE = /^att_[0-9a-f]{16,}-/i;
 
-function isIgnoredAutoIngestPath(relPath: string, baseName: string): boolean {
+function isIgnoredAutoIngestPath(
+  relPath: string,
+  baseName: string,
+  excludeSideChatSubtree = false,
+): boolean {
   if (CHAT_ATTACHMENT_COPY_NAME_RE.test(baseName)) return true;
   const segments = relPath.split(/[\\/]+/).filter(Boolean);
+  if (excludeSideChatSubtree && segments[0]?.toLowerCase() === "side-chat") return true;
   for (let i = 0; i < segments.length - 1; i += 1) {
     if (AUTO_INGEST_IGNORED_DIRS.has(segments[i]!.toLowerCase())) return true;
   }
@@ -889,6 +894,8 @@ export class DeliverablesIndex {
     sourceBotName: string;
     allowedExts?: ReadonlySet<string>;
     maxFiles?: number;
+    /** 仅对已登记的托管交付根开启：精确排除根级 side-chat/ 子树，不影响业务代码仓同名目录。 */
+    excludeSideChatSubtree?: boolean;
   }): Promise<DeliverablePublicView[]> {
     const allowedExts = input.allowedExts ?? new Set([
       "docx", "doc", "pdf", "xlsx", "xls", "csv",
@@ -919,7 +926,7 @@ export class DeliverablesIndex {
       const realPath = await this.isWithinRealRoot(realRoot, candidate);
       if (!realPath || seen.has(realPath)) continue;
       const relFromRoot = path.relative(realRoot, realPath);
-      if (isIgnoredAutoIngestPath(relFromRoot, baseName)) continue;
+      if (isIgnoredAutoIngestPath(relFromRoot, baseName, Boolean(input.excludeSideChatSubtree))) continue;
       seen.add(realPath);
       const stat = await fs.stat(realPath).catch(() => undefined);
       if (!stat || !stat.isFile() || stat.size <= 0 || stat.size > maxFileBytes) continue;
@@ -944,6 +951,8 @@ export class DeliverablesIndex {
     sinceMs?: number;
     maxFiles?: number;
     allowedExts?: ReadonlySet<string>;
+    /** 仅对已登记的托管交付根开启：精确排除根级 side-chat/ 子树，不影响业务代码仓同名目录。 */
+    excludeSideChatSubtree?: boolean;
   }): Promise<DeliverablePublicView[]> {
     const allowedExts = input.allowedExts ?? new Set([
       "docx", "doc", "pdf", "xlsx", "xls", "csv",
@@ -975,6 +984,7 @@ export class DeliverablesIndex {
         if (!realTarget) continue;
         if (entry.isDirectory()) {
           if (ignoredDirs.has(name.toLowerCase())) continue;
+          if (input.excludeSideChatSubtree && depth === 0 && name.toLowerCase() === "side-chat") continue;
           await walk(realTarget, depth + 1);
           continue;
         }

@@ -1,3 +1,5 @@
+import '../../../widgets/message_action_sheet.dart';
+import '../../../widgets/side_chat_icon.dart';
 import '../../../widgets/message_meta_formatters.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -27,6 +29,7 @@ Future<void> showMessageLongPressMenu(
   )
   returnReply,
   required bool Function() current,
+  VoidCallback? onSide,
   VoidCallback? onTransfer,
 }) async {
   if (!hasMessageMenu(msg, task, canTransfer: onTransfer != null)) return;
@@ -39,43 +42,41 @@ Future<void> showMessageLongPressMenu(
     context: context,
     isScrollControlled: true,
     maxHeightRatio: AppModalStyle.lightMenuSheetMaxHeightRatio,
-    builder: (sheetCtx) => SingleChildScrollView(
-      child: Column(
-        key: ValueKey('botgroup-msg-menu-${msg.seq}'),
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (metadata.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Text(
-                metadata,
-                style: Theme.of(sheetCtx).textTheme.labelSmall,
-              ),
+    showDragHandle: true,
+    builder: (sheetCtx) => MessageActionSheet(
+      key: ValueKey('botgroup-msg-menu-${msg.seq}'),
+      metadata: metadata,
+      actions: [
+        if (onSide != null)
+          messageAction(
+            leading: const SideChatIcon(size: 20),
+            title: Text(context.tr('旁聊追问')),
+            onTap: () {
+              Navigator.pop(sheetCtx);
+              if (current()) onSide();
+            },
+          ),
+        if (canReturn && task != null)
+          messageAction(
+            leading: const Icon(Icons.reply),
+            title: Text(
+              '${context.tr('回传给')} ${task.dispatchedFrom!.sourceBotName}',
             ),
-          if (canReturn && task != null)
-            ListTile(
-              leading: const Icon(Icons.reply),
-              title: Text(
-                '${context.tr('回传给')} ${task.dispatchedFrom!.sourceBotName}',
-              ),
-              onTap: () {
-                Navigator.pop(sheetCtx);
-                if (current()) unawaited(returnReply(task, msg));
-              },
-            ),
-          if (onTransfer != null && hasText)
-            ListTile(
-              minTileHeight: 48,
-              leading: const Icon(Icons.forward_to_inbox_rounded),
-              title: Text(context.tr('转交他群')),
-              onTap: () {
-                Navigator.of(sheetCtx).pop();
-                if (current()) onTransfer();
-              },
-            ),
-          const SizedBox(height: 16),
-        ],
-      ),
+            onTap: () {
+              Navigator.pop(sheetCtx);
+              if (current()) unawaited(returnReply(task, msg));
+            },
+          ),
+        if (onTransfer != null && hasText)
+          messageAction(
+            leading: const Icon(Icons.forward_to_inbox_rounded),
+            title: Text(context.tr('转交他群')),
+            onTap: () {
+              Navigator.of(sheetCtx).pop();
+              if (current()) onTransfer();
+            },
+          ),
+      ],
     ),
   );
 }

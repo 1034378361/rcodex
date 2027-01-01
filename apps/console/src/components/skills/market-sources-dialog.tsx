@@ -33,7 +33,7 @@ function SourceRow({ source, changed }: { source: MarketSource; changed: () => v
     }
   }
   const problem = error || (source.enabled && source.lastError)
-  return <div className="min-w-0 space-y-1 border-b py-2">
+  return <div className="min-w-0 space-y-1 py-2">
     <div className="flex items-center gap-1.5">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">

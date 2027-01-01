@@ -100,7 +100,7 @@ export function TaskBotSidebarTagFilterButton({
       </Tooltip>
       <PopoverContent align="end" sideOffset={8} className="max-h-(--available-height) w-[236px] gap-2">
         {onToggleViewMode && viewMode && (
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 pb-2">
+          <div className="flex shrink-0 items-center justify-between gap-2 pb-2">
             <span className="text-[11.5px] font-medium text-muted-foreground">
               {t(viewMode === "grouped" ? "按分组显示" : "按活跃排序")}
             </span>

@@ -4,7 +4,6 @@ import { ArrowUpToLineIcon, PlusIcon, TagIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Separator } from "@/components/ui/separator"
 import { type TaskBot } from "@/lib/gateway-api"
 import {
   TASKBOT_MAX_TAGS,
@@ -179,7 +178,7 @@ function TaskBotTagEditorBody({
 
       {tagPool.length > 0 && (
         <>
-          <Separator />
+          <div aria-hidden="true" className="h-1" />
           <div className="flex flex-wrap gap-1">
             {tagPool.map((item) => {
               const selected = normalizedTags.some(

@@ -22,6 +22,7 @@ import {
   resolveGroupMemberByToken,
 } from "@/components/botgroup-mention-ui"
 import { BotGroupMessageDeliveryBadges } from "@/components/botgroup-steer-ui"
+import { SideChatHoverQuoteButton } from "@/components/side-chat/side-chat-entry"
 import {
   BotMessageAttachments,
   isBotImageAttachment,
@@ -225,6 +226,7 @@ export interface BotGroupMessageRowProps {
   onOpenGitSheet: (selection: BotGroupGitInitialSelection) => void
   onRememberConclusion: (rawText: string, messageId?: string, botId?: string) => void
   onQuoteMessage?: (quote: MessageQuoteRef) => void
+  onSideChatQuote?: (msg: BotGroupMessage) => void
   onTransferMessage?: (msg: BotGroupMessage) => void
 }
 
@@ -281,6 +283,7 @@ export function areBotGroupMessageRowPropsEqual(
     prev.onOpenGitSheet === next.onOpenGitSheet &&
     prev.onRememberConclusion === next.onRememberConclusion &&
     prev.onQuoteMessage === next.onQuoteMessage &&
+    prev.onSideChatQuote === next.onSideChatQuote &&
     prev.onTransferMessage === next.onTransferMessage
   )
 }
@@ -329,6 +332,7 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
   onOpenGitSheet,
   onRememberConclusion,
   onQuoteMessage,
+  onSideChatQuote,
   onTransferMessage,
 }: BotGroupMessageRowProps) {
   const { t } = useI18n()
@@ -831,6 +835,9 @@ export const BotGroupMessageRow = React.memo(function BotGroupMessageRow({
                       <QuoteIcon className="size-3" />
                       <span className="sr-only">引用</span>
                     </Button>
+                  )}
+                  {onSideChatQuote && msg.content.trim().length > 0 && (
+                    <SideChatHoverQuoteButton onClick={() => onSideChatQuote(msg)} />
                   )}
                   {msg.content.trim().length > 0 && <CopyMessageAction text={msg.content} />}
                   {isUser && msg.content.trim().length > 0 && <EditMessageAction text={msg.content} />}

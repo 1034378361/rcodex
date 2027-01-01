@@ -1,6 +1,7 @@
 part of 'dispatch_sheet.dart';
 
-extension _DispatchQuickForwardSheetSections on _DispatchQuickForwardSheetState {
+extension _DispatchQuickForwardSheetSections
+    on _DispatchQuickForwardSheetState {
   Widget _buildSearchField(BuildContext context) {
     final tokens = context.appThemeTokens;
     return Padding(
@@ -16,7 +17,7 @@ extension _DispatchQuickForwardSheetSections on _DispatchQuickForwardSheetState 
         ),
         decoration: InputDecoration(
           isDense: true,
-          constraints: const BoxConstraints(minHeight: 36),
+          constraints: const BoxConstraints(minHeight: 44),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 12,
             vertical: 7,
@@ -27,8 +28,8 @@ extension _DispatchQuickForwardSheetSections on _DispatchQuickForwardSheetState 
             color: tokens.textMuted,
           ),
           prefixIconConstraints: const BoxConstraints(
-            minWidth: 36,
-            minHeight: 36,
+            minWidth: 44,
+            minHeight: 44,
           ),
           prefixIcon: Icon(
             Icons.search_rounded,
@@ -335,24 +336,11 @@ extension _DispatchQuickForwardSheetSections on _DispatchQuickForwardSheetState 
                     ),
                   ),
                   Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
+                    spacing: 8,
+                    runSpacing: 4,
                     children: [
                       for (final entry in currentTarget.members.entries)
-                        FilterChip(
-                          visualDensity: VisualDensity.standard,
-                          side: BorderSide.none,
-                          materialTapTargetSize: MaterialTapTargetSize.padded,
-                          backgroundColor: tokens.surfaceSoft,
-                          selectedColor: tokens.primary,
-                          checkmarkColor: Theme.of(
-                            context,
-                          ).colorScheme.onPrimary,
-                          labelStyle: TextStyle(
-                            color: _mentions.contains(entry.key)
-                                ? Theme.of(context).colorScheme.onPrimary
-                                : tokens.textSecondary,
-                          ),
+                        SelectionPill(
                           label: Text(
                             entry.value,
                             maxLines: 1,
@@ -428,8 +416,7 @@ extension _DispatchQuickForwardSheetSections on _DispatchQuickForwardSheetState 
                       backgroundColor: tokens.primary,
                       foregroundColor: Theme.of(context).colorScheme.onPrimary,
                     ),
-                    onPressed:
-                        _sending || currentTarget == null || !_hasPayload
+                    onPressed: _sending || currentTarget == null || !_hasPayload
                         ? null
                         : () => unawaited(_dispatchToGroup(currentTarget)),
                     child: _sending

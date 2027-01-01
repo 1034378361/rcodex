@@ -514,7 +514,7 @@ export function SandboxBrowserSettingsCard({
       </p>
 
       {enabled && (
-        <div className={cn("mt-1 flex flex-col gap-3 border-t pt-4", hairlineBorder)}>
+        <div className={cn("mt-1 flex flex-col gap-3 pt-4", hairlineBorder)}>
           <div className="flex items-center justify-between gap-2">
             <span className={cn("text-xs font-medium", fgMuted)}>运行环境检查</span>
             <button
@@ -542,10 +542,10 @@ export function SandboxBrowserSettingsCard({
           ) : status ? (
             <div
               className={cn(
-                "divide-y rounded-[10px] px-3.5",
+                "rounded-[10px] px-3.5",
                 isOffice
-                  ? "divide-[var(--office-hairline)] bg-[var(--office-muted)]/55"
-                  : "divide-border/60 bg-muted/55"
+                  ? "bg-[var(--office-muted)]/55"
+                  : "bg-muted/55"
               )}
             >
               <div className="flex flex-col gap-2 py-3">
@@ -669,7 +669,7 @@ export function SandboxBrowserSettingsCard({
             onOpenManage={() => setSecretsOpen(true)}
           />
 
-          <div className={cn("flex flex-wrap items-center justify-between gap-2 border-t pt-3", hairlineBorder)}>
+          <div className={cn("flex flex-wrap items-center justify-between gap-2 pt-3", hairlineBorder)}>
             <button
               type="button"
               aria-expanded={advancedOpen}
@@ -729,7 +729,7 @@ export function SandboxBrowserSettingsCard({
                 }}
               />
 
-              <div className={cn("flex flex-col gap-3 border-t pt-3.5", hairlineBorder)}>
+              <div className={cn("flex flex-col gap-3 pt-3.5", hairlineBorder)}>
                 <span className={cn("text-[11.5px] font-medium", fgMuted)}>镜像来源配置</span>
                 <label className="flex flex-col gap-1.5">
                   <span className={cn("text-xs font-medium", fgSecondary)}>镜像包下载地址（选填）</span>

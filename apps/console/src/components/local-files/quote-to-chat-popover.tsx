@@ -336,7 +336,7 @@ function QuotePickerBody({
       </div>
 
       {/* 3. 吸底新建会话兜底 */}
-      <div className="border-t border-border/70 p-1.5">
+      <div className="p-1.5">
         <button
           type="button"
           onClick={() => {

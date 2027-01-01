@@ -173,7 +173,10 @@ class _SessionRuntimeModelPanelState extends State<SessionRuntimeModelPanel> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          color: SessionRuntimeControlPanel.standardAccent,
+                          color:
+                              SessionRuntimeControlPanel.resolveStandardAccent(
+                                tokens,
+                              ),
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -262,39 +265,10 @@ class _SessionRuntimeModelPanelState extends State<SessionRuntimeModelPanel> {
                             Brightness.dark
                         ? tokens.surfaceWell
                         : tokens.surfaceSoft,
-                    border: OutlineInputBorder(
-                      borderRadius: const BorderRadius.all(Radius.circular(24)),
-                      borderSide: BorderSide(
-                        color:
-                            ThemeData.estimateBrightnessForColor(
-                                  tokens.pageBackground,
-                                ) ==
-                                Brightness.dark
-                            ? Colors.white.withValues(alpha: 0.08)
-                            : tokens.border.withValues(alpha: 0.72),
-                        width: 0.5,
-                      ),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: const BorderRadius.all(Radius.circular(24)),
-                      borderSide: BorderSide(
-                        color:
-                            ThemeData.estimateBrightnessForColor(
-                                  tokens.pageBackground,
-                                ) ==
-                                Brightness.dark
-                            ? Colors.white.withValues(alpha: 0.08)
-                            : tokens.border.withValues(alpha: 0.72),
-                        width: 0.5,
-                      ),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      borderSide: BorderSide(
-                        color: SessionRuntimeControlPanel.standardAccent
-                            .withValues(alpha: 0.45),
-                      ),
-                    ),
+                    border: SessionRuntimeControlPanel.searchBorder,
+                    enabledBorder: SessionRuntimeControlPanel.searchBorder,
+                    focusedBorder:
+                        SessionRuntimeControlPanel.focusedSearchBorder(tokens),
                     prefixIcon: const Icon(Icons.search_rounded, size: 20),
                     suffixIcon: _query.isEmpty
                         ? null
@@ -372,21 +346,14 @@ class _ModelOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    const accent = SessionRuntimeControlPanel.standardAccent;
-    final selectedText = dark
-        ? Color.lerp(accent, Colors.white, 0.45)!
-        : accent;
+    final selectedText = tokens.primary;
     return Semantics(
       button: true,
       selected: selected,
       enabled: enabled,
       child: Material(
         color: selected
-            ? Color.alphaBlend(
-                accent.withValues(alpha: dark ? 0.18 : 0.08),
-                tokens.surface,
-              )
+            ? SessionRuntimeControlPanel.selectedFill(tokens)
             : tokens.surfaceRaised,
         borderRadius: BorderRadius.circular(8),
         clipBehavior: Clip.antiAlias,

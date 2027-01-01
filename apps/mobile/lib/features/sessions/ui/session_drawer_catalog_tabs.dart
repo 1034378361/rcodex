@@ -100,6 +100,7 @@ Widget drawerTaskBotsTab(
 Widget drawerBotGroupsTab(
   BuildContext context, {
   required List<BotGroupModel> sortedGroups,
+  bool searching = false,
   required RefreshCallback refresh,
   required ScrollController controller,
   required Widget? error,
@@ -121,7 +122,9 @@ Widget drawerBotGroupsTab(
           sliver: SliverList(
             delegate: SliverChildListDelegate.fixed([
               if (error != null) ...[error, const SizedBox(height: 10)],
-              if (loading && sortedGroups.isEmpty && error == null)
+              if (searching && sortedGroups.isEmpty)
+                Center(child: Text(context.tr('没有匹配的协作群')))
+              else if (loading && sortedGroups.isEmpty && error == null)
                 const DrawerTabSkeletonList()
               else if (sortedGroups.isEmpty && error == null)
                 DrawerTabEmptyView(

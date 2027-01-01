@@ -131,7 +131,7 @@ export function OfficeGroupsComposer(props: OfficeGroupsComposerProps) {
           onKeyDown={props.onKeyDown}
         />
 
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--office-hairline)] pt-2 @[420px]/office-composer:flex-nowrap @[500px]/office-composer:gap-2">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 pt-2 @[420px]/office-composer:flex-nowrap @[500px]/office-composer:gap-2">
           <div className="flex items-center gap-0.5 @[500px]/office-composer:gap-1">
             <OfficeAttachButton onClick={attachments.openPicker} compact />
             <button

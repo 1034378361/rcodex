@@ -883,7 +883,7 @@ export function MemoryView() {
         </div>
 
         {local && (
-          <div className="space-y-1 mt-auto pt-2 border-t">
+          <div className="space-y-1 mt-auto pt-2">
             <RailItem
               active={activeTab === "dream"}
               icon={LayersIcon}
@@ -904,7 +904,7 @@ export function MemoryView() {
       {/* 右侧主内容区 */}
       <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
         {/* 顶部标题与引擎连接指示 */}
-        <header className="flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/70 px-4 py-2 md:px-6">
+        <header className="rc-header-fade flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-3 px-4 py-2 md:px-6">
           <div className="flex items-center gap-2">
             <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">记忆中心</h1>
           </div>
@@ -982,7 +982,7 @@ export function MemoryView() {
           </div>
         </header>
 
-        <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-border/70 px-3 py-2 md:hidden">
+        <div className="flex min-w-0 shrink-0 items-center gap-2 px-3 py-2 md:hidden">
           <Button size="xs" disabled={!mode || (offline && !rules)} onClick={() => setCreateOpen(true)} className="min-h-11 shrink-0">
             <PlusIcon className="size-3.5" />{t("新建记忆")}
           </Button>

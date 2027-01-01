@@ -92,7 +92,7 @@ export function OfficePromptEditorPane({
       )}
 
       {/* 轻量参数区（2~4 项，选填不强制） */}
-      <div className={cn("flex shrink-0 flex-col gap-2.5 border-b border-[var(--office-hairline)]", compact ? "px-4 py-3" : "px-5 pb-3.5")}>
+      <div className={cn("flex shrink-0 flex-col gap-2.5", compact ? "px-4 py-3" : "px-5 pb-3.5")}>
         {textVars.length > 0 && (
           <div className={cn("grid gap-x-3 gap-y-2.5", compact ? "grid-cols-1" : "grid-cols-2")}>
             {textVars.map((v) => (
@@ -190,7 +190,7 @@ export function OfficePromptEditorPane({
                   key={i}
                   type="button"
                   onClick={() => focusField(seg.varKey!)}
-                  className="mx-[1px] inline rounded-md border-b border-dashed border-[var(--office-fg-muted)]/50 bg-[var(--office-muted)] px-1 py-[1px] text-left text-[var(--office-fg-secondary)] transition-colors hover:bg-[var(--office-hover)] hover:text-[var(--office-fg)]"
+                  className="mx-[1px] inline rounded-md border-dashed bg-[var(--office-muted)] px-1 py-[1px] text-left text-[var(--office-fg-secondary)] transition-colors hover:bg-[var(--office-hover)] hover:text-[var(--office-fg)]"
                 >
                   {seg.text}
                 </button>

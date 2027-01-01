@@ -179,14 +179,13 @@ class BotGroupDrawerTile extends StatelessWidget {
         group.stats.activeWorkerCount > 0 ||
         (group.scheduleSummary?.runningCount ?? 0) > 0;
     final rail = SessionRailStyle.of(context);
+    final warningSurface = Color.alphaBlend(tokens.warningSoft, tokens.surface);
     final cutoutColor = selected
         ? tokens.paper
         : needsAttention
-        ? tokens.warningSoft
+        ? warningSurface
         : rail?.background ?? tokens.pageBackground;
-    final badgeBackground = (!selected && needsAttention)
-        ? tokens.warning.withValues(alpha: 0.16)
-        : tokens.warningSoft;
+    final badgeBackground = warningSurface;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 3),
@@ -195,16 +194,18 @@ class BotGroupDrawerTile extends StatelessWidget {
         child: AnimatedContainer(
           duration: AppMotion.resolve(context, AppMotion.standard),
           curve: AppMotion.stateCurve,
-          decoration: tokens.drawerTile(
-            selected,
-            needsAttention ? tokens.warningSoft : Colors.transparent,
-          ),
+          decoration: tokens
+              .drawerTile(
+                selected,
+                needsAttention ? warningSurface : Colors.transparent,
+              )
+              .copyWith(borderRadius: AppLayoutTokens.panelRadius),
           child: Material(
             key: ValueKey('drawer-botgroup-tile-${group.id}'),
             color: Colors.transparent,
-            borderRadius: AppLayoutTokens.controlRadius,
+            borderRadius: AppLayoutTokens.panelRadius,
             child: InkWell(
-              borderRadius: AppLayoutTokens.controlRadius,
+              borderRadius: AppLayoutTokens.panelRadius,
               onTap: onOpen,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
@@ -217,7 +218,7 @@ class BotGroupDrawerTile extends StatelessWidget {
                     children: [
                       BotGroupAvatarStackBox(
                         members: group.members,
-                        size: 40,
+                        size: 38,
                         busy: busy,
                         attention: needsAttention,
                         cutoutColor: cutoutColor,
@@ -268,7 +269,7 @@ class BotGroupDrawerTile extends StatelessWidget {
                                           .textTheme
                                           .labelSmall
                                           ?.copyWith(
-                                            color: tokens.warning,
+                                            color: tokens.warningText,
                                             fontSize: 10,
                                             height: 1.1,
                                             fontWeight: FontWeight.w700,
@@ -295,7 +296,7 @@ class BotGroupDrawerTile extends StatelessWidget {
                                           .textTheme
                                           .labelSmall
                                           ?.copyWith(
-                                            color: tokens.warning,
+                                            color: tokens.warningText,
                                             fontSize: 10,
                                             height: 1.1,
                                             fontWeight: FontWeight.w700,
@@ -322,7 +323,7 @@ class BotGroupDrawerTile extends StatelessWidget {
                                           .textTheme
                                           .labelSmall
                                           ?.copyWith(
-                                            color: tokens.warning,
+                                            color: tokens.warningText,
                                             fontSize: 10,
                                             height: 1.1,
                                             fontWeight: FontWeight.w700,
@@ -375,7 +376,7 @@ class BotGroupDrawerTile extends StatelessWidget {
                                           fontSize: 12.2,
                                           height: 1.28,
                                           color: sub.attention
-                                              ? tokens.warning
+                                              ? tokens.warningText
                                               : sub.highlight
                                               ? tokens.textSecondary
                                               : tokens.textMuted,

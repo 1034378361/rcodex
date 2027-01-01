@@ -1,3 +1,6 @@
+import '../../../theme/app_radius_tokens.dart';
+import '../../../widgets/mobile_sheet_controls.dart';
+import '../../../widgets/native_form_controls.dart';
 import 'package:flutter/material.dart';
 
 import '../../../l10n/app_text.dart';
@@ -71,31 +74,28 @@ class TaskBotTemplateCreateView extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          key: const ValueKey('taskbot-template-search'),
-          controller: searchController,
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.search_rounded, size: 18),
-            hintText: context.tr('搜索角色模板'),
-            isDense: true,
-            filled: true,
-            fillColor: tokens.surfaceSoft,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
+        WellInput(
+          child: TextField(
+            key: const ValueKey('taskbot-template-search'),
+            controller: searchController,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search_rounded, size: 18),
+              hintText: context.tr('搜索角色模板'),
+              isDense: true,
             ),
           ),
         ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
+          runSpacing: 4,
           children: [
             for (final entry in [
               ('all', context.tr('全部')),
               ('builtin', context.tr('官方')),
               ('custom', context.tr('自定义')),
             ])
-              ChoiceChip(
+              SelectionPill(
                 key: ValueKey('taskbot-template-source-${entry.$1}'),
                 label: Text(entry.$2),
                 selected: sourceFilter == entry.$1,
@@ -112,11 +112,7 @@ class TaskBotTemplateCreateView extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: tokens.primarySoft.withValues(alpha: 0.45),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: tokens.primary.withValues(alpha: 0.35),
-                width: 0.9,
-              ),
+              borderRadius: context.appRadiusTokens.mdRadius,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -179,12 +175,9 @@ class TaskBotTemplateCreateView extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton(
+                      child: SoftPill(
                         key: const ValueKey('taskbot-template-customize-btn'),
                         onPressed: submitting ? null : onCustomizeTemplate,
-                        style: OutlinedButton.styleFrom(
-                          shape: const StadiumBorder(),
-                        ),
                         child: Text(context.tr('微调配置')),
                       ),
                     ),
@@ -261,10 +254,10 @@ class TaskBotTemplateCreateView extends StatelessWidget {
               final isLoadingDetail = loadingTemplateDetailId == item.id;
               return Material(
                 color: isSelected ? tokens.primarySoft : tokens.surfaceSoft,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: context.appRadiusTokens.mdRadius,
                 child: InkWell(
                   key: ValueKey('taskbot-template-card-${item.id}'),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: context.appRadiusTokens.mdRadius,
                   onTap: submitting ? null : () => onSelectTemplate(item),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -272,13 +265,13 @@ class TaskBotTemplateCreateView extends StatelessWidget {
                       vertical: 10,
                     ),
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: isSelected
-                            ? tokens.primary.withValues(alpha: 0.45)
-                            : tokens.border.withValues(alpha: 0.72),
-                        width: 0.85,
-                      ),
+                      borderRadius: context.appRadiusTokens.mdRadius,
+                      border: isSelected
+                          ? Border.all(
+                              color: tokens.primary.withValues(alpha: .45),
+                              width: .85,
+                            )
+                          : null,
                     ),
                     child: Row(
                       children: [
@@ -312,7 +305,8 @@ class TaskBotTemplateCreateView extends StatelessWidget {
                                     ),
                                     decoration: BoxDecoration(
                                       color: tokens.surfaceWell,
-                                      borderRadius: BorderRadius.circular(6),
+                                      borderRadius:
+                                          context.appRadiusTokens.xsRadius,
                                     ),
                                     child: Text(
                                       context.tr(item.isBuiltin ? '官方' : '自定义'),

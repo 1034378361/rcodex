@@ -1,3 +1,6 @@
+import '../../../theme/app_radius_tokens.dart';
+import '../../../widgets/mobile_sheet_controls.dart';
+import '../../../widgets/native_form_controls.dart';
 import 'package:flutter/material.dart';
 
 import '../../../l10n/app_text.dart';
@@ -77,11 +80,7 @@ class TaskBotManualCreateView extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: tokens.surfaceSoft,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: tokens.border.withValues(alpha: 0.72),
-              width: 0.8,
-            ),
+            borderRadius: context.appRadiusTokens.mdRadius,
           ),
           child: Row(
             children: [
@@ -96,68 +95,46 @@ class TaskBotManualCreateView extends StatelessWidget {
                   ),
                 ),
               ),
-              OutlinedButton.icon(
+              SoftPill(
                 key: const ValueKey('taskbot-manual-avatar-btn'),
                 onPressed: submitting ? null : onPickAvatar,
-                icon: const Icon(
-                  Icons.face_retouching_natural_outlined,
-                  size: 16,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.face_retouching_natural_outlined,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(child: Text(context.tr('更换预设'))),
+                  ],
                 ),
-                label: Text(context.tr('更换预设')),
               ),
             ],
           ),
         ),
         const SizedBox(height: 12),
-        TextField(
-          key: const ValueKey('taskbot-manual-name-input'),
-          controller: nameController,
-          enabled: !submitting,
-          decoration: InputDecoration(
-            labelText: context.tr('名称 *'),
-            hintText: context.tr('例如：代码审查助手'),
-            filled: true,
-            fillColor: tokens.surfaceSoft,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: tokens.border.withValues(alpha: 0.72),
-                width: 0.8,
-              ),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: tokens.border.withValues(alpha: 0.72),
-                width: 0.8,
-              ),
+        WellInput(
+          child: TextField(
+            key: const ValueKey('taskbot-manual-name-input'),
+            controller: nameController,
+            enabled: !submitting,
+            decoration: InputDecoration(
+              labelText: context.tr('名称 *'),
+              hintText: context.tr('例如：代码审查助手'),
             ),
           ),
         ),
         const SizedBox(height: 10),
-        TextField(
-          key: const ValueKey('taskbot-manual-desc-input'),
-          controller: descriptionController,
-          enabled: !submitting,
-          maxLines: 2,
-          decoration: InputDecoration(
-            labelText: context.tr('职责简介'),
-            hintText: context.tr('一句话概括它擅长处理什么事务'),
-            filled: true,
-            fillColor: tokens.surfaceSoft,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: tokens.border.withValues(alpha: 0.72),
-                width: 0.8,
-              ),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: tokens.border.withValues(alpha: 0.72),
-                width: 0.8,
-              ),
+        WellInput(
+          child: TextField(
+            key: const ValueKey('taskbot-manual-desc-input'),
+            controller: descriptionController,
+            enabled: !submitting,
+            maxLines: 2,
+            decoration: InputDecoration(
+              labelText: context.tr('职责简介'),
+              hintText: context.tr('一句话概括它擅长处理什么事务'),
             ),
           ),
         ),
@@ -177,10 +154,10 @@ class TaskBotManualCreateView extends StatelessWidget {
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
-            runSpacing: 6,
+            runSpacing: 4,
             children: [
               for (final effort in supportedReasoningEfforts)
-                ChoiceChip(
+                SelectionPill(
                   label: Text(effort),
                   selected: reasoningEffort == effort,
                   onSelected: submitting
@@ -206,7 +183,7 @@ class TaskBotManualCreateView extends StatelessWidget {
         const SizedBox(height: 10),
         InkWell(
           key: const ValueKey('taskbot-manual-advanced-toggle'),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: context.appRadiusTokens.smRadius,
           onTap: onToggleAdvanced,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
@@ -236,40 +213,32 @@ class TaskBotManualCreateView extends StatelessWidget {
         ),
         if (advancedExpanded) ...[
           const SizedBox(height: 6),
-          TextField(
-            key: const ValueKey('taskbot-manual-identity-input'),
-            controller: identityController,
-            enabled: !submitting,
-            minLines: 2,
-            maxLines: 5,
-            decoration: InputDecoration(
-              labelText: context.tr('IDENTITY'),
-              hintText: context.tr('定义角色定位、输出规范与专业边界'),
-              alignLabelWithHint: true,
-              filled: true,
-              fillColor: tokens.surfaceSoft,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
+          WellInput(
+            child: TextField(
+              key: const ValueKey('taskbot-manual-identity-input'),
+              controller: identityController,
+              enabled: !submitting,
+              minLines: 2,
+              maxLines: 5,
+              decoration: InputDecoration(
+                labelText: context.tr('IDENTITY'),
+                hintText: context.tr('定义角色定位、输出规范与专业边界'),
+                alignLabelWithHint: true,
               ),
             ),
           ),
           const SizedBox(height: 8),
-          TextField(
-            key: const ValueKey('taskbot-manual-soul-input'),
-            controller: soulController,
-            enabled: !submitting,
-            minLines: 2,
-            maxLines: 5,
-            decoration: InputDecoration(
-              labelText: context.tr('SOUL'),
-              hintText: context.tr('定义沟通语气、做事习惯与思考风格'),
-              alignLabelWithHint: true,
-              filled: true,
-              fillColor: tokens.surfaceSoft,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
+          WellInput(
+            child: TextField(
+              key: const ValueKey('taskbot-manual-soul-input'),
+              controller: soulController,
+              enabled: !submitting,
+              minLines: 2,
+              maxLines: 5,
+              decoration: InputDecoration(
+                labelText: context.tr('SOUL'),
+                hintText: context.tr('定义沟通语气、做事习惯与思考风格'),
+                alignLabelWithHint: true,
               ),
             ),
           ),
@@ -284,15 +253,16 @@ class TaskBotManualCreateView extends StatelessWidget {
           const SizedBox(height: 6),
           Wrap(
             spacing: 8,
+            runSpacing: 4,
             children: [
-              ChoiceChip(
+              SelectionPill(
                 label: Text(context.tr('先规划再执行')),
                 selected: executionMode == 'plan-then-execute',
                 onSelected: submitting
                     ? null
                     : (_) => onExecutionModeChanged('plan-then-execute'),
               ),
-              ChoiceChip(
+              SelectionPill(
                 label: Text(context.tr('直接执行')),
                 selected: executionMode == 'direct',
                 onSelected: submitting
@@ -312,9 +282,10 @@ class TaskBotManualCreateView extends StatelessWidget {
           const SizedBox(height: 6),
           Wrap(
             spacing: 8,
+            runSpacing: 4,
             children: [
               for (final mode in const ['default', 'auto', 'full'])
-                ChoiceChip(
+                SelectionPill(
                   label: Text(sessionPermissionModeLabel(mode)),
                   selected: permissionMode == mode,
                   onSelected: submitting
@@ -335,15 +306,16 @@ class TaskBotManualCreateView extends StatelessWidget {
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
+              runSpacing: 4,
               children: [
-                ChoiceChip(
+                SelectionPill(
                   label: Text(context.tr('隔离工作树')),
                   selected: worktreeMode == 'isolated',
                   onSelected: submitting
                       ? null
                       : (_) => onWorktreeModeChanged('isolated'),
                 ),
-                ChoiceChip(
+                SelectionPill(
                   label: Text(context.tr('直改当前工作区')),
                   selected: worktreeMode == 'direct',
                   onSelected: submitting

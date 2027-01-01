@@ -158,7 +158,7 @@ export function HealthQuotaPopover({
         }
       />
       <PopoverContent side="right" align="end" sideOffset={10} className={`${quotaPopoverClass} max-h-[min(85dvh,var(--available-height))] overflow-y-auto`}>
-        <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
+        <div className="flex items-center justify-between gap-2 px-3 py-2">
           <Tabs
             value={tab}
             onValueChange={(next) => {

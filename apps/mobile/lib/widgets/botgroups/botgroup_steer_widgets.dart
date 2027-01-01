@@ -1,3 +1,4 @@
+import '../../features/botgroups/state/input_receipts.dart';
 import 'package:flutter/material.dart';
 
 import '../../di/app_scope.dart';
@@ -47,10 +48,12 @@ class BotGroupSteerPreviewBar extends StatelessWidget {
 
     final tokens = context.appThemeTokens;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final steerable =
-        busyMentionedMembers.where((m) => m.canSteer).toList(growable: false);
-    final queueOnly =
-        busyMentionedMembers.where((m) => !m.canSteer).toList(growable: false);
+    final steerable = busyMentionedMembers
+        .where((m) => m.canSteer)
+        .toList(growable: false);
+    final queueOnly = busyMentionedMembers
+        .where((m) => !m.canSteer)
+        .toList(growable: false);
     final hasSteerable = steerable.isNotEmpty;
 
     final IconData icon;
@@ -63,24 +66,21 @@ class BotGroupSteerPreviewBar extends StatelessWidget {
     if (hasSteerable && preferQueue) {
       icon = Icons.hourglass_top_rounded;
       iconColor = tokens.textMuted;
-      summaryText =
-          '已改为排队，${_formatMemberNames(busyMentionedMembers)} 本轮完成后处理';
+      summaryText = '已改为排队，${_formatMemberNames(busyMentionedMembers)} 本轮完成后处理';
       tintAccent = null;
       tintAlpha = null;
       textColor = tokens.textSecondary;
     } else if (hasSteerable && queueOnly.isEmpty) {
       icon = Icons.bolt_rounded;
       iconColor = tokens.primary;
-      summaryText =
-          '向 ${_formatMemberNames(steerable)} 中途追加（不中断当前工作）';
+      summaryText = '向 ${_formatMemberNames(steerable)} 中途追加（不中断当前工作）';
       tintAccent = tokens.primary;
       tintAlpha = isDark ? 0.14 : 0.12;
       textColor = tokens.textPrimary;
     } else if (!hasSteerable && queueOnly.isNotEmpty) {
       icon = Icons.hourglass_top_rounded;
       iconColor = tokens.warning;
-      summaryText =
-          '${_formatMemberNames(queueOnly)} 暂不支持中途追加，将排队处理';
+      summaryText = '${_formatMemberNames(queueOnly)} 暂不支持中途追加，将排队处理';
       tintAccent = tokens.warning;
       tintAlpha = isDark ? 0.14 : 0.11;
       textColor = tokens.textPrimary;
@@ -137,14 +137,12 @@ class BotGroupSteerPreviewBar extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 visualDensity: VisualDensity.compact,
                 foregroundColor: tokens.primary,
-                textStyle: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                textStyle: Theme.of(
+                  context,
+                ).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700),
               ),
               child: Text(
-                preferQueue
-                    ? context.tr('恢复追加')
-                    : context.tr('改为排队'),
+                preferQueue ? context.tr('恢复追加') : context.tr('改为排队'),
               ),
             ),
           ],
@@ -168,7 +166,7 @@ class BotGroupMessageDeliveryBadges extends StatelessWidget {
   final BotGroupMessageModel message;
   final List<BotGroupMemberModel> members;
 
-  List<DeliveryChipItem> _buildChips() {
+  List<DeliveryChipItem> _buildChips(InputReceipts? receipts) {
     final fallbackSet = message.steerFallbackBotIds.toSet();
     final normalQueuedIds = message.busyDeferredBotIds
         .where((id) => !fallbackSet.contains(id))
@@ -176,13 +174,17 @@ class BotGroupMessageDeliveryBadges extends StatelessWidget {
 
     final chips = <DeliveryChipItem>[];
     for (final botId in message.steeredBotIds) {
+      if (receipts != null &&
+          receipts.replaces(botId, message.createdAt, seq: message.seq)) {
+        continue;
+      }
       final name = _memberDisplayName(botId, members);
       chips.add(
         DeliveryChipItem(
           kind: DeliveryChipKind.steered,
           shortText: '追加 @$name',
-          fullText: '已中途追加给 @$name',
-          explanation: '已补充至当前进行中的任务，不会重复执行',
+          fullText: '已提交追加给 @$name',
+          explanation: '已提交追加请求，请留意任务进展',
         ),
       );
     }
@@ -215,6 +217,6 @@ class BotGroupMessageDeliveryBadges extends StatelessWidget {
   Widget build(BuildContext context) => MessageDeliveryBadges(
     compact: compact,
     keyPrefix: 'botgroup',
-    chips: _buildChips(),
+    chips: _buildChips(ReceiptScope.of(context)),
   );
 }

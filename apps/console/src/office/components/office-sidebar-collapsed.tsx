@@ -241,7 +241,7 @@ export function OfficeSidebarCollapsedRail({
         })}
 
         {groups.length > 0 && employees.length > 0 && (
-          <div className="my-1 h-px w-7 bg-[var(--office-hairline-strong)]" aria-hidden="true" />
+          <div className="my-1.5 h-0 w-7" aria-hidden="true" />
         )}
 
         {employees.slice(0, 8).map((emp) => {
@@ -281,7 +281,7 @@ export function OfficeSidebarCollapsedRail({
         })}
       </div>
 
-      <div className="mt-2 flex flex-col items-center gap-1 border-t border-[var(--office-hairline)] pt-2">
+      <div className="mt-2 flex flex-col items-center gap-1 pt-2">
         {OFFICE_SIDEBAR_SHELF_ITEMS.map((item) => {
           const Icon = item.icon
           const active = activeView === item.id

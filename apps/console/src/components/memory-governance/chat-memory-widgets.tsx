@@ -70,7 +70,7 @@ function MemoryList<T>({ items, children }: {
   const [all, setAll] = React.useState(false)
   const { visible, more } = memoryPage(items, all)
   return (
-    <div className="divide-y-[0.5px] divide-border/60">
+    <div className="">
       {visible.map(children)}
       {more > 0 && (
         <Button type="button" variant="ghost" size="xs" aria-expanded={all}

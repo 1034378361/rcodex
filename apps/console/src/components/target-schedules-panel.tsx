@@ -148,7 +148,7 @@ export function TargetScheduleStatusStrip({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--trail-drawer-hairline)] bg-[var(--surface-l1)]/75 px-4 py-1.5 text-xs">
+    <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-l1)]/75 px-4 py-1.5 text-xs">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {(runningCount > 0 || hbRunning) && (
           <StatusDot tone="success">

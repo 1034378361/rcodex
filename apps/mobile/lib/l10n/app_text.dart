@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:rcodex_protocol/l10n/protocol_text.dart';
 
 import 'app_locale_preset.dart';
+import 'domains/mobile_parity_translations.dart';
 import 'domains/auth_gateway_translations.dart';
 import 'domains/botgroups_translations.dart';
 import 'domains/common_translations.dart';
@@ -36,6 +37,7 @@ class AppText {
     ...sessionsEnglish,
     ...settingsAppearanceEnglish,
     ...taskbotsEnglish,
+    ...mobileParityEnglish,
   };
 
   static AppLocalePreset _localePreset = AppLocalePreset.system;

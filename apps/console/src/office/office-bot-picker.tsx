@@ -199,7 +199,7 @@ export function OfficeBotPicker({
         )}
       </div>
 
-      <div className="mt-1 border-t border-[var(--office-hairline)] pt-1">
+      <div className="mt-1 pt-1">
         <button
           type="button"
           onClick={() => {

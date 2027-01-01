@@ -144,7 +144,7 @@ export function OfficeLocalFileSendDialog({
 
               {groups.length > 0 && (
                 <>
-                  <div className="mt-1 border-t border-[var(--office-hairline)] px-2 pt-2 pb-1 text-[11px] font-medium text-[var(--office-fg-muted)]">
+                  <div className="mt-1 px-2 pt-2 pb-1 text-[11px] font-medium text-[var(--office-fg-muted)]">
                     协作群
                   </div>
                   {groups.map((grp) => (

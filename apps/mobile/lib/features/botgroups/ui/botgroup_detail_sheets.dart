@@ -31,6 +31,8 @@ part 'botgroup_detail_app_bar.dart';
 Future<void> showBotGroupActionsSheet(
   BuildContext context, {
   required BotGroupModel group,
+  Widget? connection,
+  VoidCallback? onBoard,
   VoidCallback? onOpenTodos,
   int ready = 0,
   VoidCallback? onOpenFiles,
@@ -56,6 +58,12 @@ Future<void> showBotGroupActionsSheet(
       }
 
       final quickItems = <AppActionSheetQuickItem>[
+        if (onOpenMembers != null && onOpenTodos != null)
+          AppActionSheetQuickItem(
+            icon: Icons.groups_outlined,
+            label: ctx.tr('群成员'),
+            onTap: () => runOnce(onOpenMembers),
+          ),
         if (onOpenTodos != null)
           AppActionSheetQuickItem(
             tileKey: const ValueKey('botgroup-todos'),
@@ -75,12 +83,6 @@ Future<void> showBotGroupActionsSheet(
             icon: Icons.folder_open_outlined,
             label: ctx.tr('文件/交付物'),
             onTap: () => runOnce(onOpenFiles),
-          ),
-        if (onOpenMembers != null && onOpenTodos != null)
-          AppActionSheetQuickItem(
-            icon: Icons.groups_outlined,
-            label: ctx.tr('群成员'),
-            onTap: () => runOnce(onOpenMembers),
           ),
       ];
 
@@ -108,7 +110,15 @@ Future<void> showBotGroupActionsSheet(
                     ? () => runOnce(onOpenMembers)
                     : null,
               ),
+              if (onBoard != null)
+                AppActionSheetRow(
+                  icon: Icons.view_agenda_outlined,
+                  title: ctx.tr('任务看板'),
+                  onTap: () => runOnce(onBoard),
+                ),
               AppActionSheetQuickGrid(items: quickItems),
+              if (connection != null)
+                Align(alignment: Alignment.centerLeft, child: connection),
               if (onOpenSchedules != null) ...[
                 const SizedBox(height: AppModalStyle.sheetSectionGap),
                 AppActionSheetSection(

@@ -133,10 +133,10 @@ export function SettingsVoicePanel({
         </h3>
         <div
           className={cn(
-            "divide-y overflow-hidden rounded-2xl",
+            "flex flex-col gap-1.5 overflow-hidden rounded-2xl",
             isOffice
-              ? "divide-[var(--office-hairline)] bg-[var(--office-card)]"
-              : "divide-border/50 bg-card"
+              ? "bg-[var(--office-card)]"
+              : "bg-card"
           )}
         >
           <div className="flex min-h-[54px] items-center justify-between gap-4 px-4 py-3">

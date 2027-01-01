@@ -303,7 +303,7 @@ export function TaskBoardMiniCard({
       )}
 
       {participants.length > 0 && (
-        <div className="mt-2 border-t border-[var(--tb-hairline)] pt-1">
+        <div className="mt-2 rounded-[var(--radius-lg)] bg-foreground/[0.035] px-2 py-1 dark:bg-white/[0.04]">
           <button
             ref={toggleBtnRef}
             type="button"
@@ -311,7 +311,7 @@ export function TaskBoardMiniCard({
             aria-expanded={participantsExpanded}
             aria-label={toggleAriaLabel}
             onClick={handleToggleParticipants}
-            className="-mx-1.5 flex min-h-[36px] w-[calc(100%+12px)] items-center gap-2 rounded-[var(--radius-lg)] px-1.5 py-1.5 text-left transition-colors duration-150 hover:bg-foreground/[0.045] active:scale-[0.985] pointer-coarse:min-h-[44px]"
+            className="flex min-h-[34px] w-full items-center gap-2 rounded-[calc(var(--radius-lg)-2px)] px-1 py-1 text-left transition-colors duration-150 hover:bg-foreground/[0.045] active:scale-[0.985] pointer-coarse:min-h-[44px]"
           >
             {participantsExpanded ? (
               <span className="flex-1 text-[12px] font-medium text-muted-foreground tabular-nums">

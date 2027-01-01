@@ -69,7 +69,7 @@ export function StatusPopover({
         sideOffset={sideOffset}
         className={cn("w-72 p-0", contentClassName)}
       >
-        <div className="flex items-center justify-between border-b border-border/70 px-3.5 py-2.5">
+        <div className="flex items-center justify-between px-3.5 py-2.5">
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold">系统状态</span>
             {gatewayVersion && (

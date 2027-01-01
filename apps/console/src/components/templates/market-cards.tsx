@@ -173,7 +173,7 @@ export function MarketCards(p: MarketProps) {
               <span data-i18n-ignore className="line-clamp-2 text-xs">
                 {item.summary}
               </span>
-              <div className="mt-auto flex flex-wrap items-center justify-between gap-1 border-t border-border/70 pt-2">
+              <div className="mt-auto flex flex-wrap items-center justify-between gap-1 pt-2">
                 {own ? (
                   <MetaText>
                     {t(getTemplateCategoryLabel(item.category))} ·{" "}

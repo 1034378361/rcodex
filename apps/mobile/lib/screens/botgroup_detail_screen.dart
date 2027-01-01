@@ -1,3 +1,9 @@
+import '../features/task_board/board.dart';
+import '../features/task_board/board_view.dart';
+import '../features/task_board/directory.dart';
+import '../features/botgroups/state/input_receipts.dart';
+import '../features/side_chat/sheet.dart';
+import '../features/side_chat/transport.dart';
 import '../features/botgroups/ui/botgroup_todo_sheet.dart';
 import '../di/app_scope.dart';
 import '../routing/app_router.dart';
@@ -56,9 +62,14 @@ class BotGroupDetailScreen extends StatefulWidget
     implements BotGroupDetailTarget {
   const BotGroupDetailScreen({
     super.key,
+    this.focusRequest,
     required this.config,
     required this.initialGroup,
     this.initialMessageSeq,
+    this.boardRoot,
+    this.groups = const [],
+    this.onSwitchGroup,
+    this.onBoardJump,
     this.namespaceId = 'default',
     this.availableBots = const [],
     this.gatewayApi = const GatewayApi(),
@@ -72,10 +83,15 @@ class BotGroupDetailScreen extends StatefulWidget
     this.onGroupDeleted,
   });
 
+  final int? focusRequest;
   @override
   final AuthConfig config;
   @override
   final int? initialMessageSeq;
+  final int? boardRoot;
+  final List<BotGroupModel> groups;
+  final ValueChanged<BotGroupModel>? onSwitchGroup;
+  final ValueChanged<BoardJump>? onBoardJump;
   @override
   final BotGroupModel initialGroup;
   @override
@@ -119,12 +135,17 @@ class _BotGroupDetailScreenState extends State<BotGroupDetailScreen> {
   void initState() {
     super.initState();
     page.start(widget);
+    if (widget.focusRequest != null) page._composerFocusNode.requestFocus();
   }
 
   @override
   void didUpdateWidget(BotGroupDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     page.replace(widget);
+    if (widget.focusRequest != null &&
+        oldWidget.focusRequest != widget.focusRequest) {
+      page._composerFocusNode.requestFocus();
+    }
   }
 
   @override
@@ -144,21 +165,60 @@ class _BotGroupDetailPresentation
     extends BotGroupDetailCoordinator<BotGroupDetailScreen>
     implements BotGroupDetailEffects {
   _BotGroupDetailPresentation(this._context);
+  InputReceipts? receipts;
+  String receiptActivityKey = "";
+  final sideHub = SideHub();
   final BuildContext Function() _context;
   @override
   WidgetsBinding get binding => _dependencies.binding;
   BuildContext get context => _context();
   void start(BotGroupDetailScreen target) {
     initialize(target, this);
+    addListener(_syncSideTarget);
+    _syncSideTarget();
     _composerController.addListener(_handleComposerDraftChanged);
   }
 
   void replace(BotGroupDetailScreen target) {
     update(target);
+    _syncSideTarget();
+  }
+
+  void _syncSideTarget() {
+    if (!mounted) return;
+    final identity = (
+      widget.config.connectionIdentity(widget.gatewayApi.providerId),
+      widget.namespaceId,
+      detailChat.group.id,
+      widget.fetchTimeline != null,
+    );
+    if (sideHub.identity != identity) {
+      receipts?.dispose();
+      receipts = widget.config.isDemo || widget.fetchTimeline != null
+          ? null
+          : InputReceipts(
+              MobileTransport(widget.config, widget.gatewayApi),
+              detailChat.group.id,
+              afterSeq: () => detailChat.latestSeq,
+              onPause: (value) => mutate(() => detailChat.applyPause(value)),
+            );
+      sideHub.bind(identity);
+      receiptActivityKey = liveActivities.map((a) => a.liveKey).join(',');
+      receipts?.start();
+    }
+    final key = liveActivities.map((a) => a.liveKey).join(',');
+    if (receiptActivityKey != key) {
+      receiptActivityKey = key;
+      unawaited(receipts?.refresh());
+    }
+    receipts?.indexMessages(detailChat.messages);
   }
 
   @override
   void dispose() {
+    removeListener(_syncSideTarget);
+    receipts?.dispose();
+    sideHub.dispose();
     super.dispose();
     _composerFocusNode.dispose();
     _composerController.dispose();
@@ -185,10 +245,14 @@ class _BotGroupDetailPresentation
     _composerController.clear();
     detailOutbound.clearPendingAskReply();
   }
+
   @override
   void restore(String text) => _prefillDraftAndFocus(text);
   @override
-  Future<void> locate(int seq) => _jumpToMessageSeq(seq);
+  Future<void> locate(int seq) => _jumpToMessageSeq(
+    seq,
+    boardRoot: seq == widget.initialMessageSeq ? widget.boardRoot : null,
+  );
   @override
   bool validApproval(String session, String key) => _pendingActions().any(
     (a) => a.approval?.id == key && a.approval?.sessionId == session,

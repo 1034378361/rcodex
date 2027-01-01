@@ -2,6 +2,7 @@ import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:remote_vibecoding_mobile/theme/app_theme_tokens.dart';
 import 'package:remote_vibecoding_mobile/widgets/session_runtime_control_panel.dart';
 
 void main() {
@@ -153,7 +154,7 @@ void main() {
       findsNothing,
     );
     final icon = tester.widget<Icon>(find.byIcon(Icons.bolt_rounded));
-    expect(icon.color, SessionRuntimeControlPanel.standardAccent);
+    expect(icon.color, AppThemeTokens.professionalLight.primary);
   });
 
   testWidgets('面板禁用时不暴露推理档位增减语义动作', (tester) async {

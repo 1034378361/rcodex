@@ -66,15 +66,39 @@ class InlineImageLoader {
     this.namespace,
     this.group,
     this.bot,
-    this.session,
-  );
+    this.session, {
+    GeneratedImageCacheService? thumbCache,
+    GeneratedImageCacheService? originalCacheOverride,
+    this.fetchInlineImageOverride,
+  }) : _thumbCache = thumbCache ?? cache,
+       _originalCache = originalCacheOverride ?? originalCache;
+
+  static const int maxThumbFileBytes = 2 * 1024 * 1024;
+  static const int maxOriginalFileBytes = 25 * 1024 * 1024;
+
   final GatewayApi api;
   final AuthConfig config;
   final String? namespace, group, bot, session;
+  final GeneratedImageCacheService _thumbCache;
+  final GeneratedImageCacheService _originalCache;
+  final Future<InlineBytes> Function(
+    AuthConfig config,
+    String root,
+    Map<String, String> locator,
+    int width,
+    Future<void> abort,
+  )? fetchInlineImageOverride;
+
   static final cache = GeneratedImageCacheService(
     maxBytes: 100 * 1024 * 1024,
     rootDirectoryProvider: () async =>
         Directory('${Directory.systemTemp.path}/inline-thumbs'),
+  );
+  // 原图与缩略图独立分槽，避免大原图挤爆缩略图缓存池。
+  static final originalCache = GeneratedImageCacheService(
+    maxBytes: 256 * 1024 * 1024,
+    rootDirectoryProvider: () async =>
+        Directory('${Directory.systemTemp.path}/inline-originals'),
   );
   String get root => (group ?? '').isNotEmpty
       ? '/botgroups/${Uri.encodeComponent(group!)}/files'
@@ -106,6 +130,41 @@ class InlineImageLoader {
     return api.resolveInlineImage(config, root, href, job.abort);
   }
 
+  /// 仅查询磁盘原图缓存池（绝不发起网络请求），用于大图查看器秒出已缓存原图。
+  Future<InlineBytes?> readCachedOriginalIfPresent(
+    Map<String, dynamic> file,
+    String href,
+  ) async {
+    final revision = file['etag'] ?? file['modifiedAt'];
+    if (revision == null) return null;
+    final ns = namespace ?? identity;
+    final key = jsonEncode([href, 0, revision, file['size']]);
+    try {
+      final meta = await _originalCache.readMetadata(
+        namespaceId: ns,
+        sessionId: identity,
+        key: key,
+      );
+      if (meta == null) return null;
+      final hit = await _originalCache.find(
+        namespaceId: ns,
+        sessionId: identity,
+        sha256Value: meta['hash'],
+        mimeType: meta['mime'],
+      );
+      if (hit == null) return null;
+      return (
+        bytes: await hit.readAsBytes(),
+        mime: meta['mime'] as String,
+        thumb: meta['thumb'] as bool,
+        gif: meta['gif'] as bool,
+        size: meta['size'] as int,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<InlineBytes> read(
     Map<String, dynamic> file,
     String href,
@@ -123,17 +182,20 @@ class InlineImageLoader {
     // 重新解析验证权限和修订后才能使用磁盘缓存，不把短时令牌或路径写入索引。
     final revision = file['etag'] ?? file['modifiedAt'];
     final key = jsonEncode([href, width, revision, file['size']]);
-    final canCache = width > 0 && revision != null;
-    final generation = cache.generation;
+    final isOriginal = width == 0;
+    final targetCache = isOriginal ? _originalCache : _thumbCache;
+    final maxFileBytes = isOriginal ? maxOriginalFileBytes : maxThumbFileBytes;
+    final canCache = revision != null;
+    final generation = targetCache.generation;
     if (canCache && !job.refresh) {
       try {
-        final meta = await cache.readMetadata(
+        final meta = await targetCache.readMetadata(
           namespaceId: ns,
           sessionId: identity,
           key: key,
         );
         if (meta != null) {
-          final hit = await cache.find(
+          final hit = await targetCache.find(
             namespaceId: ns,
             sessionId: identity,
             sha256Value: meta['hash'],
@@ -154,18 +216,26 @@ class InlineImageLoader {
       }
     }
     job.check();
-    final image = await api.fetchInlineImage(
-      config,
-      root,
-      locator,
-      width,
-      job.abort,
-    );
+    final image = fetchInlineImageOverride != null
+        ? await fetchInlineImageOverride!(
+            config,
+            root,
+            locator,
+            width,
+            job.abort,
+          )
+        : await api.fetchInlineImage(
+            config,
+            root,
+            locator,
+            width,
+            job.abort,
+          );
     job.check();
-    if (canCache && image.bytes.length <= 2 * 1024 * 1024) {
+    if (canCache && image.bytes.length <= maxFileBytes) {
       try {
         final hash = sha256.convert(image.bytes).toString();
-        await cache.putBytes(
+        await targetCache.putBytes(
           namespaceId: ns,
           sessionId: identity,
           sha256Value: hash,
@@ -173,7 +243,7 @@ class InlineImageLoader {
           bytes: image.bytes,
           expectedGeneration: generation,
         );
-        await cache.writeMetadata(
+        await targetCache.writeMetadata(
           namespaceId: ns,
           sessionId: identity,
           key: key,
@@ -187,7 +257,7 @@ class InlineImageLoader {
           },
         );
       } catch (_) {
-        /* 空间不足时仍可预览 */
+        /* 空间不足或缓存已清理时仍可预览 */
       }
     }
     return image;

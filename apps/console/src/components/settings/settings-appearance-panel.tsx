@@ -109,10 +109,10 @@ export function SettingsAppearancePanel({
         </h3>
         <div
           className={cn(
-            "divide-y overflow-hidden rounded-2xl",
+            "flex flex-col gap-1.5 overflow-hidden rounded-2xl",
             isOffice
-              ? "office-card-surface divide-[var(--office-hairline)]"
-              : "divide-border/50 bg-card"
+              ? "office-card-surface"
+              : "bg-card"
           )}
         >
           {/* 外观模式三联微缩窗口卡 */}

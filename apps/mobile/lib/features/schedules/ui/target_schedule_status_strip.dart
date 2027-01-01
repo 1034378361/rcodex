@@ -84,7 +84,7 @@ class TargetScheduleStatusStrip extends StatelessWidget {
 
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: isRunning ? tokens.primarySoft : tokens.surfaceSoft,
         borderRadius: BorderRadius.circular(12),
@@ -115,9 +115,9 @@ class TargetScheduleStatusStrip extends StatelessWidget {
             TextButton(
               onPressed: onOpenHeartbeat,
               style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
+                visualDensity: VisualDensity.standard,
                 padding: const EdgeInsets.symmetric(horizontal: 6),
-                minimumSize: const Size(0, 26),
+                minimumSize: const Size(44, 44),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               child: Text(
@@ -134,9 +134,9 @@ class TargetScheduleStatusStrip extends StatelessWidget {
             IconButton(
               onPressed: onRunHeartbeatNow,
               tooltip: context.tr('立即巡检'),
-              visualDensity: VisualDensity.compact,
+              visualDensity: VisualDensity.standard,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 28, minHeight: 26),
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               icon: Icon(
                 Icons.play_arrow_rounded,
                 size: 16,
@@ -146,9 +146,9 @@ class TargetScheduleStatusStrip extends StatelessWidget {
           TextButton(
             onPressed: onOpenSchedules,
             style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
+              visualDensity: VisualDensity.standard,
               padding: const EdgeInsets.symmetric(horizontal: 6),
-              minimumSize: const Size(0, 26),
+              minimumSize: const Size(44, 44),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             child: Text(

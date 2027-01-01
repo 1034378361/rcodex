@@ -91,7 +91,7 @@ export function OfficePlanConfirmBar({
   return (
     <div
       className={cn(
-        "mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--office-hairline)] pt-2.5",
+        "mt-3 flex flex-wrap items-center justify-between gap-2 pt-2.5",
         className
       )}
     >

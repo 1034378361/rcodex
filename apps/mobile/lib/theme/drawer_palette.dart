@@ -92,27 +92,30 @@ enum AppAccentPreset {
     final baseTokens = theme.extension<AppThemeTokens>();
 
     // 同步主题令牌、输入框聚焦描边与 ColorScheme，保证切色即时生效。
-    final nextExtensions = <ThemeExtension<dynamic>>[
-      for (final e in theme.extensions.values)
-        if (e is AppThemeTokens)
-          e.copyWith(
+    // 显式使用 map<ThemeExtension<dynamic>> 避免 Dart CFE 将分支公共超类型误推为 ThemeExtension<ThemeExtension<dynamic>>。
+    final nextExtensions = theme.extensions.values.map<ThemeExtension<dynamic>>(
+      (e) {
+        if (e is AppThemeTokens) {
+          return e.copyWith(
             accentPreset: this,
             primary: nextPrimary,
             primarySoft: nextPrimarySoft,
             onDarkAction: nextOnPrimary,
-          )
-        else if (e is AppComposerTheme)
-          e.copyWith(
+          );
+        }
+        if (e is AppComposerTheme) {
+          return e.copyWith(
             focused: e.focused.copyWith(
               border: Border.all(
                 width: 1.0,
                 color: nextPrimary.withValues(alpha: night ? 0.36 : 0.24),
               ),
             ),
-          )
-        else
-          e,
-    ];
+          );
+        }
+        return e;
+      },
+    ).toList();
 
     final nextScheme = theme.colorScheme.copyWith(
       primary: nextPrimary,
@@ -180,10 +183,16 @@ extension DrawerPalette on AppThemeTokens {
   bool get night =>
       ThemeData.estimateBrightnessForColor(pageBackground) == Brightness.dark;
   bool get _graphite => accentPreset == AppAccentPreset.graphite;
-  Color get brandAccent => _graphite
+  Color get brandAccent => packActive
+      ? primary
+      : _graphite
       ? Color(night ? 0xFFDC785A : 0xFFB04E35)
       : accentPreset.swatch(night);
-  Color get brandAccentText => night ? brandAccent : Color(accentPreset.text);
+  Color get brandAccentText => packActive
+      ? primary
+      : night
+      ? brandAccent
+      : Color(accentPreset.text);
   Color get brandAccentSoft => brandAccent.withValues(
     alpha: night
         ? .16
@@ -191,10 +200,16 @@ extension DrawerPalette on AppThemeTokens {
         ? .10
         : .11,
   );
-  Color get fabSolid => night
+  Color get fabSolid => packActive
+      ? primary
+      : night
       ? (_graphite ? const Color(0xFFECEAE4) : brandAccent)
       : Color(accentPreset.solid);
-  Color get onBrandAccent => night ? Color(accentPreset.ink) : Colors.white;
+  Color get onBrandAccent => packActive
+      ? onDarkAction
+      : night
+      ? Color(accentPreset.ink)
+      : Colors.white;
   Color get drawerEnd => Color(night ? 0xFF101113 : 0xFFECE9E2);
   Color get drawerGlass => night ? const Color(0xFF2C2E34) : Colors.white;
   Color get paper => night ? Color.lerp(surface, surfaceRaised, .5)! : surface;

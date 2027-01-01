@@ -1,3 +1,4 @@
+import 'select_sheet_field.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/app_text.dart';
@@ -52,29 +53,18 @@ class _PanelState extends State<ProviderModelCapabilitiesPanel> {
                 children: [
                   Expanded(
                     child: selected != null
-                        ? DropdownButtonFormField<String>(
+                        ? SelectSheetField<String>(
                             key: ValueKey(
                               'provider-capability-model-$selected',
                             ),
-                            initialValue: selected,
-                            isExpanded: true,
-                            itemHeight: null,
-                            borderRadius: BorderRadius.circular(24),
-                            decoration: InputDecoration(
-                              labelText: AppText.current('查看模型'),
-                            ),
-                            items: [
-                              for (final id in models)
-                                DropdownMenuItem(
-                                  value: id,
-                                  child: Text(
-                                    id,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                            ],
                             onChanged: (value) =>
                                 setState(() => _selected = value),
+                            value: selected,
+                            label: AppText.current('查看模型'),
+                            options: [
+                              for (final id in models)
+                                SelectOption(value: id, title: id),
+                            ],
                           )
                         : Text(
                             AppText.current('模型能力'),

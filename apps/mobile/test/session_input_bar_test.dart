@@ -481,7 +481,7 @@ void main() {
     expect(removedIndex, 0);
   });
 
-  testWidgets('SessionInputBar 使用低对比度占位文案和紧凑键盘入口', (tester) async {
+  testWidgets('SessionInputBar 使用主题占位文案与 44dp 键盘入口', (tester) async {
     final controller = TextEditingController();
     addTearDown(controller.dispose);
 
@@ -505,7 +505,7 @@ void main() {
     expect(textField.decoration?.hintMaxLines, 1);
     expect(
       textField.decoration?.hintStyle?.color,
-      AppThemeTokens.professionalLight.textMuted.withValues(alpha: 0.68),
+      AppThemeTokens.professionalLight.textMuted,
     );
     expect(textField.maxLines, greaterThan(1));
     final contentPadding = textField.decoration?.contentPadding as EdgeInsets;
@@ -528,8 +528,9 @@ void main() {
     final keyboardButtonRect = tester.getRect(
       find.widgetWithIcon(IconButton, Icons.keyboard_hide_rounded),
     );
-    expect(keyboardButtonRect.width, lessThanOrEqualTo(36));
+    expect(keyboardButtonRect.width, greaterThanOrEqualTo(44));
 
+    expect(keyboardButtonRect.height, greaterThanOrEqualTo(44));
     await tester.tap(find.byTooltip('收起键盘'));
     await tester.pump();
 

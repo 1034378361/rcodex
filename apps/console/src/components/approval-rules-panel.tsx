@@ -579,7 +579,7 @@ export function ApprovalRulesSection({
 
                 {/* 组内规则信息卡片（2 列网格） */}
                 {isExpanded && (
-                  <div className="border-t border-border/70 bg-muted/20 p-3">
+                  <div className="bg-muted/20 p-3">
                     <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                       {group.rules.map((rule) => {
                         const { label: permLabel, Icon: PermIcon } = resolvePermissionMeta(

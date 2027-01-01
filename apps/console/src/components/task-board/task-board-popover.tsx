@@ -16,7 +16,6 @@ import { BotAvatar } from "@/components/bot-avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
 import { useI18n } from "@/lib/i18n"
 import {
@@ -280,7 +279,7 @@ export function TaskBoardDetailPopover({
                 </div>
               )}
 
-              <Separator />
+              <div aria-hidden="true" className="h-1" />
 
               {confirmSettleOpen && settleEligible && onSettleTask ? (
                 <div className="flex flex-col gap-2 rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning-foreground">

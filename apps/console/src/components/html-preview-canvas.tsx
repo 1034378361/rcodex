@@ -158,7 +158,7 @@ export function HtmlSandboxPreviewBody({
       {previewPartial && (
         <div
           role="status"
-          className="shrink-0 border-b border-warning/25 bg-warning-soft/55 px-3 py-1 text-[11px] text-warning-foreground"
+          className="shrink-0 bg-warning-soft/55 px-3 py-1 text-[11px] text-warning-foreground"
         >
           部分依赖资源缺失或超出预览限制，已自动跳过，可下载到本地查看完整内容。
         </div>
@@ -259,7 +259,7 @@ export function HtmlPreviewDialog({
         </DialogDescription>
 
         {/* 单行薄顶栏（44px）：克制承载核心审稿操作，其余空间全归画布 */}
-        <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-card px-3 sm:px-4">
+        <header className="rc-header-fade flex h-11 shrink-0 items-center justify-between gap-2 bg-card px-3 [--rc-fade-surface:var(--card)] sm:px-4">
           <div className="flex min-w-0 items-center gap-2">
             <FileCode2Icon className="size-4 shrink-0 text-primary/80" />
             <span className="truncate text-xs font-semibold text-foreground sm:text-[13px]">

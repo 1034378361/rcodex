@@ -20,6 +20,7 @@ import {
 } from "../skill-center/bundle-importer.js";
 import { handleOfficeRoutes, isAuthenticatedOfficeRoute } from "../office/office-routes.js";
 import { handleUiStylePacksRoutes, isUiStylePacksRoute } from "./ui-style-packs-route.js";
+import { handleSideChatHttpRoute, isSideChatRoute } from "../side-chat/side-chat-routes.js";
 import { isAuthenticatedUserPluginRoute } from "../user-plugins/route.js";
 import { handleCustomPetsRoute, isCustomPetsRoute } from "../custom-pets/route.js";
 import { matchCodexExtensionRoute } from "../codex-extension-route.js";
@@ -45,6 +46,7 @@ import {
   handleBotGroupRoute,
   handleBotGroupStreamRoute,
 } from "../botgroup/botgroup-route.js";
+import { handleBotGroupActiveInputRoute } from "./botgroup-active-input-routes.js";
 import { handleTaskBotAttachmentRoute } from "../taskbot-attachment.js";
 import { handleTaskBotAvatarMediaRoute } from "../taskbot-avatar-media.js";
 import { resolveTaskBotPresetAvatarsDir } from "../taskbot-preset-avatars.js";
@@ -257,6 +259,33 @@ export async function handlePlatformRoutes(
   });
   if (botGroupFileHandled) {
     return true;
+  }
+
+  const normalizedActiveInputPath = pathname.startsWith("/api/botgroups")
+    ? pathname.slice("/api".length)
+    : pathname;
+  if (
+    (method === "POST" || method === "GET")
+    && /^\/botgroups\/[^/]+\/tasks\/[^/]+\/inputs$/.test(normalizedActiveInputPath)
+  ) {
+    if (!authorizedAsUser) {
+      res.setHeader("Cache-Control", "no-store");
+      writeJson(res, 401, { ok: false, errorCode: "unauthorized", message: "缺少有效认证信息。" });
+      return true;
+    }
+    const activeInputHandled = await handleBotGroupActiveInputRoute({
+      req,
+      res,
+      method,
+      pathname: normalizedActiveInputPath,
+      searchParams: requestUrl.searchParams,
+      principalId: "owner",
+      readBody: (maxBytes) => readJsonBody(req, maxBytes ?? 32 * 1024),
+      deps: deps.botGroupService.activeInputs.createRouteDeps(),
+    });
+    if (activeInputHandled) {
+      return true;
+    }
   }
 
   const botGroupDisconnect =
@@ -764,6 +793,21 @@ export async function handlePlatformRoutes(
       writeJson(res, styleResult.statusCode, styleResult.body, NO_STORE_HEADERS);
       return true;
     }
+  }
+
+  if (deps.sideChatService && isSideChatRoute(pathname)) {
+    const principalId = `user:${deps.config.authUsername || "admin"}`;
+    return handleSideChatHttpRoute({
+      req,
+      res,
+      method,
+      pathname,
+      searchParams: requestUrl.searchParams,
+      authorized: authorizedAsUser,
+      principalId,
+      readBody: (maxBytes) => readJsonBody(req, maxBytes ?? 128 * 1024),
+      service: deps.sideChatService,
+    });
   }
 
   if (deps.officeBootstrapStore && deps.officePackService && isAuthenticatedOfficeRoute(pathname)) {

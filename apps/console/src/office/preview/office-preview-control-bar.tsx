@@ -155,7 +155,7 @@ export function OfficePreviewControlBar({
           { id: "brush" as const, label: "涂抹修改", shortLabel: "涂抹" },
         ]
     return (
-      <div className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-[var(--office-vermilion-border)] bg-[var(--office-vermilion-tint)] px-3 transition-colors duration-150 motion-reduce:transition-none @max-[519px]/office-stage:gap-1 @max-[519px]/office-stage:px-2">
+      <div className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-2 bg-[var(--office-vermilion-tint)] px-3 transition-colors duration-150 motion-reduce:transition-none @max-[519px]/office-stage:gap-1 @max-[519px]/office-stage:px-2">
         <div className="flex min-w-0 items-center gap-2 @max-[519px]/office-stage:gap-1">
           <div className="inline-flex shrink-0 rounded-[10px] bg-[var(--office-secondary)] p-[2px]">
             {modes.map((opt) => (
@@ -225,7 +225,7 @@ export function OfficePreviewControlBar({
     const isActual = imageZoomMode === "actual"
     const isFit = imageZoomMode === "fit"
     return (
-      <div className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-[var(--office-hairline)] bg-[var(--office-card)] px-3 max-sm:h-[52px] max-sm:px-2 @max-[519px]/office-stage:gap-1 @max-[519px]/office-stage:px-2">
+      <div className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-2 bg-[var(--office-card)] px-3 max-sm:h-[52px] max-sm:px-2 @max-[519px]/office-stage:gap-1 @max-[519px]/office-stage:px-2">
         <div className="flex min-w-0 items-center gap-1 max-sm:gap-0.5 @max-[519px]/office-stage:gap-0.5">
           <div className="inline-flex h-7 shrink-0 items-center rounded-[10px] bg-[var(--office-secondary)] p-[2px] max-sm:h-11 max-sm:p-0">
             <button
@@ -368,7 +368,7 @@ export function OfficePreviewControlBar({
   )
 
   return (
-    <div className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-[var(--office-hairline)] bg-[var(--office-card)] px-3 max-sm:h-[52px]">
+    <div className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-2 bg-[var(--office-card)] px-3 max-sm:h-[52px]">
       <div className="flex min-w-0 items-center gap-2">
         {showMultiPageControls && (
           <div role="tablist" aria-label="预览模式" className="inline-flex h-7 shrink-0 items-center rounded-[10px] bg-[var(--office-secondary)] p-[2px] max-sm:h-11 max-sm:p-0">

@@ -1,3 +1,5 @@
+import '../../../widgets/mobile_sheet_controls.dart';
+import '../../../widgets/native_form_controls.dart';
 import 'package:flutter/material.dart';
 
 import '../../../models/auth_config.dart';
@@ -210,17 +212,13 @@ class _BotGroupManualCreateViewState extends State<BotGroupManualCreateView> {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: OutlinedButton(
+                      child: SoftPill(
                         key: const ValueKey(
                           'botgroup-manual-goto-template-btn',
                         ),
                         onPressed: widget.submitting
                             ? null
                             : widget.onSwitchToTemplate,
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 38),
-                          shape: const StadiumBorder(),
-                        ),
                         child: Text(
                           context.tr('从模板建群'),
                           maxLines: 1,

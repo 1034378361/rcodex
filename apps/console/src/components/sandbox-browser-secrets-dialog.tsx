@@ -81,7 +81,7 @@ export function SandboxBrowserSecretsDialog({
   const fgSecondary = isOffice ? "text-[var(--office-fg-secondary)]" : "text-foreground/80"
   const fgMuted = isOffice ? "text-[var(--office-fg-muted)]" : "text-muted-foreground"
   const mutedSurface = isOffice ? "bg-[var(--office-muted)]/60" : "bg-muted/60"
-  const divideClass = isOffice ? "divide-[var(--office-hairline)]" : "divide-border/60"
+  const divideClass = isOffice ? "" : ""
   const primaryBtn = isOffice
     ? "bg-[var(--office-primary)] text-[var(--office-primary-fg)] hover:opacity-90"
     : "bg-primary text-primary-foreground hover:opacity-90"
@@ -413,7 +413,7 @@ export function SandboxBrowserSecretsDialog({
               ) : (
                 <ul
                   data-testid="secrets-list"
-                  className={cn("flex flex-col divide-y", divideClass)}
+                  className={cn("flex flex-col", divideClass)}
                 >
                   {items.map((item) => {
                     const firstOrigin = item.allowedOrigins[0] ?? ""

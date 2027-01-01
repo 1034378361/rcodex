@@ -88,7 +88,7 @@ export function PrecisionInlineToolbar({
   fallbackReason?: string
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--office-hairline)] bg-[var(--office-card-warm)] px-3.5 py-1.5">
+    <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--office-card-warm)] px-3.5 py-1.5">
       <div className="flex flex-wrap items-center gap-2">
         <div className="inline-flex rounded-[10px] bg-[var(--office-secondary)] p-[3px]">
           {(isPpt

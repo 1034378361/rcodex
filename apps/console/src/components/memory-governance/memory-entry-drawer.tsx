@@ -26,7 +26,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Separator } from "@/components/ui/separator"
 import {
   Sheet,
   SheetContent,
@@ -831,7 +830,7 @@ export function MemoryEntryDrawer({
                   </TabsContent>
                 </Tabs>
 
-                <Separator />
+                <div aria-hidden="true" className="h-1" />
 
                 {/* 溯源信息与路径 */}
                 <div className="space-y-2.5 text-xs">

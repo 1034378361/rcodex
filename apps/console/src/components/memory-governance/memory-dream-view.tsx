@@ -432,7 +432,7 @@ export function MemoryDreamView({
           </div>
         </div>
 
-        <div className="mt-3 grid grid-cols-2 gap-3 border-t border-border/70 pt-3 text-xs text-muted-foreground sm:grid-cols-4">
+        <div className="mt-3 grid grid-cols-2 gap-3 pt-3 text-xs text-muted-foreground sm:grid-cols-4">
           <div className="flex flex-col gap-0.5 min-w-0">
             <span>上次运行</span>
             <strong className="truncate font-medium text-foreground tabular-nums">

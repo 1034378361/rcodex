@@ -423,7 +423,7 @@ export function OfficeSidebarLedger({
       </div>
 
       {/* 底区：紧凑 4 项低频货架 + 账户与外观偏好 */}
-      <div className="mt-2 shrink-0 border-t border-[var(--office-hairline)] pt-2">
+      <div className="mt-2 shrink-0 pt-2">
         <div className="flex flex-col gap-0.5" onMouseLeave={() => setHoveredShelfId(null)}>
           {[
             ...OFFICE_SIDEBAR_SHELF_ITEMS,

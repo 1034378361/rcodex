@@ -1,3 +1,5 @@
+import '../widgets/app_floating_app_bar.dart';
+import '../widgets/app_floating_scaffold.dart';
 import '../di/app_scope.dart';
 import '../features/taskbots/state/taskbot_files_controller.dart';
 import '../widgets/target_controller_state.dart';
@@ -188,31 +190,36 @@ class _TaskBotFilesScreenState extends State<TaskBotFilesScreen>
     final listing = c.listing;
     final pathDisplay = c.currentPath.isEmpty ? './' : './${c.currentPath}';
 
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 46,
-        titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              context.tr('工作区文件'),
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
+    return AppFloatingScaffold(
+      scrollBodyBehindAppBar: true,
+      appBar: AppFloatingAppBar(
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.tr('工作区文件'),
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
               ),
-            ),
-            Text(
-              widget.bot.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                fontSize: 11,
-                color: tokens.textMuted,
+              Text(
+                widget.bot.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: tokens.textMuted,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         actions: [
           _uploads.button(
@@ -221,7 +228,7 @@ class _TaskBotFilesScreenState extends State<TaskBotFilesScreen>
           ),
           IconButton(
             tooltip: context.tr('刷新'),
-            visualDensity: VisualDensity.compact,
+
             onPressed: c.loading
                 ? null
                 : () => unawaited(c.loadDirectory(c.currentPath)),
@@ -229,50 +236,53 @@ class _TaskBotFilesScreenState extends State<TaskBotFilesScreen>
           ),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            CompactFileScopeBar<TaskBotFileScope>(
-              key: const ValueKey('taskbot-files-scope-selector'),
-              options: TaskBotFileScope.values
-                  .map(
-                    (scope) => CompactFileScopeOption<TaskBotFileScope>(
-                      value: scope,
-                      label: context.tr(scope.label),
-                    ),
-                  )
-                  .toList(growable: false),
-              selected: c.scope,
-              onChanged: c.switchScope,
-            ),
-            CompactFilePathBar(
-              pathDisplay: pathDisplay,
-              canGoUp: listing?.parentPath != null || c.currentPath.isNotEmpty,
-              loading: c.loading,
-              upButtonKey: const ValueKey('taskbot-files-up-button'),
-              onGoUp: () =>
-                  unawaited(c.loadDirectory(listing?.parentPath ?? '')),
-              itemCount: listing?.totalCount,
-            ),
-            if (_target == null)
-              Center(
-                child: Text(
-                  context.tr('当前目录只读'),
-                  style: Theme.of(context).textTheme.bodySmall,
+      body: AppFloatingInsetBody(
+        child: SafeArea(
+          top: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              CompactFileScopeBar<TaskBotFileScope>(
+                key: const ValueKey('taskbot-files-scope-selector'),
+                options: TaskBotFileScope.values
+                    .map(
+                      (scope) => CompactFileScopeOption<TaskBotFileScope>(
+                        value: scope,
+                        label: context.tr(scope.label),
+                      ),
+                    )
+                    .toList(growable: false),
+                selected: c.scope,
+                onChanged: c.switchScope,
+              ),
+              CompactFilePathBar(
+                pathDisplay: pathDisplay,
+                canGoUp:
+                    listing?.parentPath != null || c.currentPath.isNotEmpty,
+                loading: c.loading,
+                upButtonKey: const ValueKey('taskbot-files-up-button'),
+                onGoUp: () =>
+                    unawaited(c.loadDirectory(listing?.parentPath ?? '')),
+                itemCount: listing?.totalCount,
+              ),
+              if (_target == null)
+                Center(
+                  child: Text(
+                    context.tr('当前目录只读'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ),
-              ),
-            _uploads.panel(),
-            if (listing?.truncated == true)
-              CompactFileTruncatedBanner(
-                totalCount: listing!.totalCount,
-                visibleCount: listing.entries.length,
-              ),
-            if (c.loading && listing != null)
-              const LinearProgressIndicator(minHeight: 2),
-            Expanded(child: _buildBody(context, listing)),
-          ],
+              _uploads.panel(),
+              if (listing?.truncated == true)
+                CompactFileTruncatedBanner(
+                  totalCount: listing!.totalCount,
+                  visibleCount: listing.entries.length,
+                ),
+              if (c.loading && listing != null)
+                const LinearProgressIndicator(minHeight: 2),
+              Expanded(child: _buildBody(context, listing)),
+            ],
+          ),
         ),
       ),
     );

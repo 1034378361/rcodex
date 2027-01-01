@@ -184,7 +184,7 @@ void main() {
     }
   }
 
-  testWidgets('AppModalStyle 暗色外壳与分组卡分层无撞色且无框', (tester) async {
+  testWidgets('AppModalStyle 明暗外壳具微轮廓并与分组卡分层', (tester) async {
     final lightTokens = AppThemeTokens.professionalLight;
     final lightDeco = AppModalStyle.sheetDecoration(
       lightTokens,
@@ -192,14 +192,14 @@ void main() {
       hasWallpaper: false,
     );
     expect(lightDeco.color, lightTokens.surface);
-    expect(lightDeco.border, isNull);
+    expect(lightDeco.border?.top.width, .75);
 
     final darkDeco = AppModalStyle.sheetDecoration(
       AppThemeTokens.warmCharcoal,
       isDark: true,
       hasWallpaper: false,
     );
-    expect(darkDeco.color, AppThemeTokens.warmCharcoal.surface);
+    expect(darkDeco.color, AppThemeTokens.warmCharcoal.surfaceOverlay);
     expect(darkDeco.color, isNot(AppThemeTokens.warmCharcoal.surfaceSoft));
     expect(darkDeco.border, isNotNull);
   });

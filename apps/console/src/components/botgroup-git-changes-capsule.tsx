@@ -154,7 +154,7 @@ export function BotGroupGitChangesCapsule({
       </div>
 
       {expanded && hasFiles && (
-        <div className="flex flex-col gap-0.5 border-t border-border/70 px-1.5 py-1.5">
+        <div className="flex flex-col gap-0.5 px-1.5 py-1.5">
           {isUnverified && (
             <p className="px-2 pb-1 text-[11px] text-warning-foreground">
               该变更与并行任务同期产生，仅作参考，请核对归属后再确认交付

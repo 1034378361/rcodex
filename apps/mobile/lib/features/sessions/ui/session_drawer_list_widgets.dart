@@ -37,7 +37,7 @@ Widget workspaceGroupHeader(
               borderRadius: BorderRadius.circular(12),
               onTap: toggle,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+                padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
                 child: Row(
                   children: [
                     AnimatedRotation(
@@ -51,21 +51,25 @@ Widget workspaceGroupHeader(
                       ),
                     ),
                     const SizedBox(width: 2),
-                    if (group.isAssistantGroup)
-                      Icon(
-                        Icons.chat_bubble_outline_rounded,
-                        size: 17,
-                        color: activeColor,
-                      )
-                    else
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: activeColor,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
+                    SizedBox.square(
+                      dimension: 18,
+                      child: Center(
+                        child: group.isAssistantGroup
+                            ? Icon(
+                                Icons.chat_bubble_outline_rounded,
+                                size: 17,
+                                color: activeColor,
+                              )
+                            : Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: activeColor,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                              ),
                       ),
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Column(
@@ -146,7 +150,7 @@ Widget hiddenDrawerSessionTile(
   final tokens = context.appThemeTokens;
 
   return Padding(
-    padding: const EdgeInsets.only(bottom: 4),
+    padding: const EdgeInsets.only(bottom: 3),
     child: Material(
       color: selected
           ? tokens.primarySoft.withValues(alpha: 0.58)
@@ -157,14 +161,15 @@ Widget hiddenDrawerSessionTile(
           key: ValueKey('hidden-session-drawer-session-${session.id}'),
           dense: true,
           minTileHeight: 48,
-          minLeadingWidth: 22,
+          visualDensity: VisualDensity.standard,
+          minLeadingWidth: 20,
           horizontalTitleGap: 8,
           shape: const RoundedRectangleBorder(
             borderRadius: AppLayoutTokens.panelRadius,
           ),
           contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 6,
+            horizontal: 10,
+            vertical: 8.5,
           ),
           onTap: managing ? () => toggle(session) : null,
           // 隐藏区同样长按打开菜单；进入管理模式后继续沿用原有多选流程。
@@ -173,16 +178,21 @@ Widget hiddenDrawerSessionTile(
               : managing
               ? (canSelect ? () => enter(session) : null)
               : () => unawaited(menu(anchor, session)),
-          leading: managing
-              ? HiddenSessionSelectionIndicator(
-                  selected: selected,
-                  enabled: canSelect && !deleting,
-                )
-              : Icon(
-                  Icons.visibility_off_outlined,
-                  size: 20,
-                  color: tokens.textMuted,
-                ),
+          leading: SizedBox.square(
+            dimension: 20,
+            child: Center(
+              child: managing
+                  ? HiddenSessionSelectionIndicator(
+                      selected: selected,
+                      enabled: canSelect && !deleting,
+                    )
+                  : Icon(
+                      Icons.visibility_off_outlined,
+                      size: 18,
+                      color: tokens.textMuted,
+                    ),
+            ),
+          ),
           title: Text(
             session.displayTitle,
             maxLines: 1,

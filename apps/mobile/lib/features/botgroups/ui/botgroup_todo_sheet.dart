@@ -13,6 +13,7 @@ import '../../../widgets/motion/neon_shimmer_text.dart';
 import '../state/botgroup_todos.dart';
 
 part 'botgroup_todo_widgets.dart';
+part 'botgroup_todo_editor.dart';
 part 'botgroup_todo_list.dart';
 
 Future<void> showGroupTodos(
@@ -203,110 +204,112 @@ class _TodoSheetState extends State<TodoSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-            // 1. 精炼单行顶栏（朱砂橘跃迁点自动推进胶囊 + 34×34 柔底关闭钮）
-            _buildHeader(ctx, data, all.length),
+              // 1. 精炼单行顶栏（朱砂橘跃迁点自动推进胶囊 + 34×34 柔底关闭钮）
+              _buildHeader(ctx, data, all.length),
 
-            // 自动推进就地展开配置区
-            if (data != null)
-              SpringAccordion(
-                expanded: config,
-                child: _buildSchedulePanel(ctx, data),
-              ),
+              // 自动推进就地展开配置区
+              if (data != null)
+                SpringAccordion(
+                  expanded: config,
+                  child: _buildSchedulePanel(ctx, data),
+                ),
 
-            // 原位错误条（不锁全页、不丢录入草稿）
-            if (s.error != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.dangerSoft,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.error_outline_rounded,
-                        size: 16,
-                        color: tokens.danger,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          t(s.error!),
-                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.danger,
+              // 原位错误条（不锁全页、不丢录入草稿）
+              if (s.error != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.dangerSoft,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.error_outline_rounded,
+                          size: 16,
+                          color: tokens.danger,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            t(s.error!),
+                            style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.danger,
+                            ),
                           ),
                         ),
-                      ),
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(48, 40),
-                          foregroundColor: tokens.danger,
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 40),
+                            foregroundColor: tokens.danger,
+                          ),
+                          onPressed: () => unawaited(s.load()),
+                          child: Text(t('重试')),
                         ),
-                        onPressed: () => unawaited(s.load()),
-                        child: Text(t('重试')),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
 
-            // 2. 暖纸浮雕录入舱
-            _buildEditor(ctx),
+              // 2. 暖纸浮雕录入舱
+              _buildEditor(ctx),
 
-            // 3. 极简呼吸感筛选条（底部通栏细线分隔）
-            if (data != null) _buildFilterBar(ctx, all),
+              // 3. 极简呼吸感筛选条（底部通栏细线分隔）
+              if (data != null) _buildFilterBar(ctx, all),
 
-            // 4. 编辑感无砖待办列表（自适应收紧 + 超限平滑内滚）
-            Flexible(
-              fit: FlexFit.loose,
-              child: data == null && s.error == null
-                  ? _buildSkeletonList(ctx)
-                  : rows.isEmpty
-                  ? _buildEmptyState(ctx, hasAny: all.isNotEmpty)
-                  : ListView.builder(
-                      controller: scroll,
-                      shrinkWrap: true,
-                      padding: const EdgeInsets.only(top: 4, bottom: 16),
-                      itemCount: rows.length,
-                      itemBuilder: (itemCtx, i) {
-                        final item = rows[i];
-                        final showDivider =
-                            i < rows.length - 1 &&
-                            !_isHighlightedRow(item) &&
-                            !_isHighlightedRow(rows[i + 1]);
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _buildTodoRow(
-                              itemCtx,
-                              item,
-                              autoEnabled && item == next,
-                            ),
-                            if (showDivider)
-                              Container(
-                                height: 0.5,
-                                margin: const EdgeInsets.only(
-                                  left: 48,
-                                  right: 18,
-                                ),
-                                color: AppModalStyle.innerDividerColor(tokens),
+              // 4. 编辑感无砖待办列表（自适应收紧 + 超限平滑内滚）
+              Flexible(
+                fit: FlexFit.loose,
+                child: data == null && s.error == null
+                    ? _buildSkeletonList(ctx)
+                    : rows.isEmpty
+                    ? _buildEmptyState(ctx, hasAny: all.isNotEmpty)
+                    : ListView.builder(
+                        controller: scroll,
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.only(top: 4, bottom: 16),
+                        itemCount: rows.length,
+                        itemBuilder: (itemCtx, i) {
+                          final item = rows[i];
+                          final showDivider =
+                              i < rows.length - 1 &&
+                              !_isHighlightedRow(item) &&
+                              !_isHighlightedRow(rows[i + 1]);
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _buildTodoRow(
+                                itemCtx,
+                                item,
+                                autoEnabled && item == next,
                               ),
-                          ],
-                        );
-                      },
-                    ),
-            ),
-          ],
+                              if (showDivider)
+                                Container(
+                                  height: 0.5,
+                                  margin: const EdgeInsets.only(
+                                    left: 48,
+                                    right: 18,
+                                  ),
+                                  color: AppModalStyle.innerDividerColor(
+                                    tokens,
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
-      ),
       );
     },
   );

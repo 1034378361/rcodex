@@ -1,3 +1,5 @@
+import '../../../widgets/message_action_sheet.dart';
+import '../../../widgets/side_chat_icon.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:rcodex_protocol/models/message_quote_ref.dart';
@@ -16,11 +18,13 @@ import '../../../widgets/message_meta_formatters.dart';
 import '../../../widgets/plan/archived_plan_card.dart';
 import '../../../widgets/taskbots/taskbot_avatar.dart';
 import '../../../widgets/taskbots/taskbot_chat_cards.dart';
+part 'taskbot_reply_quick_actions.dart';
 
 Widget buildTaskBotMessageTile(
   BuildContext context,
   TaskBotChatMessage msg, {
   required TaskBotModel bot,
+  VoidCallback? onSide,
   required TaskBotDeliveryReceipt? receipt,
   required Widget Function() markdown,
   required Widget Function() attachments,
@@ -48,7 +52,8 @@ Widget buildTaskBotMessageTile(
 
   Future<void> showMessageActions(TaskBotChatMessage msg) async {
     final hasText = msg.content.trim().isNotEmpty;
-    final hasAttachments = msg.attachments.isNotEmpty ||
+    final hasAttachments =
+        msg.attachments.isNotEmpty ||
         (msg.role == 'assistant' && msg.returnedAttachments.isNotEmpty);
     if (!hasText && !hasAttachments) return;
     tick();
@@ -56,80 +61,76 @@ Widget buildTaskBotMessageTile(
       context: context,
       isScrollControlled: true,
       maxHeightRatio: AppModalStyle.lightMenuSheetMaxHeightRatio,
-      builder: (sheetCtx) => SingleChildScrollView(
-        child: Column(
-          key: ValueKey('taskbot-msg-menu-${msg.id}'),
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (onQuote != null && (hasText || hasAttachments))
-              ListTile(
-                minTileHeight: 48,
-                leading: const Icon(Icons.format_quote_rounded),
-                title: Text(context.tr('引用')),
-                onTap: () {
-                  Navigator.of(sheetCtx).pop();
-                  final hasImage = msg.attachments.any((a) => a.isImage);
-                  final firstFile = msg.attachments
-                      .where((a) => !a.isImage)
-                      .map((a) => a.originalName)
-                      .firstOrNull;
-                  final excerpt = MessageQuoteRef.normalizeExcerpt(
-                    msg.content,
-                    hasImageAttachment: hasImage,
-                    firstAttachmentName: firstFile,
-                  );
-                  if (excerpt.isEmpty) return;
-                  onQuote(
-                    MessageQuoteRef(
-                      messageId: msg.id,
-                      senderRole: msg.isUser ? 'user' : 'bot',
-                      senderName: msg.isUser ? context.tr('我') : bot.name,
-                      excerpt: excerpt,
-                    ),
-                  );
-                },
-              ),
-            ListTile(
-              leading: const Icon(Icons.send_outlined),
-              title: Text(context.tr('转发到协作群')),
-              onTap: () async {
-                Navigator.pop(sheetCtx);
-                dispatch();
+      showDragHandle: true,
+      builder: (sheetCtx) => MessageActionSheet(
+        key: ValueKey('taskbot-msg-menu-${msg.id}'),
+        excerpt: msg.isUser && hasText ? msg.content : null,
+        actions: [
+          if (onQuote != null && (hasText || hasAttachments))
+            messageAction(
+              leading: const Icon(Icons.format_quote_rounded),
+              title: Text(context.tr('引用')),
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                final hasImage = msg.attachments.any((a) => a.isImage);
+                final firstFile = msg.attachments
+                    .where((a) => !a.isImage)
+                    .map((a) => a.originalName)
+                    .firstOrNull;
+                final excerpt = MessageQuoteRef.normalizeExcerpt(
+                  msg.content,
+                  hasImageAttachment: hasImage,
+                  firstAttachmentName: firstFile,
+                );
+                if (excerpt.isEmpty) return;
+                onQuote(
+                  MessageQuoteRef(
+                    messageId: msg.id,
+                    senderRole: msg.isUser ? 'user' : 'bot',
+                    senderName: msg.isUser ? context.tr('我') : bot.name,
+                    excerpt: excerpt,
+                  ),
+                );
               },
             ),
-            if (msg.isUser && hasText)
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(context).height * .22,
-                ),
-                child: SingleChildScrollView(
-                  child: SelectableText(msg.content),
-                ),
-              ),
-            if (msg.isUser && hasText)
-              ListTile(
-                minTileHeight: 48,
-                leading: const Icon(Icons.edit_outlined),
-                title: Text(context.tr(interruptible ? '中止并重编' : '编辑重发')),
-                onTap: () {
-                  Navigator.pop(sheetCtx);
-                  reedit();
-                },
-              ),
-            if (hasText)
-              ListTile(
-                leading: const Icon(Icons.copy_rounded),
-                title: Text(context.tr('复制全文')),
-                onTap: () {
-                  Navigator.of(sheetCtx).pop();
-                  Clipboard.setData(ClipboardData(text: msg.content));
-                  tick();
-                  AppToast.showSuccess(context, context.tr('已复制'));
-                },
-              ),
-            const SizedBox(height: 16),
-          ],
-        ),
+          if (onSide != null)
+            messageAction(
+              leading: const SideChatIcon(size: 20),
+              title: Text(context.tr('旁聊追问')),
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                onSide();
+              },
+            ),
+          messageAction(
+            leading: const Icon(Icons.send_outlined),
+            title: Text(context.tr('转发到协作群')),
+            onTap: () async {
+              Navigator.pop(sheetCtx);
+              dispatch();
+            },
+          ),
+          if (msg.isUser && hasText)
+            messageAction(
+              leading: const Icon(Icons.edit_outlined),
+              title: Text(context.tr(interruptible ? '中止并重编' : '编辑重发')),
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                reedit();
+              },
+            ),
+          if (hasText)
+            messageAction(
+              leading: const Icon(Icons.copy_rounded),
+              title: Text(context.tr('复制全文')),
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                Clipboard.setData(ClipboardData(text: msg.content));
+                tick();
+                AppToast.showSuccess(context, context.tr('已复制'));
+              },
+            ),
+        ],
       ),
     );
   }
@@ -137,7 +138,8 @@ Widget buildTaskBotMessageTile(
   final tokens = context.appThemeTokens;
   final timeLabel = formatBotGroupMessageClock(msg.createdAt);
   final hasCopyableText = msg.content.trim().isNotEmpty;
-  final canForward = hasCopyableText ||
+  final canForward =
+      hasCopyableText ||
       msg.attachments.isNotEmpty ||
       (msg.role == 'assistant' && msg.returnedAttachments.isNotEmpty);
   if (msg.isUser) {
@@ -248,10 +250,11 @@ Widget buildTaskBotMessageTile(
                       if (hasCopyableText)
                         Text(
                           msg.content,
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: tokens.textPrimary,
-                            height: 1.48,
-                          ),
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
+                                color: tokens.textPrimary,
+                                height: 1.48,
+                              ),
                         ),
                     ],
                   ),
@@ -288,6 +291,7 @@ Widget buildTaskBotMessageTile(
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
+              key: ValueKey('taskbot-msg-header-${msg.id}'),
               onLongPress: hasCopyableText
                   ? () => unawaited(showMessageActions(msg))
                   : null,
@@ -413,96 +417,3 @@ Widget buildTaskBotMessageTile(
 }
 
 /// 智能体回复与协作群回传消息共用的底部快捷操作区（纯弱图标按钮，无文本与胶囊底色，热区 ≥ 44dp）。
-class TaskBotReplyQuickActions extends StatelessWidget {
-  const TaskBotReplyQuickActions({
-    super.key,
-    required this.messageId,
-    required this.showCopy,
-    required this.onCopy,
-    required this.onForward,
-    this.leftInset = 30,
-  });
-
-  final String messageId;
-  final bool showCopy;
-  final VoidCallback onCopy;
-  final VoidCallback onForward;
-  final double leftInset;
-
-  static void copyText(
-    BuildContext context,
-    String text, {
-    required VoidCallback tick,
-  }) {
-    Clipboard.setData(ClipboardData(text: text));
-    tick();
-    AppToast.showSuccess(context, context.tr('已复制'));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.appThemeTokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final iconColor = tokens.textMuted;
-    final tapTint = tokens.textPrimary.withValues(alpha: isDark ? 0.08 : 0.05);
-    // 44dp 热区内 16dp 图标居中时左偏移为 14dp，补偿后使首个图标与正文左缘对齐
-    final resolvedLeftInset = (leftInset - 14).clamp(0.0, double.infinity);
-
-    Widget buildIconAction({
-      required Key buttonKey,
-      required IconData icon,
-      required String label,
-      required VoidCallback onTap,
-    }) {
-      return Semantics(
-        button: true,
-        label: label,
-        child: Tooltip(
-          message: label,
-          excludeFromSemantics: true,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              key: buttonKey,
-              borderRadius: BorderRadius.circular(999),
-              splashColor: tapTint,
-              highlightColor: tapTint,
-              onTap: onTap,
-              child: SizedBox(
-                width: 44,
-                height: 44,
-                child: Center(
-                  child: Icon(icon, size: 16, color: iconColor),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: EdgeInsets.only(left: resolvedLeftInset, top: 2),
-      child: Wrap(
-        spacing: 0,
-        runSpacing: 0,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          if (showCopy)
-            buildIconAction(
-              buttonKey: ValueKey('taskbot-msg-copy-$messageId'),
-              icon: Icons.copy_rounded,
-              label: context.tr('复制'),
-              onTap: onCopy,
-            ),
-          buildIconAction(
-            buttonKey: ValueKey('taskbot-msg-forward-$messageId'),
-            icon: Icons.send_outlined,
-            label: context.tr('转发到协作群'),
-            onTap: onForward,
-          ),
-        ],
-      ),
-    );
-  }
-}

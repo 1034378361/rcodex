@@ -198,12 +198,23 @@ test("选人、带空格退格、向前删除和跨标签选区保持正文", ()
   assert.equal(mentionDeletion(text, 0, 0, true, spans), null)
 })
 
-test("仅主动输入开启候选，组合、粘贴、退格暴露旧 @ 均不弹窗", () => {
+test("仅主动输入开启候选，组合、粘贴、退格暴露旧 @ 均不弹窗，中文粘连 @ 与 IME 一并上屏可正常触发", () => {
   assert.equal(shouldQueryMention("", "@", 1, false, "insertText", false), true)
   assert.equal(shouldQueryMention("@", "@p", 2, true, "insertText", false), true)
   assert.equal(shouldQueryMention("@p", "@", 1, true, "deleteContentBackward", false), false)
   assert.equal(shouldQueryMention("", "@", 1, false, "insertFromPaste", false), false)
   assert.equal(shouldQueryMention("", "@", 1, false, "insertCompositionText", true), false)
+  // 中文后免空格输入 @ 与 IME 合并上屏 "@UI" / "@前端" 均可触发，邮箱左边界仍拦截
+  assert.equal(shouldQueryMention("这地打断按钮太奇怪了", "这地打断按钮太奇怪了@", 11, false, "insertText", false), true)
+  assert.equal(shouldQueryMention("帮我看看", "帮我看看@前端", 7, false, "insertCompositionText", false), true)
+  assert.equal(shouldQueryMention("foo", "foo@bar", 7, false, "insertCompositionText", false), false)
+  assert.equal(shouldQueryMention("foo@bar", "foo@barx", 8, false, "insertText", false), false)
+  assert.deepEqual(extractMentionTriggerAtCaret("这地打断按钮太奇怪了@UI", 13), { atIndex: 10, query: "UI" })
+  const matcher = buildBotGroupMentionMatcher(MEMBERS)
+  assert.deepEqual(
+    findMentionMatchesInText("这地打断按钮太奇怪了@UI 帮我看看@pm", matcher).map((m) => m.token),
+    ["UI", "pm"]
+  )
 })
 
 test("粘贴仅读纯文本并标准化换行，别名回填后按昵称发送并去重 handle", () => {

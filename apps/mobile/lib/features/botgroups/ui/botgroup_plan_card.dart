@@ -36,9 +36,9 @@ extension on _LiveBotGroupPlanBarState {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 40),
+                constraints: const BoxConstraints(minHeight: 44),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+                  padding: const EdgeInsets.fromLTRB(12, 4, 8, 2),
                   child: Row(
                     children: [
                       Icon(
@@ -70,37 +70,43 @@ extension on _LiveBotGroupPlanBarState {
                       if (multiMember)
                         Padding(
                           padding: const EdgeInsets.only(right: 4),
-                          child: Material(
-                            color: tokens.primarySoft,
-                            shape: const StadiumBorder(),
-                            child: InkWell(
-                              key: const ValueKey('botgroup-plan-open-all-btn'),
-                              customBorder: const StadiumBorder(),
-                              onTap: () => _openAllPlansSheet(),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 4,
+                          child: CompactTapTarget(
+                            below: true,
+                            onTap: _openAllPlansSheet,
+                            child: Material(
+                              color: tokens.primarySoft,
+                              shape: const StadiumBorder(),
+                              child: InkWell(
+                                key: const ValueKey(
+                                  'botgroup-plan-open-all-btn',
                                 ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      context.tr('全部'),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelSmall
-                                          ?.copyWith(
-                                            color: tokens.primary,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                    ),
-                                    Icon(
-                                      Icons.chevron_right_rounded,
-                                      size: 15,
-                                      color: tokens.primary,
-                                    ),
-                                  ],
+                                customBorder: const StadiumBorder(),
+                                onTap: () => _openAllPlansSheet(),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 4,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        context.tr('全部'),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall
+                                            ?.copyWith(
+                                              color: tokens.primary,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 15,
+                                        color: tokens.primary,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -120,7 +126,8 @@ extension on _LiveBotGroupPlanBarState {
                                   widget.onOpenLiveSheet(focused.botId),
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(
-                                  minHeight: 36,
+                                  minHeight: 44,
+                                  minWidth: 44,
                                 ),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
@@ -160,8 +167,8 @@ extension on _LiveBotGroupPlanBarState {
                           borderRadius: BorderRadius.circular(8),
                           onTap: () => _update(() => _expanded = false),
                           child: SizedBox(
-                            width: 40,
-                            height: 40,
+                            width: 44,
+                            height: 44,
                             child: Center(
                               child: Icon(
                                 Icons.keyboard_arrow_down_rounded,
@@ -178,10 +185,10 @@ extension on _LiveBotGroupPlanBarState {
               ),
               if (multiMember)
                 SizedBox(
-                  height: 36,
+                  height: 44,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
                     itemCount: planActivities.length,
                     separatorBuilder: (_, _) => const SizedBox(width: 6),
                     itemBuilder: (ctx, index) {
@@ -190,59 +197,66 @@ extension on _LiveBotGroupPlanBarState {
                       final selected = act.botId == focused.botId;
                       final actIdx = resolvePlanActiveDisplayIndex(actPlan);
 
-                      return Material(
-                        key: ValueKey('botgroup-plan-tab-${act.botId}'),
-                        color: selected
-                            ? tokens.primarySoft
-                            : tokens.textPrimary.withValues(alpha: 0.05),
-                        shape: StadiumBorder(
-                          side: selected
-                              ? BorderSide(
-                                  color: tokens.primary.withValues(alpha: 0.45),
-                                  width: 1,
-                                )
-                              : BorderSide.none,
-                        ),
-                        child: InkWell(
-                          customBorder: const StadiumBorder(),
-                          onTap: () => _update(() {
-                            _pinnedFocusBotId = act.botId;
-                          }),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 4,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _buildMemberAvatar(ctx, act, memberById, 18),
-                                const SizedBox(width: 5),
-                                Text(
-                                  act.botName,
-                                  style: Theme.of(ctx).textTheme.labelSmall
-                                      ?.copyWith(
-                                        color: selected
-                                            ? tokens.primary
-                                            : tokens.textPrimary,
-                                        fontWeight: selected
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
-                                      ),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '$actIdx/${actPlan.totalCount}',
-                                  style: Theme.of(ctx).textTheme.labelSmall
-                                      ?.copyWith(
-                                        fontSize: 10.5,
-                                        color: tokens.textMuted,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                      ),
-                                ),
-                              ],
+                      return CompactTapTarget(
+                        below: true,
+                        onTap: () =>
+                            _update(() => _pinnedFocusBotId = act.botId),
+                        child: Material(
+                          key: ValueKey('botgroup-plan-tab-${act.botId}'),
+                          color: selected
+                              ? tokens.primarySoft
+                              : tokens.textPrimary.withValues(alpha: 0.05),
+                          shape: StadiumBorder(
+                            side: selected
+                                ? BorderSide(
+                                    color: tokens.primary.withValues(
+                                      alpha: 0.45,
+                                    ),
+                                    width: 1,
+                                  )
+                                : BorderSide.none,
+                          ),
+                          child: InkWell(
+                            customBorder: const StadiumBorder(),
+                            onTap: () => _update(() {
+                              _pinnedFocusBotId = act.botId;
+                            }),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _buildMemberAvatar(ctx, act, memberById, 18),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    act.botName,
+                                    style: Theme.of(ctx).textTheme.labelSmall
+                                        ?.copyWith(
+                                          color: selected
+                                              ? tokens.primary
+                                              : tokens.textPrimary,
+                                          fontWeight: selected
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                        ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '$actIdx/${actPlan.totalCount}',
+                                    style: Theme.of(ctx).textTheme.labelSmall
+                                        ?.copyWith(
+                                          fontSize: 10.5,
+                                          color: tokens.textMuted,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),

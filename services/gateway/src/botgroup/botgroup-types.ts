@@ -538,6 +538,8 @@ export interface BotGroupMemberPublicView extends BotGroupMemberBinding {
   /** 当前成员实时生效的推理强度档位（已按显式配置或模型默认档位解析，无档位概念时不返回）。 */
   reasoningEffort?: string;
   canSteer?: boolean;
+  /** 仅当灰度开关与白名单命中且成员为 antigravity 时返回 true（默认缺省）。 */
+  agyNativeAppend?: boolean;
   available: boolean;
   unavailableReason?: string;
 }
@@ -1034,6 +1036,12 @@ export interface BotGroupLiveMemberActivity {
   reasoning?: string;
   preview?: string;
   sessionId?: string;
+  /** 底层运行时真实回合 ID（如 ACP active.id / session.activeTurnId）；与群活动键 turnId（activityKey）独立保留。 */
+  runtimeTurnId?: string;
+  /** 当前活动关联的持久化任务主键（供运行中追加等能力直接关联，可选增量字段）。 */
+  taskId?: string;
+  /** 当前活动关联的派发意图 ID（可选增量字段）。 */
+  intentId?: string;
   /** 触发本轮执行的消息 seq 列表，用于前端将实时活动精确绑定到对应阶段的派发卡片。 */
   sourceMessageSeqs?: number[];
   startedAt?: string;
@@ -1139,7 +1147,7 @@ export interface BotGroupLiveDeltaPayload {
 }
 
 export interface BotGroupStreamEvent {
-  type: "message" | "live" | "live_delta" | "group" | "memory" | "task_board_changed" | "todos_changed" | "ask_updated" | "pause_updated" | "ping";
+  type: "message" | "live" | "live_delta" | "group" | "memory" | "task_board_changed" | "todos_changed" | "ask_updated" | "pause_updated" | "task_input_status" | "ping";
   groupId: string;
   seq?: number;
   payload: unknown;

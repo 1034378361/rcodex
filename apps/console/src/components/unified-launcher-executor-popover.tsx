@@ -28,7 +28,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
 import type { BotGroup, TaskBot } from "@/lib/gateway-api"
 import { useI18n } from "@/lib/i18n"
@@ -506,7 +505,7 @@ export function UnifiedLauncherExecutorPopover({
 
             {hasRuntimeControls && (
               <div className="flex shrink-0 flex-col gap-2">
-                <Separator />
+                <div aria-hidden="true" className="h-1" />
                 <div className="flex flex-col gap-2.5 px-1 pb-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-muted-foreground">

@@ -103,19 +103,19 @@ export function SettingsShellMobileNav({
   }
 
   const groupCardClass = cn(
-    "divide-y overflow-hidden rounded-2xl",
+    "flex flex-col gap-1 overflow-hidden rounded-2xl p-1.5",
     isOffice
-      ? "bg-[var(--office-card)] divide-[var(--office-hairline)]"
-      : "divide-border/50 bg-card"
+      ? "bg-[var(--office-card)]"
+      : "bg-card"
   )
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto md:hidden">
       <div
         className={cn(
-          "sticky top-0 z-20 flex flex-col gap-2.5 border-b px-4 py-3",
+          "rc-header-fade sticky top-0 z-20 flex flex-col gap-2.5 px-4 py-3",
           isOffice
-            ? "border-[var(--office-hairline)] bg-[var(--office-bg)]"
+            ? "border-[var(--office-hairline)] bg-[var(--office-bg)] [--rc-fade-surface:var(--office-bg)]"
             : "border-border/85 bg-background"
         )}
       >

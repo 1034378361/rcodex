@@ -80,10 +80,17 @@ extension on _MemoryCenterScreenState {
                   ),
                   textAlign: TextAlign.center,
                 ),
-                TextButton(
-                  onPressed: filtered ? _resetFilters : _openCreate,
-                  child: Text(context.tr(filtered ? '重置筛选' : '新增记忆')),
-                ),
+                if (filtered)
+                  AppIconAction(
+                    tooltip: context.tr('重置筛选'),
+                    icon: Icons.filter_list_off_rounded,
+                    onPressed: _resetFilters,
+                  )
+                else
+                  TextButton(
+                    onPressed: _openCreate,
+                    child: Text(context.tr('新增记忆')),
+                  ),
               ],
             ),
           ),

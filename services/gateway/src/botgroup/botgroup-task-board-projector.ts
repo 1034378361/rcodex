@@ -300,7 +300,7 @@ function isAskUserDecisionMessage(msg: BotGroupMessage): boolean {
 
 function isShortConfirmationMessage(msg: BotGroupMessage): boolean {
   if ((msg.attachments?.length ?? 0) > 0) return false;
-  const trimmed = msg.content.replace(/(?:^|[\s,，、])@[\p{L}\p{N}_.-]{1,32}(?=$|[\s,，、。!！?？])/gu, " ").trim();
+  const trimmed = msg.content.replace(/(?<![a-zA-Z0-9._%+@-])@[\p{L}\p{N}_.-]{1,32}(?=$|[\s,，、。!！?？])/gu, " ").trim();
   if (!trimmed) return msg.content.includes("@");
   if ([...trimmed].length > 16) return false;
   const tokens = trimmed

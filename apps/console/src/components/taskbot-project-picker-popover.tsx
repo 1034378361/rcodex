@@ -21,7 +21,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { useRequestEpoch } from "@/hooks/use-request-epoch"
@@ -372,7 +371,7 @@ export function TaskBotProjectPickerPopover({
 
         {showClearFooter && (
           <>
-            <Separator className="my-0.5" />
+            <div aria-hidden="true" className="h-1" />
             <Button
               type="button"
               variant="ghost"

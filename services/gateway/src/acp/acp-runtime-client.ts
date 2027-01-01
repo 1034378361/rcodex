@@ -46,6 +46,10 @@ import {
   type AcpSessionSlot,
 } from "./acp-session-config.js";
 import { handleAcpSessionNotification, runAcpTurn } from "./acp-turn-executor.js";
+import {
+  executeAgyActiveAppend,
+  type AppendActivePromptResult,
+} from "./agy-active-input.js";
 
 const MODEL_OPTIONS_TTL_MS = 30 * 60_000;
 const MODEL_OPTIONS_RETRY_MS = 30_000;
@@ -129,6 +133,7 @@ export class AcpRuntimeClient {
   private readonly listeners = new Set<(event: AcpRuntimeEvent) => void>();
   private readonly probes = new Set<AcpProcess>();
   private readonly idleSince = new WeakMap<object, number>();
+  private processEpochSeq = 0;
   private warmStandby?: WarmStandby;
   private warmStandbyInFlight?: Promise<void>;
   private modelOptionsCache?: { expiresAt: number; retryAt: number; models: AcpModelOption[] };
@@ -214,6 +219,43 @@ export class AcpRuntimeClient {
 
   hasSession(sessionId: string): boolean {
     return this.slots.has(sessionId);
+  }
+
+  /** 只读获取当前会话槽位（绝不触发创建或重启）。 */
+  getBoundSlotReadOnly(sessionId: string): AcpSessionSlot | undefined {
+    return this.slots.get(sessionId);
+  }
+
+  /** 仅供 AG-04 antigravity 运行中追加使用（DevEco 等其他引擎直接拒绝）。 */
+  async appendActivePrompt(input: {
+    sessionId: string;
+    inputId: string;
+    expectedTurnId: string;
+    expectedProcessEpoch?: number;
+    prompt: Array<Record<string, unknown>>;
+    groupId?: string;
+    botId?: string;
+    env?: NodeJS.ProcessEnv;
+    hasPendingAskOrInput?: boolean;
+    observeTimeoutMs?: number;
+    onAcceptedEvidence?: (evidence: "early_yield" | "direct_reply") => void;
+  }): Promise<AppendActivePromptResult> {
+    const slot = this.slots.get(input.sessionId);
+    if (!slot) return { outcome: "rejected_not_applied", reasonCode: "binding_drifted" };
+    return executeAgyActiveAppend({
+      deps: this.buildTurnDeps(),
+      slot,
+      inputId: input.inputId,
+      expectedTurnId: input.expectedTurnId,
+      expectedProcessEpoch: input.expectedProcessEpoch,
+      prompt: input.prompt,
+      groupId: input.groupId,
+      botId: input.botId,
+      env: input.env,
+      hasPendingAskOrInput: input.hasPendingAskOrInput,
+      observeTimeoutMs: input.observeTimeoutMs,
+      onAcceptedEvidence: input.onAcceptedEvidence,
+    });
   }
 
   get processCount(): number {
@@ -613,18 +655,22 @@ export class AcpRuntimeClient {
       await openAcpSession({
         profile: this.profile, handlers,
         takeWarmStandby: (mode) => this.takeWarmStandby(mode),
-        spawnProcess: (cwd, h, mode) => new AcpProcess(
-          this.profile,
-          this.command,
-          cwd,
-          h,
-          this.options.spawn,
-          mode,
-          this.options.resolveEnvOverrides?.(),
-        ),
+        spawnProcess: (cwd, h, mode) => {
+          slot.processEpoch = ++this.processEpochSeq;
+          return new AcpProcess(
+            this.profile,
+            this.command,
+            cwd,
+            h,
+            this.options.spawn,
+            mode,
+            this.options.resolveEnvOverrides?.(),
+          );
+        },
         syncConfigOptions: sync,
         scheduleWarmStandby: (mode) => this.scheduleWarmStandby(mode),
       }, slot, restoreId, model, permissionMode, reasoningEffort, mcpServers);
+      if (slot.process && slot.processEpoch === undefined) slot.processEpoch = ++this.processEpochSeq;
       return;
     }
     await applyAcpModel(this.profile, slot, model, slot.configOptions, sync);
@@ -632,13 +678,15 @@ export class AcpRuntimeClient {
     await applyAcpPermissionMode(this.profile, slot, permissionMode, slot.configOptions, sync);
   }
 
-  private launchRun(slot: AcpSessionSlot, active: AcpActiveTurnState, content: Array<Record<string, unknown>>): void {
-    void runAcpTurn({
+  private buildTurnDeps() {
+    return {
       profile: this.profile,
       idleMs: this.options.idleMs ?? DEFAULT_ACP_IDLE_MS,
-      emit: (event) => this.emit(event),
-      isCurrentSlot: (s) => this.slots.get(s.sessionId) === s,
-      onTurnSettled: (s, idleMs) => {
+      emit: (event: AcpRuntimeEvent) => this.emit(event),
+      isCurrentSlot: (s: AcpSessionSlot) => this.slots.get(s.sessionId) === s,
+      onQuarantinedRetire: (s: AcpSessionSlot) => this.retire(s),
+      onTurnSettled: (s: AcpSessionSlot, idleMs: number) => {
+        if (s.quarantined) { this.retire(s); return; }
         this.slots.delete(s.sessionId);
         this.slots.set(s.sessionId, s);
         this.idleSince.set(s, Date.now());
@@ -648,7 +696,11 @@ export class AcpRuntimeClient {
         s.idleTimer.unref();
         this.trimIdleSlots();
       },
-    }, slot, active, content);
+    };
+  }
+
+  private launchRun(slot: AcpSessionSlot, active: AcpActiveTurnState, content: Array<Record<string, unknown>>): void {
+    void runAcpTurn(this.buildTurnDeps(), slot, active, content);
   }
 
   private trimIdleSlots(): void {

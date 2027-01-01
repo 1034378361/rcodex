@@ -4,6 +4,7 @@ import {
   ChevronRightIcon,
   ShieldCheckIcon,
 } from "lucide-react"
+import { SettingsLocalCacheCard } from "@/components/settings/settings-local-cache-card"
 import { SettingsModeMiniPreview } from "@/components/settings/settings-mini-previews"
 import {
   Dialog,
@@ -240,10 +241,10 @@ export function SettingsGeneralPanel({
         </h3>
         <div
           className={cn(
-            "divide-y overflow-hidden rounded-2xl",
+            "flex flex-col gap-1.5 overflow-hidden rounded-2xl",
             isOffice
-              ? "bg-[var(--office-card)] divide-[var(--office-hairline)]"
-              : "divide-border/50 bg-card"
+              ? "bg-[var(--office-card)]"
+              : "bg-card"
           )}
         >
           {/* 界面语言 */}
@@ -358,6 +359,9 @@ export function SettingsGeneralPanel({
           </button>
         </div>
       </div>
+
+      {/* 3. 本地图片与附件缓存管理（研发与办公通用） */}
+      <SettingsLocalCacheCard variant={variant} />
 
       {/* 纯色实底模式切换确认弹窗（无毛玻璃） */}
       <Dialog open={confirmTarget !== null} onOpenChange={(o) => !o && setConfirmTarget(null)}>

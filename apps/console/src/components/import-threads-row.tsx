@@ -113,7 +113,7 @@ export function ImportThreadRow({
   return (
     <div
       className={cn(
-        "flex flex-col border-b border-border/70 px-3 py-2.5 transition-colors last:border-b-0",
+        "flex flex-col px-3 py-2.5 transition-colors",
         selected && !isImported ? "bg-accent/55" : "hover:bg-accent/35"
       )}
     >
@@ -359,7 +359,7 @@ export function ImportThreadGroupSection({
   return (
     <section className="overflow-hidden rounded-[var(--radius-xl)] bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]">
       {/* 分组头：固定中性文件夹图标，严禁拿首条 provider 图标代表整组 */}
-      <div className="flex h-10 items-center gap-2 border-b border-border/70 px-3">
+      <div className="flex h-10 items-center gap-2 px-3">
         <button
           type="button"
           onClick={() => onToggleCollapse(group.key)}
@@ -436,7 +436,7 @@ export function ImportThreadGroupSection({
             <button
               type="button"
               onClick={() => onExpandGroup(group.key)}
-              className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 border-t border-border/70 text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+              className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
             >
               <ChevronDownIcon className="size-3.5" />
               <span>展开剩余 {remainingCount} 条</span>

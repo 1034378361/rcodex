@@ -21,9 +21,18 @@
   .tb-root {
     container: board / inline-size;
   }
-  .tb-root header,
-  .tb-loading > div {
-    border-bottom: 1px solid var(--tb-hairline);
+  .tb-root header {
+    position: relative;
+    z-index: 5;
+  }
+  .tb-root header::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    bottom: -12px;
+    height: 12px;
+    background: linear-gradient(to bottom, var(--rc-fade-surface, var(--background)), transparent);
+    pointer-events: none;
   }
   .tb-rail {
     width: 220px;

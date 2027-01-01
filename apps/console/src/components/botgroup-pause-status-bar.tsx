@@ -245,7 +245,7 @@ export function BotGroupPauseStatusBar({
           role="alert"
           data-testid="botgroup-pause-error"
           className={cn(
-            "mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs",
+            "mt-2 flex flex-wrap items-center justify-between gap-2 pt-2 text-xs",
             isWarning ? "border-[var(--warning-foreground)]/15" : "border-border/85"
           )}
         >

@@ -59,7 +59,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('schedule-status-filter')),
-        matching: find.text('已暂停'),
+        matching: find.byTooltip('筛选状态 · 已暂停'),
       ),
       findsOneWidget,
     );

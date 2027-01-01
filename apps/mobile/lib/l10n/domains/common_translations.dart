@@ -1,4 +1,10 @@
 const commonEnglish = <String, String>{
+  '请选择': 'Select an option',
+  '暂无匹配结果': 'No matches',
+  '停止当前浏览器会话？': 'Stop the current browser session?',
+  '停止后将结束当前浏览器进程并释放页面状态':
+      'Stopping ends the current browser process and discards the page state.',
+  '确认停止': 'Confirm stop',
   '正在聆听…': 'Listening…',
   '实时识别中': 'Live dictation',
   '按住说话': 'Hold to speak',
@@ -89,12 +95,10 @@ const commonEnglish = <String, String>{
   '微信 / 企业微信扫码，或保存后在相册识别':
       'Scan with WeChat/WeCom, or save to scan from Photos',
   '保存二维码': 'Save QR code',
-  '已保存至相册，可用微信或企业微信扫一扫识别':
-      'Saved to Photos. Open WeChat or WeCom to scan',
+  '已保存至相册，可用微信或企业微信扫一扫识别': 'Saved to Photos. Open WeChat or WeCom to scan',
   '分享失败，请重试': 'Failed to share. Please try again.',
   '二维码加载失败': 'Failed to load QR code',
-  '请检查网络后重试，或前往官网获取':
-      'Check your connection and retry, or visit our website',
+  '请检查网络后重试，或前往官网获取': 'Check your connection and retry, or visit our website',
   '前往官网': 'Visit website',
   '已等待': 'Elapsed',
   '深度思考可能需要 30~90 秒，可随时取消':

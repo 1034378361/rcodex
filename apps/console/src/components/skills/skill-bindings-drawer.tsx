@@ -612,11 +612,11 @@ export function SkillBindingsDrawer({
           )}
         </div>
 
-        <div className="border-t">
+        <div className="">
           {scope === "scoped" && (
             <div
               className={cn(
-                "flex items-center gap-1.5 border-b border-border/70 px-5 py-2 text-xs",
+                "flex items-center gap-1.5 px-5 py-2 text-xs",
                 bindingsSummary.isEmptyScoped
                   ? "bg-warning-soft text-warning-foreground"
                   : "bg-muted/35 text-muted-foreground",

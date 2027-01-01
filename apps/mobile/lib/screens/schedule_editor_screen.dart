@@ -1,3 +1,4 @@
+import '../shared/settings/settings_panel_rows.dart';
 import '../features/schedules/state/schedule_editor_controller.dart';
 import '../widgets/target_controller_state.dart';
 import '../l10n/app_text.dart';
@@ -313,16 +314,17 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen>
                     ),
                     if (channels.isNotEmpty) ...[
                       const SizedBox(height: 12),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          AppText.current('失败时通知'),
-                          style: ScheduleType.body(context),
-                        ),
-                        value: controller.input['notifyOnFailure'] != false,
-                        onChanged: (value) => controller.change(
-                          () => controller.input['notifyOnFailure'] = value,
-                        ),
+                      SettingsPanel(
+                        children: [
+                          SettingsSwitchRow(
+                            title: AppText.current('失败时通知'),
+                            value: controller.input['notifyOnFailure'] != false,
+                            onChanged: (value) => controller.change(
+                              () => controller.input['notifyOnFailure'] = value,
+                            ),
+                            icon: Icons.tune_rounded,
+                          ),
+                        ],
                       ),
                     ],
                   ],
@@ -369,15 +371,17 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen>
                       AppText.current('截止时间（可选，含时区的 ISO 时间）'),
                     ),
                     if (widget.task == null)
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          AppText.current('创建后先暂停'),
-                          style: ScheduleType.body(context),
-                        ),
-                        value: controller.paused,
-                        onChanged: (value) =>
-                            controller.change(() => controller.paused = value),
+                      SettingsPanel(
+                        children: [
+                          SettingsSwitchRow(
+                            title: AppText.current('创建后先暂停'),
+                            value: controller.paused,
+                            onChanged: (value) => controller.change(
+                              () => controller.paused = value,
+                            ),
+                            icon: Icons.tune_rounded,
+                          ),
+                        ],
                       ),
                   ],
                 ),

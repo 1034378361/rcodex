@@ -221,7 +221,7 @@ export function PackWizardDialog({ open, onOpenChange, onImported }: PackWizardD
               </div>
 
               <div className="overflow-hidden rounded-xl bg-[var(--office-muted)]">
-                <div className="divide-y divide-[var(--office-hairline)] text-[13px]">
+                <div className="text-[13px]">
                   <div className="flex items-center justify-between px-3.5 py-2.5">
                     <span>高频办公模板</span>
                     <span className="text-xs text-[var(--office-fg-muted)] tabular-nums">

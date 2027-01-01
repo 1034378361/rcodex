@@ -217,7 +217,7 @@ export function OfficeComposer({
         )}
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--office-hairline)] pt-2 @[420px]/office-composer:flex-nowrap @[500px]/office-composer:gap-2 @[500px]/office-composer:pt-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 @[420px]/office-composer:flex-nowrap @[500px]/office-composer:gap-2 @[500px]/office-composer:pt-2.5">
         <div className="flex min-w-0 flex-wrap items-center gap-0.5 @[420px]/office-composer:flex-nowrap @[500px]/office-composer:gap-1">
           <OfficeAttachButton onClick={attachments.openPicker} compact />
           <button

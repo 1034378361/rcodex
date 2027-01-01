@@ -59,3 +59,20 @@ class AppFloatingBodyInsets extends InheritedWidget {
   bool updateShouldNotify(AppFloatingBodyInsets oldWidget) =>
       topInset != oldWidget.topInset;
 }
+
+/// 固定筛选区与列表组合的页面，由外层统一预留顶栏和系统安全区。
+class AppFloatingInsetBody extends StatelessWidget {
+  const AppFloatingInsetBody({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(
+      top: AppFloatingBodyInsets.maybeOf(context)?.topInset ?? 0,
+    ),
+    child: MediaQuery.removePadding(
+      context: context,
+      removeTop: true,
+      child: child,
+    ),
+  );
+}

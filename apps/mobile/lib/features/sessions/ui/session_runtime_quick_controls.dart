@@ -168,12 +168,12 @@ extension _QuickControls on _SessionRuntimeQuickSelectorState {
           ),
           builder: (context, controller, child) {
             final arrowDuration = sessionSelectionMotionDuration(context);
-            final isDark = Theme.of(context).brightness == Brightness.dark;
+
             final isUltra =
                 widget.reasoningEffort?.trim().toLowerCase() == 'ultra';
             final effortBadgeColor = isUltra
-                ? (isDark ? const Color(0xFFC084FC) : const Color(0xFF9333EA))
-                : (isDark ? const Color(0xFF8B9DFF) : const Color(0xFF4F46E5));
+                ? SessionRuntimeControlPanel.resolveUltraAccent(tokens)
+                : tokens.primary;
             final brandKey = widget.unifiedPanel
                 ? ProviderIcon.resolveProviderKey(
                     provider:
@@ -226,7 +226,7 @@ extension _QuickControls on _SessionRuntimeQuickSelectorState {
                                 ?.copyWith(
                                   color: widget.unifiedPanel
                                       ? tokens.textPrimary
-                                      : tokens.accent,
+                                      : tokens.primary,
                                   fontWeight: widget.unifiedPanel
                                       ? FontWeight.w700
                                       : FontWeight.w800,
@@ -236,7 +236,9 @@ extension _QuickControls on _SessionRuntimeQuickSelectorState {
                       if (widget.unifiedPanel && hasReasoning) ...[
                         if (visibleModelLabel != null) const SizedBox(width: 5),
                         Text(
-                          UsageText.reasoningEffortToken(widget.reasoningEffort),
+                          UsageText.reasoningEffortToken(
+                            widget.reasoningEffort,
+                          ),
                           key: const ValueKey(
                             'session-runtime-anchor-reasoning-badge',
                           ),
@@ -257,7 +259,7 @@ extension _QuickControls on _SessionRuntimeQuickSelectorState {
                             'session-runtime-anchor-fast-icon',
                           ),
                           size: 14,
-                          color: tokens.accent,
+                          color: tokens.primary,
                         ),
                       ],
                       if (!widget.unifiedPanel && hasReasoning) ...[

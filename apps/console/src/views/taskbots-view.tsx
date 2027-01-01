@@ -88,6 +88,16 @@ import {
   XIcon,
 } from "lucide-react"
 import { BotAvatar } from "@/components/bot-avatar"
+import { SideChatDrawer } from "@/components/side-chat/side-chat-drawer"
+import {
+  SideChatHoverQuoteButton,
+  SideChatTriggerButton,
+} from "@/components/side-chat/side-chat-entry"
+import { useSideChat } from "@/components/side-chat/use-side-chat"
+import { useSideChatModelPreference } from "@/components/side-chat/side-chat-model-picker"
+import { formatCarryOverDraft } from "@/lib/side-chat-store"
+import type { SideChatScope } from "@/lib/side-chat-types"
+import { MessageCircleDashedIcon } from "lucide-react"
 import { BotMessageAttachments } from "@/components/bot-message-attachments"
 import { ComposerUrlStrip } from "@/components/composer-url-strip"
 import {
@@ -883,6 +893,9 @@ export function TaskBotsView({
     [sidebarBots, selectedBotId]
   )
 
+  const [sideChatOpen, setSideChatOpen] = React.useState(false)
+  const [sideChatFocusSignal, setSideChatFocusSignal] = React.useState(0)
+
   const openFilesSheet = React.useCallback(() => {
     if (filesSheetOpen) {
       setFilesSheetOpen(false)
@@ -897,12 +910,14 @@ export function TaskBotsView({
       setCreateOpen(false)
     }
     setBrowserOpen(false)
+    setSideChatOpen(false)
     setFilesInitialTarget(null)
     setFilesSheetOpen(true)
   }, [filesSheetOpen, createOpen, createDirty])
 
   const openBrowserPanel = React.useCallback(() => {
     setFilesSheetOpen(false)
+    setSideChatOpen(false)
     if (createOpen) {
       if (createDirty) {
         setCreateDiscardAction({ type: "openBrowser" })
@@ -913,6 +928,36 @@ export function TaskBotsView({
     }
     setBrowserOpen(true)
   }, [createOpen, createDirty])
+
+  const toggleSideChat = React.useCallback(() => {
+    setSideChatOpen((prev) => {
+      const next = !prev
+      if (next) {
+        setFilesSheetOpen(false)
+        setBrowserOpen(false)
+        setCreateOpen(false)
+      }
+      return next
+    })
+  }, [])
+
+  React.useEffect(() => {
+    if (filesSheetOpen || createOpen || browserOpen) {
+      setSideChatOpen(false)
+    }
+  }, [filesSheetOpen, createOpen, browserOpen])
+
+  React.useEffect(() => {
+    if (!active || !activeBot) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === "/") {
+        event.preventDefault()
+        toggleSideChat()
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [active, activeBot, toggleSideChat])
 
   React.useEffect(() => {
     if (filesSheetOpen || createOpen) {
@@ -1517,6 +1562,50 @@ export function TaskBotsView({
       ? (effectiveMemoryProject.projectId ?? undefined)
       : undefined
   const isProjectBindingInvalid = effectiveMemoryProject?.status === "invalid"
+
+  const sideChatScope = React.useMemo<SideChatScope | null>(
+    () =>
+      activeBot
+        ? {
+            scopeType: "taskbot",
+            scopeId: activeBot.id,
+            threadId: "primary",
+          }
+        : null,
+    [activeBot]
+  )
+  const sideChatBoundProjectId = React.useMemo<string | null | undefined>(() => {
+    if (!activeBotChatThread) return undefined
+    if (effectiveMemoryProject?.status === "active") {
+      return effectiveMemoryProject.projectId ?? null
+    }
+    return null
+  }, [activeBotChatThread, effectiveMemoryProject])
+  const sideChatModelPref = useSideChatModelPreference()
+  const sideChat = useSideChat({
+    active: active && Boolean(activeBot),
+    open: sideChatOpen,
+    scope: sideChatScope,
+    contextEpoch: activeBotChatThread?.contextEpoch,
+    boundProjectId: sideChatBoundProjectId,
+    modelPreference: sideChatModelPref.preference,
+  })
+  const handleInsertIntoMainComposer = React.useCallback(
+    (text: string) => {
+      setDraft((prev) => formatCarryOverDraft(prev, text, { scopeType: "taskbot" }))
+      window.requestAnimationFrame(() => {
+        composerTextareaRef.current?.focus()
+      })
+    },
+    [setDraft]
+  )
+  const openSideChatWithFocus = React.useCallback(() => {
+    setFilesSheetOpen(false)
+    setBrowserOpen(false)
+    setCreateOpen(false)
+    setSideChatOpen(true)
+    setSideChatFocusSignal((n) => n + 1)
+  }, [])
 
   const computerUse = useComputerUseWorkspace({
     active: active && Boolean(activeBot),
@@ -2792,7 +2881,7 @@ export function TaskBotsView({
   if (workspaceMode === "model-groups") {
     return (
       <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-        <div className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-border/70 px-3">
+        <div className="rc-header-fade flex h-[52px] shrink-0 items-center justify-between gap-3 px-3">
           <div className="flex min-w-0 items-center gap-2">
             <TrailSegmented<"bots" | "model-groups">
               aria-label="智能体管理视图"
@@ -3370,7 +3459,7 @@ export function TaskBotsView({
           )
         ) : (
           <>
-            <header className="trail-header flex shrink-0 items-center gap-2 border-b border-border/70">
+            <header className="rc-header-fade trail-header flex shrink-0 items-center gap-2">
               {directoryHidden && <TrailDirectoryToggle collapsed onChange={setDirectoryHidden} />}
               <div className="flex min-w-0 items-center gap-2 md:gap-3">
                 <Button
@@ -3481,6 +3570,12 @@ export function TaskBotsView({
                   }}
                 />
                 )}
+                <SideChatTriggerButton
+                  open={sideChatOpen}
+                  hasHistory={sideChat.hasAnyHistoryForPrefix(`taskbot:${activeBot.id}`)}
+                  generating={sideChat.isAnyGeneratingForPrefix(`taskbot:${activeBot.id}`)}
+                  onToggle={toggleSideChat}
+                />
                 <Tooltip>
                   <TooltipTrigger render={
                     <Button variant={filesSheetOpen ? "secondary" : "ghost"} size="icon-sm" aria-label="文件"
@@ -3932,6 +4027,45 @@ export function TaskBotsView({
                                           >
                                             <QuoteIcon className="size-3" />
                                           </Button>
+                                          {msg.content.trim().length > 0 && (
+                                            <SideChatHoverQuoteButton
+                                              onClick={() => {
+                                                const hasImage = Array.isArray(msg.attachments)
+                                                  ? msg.attachments.some(
+                                                      (att) =>
+                                                        att.kind === "image" ||
+                                                        (att.mimeType ?? "").startsWith("image/")
+                                                    )
+                                                  : false
+                                                const hasFile = Array.isArray(msg.attachments)
+                                                  ? msg.attachments.some(
+                                                      (att) =>
+                                                        att.kind !== "image" &&
+                                                        !(att.mimeType ?? "").startsWith("image/")
+                                                    )
+                                                  : false
+                                                const excerpt = normalizeQuoteExcerpt(msg.content, {
+                                                  hasImage,
+                                                  hasFile,
+                                                })
+                                                if (!excerpt) return
+                                                sideChat.openWithDraftAndQuote({
+                                                  scope: {
+                                                    scopeType: "taskbot",
+                                                    scopeId: activeBot.id,
+                                                    threadId: "primary",
+                                                  },
+                                                  quote: {
+                                                    kind: "taskbot_message",
+                                                    messageId: msg.id,
+                                                    senderName: isUser ? "我" : activeBot.name,
+                                                    excerpt,
+                                                  },
+                                                })
+                                                openSideChatWithFocus()
+                                              }}
+                                            />
+                                          )}
                                           <CopyMessageAction text={msg.content} />
                                           {isUser && <EditMessageAction text={msg.content} />}
                                           {msg.content.trim().length > 0 && (
@@ -4195,6 +4329,21 @@ export function TaskBotsView({
                     open={planExpanded}
                     onOpenChange={setPlanExpanded}
                   />
+                  {isCurrentlyBusy && !officeProfileOnly && (
+                    <div className="flex items-center justify-between gap-2 rounded-xl bg-foreground/[0.035] px-3 py-1.5 text-xs dark:bg-white/[0.045]">
+                      <span className="min-w-0 truncate text-muted-foreground">
+                        {t("当前正在执行主线任务，可先在旁聊中单独提问")}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={openSideChatWithFocus}
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md bg-[color-mix(in_srgb,var(--primary)_12%,transparent)] px-2 py-0.5 text-[11.5px] font-medium text-primary transition-colors hover:bg-[color-mix(in_srgb,var(--primary)_18%,transparent)]"
+                      >
+                        <MessageCircleDashedIcon className="size-3 shrink-0" />
+                        {t("旁问一句（不打断）")}
+                      </button>
+                    </div>
+                  )}
                   {isProjectBindingInvalid && (
                     <Alert
                       ref={invalidProjectAlertRef}
@@ -4518,7 +4667,7 @@ export function TaskBotsView({
                       await Promise.all([onRefreshBots(), loadChat(activeBot.id, true), loadFiles(activeBot.id)])
                     }}
                   />
-                  <div className="border-t border-border/70 pt-5">
+                  <div className="pt-5">
                     <TargetSchedulesListSection
                       targetKind="taskbot"
                       targetId={activeBot.id}
@@ -4694,7 +4843,7 @@ export function TaskBotsView({
                       <DispatchPolicyEditor key={activeBot.id} groups={groups} value={policy} onChange={setPolicy} />
                       {/* 2. 首屏核心配置区：模型与推理强度 + 名称/工作区/职责 */}
                       <section className="overflow-hidden rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]">
-                        <div className="border-b border-border px-5 py-3.5">
+                        <div className="px-5 py-3.5">
                           <h2 className="text-sm font-semibold text-foreground">核心配置</h2>
                           {!officeProfileOnly && (
                             <p className="mt-0.5 text-xs text-muted-foreground">
@@ -4881,7 +5030,7 @@ export function TaskBotsView({
                         </button>
 
                         {appearanceOpen && (
-                          <div className="flex flex-col gap-5 border-t border-border p-5">
+                          <div className="flex flex-col gap-5 p-5">
                             <div className="flex items-center justify-between rounded-lg bg-muted/45 px-3 py-2 text-xs text-muted-foreground">
                               <span>头像与多状态动作修改即时生效，无需点击底部保存。</span>
                             </div>
@@ -4971,7 +5120,7 @@ export function TaskBotsView({
                   </ScrollArea>
 
                   {/* 吸底保存栏：实时感知脏状态与一键还原 */}
-                  <div className="shrink-0 border-t border-border bg-background/95 px-5 py-3">
+                  <div className="rc-footer-fade shrink-0 bg-background/95 px-5 py-3">
                     <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-3">
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         {isSettingsDirty ? (
@@ -5053,6 +5202,38 @@ export function TaskBotsView({
           }
         }}
       />
+
+      {activeBot && (
+        <SideChatDrawer
+          open={sideChatOpen}
+          scopeType="taskbot"
+          targetName={activeBot.name}
+          targetBotId={activeBot.id}
+          targetAvatar={activeBot.avatar}
+          targetBusy={isCurrentlyBusy}
+          entry={sideChat.entry}
+          focusSignal={sideChatFocusSignal}
+          onClose={() => setSideChatOpen(false)}
+          onDraftChange={sideChat.setDraft}
+          onClearQuote={() => sideChat.setQuote(null)}
+          onSend={sideChat.send}
+          onRetryTurn={sideChat.retryTurn}
+          onAbort={sideChat.abort}
+          onRequestClear={sideChat.requestClear}
+          onCancelClearConfirm={sideChat.cancelClearConfirm}
+          onConfirmClearAndAbort={sideChat.confirmClearAndAbort}
+          onLoadMore={sideChat.loadMore}
+          onInsertReply={handleInsertIntoMainComposer}
+          onMovePromptToMainline={handleInsertIntoMainComposer}
+          onSelectThread={sideChat.selectThread}
+          onNewThread={sideChat.startNewThread}
+          onRequestDeleteThread={sideChat.requestDeleteThread}
+          onDismissWindowTrimNotice={sideChat.dismissWindowTrimNotice}
+          onOpenHistory={sideChat.openHistory}
+          modelPreference={sideChatModelPref.preference}
+          onModelPreferenceChange={sideChatModelPref.setPreference}
+        />
+      )}
 
       {activeBot && (
         <ComputerUseSidePanel

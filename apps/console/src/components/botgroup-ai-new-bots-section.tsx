@@ -82,7 +82,7 @@ export function BotGroupAiNewBotsSection({
       className={cn(
         "flex flex-col gap-2.5",
         embedded
-          ? "border-t border-[var(--trail-drawer-hairline)] pt-3"
+          ? "pt-3"
           : "rounded-[var(--radius-xl)] tonal-surface p-3"
       )}
     >
@@ -189,7 +189,7 @@ export function BotGroupAiNewBotsSection({
               )}
 
               {isExpanded && (
-                <div className="flex flex-col gap-2.5 border-t border-[var(--trail-drawer-hairline)] px-2.5 py-2.5">
+                <div className="flex flex-col gap-2.5 px-2.5 py-2.5">
                   <Field className="gap-1">
                     <FieldLabel className="text-[11px] text-muted-foreground">名称</FieldLabel>
                     <Input

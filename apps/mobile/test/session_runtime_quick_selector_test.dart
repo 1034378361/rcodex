@@ -276,7 +276,7 @@ void main() {
     expect(find.textContaining('默认'), findsNothing);
   });
 
-  testWidgets('Fast 闪电变蓝并启动向右粒子，点击后切回标准', (tester) async {
+  testWidgets('Fast 闪电使用主色并启动向右粒子，点击后切回标准', (tester) async {
     SessionRuntimeConfigDraft? selected;
 
     await tester.pumpWidget(
@@ -321,7 +321,7 @@ void main() {
         matching: find.byIcon(Icons.bolt_rounded),
       ),
     );
-    expect(fastIcon.color, const Color(0xFF3B6DF6));
+    expect(fastIcon.color, AppThemeTokens.professionalLight.primary);
     expect(
       find.byKey(const ValueKey('session-runtime-fast-particles')),
       findsOneWidget,
@@ -376,7 +376,7 @@ void main() {
     );
   });
 
-  testWidgets('Ultra 档位使用紫色，其他档位保持蓝色', (tester) async {
+  testWidgets('Ultra 档位使用独立强调色，其他档位使用主色', (tester) async {
     Future<Color?> openWithEffort(String effort) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -402,11 +402,11 @@ void main() {
       final fill = tester.widget<AnimatedContainer>(
         find.byKey(const ValueKey('session-runtime-effort-fill')),
       );
-      return (fill.decoration as BoxDecoration?)?.color;
+      return (fill.decoration as BoxDecoration).gradient!.colors[1];
     }
 
-    expect(await openWithEffort('high'), const Color(0xFF3B6DF6));
-    expect(await openWithEffort('ultra'), const Color(0xFF7C4DFF));
+    expect(await openWithEffort('high'), AppThemeTokens.professionalLight.primary);
+    expect(await openWithEffort('ultra'), AppThemeTokens.professionalLight.accent);
   });
 
   testWidgets('Luna 菜单不展示 Ultra', (tester) async {

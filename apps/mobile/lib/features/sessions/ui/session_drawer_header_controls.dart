@@ -208,89 +208,96 @@ extension _DrawerControls on _SessionDrawerFloatingHeaderState {
         label: widget.isDemoMode
             ? namespaceLabel
             : '${context.tr('切换空间')}：$namespaceLabel',
-        child: Material(
-          color: capsuleBg,
-          shape: widget.isDemoMode
-              ? const StadiumBorder()
-              : StadiumBorder(
-                  side: BorderSide(color: capsuleBorderColor, width: 0.9),
-                ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: const ValueKey('gateway-namespace-quick-switch'),
-            customBorder: const StadiumBorder(),
-            onTap: widget.isDemoMode
-                ? widget.onExitDemo
-                : (canSwitchNamespace
-                      ? () => widget.onSwitchNamespace!(anchorContext)
-                      : null),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 30),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.layers_outlined,
-                      size: 14.5,
-                      color: (widget.isDemoMode || canSwitchNamespace)
-                          ? tokens.textSecondary
-                          : tokens.textMuted,
-                    ),
-                    const SizedBox(width: 5),
-                    Flexible(
-                      child: Text(
-                        namespaceLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              height: 1.2,
-                              color: (widget.isDemoMode || canSwitchNamespace)
-                                  ? tokens.textPrimary
-                                  : tokens.textMuted,
-                            ),
-                      ),
-                    ),
-                    if (widget.isDemoMode) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: tokens.primarySoft,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          context.tr('演示'),
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                color: tokens.primary,
-                                height: 1.1,
-                              ),
-                        ),
-                      ),
-                    ] else ...[
-                      const SizedBox(width: 2),
+        child: CompactTapTarget(
+          key: const ValueKey('gateway-namespace-quick-switch'),
+          onTap: widget.isDemoMode
+              ? widget.onExitDemo
+              : (canSwitchNamespace
+                    ? () => widget.onSwitchNamespace!(anchorContext)
+                    : null),
+          child: Material(
+            color: capsuleBg,
+            shape: widget.isDemoMode
+                ? const StadiumBorder()
+                : StadiumBorder(
+                    side: BorderSide(color: capsuleBorderColor, width: 0.9),
+                  ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              onTap: widget.isDemoMode
+                  ? widget.onExitDemo
+                  : (canSwitchNamespace
+                        ? () => widget.onSwitchNamespace!(anchorContext)
+                        : null),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 30),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 16,
-                        color: canSwitchNamespace
+                        Icons.layers_outlined,
+                        size: 14.5,
+                        color: (widget.isDemoMode || canSwitchNamespace)
                             ? tokens.textSecondary
                             : tokens.textMuted,
                       ),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          namespaceLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                height: 1.2,
+                                color: (widget.isDemoMode || canSwitchNamespace)
+                                    ? tokens.textPrimary
+                                    : tokens.textMuted,
+                              ),
+                        ),
+                      ),
+                      if (widget.isDemoMode) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tokens.primarySoft,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            context.tr('演示'),
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.primary,
+                                  height: 1.1,
+                                ),
+                          ),
+                        ),
+                      ] else ...[
+                        const SizedBox(width: 2),
+                        Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 16,
+                          color: canSwitchNamespace
+                              ? tokens.textSecondary
+                              : tokens.textMuted,
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -301,27 +308,33 @@ extension _DrawerControls on _SessionDrawerFloatingHeaderState {
 
     final Widget statusWidget;
     if (widget.isDemoMode) {
-      statusWidget = Material(
-        color: tokens.primarySoft,
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const ValueKey('drawer-demo-connect-gateway-btn'),
-          customBorder: const StadiumBorder(),
-          onTap: widget.onExitDemo,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 30),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              child: Text(
-                context.tr('连接网关'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.primary,
-                  height: 1.2,
+      statusWidget = CompactTapTarget(
+        key: const ValueKey('drawer-demo-connect-gateway-btn'),
+        onTap: widget.onExitDemo,
+        child: Material(
+          color: tokens.primarySoft,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: widget.onExitDemo,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 30),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                child: Text(
+                  context.tr('连接网关'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.primary,
+                    height: 1.2,
+                  ),
                 ),
               ),
             ),
@@ -336,9 +349,16 @@ extension _DrawerControls on _SessionDrawerFloatingHeaderState {
                 key: const ValueKey('drawer-status-tap-target'),
                 borderRadius: BorderRadius.circular(999),
                 onTap: widget.onTapStatus,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: statusCapsule,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
+                  child: Center(
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: statusCapsule,
+                  ),
                 ),
               ),
             )

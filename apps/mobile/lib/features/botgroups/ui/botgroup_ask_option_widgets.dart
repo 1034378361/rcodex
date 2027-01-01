@@ -1,3 +1,6 @@
+import '../../../theme/app_radius_tokens.dart';
+import '../../../theme/app_elevation_tokens.dart';
+import '../../../widgets/native_form_controls.dart';
 import 'package:flutter/material.dart';
 import '../../../l10n/app_text.dart';
 import '../../../theme/app_theme_tokens.dart';
@@ -36,10 +39,10 @@ class AskCustomInputSection extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           key: const ValueKey('botgroup-ask-custom-option-btn'),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: context.appRadiusTokens.mdRadius,
           onTap: disabled ? null : onToggleExpand,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 40),
+            constraints: const BoxConstraints(minHeight: 44),
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             child: Row(
               children: [
@@ -61,16 +64,8 @@ class AskCustomInputSection extends StatelessWidget {
     }
 
     final hasText = controller.text.trim().isNotEmpty;
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: surface.optionBg,
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(
-          color: tokens.primary.withValues(alpha: 0.34),
-          width: 0.85,
-        ),
-      ),
+    return AppSurfaceBox(
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -103,38 +98,24 @@ class AskCustomInputSection extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          TextField(
-            key: const ValueKey('botgroup-ask-custom-input'),
-            controller: controller,
-            enabled: !submitting,
-            autofocus: true,
-            minLines: 2,
-            maxLines: 4,
-            decoration: InputDecoration(
-              hintText: context.tr('输入自定义方案或补充意见…'),
-              isDense: true,
-              filled: true,
-              fillColor: surface.isDark
-                  ? Colors.black.withValues(alpha: 0.24)
-                  : Colors.white.withValues(alpha: 0.72),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 9,
+          WellInput(
+            child: TextField(
+              key: const ValueKey('botgroup-ask-custom-input'),
+              controller: controller,
+              enabled: !submitting,
+              autofocus: true,
+              minLines: 2,
+              maxLines: 4,
+              decoration: InputDecoration(
+                hintText: context.tr('输入自定义方案或补充意见…'),
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 9,
+                ),
               ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide.none,
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide.none,
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(color: tokens.primary, width: 1.5),
-              ),
+              onChanged: (_) => onChanged(),
             ),
-            onChanged: (_) => onChanged(),
           ),
           if (errorText != null) ...[
             const SizedBox(height: 6),
@@ -142,12 +123,12 @@ class AskCustomInputSection extends StatelessWidget {
               errorText!,
               style: Theme.of(
                 context,
-              ).textTheme.labelSmall?.copyWith(color: tokens.danger),
+              ).textTheme.labelSmall?.copyWith(color: tokens.dangerText),
             ),
           ],
           const SizedBox(height: 8),
           SizedBox(
-            height: 40,
+            height: 44,
             child: FilledButton(
               key: const ValueKey('botgroup-ask-custom-send-btn'),
               onPressed: (!hasText || disabled) ? null : onSubmit,
@@ -220,8 +201,10 @@ class AskOptionTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       decoration: BoxDecoration(
         color: fillColor,
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: borderColor, width: 1.2),
+        borderRadius: context.appRadiusTokens.mdRadius,
+        border: selected
+            ? Border.fromBorderSide(BorderSide(color: borderColor, width: 1.2))
+            : null,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -249,11 +232,13 @@ class AskOptionTile extends StatelessWidget {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: selected ? activeAccent : Colors.transparent,
-                        border: Border.all(
-                          color: selected
-                              ? activeAccent
-                              : surface.radioIdleBorder,
-                          width: 1.5,
+                        border: Border.fromBorderSide(
+                          BorderSide(
+                            color: selected
+                                ? activeAccent
+                                : surface.radioIdleBorder,
+                            width: 1.5,
+                          ),
                         ),
                       ),
                       child: selected
@@ -381,7 +366,7 @@ class AskOptionTile extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           key: ValueKey('botgroup-ask-option-${option.key}'),
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: context.appRadiusTokens.mdRadius,
           onTap: disabled ? null : onTap,
           child: content,
         ),

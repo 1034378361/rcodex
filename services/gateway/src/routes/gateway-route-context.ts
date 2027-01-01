@@ -122,6 +122,7 @@ export interface GatewayRouteDeps {
   customPetCharacterBridge?: CustomPetCharacterBridge;
   skillCenterRouteService?: SkillCenterRouteService;
   uiStylePacksStore?: import("../ui-style-packs-store.js").UiStylePacksStore;
+  sideChatService?: import("../side-chat/side-chat-service.js").SideChatService;
   officeBootstrapStore?: import("../office/office-bootstrap.js").OfficeBootstrapStore;
   officePackService?: import("../office/office-pack-service.js").OfficePackService;
   officeDeliverablesIndex?: import("../office/deliverables-index.js").DeliverablesIndex;

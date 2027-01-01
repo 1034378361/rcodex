@@ -202,7 +202,7 @@ export function MissingSkillsNoticeBanner({
 
   if (doneBanner) {
     return (
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-success-border bg-success-soft px-4 py-2 text-xs text-success-foreground">
+      <div className="flex shrink-0 items-center justify-between gap-2 bg-success-soft px-4 py-2 text-xs text-success-foreground">
         <div className="flex items-center gap-2">
           <CheckCircle2Icon className="size-3.5 shrink-0" />
           <span className="tabular-nums">已安装并绑定 {doneCount} 项技能</span>
@@ -224,8 +224,8 @@ export function MissingSkillsNoticeBanner({
     <div
       className={
         failedTrackedEntries.length > 0 && runningTrackedCount === 0
-          ? "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-destructive-border bg-destructive-soft px-4 py-2 text-xs text-destructive-foreground"
-          : "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/35 px-4 py-2 text-xs text-muted-foreground"
+          ? "flex shrink-0 flex-wrap items-center justify-between gap-2 bg-destructive-soft px-4 py-2 text-xs text-destructive-foreground"
+          : "flex shrink-0 flex-wrap items-center justify-between gap-2 bg-muted/35 px-4 py-2 text-xs text-muted-foreground"
       }
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">

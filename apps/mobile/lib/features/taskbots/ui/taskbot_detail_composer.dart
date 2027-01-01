@@ -15,6 +15,7 @@ import '../state/taskbot_model_config_controller.dart';
 import '../state/taskbot_outbound_controller.dart';
 
 Widget taskBotDetailComposer({
+  int? focusRequest,
   required TaskBotModel Function() readBot,
   required TaskBotPrimaryChatView? view,
   required bool isWaitingInput,
@@ -74,19 +75,12 @@ Widget taskBotDetailComposer({
       final effortToken = (effort?.trim().isNotEmpty == true)
           ? UsageText.reasoningEffortToken(effort)
           : null;
-      final isDarkTheme =
-          ThemeData.estimateBrightnessForColor(
-            context.appThemeTokens.pageBackground,
-          ) ==
-          Brightness.dark;
+      final tokens = context.appThemeTokens;
       final effortColor = ultraModeActive
-          ? (isDarkTheme
-                ? const Color(0xFFC084FC)
-                : SessionRuntimeControlPanel.ultraAccent)
-          : (isDarkTheme
-                ? const Color(0xFF93A4FF)
-                : SessionRuntimeControlPanel.standardAccent);
+          ? SessionRuntimeControlPanel.resolveUltraAccent(tokens)
+          : tokens.primary;
       return TaskBotComposerBar(
+        focusRequest: focusRequest,
         controller: inputController,
         hintText: composerHint,
         voiceAuthConfig: outbound.config,
@@ -115,7 +109,8 @@ Widget taskBotDetailComposer({
         onPickAttachmentsWithContext: (anchor) async {
           final action = await showAttachmentMenu(
             anchor,
-            remaining: kMaxSessionAttachments - outbound.pendingAttachments.length,
+            remaining:
+                kMaxSessionAttachments - outbound.pendingAttachments.length,
           );
           if (anchor.mounted && action != null) {
             await outbound.pickAttachments(action);

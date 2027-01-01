@@ -242,25 +242,17 @@ extension _ProviderSections on _AgentProviderEditScreenState {
     final safeValue = values.contains(value) ? value : values.first;
     return SettingsFormBlock(
       label: label,
-      child: DropdownButtonFormField<String>(
+      child: SelectSheetField<String>(
         key: ValueKey(key),
-        initialValue: safeValue,
-        isExpanded: true,
-        decoration: const InputDecoration(isDense: true),
-        items: [
+        onChanged: _c.busy ? null : onChanged,
+        value: safeValue,
+        options: [
           for (final item in values)
-            DropdownMenuItem(
+            SelectOption(
               value: item,
-              child: Text(AppText.current(labels[item] ?? item)),
+              title: AppText.current(labels[item] ?? item),
             ),
         ],
-        onChanged: _c.busy
-            ? null
-            : (value) {
-                if (value != null) {
-                  onChanged(value);
-                }
-              },
       ),
     );
   }

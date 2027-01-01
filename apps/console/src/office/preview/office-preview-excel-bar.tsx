@@ -45,7 +45,7 @@ export function OfficePreviewExcelBar({
   const compactSheets = sheetNames.length > 3
 
   return (
-    <div className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-[var(--office-hairline)] bg-[var(--office-card)] px-3 text-xs max-sm:h-[52px]">
+    <div className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-2 bg-[var(--office-card)] px-3 text-xs max-sm:h-[52px]">
       <div title={activeCellText} className="flex min-w-0 flex-1 items-center gap-1.5">
         <span className="inline-flex h-6 shrink-0 items-center rounded-md bg-[var(--office-muted)] px-1.5 font-mono text-[11.5px] font-semibold text-[var(--office-fg)] tabular-nums">
           {activeCellRef}

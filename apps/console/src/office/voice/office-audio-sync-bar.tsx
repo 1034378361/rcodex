@@ -427,7 +427,7 @@ export function OfficeAudioSyncBar({
 
       {/* 展开态洁净要点列表（位于 52px 主条上方，清洗全部 Markdown 符号，leading-[1.6] 根治 375px 叠字） */}
       {expanded && points.length > 0 && (
-        <div className="flex max-h-[220px] flex-col gap-1 overflow-y-auto border-b border-[var(--office-hairline)] bg-[var(--office-card-warm)] p-2">
+        <div className="flex max-h-[220px] flex-col gap-1 overflow-y-auto bg-[var(--office-card-warm)] p-2">
           {points.map((pt, idx) => {
             const isCurrent = idx === activeIdx
             return (

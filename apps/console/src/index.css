@@ -815,10 +815,40 @@
   margin: 0.65rem 0;
   font-size: 0.8125rem;
 }
+/* ===== 全站 Zero-Hairline 边缘柔光渐隐工具类（必须置于 @layer components，防止未分层覆盖 utilities 的 sticky/z-20） ===== */
+@layer components {
+  .rc-header-fade {
+    position: relative;
+    z-index: 5;
+  }
+  .rc-header-fade::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    bottom: -12px;
+    height: 12px;
+    background: linear-gradient(to bottom, var(--rc-fade-surface, var(--background)), transparent);
+    pointer-events: none;
+  }
+  .rc-footer-fade {
+    position: relative;
+    z-index: 5;
+  }
+  .rc-footer-fade::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: -12px;
+    height: 12px;
+    background: linear-gradient(to top, var(--rc-fade-surface, var(--background)), transparent);
+    pointer-events: none;
+  }
+}
+
 .rc-prose th,
 .rc-prose td {
   padding: 0.4rem 0.6rem;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
   text-align: left;
 }
 .rc-prose th {
@@ -1869,7 +1899,6 @@
   .rc-login-brand-stage {
     height: 232px;
     border-right: 0;
-    border-bottom: 1px solid var(--stage-border);
     padding: 16px 20px;
   }
   .rc-login-brand-stage__inner {

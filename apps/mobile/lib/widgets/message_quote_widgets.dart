@@ -1,3 +1,4 @@
+import '../theme/app_elevation_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:rcodex_protocol/models/message_quote_ref.dart';
 
@@ -72,20 +73,17 @@ class MessageQuoteDraftBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = dark
-        ? Color.lerp(tokens.surface, tokens.pageBackground, 0.35)!
-        : tokens.surfaceSoft;
     final sender = _senderDisplay(context);
-    final header = AppText.isCurrentEnglish ? 'Replying to $sender' : '回复 $sender';
+    final header = AppText.isCurrentEnglish
+        ? 'Replying to $sender'
+        : '回复 $sender';
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
-      child: Material(
+      child: AppSurfaceBox(
         key: const ValueKey('message-quote-draft-bar'),
-        color: bgColor,
-        borderRadius: BorderRadius.circular(12),
-        clipBehavior: Clip.antiAlias,
+        level: AppElevationLevel.well,
+        radius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
           child: Row(
@@ -246,7 +244,9 @@ class MessageQuoteBubbleBlock extends StatelessWidget {
                           children: [
                             Expanded(
                               child: Text(
-                                quote.seq != null ? '$sender #${quote.seq}' : sender,
+                                quote.seq != null
+                                    ? '$sender #${quote.seq}'
+                                    : sender,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(

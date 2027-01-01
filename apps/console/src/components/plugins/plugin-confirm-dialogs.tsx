@@ -102,7 +102,7 @@ export function PluginPermissionAlertDialog({
                 </div>
               </div>
               {approvedCaps.length > 0 && (
-                <div className="border-t border-border/70 pt-2">
+                <div className="pt-2">
                   <div className="mb-1 text-[11px] font-medium text-muted-foreground">
                     原有已授权权限
                   </div>
@@ -167,7 +167,7 @@ export function PluginPermissionAlertDialog({
               )}
             </>
           )}
-          <p className="border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
+          <p className="pt-2 text-[11px] text-muted-foreground">
             安全边界：扩展代码仅限声明的最小权限范围，运行异常或超时将自动暂停，不影响主对话。
           </p>
         </div>
@@ -301,7 +301,7 @@ export function PluginMigrateAlertDialog({
             </div>
           )}
 
-          <div className="border-t border-border/70 pt-2">
+          <div className="pt-2">
             <div className="mb-1.5 font-medium text-foreground">
               {hasConflict ? "检测到同名技能或 MCP，请选择处理方式：" : "遇到同名配置时的处理方式"}
             </div>

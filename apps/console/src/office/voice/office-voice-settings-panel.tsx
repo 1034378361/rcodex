@@ -667,7 +667,7 @@ export function OfficeVoiceSettingsPanel({
           </div>
         </div>
 
-        <div className="divide-y divide-[var(--office-hairline)] border-t border-[var(--office-hairline)]">
+        <div className="">
           <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
             <span className="text-[13px] text-[var(--office-fg)]">语音输入（说话转文字）</span>
             <span className="inline-flex items-center gap-1.5 text-xs">
@@ -761,7 +761,7 @@ export function OfficeVoiceSettingsPanel({
       />
 
       {/* 3. 语音习惯偏好（3 开关统一即时自动保存） */}
-      <section className={cn("divide-y divide-[var(--office-hairline)] rounded-2xl px-5 py-1", cardSurface)}>
+      <section className={cn("rounded-2xl px-5 py-1", cardSurface)}>
         <div className="flex min-h-[52px] items-center justify-between gap-4 py-3.5">
           <span className="text-[13px] font-medium text-[var(--office-fg)]">
             识别后自动整理口语
@@ -879,7 +879,7 @@ export function OfficeVoiceSettingsPanel({
         </button>
 
         {advancedOpen && (
-          <div className="flex flex-col gap-4 border-t border-[var(--office-hairline)] p-5">
+          <div className="flex flex-col gap-4 p-5">
             {providersLoaded && voiceProviderEntries.length === 0 ? (
               <div
                 role="alert"

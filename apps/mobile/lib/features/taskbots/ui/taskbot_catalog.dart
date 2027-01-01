@@ -1,3 +1,8 @@
+import '../../../theme/app_contrast.dart';
+import '../../../theme/app_elevation_tokens.dart';
+import '../../../theme/app_radius_tokens.dart';
+import '../../../widgets/app_segment_track.dart';
+import '../../../widgets/native_form_controls.dart';
 import 'dart:async';
 import '../../../theme/app_theme_tokens.dart';
 import '../../../theme/app_motion.dart';
@@ -8,6 +13,7 @@ import '../../../models/taskbot.dart';
 import '../../../services/gateway_api.dart';
 import '../../../l10n/app_text.dart';
 import '../../../widgets/app_modal_bottom_sheet.dart';
+import '../../../widgets/mobile_sheet_controls.dart';
 import '../state/taskbot_tags.dart';
 import 'taskbot_model_groups.dart';
 
@@ -32,6 +38,7 @@ class TaskBotCatalog extends StatefulWidget {
 }
 
 class _CatalogState extends State<TaskBotCatalog> {
+  final searchFocus = FocusNode();
   final search = TextEditingController();
   final collapsed = <String>{};
   bool flat = true, dirty = false, searching = false;
@@ -46,6 +53,7 @@ class _CatalogState extends State<TaskBotCatalog> {
 
   @override
   void dispose() {
+    searchFocus.dispose();
     search.dispose();
     super.dispose();
   }
@@ -77,11 +85,15 @@ class _CatalogState extends State<TaskBotCatalog> {
     }
   }
 
-  void clear() => setState(() {
-    filter = null;
+  void clear() => closeSearch(reset: true);
+  void toggle() => searching ? closeSearch() : setState(() => searching = true);
+  void closeSearch({bool reset = false}) => setState(() {
+    if (reset) filter = null;
+    searchFocus.unfocus();
     search.clear();
     searching = false;
   });
+
   Future<void> choose(List<String> pool) async {
     final counts = <String, int>{};
     for (final bot in widget.bots) {
@@ -96,7 +108,6 @@ class _CatalogState extends State<TaskBotCatalog> {
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, update) {
-          final tokens = ctx.appThemeTokens;
           return SafeArea(
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -108,25 +119,12 @@ class _CatalogState extends State<TaskBotCatalog> {
                     style: Theme.of(ctx).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 12),
-                  SegmentedButton<bool>(
-                    style: SegmentedButton.styleFrom(
-                      side: BorderSide.none,
-                      backgroundColor: tokens.surfaceSoft,
-                      selectedBackgroundColor: tokens.paper,
-                      selectedForegroundColor: tokens.textPrimary,
-                    ),
-                    showSelectedIcon: false,
-                    segments: [
-                      for (final v in [false, true])
-                        ButtonSegment(
-                          value: v,
-                          label: Text(ctx.tr(v ? '平铺' : '按标签分组')),
-                        ),
-                    ],
-                    selected: {flat},
-                    onSelectionChanged: (v) {
+                  AppSegmentTrack(
+                    second: flat,
+                    labels: (ctx.tr('按标签分组'), ctx.tr('平铺')),
+                    onChanged: (v) {
                       if (!mounted) return;
-                      setState(() => flat = v.first);
+                      setState(() => flat = v);
                       update(() {});
                       unawaited(persist());
                     },
@@ -134,20 +132,11 @@ class _CatalogState extends State<TaskBotCatalog> {
                   const SizedBox(height: 12),
                   Text(ctx.tr('标签')),
                   Wrap(
-                    spacing: 6,
+                    spacing: 8,
+                    runSpacing: 4,
                     children: [
                       for (final tag in <String?>[null, ...pool, ''])
-                        ChoiceChip(
-                          showCheckmark: false,
-                          selectedColor: tokens.brandAccentSoft,
-                          backgroundColor: tokens.surfaceSoft,
-                          side: filter == tag?.toLowerCase()
-                              ? BorderSide(
-                                  color: tokens.brandAccent.withValues(
-                                    alpha: .45,
-                                  ),
-                                )
-                              : BorderSide.none,
+                        SelectionPill(
                           label: Text(
                             '${tag == null
                                 ? ctx.tr("全部")
@@ -155,9 +144,7 @@ class _CatalogState extends State<TaskBotCatalog> {
                                 ? ctx.tr("未分类")
                                 : tag} · ${tag == null ? widget.bots.length : counts[tag.toLowerCase()] ?? 0}',
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
+                            style: const TextStyle(fontFeatures: figures),
                           ),
                           selected: filter == tag?.toLowerCase(),
                           onSelected: (_) {
@@ -169,14 +156,21 @@ class _CatalogState extends State<TaskBotCatalog> {
                         ),
                     ],
                   ),
+                  if (filter != null && search.text.trim().isNotEmpty)
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        clear();
+                      },
+                      child: Text(ctx.tr('重置')),
+                    ),
                   const Divider(thickness: .5),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    minTileHeight: 48,
+                  SheetRow(
                     leading: const Icon(Icons.hub_outlined, size: 18),
                     title: Text(ctx.tr('模型分组管理')),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.pop(ctx, true),
+                    height: 48,
                   ),
                 ],
               ),
@@ -239,124 +233,21 @@ class _CatalogState extends State<TaskBotCatalog> {
         ? context.tr('全部')
         : filter!.isEmpty
         ? context.tr('未分类')
-        : pool.firstWhere(
-            (t) => t.toLowerCase() == filter,
-            orElse: () => filter!,
-          );
-    Widget condition() => Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton(
-        style: TextButton.styleFrom(
-          backgroundColor: tokens.brandAccentSoft,
-          foregroundColor: tokens.brandAccentText,
-          minimumSize: const Size(44, 28),
-          shape: const StadiumBorder(),
-        ),
-        onPressed: () => setState(() => filter = null),
-        child: Text(
-          '$label · $count ×',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-    );
+        : labels[filter] ?? filter!;
+    final duration = AppMotion.resolve(context, AppMotion.fast);
+    final slot = searchSlot();
     return SliverMainAxisGroup(
       slivers: [
         SliverToBoxAdapter(
           child: Column(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: AnimatedSwitcher(
-                      duration: AppMotion.resolve(context, AppMotion.fast),
-                      child: searching
-                          ? TextField(
-                              autofocus: true,
-                              controller: search,
-                              onChanged: (_) => setState(() {}),
-                              decoration: InputDecoration(
-                                isDense: true,
-                                filled: true,
-                                fillColor: tokens.surfaceSoft,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 8,
-                                ),
-                                constraints: const BoxConstraints(
-                                  maxHeight: 36,
-                                ),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: BorderSide.none,
-                                ),
-                                hintText: context.tr('搜索智能体、标签'),
-                                hintStyle: const TextStyle(fontSize: 13),
-                                suffixIcon: IconButton(
-                                  tooltip: context.tr('关闭'),
-                                  onPressed: () => setState(() {
-                                    search.clear();
-                                    searching = false;
-                                  }),
-                                  icon: const Icon(Icons.close, size: 16),
-                                ),
-                              ),
-                            )
-                          : filter != null
-                          ? condition()
-                          : Align(
-                              alignment: Alignment.centerLeft,
-                              child: SizedBox(
-                                height: 32,
-                                child: Center(
-                                  widthFactor: 1,
-                                  child: Text(
-                                    '$label · $count',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: tokens.textSecondary,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                    ),
-                  ),
-                  if (!searching)
-                    IconButton(
-                      tooltip: context.tr('搜索'),
-                      onPressed: () => setState(() => searching = true),
-                      icon: const Icon(Icons.search, size: 18),
-                      constraints: const BoxConstraints.tightFor(
-                        width: 44,
-                        height: 44,
-                      ),
-                    ),
-                  IconButton(
-                    tooltip: context.tr('筛选与视图'),
-                    onPressed: () => choose(pool),
-                    constraints: const BoxConstraints.tightFor(
-                      width: 44,
-                      height: 44,
-                    ),
-                    icon: Badge(
-                      isLabelVisible: filter != null,
-                      backgroundColor: tokens.brandAccent,
-                      child: const Icon(Icons.tune_rounded, size: 18),
-                    ),
-                  ),
-                ],
-              ),
-              if (searching && filter != null)
-                Row(
-                  children: [
-                    Expanded(child: condition()),
-                    TextButton(onPressed: clear, child: Text(context.tr('重置'))),
-                  ],
-                ),
+              toolbar(label, count, pool),
+              if (duration == Duration.zero ||
+                  MediaQuery.disableAnimationsOf(context))
+                slot
+              else
+                AnimatedSize(duration: duration, child: slot),
+              const SizedBox(height: 6),
               if (rows.isEmpty) ...[
                 Text(context.tr('没有匹配的智能体')),
                 TextButton(onPressed: clear, child: Text(context.tr('清除筛选'))),
@@ -377,11 +268,7 @@ class _CatalogState extends State<TaskBotCatalog> {
             final folded = isFolded(key);
             final waiting = folded ? bots.where(taskBotWaiting).length : 0;
             final running = folded ? bots.where(taskBotRunning).length : 0;
-            return ListTile(
-              dense: true,
-              minTileHeight: 44,
-              minLeadingWidth: 0,
-              horizontalTitleGap: 4,
+            return SheetRow(
               leading: pinned
                   ? Icon(
                       Icons.push_pin,
@@ -389,48 +276,49 @@ class _CatalogState extends State<TaskBotCatalog> {
                       color: tokens.brandAccentText,
                     )
                   : null,
-              titleTextStyle: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: pinned ? tokens.brandAccentText : tokens.textSecondary,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-              contentPadding: EdgeInsets.zero,
-              title: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${pinned
-                          ? context.tr("置顶")
-                          : key.isEmpty
-                          ? context.tr("未分类")
-                          : labels[key]!} · ${bots.length}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (waiting + running > 0)
-                    Flexible(
-                      flex: 2,
+              title: DefaultTextStyle.merge(
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: pinned ? tokens.brandAccentText : tokens.textSecondary,
+                  fontFeatures: figures,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
                       child: Text(
-                        [
-                          if (waiting > 0) '${context.tr("待处理")} $waiting',
-                          if (running > 0) '${context.tr("运行中")} $running',
-                        ].join(' · '),
+                        '${pinned
+                            ? context.tr("置顶")
+                            : key.isEmpty
+                            ? context.tr("未分类")
+                            : labels[key]!} · ${bots.length}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: tokens.textSecondary,
-                          fontSize: 11,
-                        ),
                       ),
                     ),
-                  if (!filtering)
-                    Icon(
-                      folded ? Icons.expand_more : Icons.expand_less,
-                      size: 16,
-                    ),
-                ],
+                    if (waiting + running > 0)
+                      Flexible(
+                        flex: 2,
+                        child: Text(
+                          [
+                            if (waiting > 0) '${context.tr("待处理")} $waiting',
+                            if (running > 0) '${context.tr("运行中")} $running',
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: tokens.textSecondary,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    if (!filtering)
+                      Icon(
+                        folded ? Icons.expand_more : Icons.expand_less,
+                        size: 16,
+                      ),
+                  ],
+                ),
               ),
               onTap: filtering
                   ? null
@@ -440,10 +328,154 @@ class _CatalogState extends State<TaskBotCatalog> {
                       });
                       unawaited(persist());
                     },
+              height: 44,
             );
           },
         ),
       ],
+    );
+  }
+
+  Widget toolbar(String label, int count, List<String> pool) {
+    final tokens = context.appThemeTokens;
+    final colors = SegmentColors(tokens);
+    final selected = filter != null;
+    final ink = selected ? colors.selectedInk : colors.idleInk;
+    final arrow = Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: ink);
+    final style = TextStyle(
+      fontSize: 13.5,
+      fontWeight: FontWeight.w600,
+      color: ink,
+      fontFeatures: figures,
+    );
+    const ellipsis = TextOverflow.ellipsis;
+    final name = Text(label, style: style, maxLines: 1, overflow: ellipsis);
+    final total = Text(' · $count', style: style, maxLines: 1);
+    final summary = Row(
+      children: [
+        Flexible(child: name),
+        total,
+      ],
+    );
+    final caption = Row(
+      children: [
+        const SizedBox(width: 9),
+        Icon(Icons.tune_rounded, size: 17, color: ink),
+        const SizedBox(width: 5),
+        Expanded(child: summary),
+        if (!selected) ...[arrow, const SizedBox(width: 9)],
+      ],
+    );
+    return SizedBox(
+      height: 44,
+      child: Row(
+        children: [
+          Expanded(
+            child: softBox(
+              selected ? colors.selected : colors.track,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      button: true,
+                      label: '${context.tr("筛选与视图")}，$label · $count',
+                      child: InkWell(
+                        onTap: () => choose(pool),
+                        child: ExcludeSemantics(child: caption),
+                      ),
+                    ),
+                  ),
+                  if (selected)
+                    roundKey(
+                      context.tr('清空筛选'),
+                      Icons.close_rounded,
+                      Colors.transparent,
+                      ink,
+                      () => setState(() => filter = null),
+                    ),
+                ],
+              ),
+              radius: 14,
+            ),
+          ),
+          const SizedBox(width: 8),
+          roundKey(
+            context.tr('搜索智能体'),
+            Icons.search_rounded,
+            searching ? colors.selected : colors.track,
+            searching ? colors.selectedInk : colors.idleInk,
+            toggle,
+            size: 44,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget searchSlot() {
+    if (!searching) return const SizedBox.shrink();
+    final t = context.appThemeTokens;
+    final style = TextStyle(fontSize: 14, color: t.textPrimary);
+    final field = TextField(
+      controller: search,
+      focusNode: searchFocus,
+      autofocus: true,
+      onChanged: (_) => setState(() {}),
+      style: style,
+      textAlignVertical: TextAlignVertical.center,
+      decoration: bareInputDecoration(context.tr('搜索智能体、标签'), style),
+    );
+    final input = Row(
+      children: [
+        const SizedBox(width: 12),
+        Icon(Icons.search, size: 16, color: t.textSecondary),
+        const SizedBox(width: 6),
+        Expanded(child: field),
+        if (search.text.isNotEmpty)
+          roundKey(
+            context.tr('清空'),
+            Icons.cancel_outlined,
+            Colors.transparent,
+            t.textSecondary,
+            () {
+              setState(search.clear);
+              searchFocus.requestFocus();
+            },
+          ),
+      ],
+    );
+    final background = ListenableBuilder(
+      listenable: searchFocus,
+      builder: (_, _) => SizedBox(
+        height: 38,
+        child: AppSurfaceBox(
+          level: AppElevationLevel.well,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: context.appRadiusTokens.mdRadius,
+              border: searchFocus.hasFocus
+                  ? Border.all(color: t.primary, width: 1.5)
+                  : null,
+            ),
+            child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+    final capsule = Stack(
+      alignment: Alignment.center,
+      children: [background, input],
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Row(
+        children: [
+          Expanded(child: SizedBox(height: 44, child: capsule)),
+          const SizedBox(width: 6),
+          SoftPill(onPressed: toggle, child: Text(context.tr('取消'))),
+        ],
+      ),
     );
   }
 

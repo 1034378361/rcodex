@@ -1,4 +1,7 @@
+import '../theme/app_elevation_tokens.dart';
+import '../theme/app_radius_tokens.dart';
 import 'package:flutter/material.dart';
+import '../theme/app_contrast.dart';
 
 import '../l10n/app_text.dart';
 import '../theme/app_theme_tokens.dart';
@@ -6,16 +9,13 @@ import 'motion/morphing_download_icon.dart';
 
 /// 紧凑文件浏览器顶部作用域分段选项卡条目。
 class CompactFileScopeOption<T> {
-  const CompactFileScopeOption({
-    required this.value,
-    required this.label,
-  });
+  const CompactFileScopeOption({required this.value, required this.label});
 
   final T value;
   final String label;
 }
 
-/// 紧凑作用域分段切换条（32px 高度，替代默认偏高的 Material SegmentedButton）。
+/// 作用域轨道视觉高度 36dp，整行 44dp 可点。
 class CompactFileScopeBar<T> extends StatelessWidget {
   const CompactFileScopeBar({
     super.key,
@@ -30,64 +30,72 @@ class CompactFileScopeBar<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.appThemeTokens;
+    final colors = SegmentColors(context.appThemeTokens);
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
-      child: Container(
-        height: 32,
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          color: tokens.surfaceSoft,
-          borderRadius: BorderRadius.circular(9),
-          border: Border.all(
-            color: tokens.border.withValues(alpha: 0.7),
-            width: 0.8,
-          ),
-        ),
-        child: Row(
-          children: options.map((option) {
-            final isSelected = option.value == selected;
-            return Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: isSelected ? null : () => onChanged(option.value),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 140),
-                  curve: Curves.easeOut,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: isSelected ? tokens.surface : Colors.transparent,
-                    borderRadius: BorderRadius.circular(7),
-                    border: isSelected
-                        ? Border.all(
-                            color: tokens.border.withValues(alpha: 0.8),
-                            width: 0.6,
-                          )
-                        : null,
-                  ),
-                  child: Text(
-                    option.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      fontSize: 12,
-                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                      color: isSelected
-                          ? tokens.textPrimary
-                          : tokens.textSecondary,
-                    ),
-                  ),
-                ),
+      child: SizedBox(
+        height: 44,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            const SizedBox(
+              height: 36,
+              width: double.infinity,
+              child: AppSurfaceBox(
+                level: AppElevationLevel.well,
+                padding: EdgeInsets.all(3),
+                child: SizedBox.expand(),
               ),
-            );
-          }).toList(growable: false),
+            ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: options
+                  .map((option) {
+                    final active = option.value == selected;
+                    final label = Text(
+                      option.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                        color: active ? colors.selectedInk : colors.idleInk,
+                      ),
+                    );
+                    return Expanded(
+                      child: Semantics(
+                        button: true,
+                        selected: active,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: active ? null : () => onChanged(option.value),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 3,
+                              vertical: 7,
+                            ),
+                            child: active
+                                ? AppSurfaceBox(
+                                    level: AppElevationLevel.l3,
+                                    color: colors.selected,
+                                    radius: context.appRadiusTokens.smRadius,
+                                    child: Center(child: label),
+                                  )
+                                : Center(child: label),
+                          ),
+                        ),
+                      ),
+                    );
+                  })
+                  .toList(growable: false),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// 紧凑目录路径栏：含返回上级图标按钮、等宽路径文本与条目数量。
 class CompactFilePathBar extends StatelessWidget {
   const CompactFilePathBar({
     super.key,
@@ -109,74 +117,66 @@ class CompactFilePathBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 2, 12, 4),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      constraints: const BoxConstraints(minHeight: 28),
-      decoration: BoxDecoration(
-        color: tokens.surfaceSoft.withValues(alpha: 0.75),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: tokens.border.withValues(alpha: 0.5),
-          width: 0.7,
-        ),
-      ),
-      child: Row(
-        children: [
-          if (canGoUp)
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: Tooltip(
-                message: context.tr('上一级目录'),
-                child: InkWell(
-                  key: upButtonKey,
-                  borderRadius: BorderRadius.circular(6),
-                  onTap: loading ? null : onGoUp,
-                  child: Container(
-                    width: 22,
-                    height: 22,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: tokens.surface,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: tokens.border.withValues(alpha: 0.7),
-                        width: 0.7,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+      child: AppSurfaceBox(
+        level: AppElevationLevel.well,
+        padding: const EdgeInsets.fromLTRB(4, 0, 10, 0),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            children: [
+              if (canGoUp)
+                Tooltip(
+                  message: context.tr('上一级目录'),
+                  child: InkWell(
+                    key: upButtonKey,
+                    borderRadius: context.appRadiusTokens.pillRadius,
+                    onTap: loading ? null : onGoUp,
+                    child: SizedBox.square(
+                      dimension: 44,
+                      child: Center(
+                        child: CircleAvatar(
+                          radius: 14,
+                          backgroundColor: tokens.surface,
+                          child: Icon(
+                            Icons.arrow_upward_rounded,
+                            size: 15,
+                            color: loading
+                                ? tokens.textMuted
+                                : tokens.textSecondary,
+                          ),
+                        ),
                       ),
-                    ),
-                    child: Icon(
-                      Icons.arrow_upward_rounded,
-                      size: 14,
-                      color: loading ? tokens.textMuted : tokens.textPrimary,
                     ),
                   ),
                 ),
-              ),
-            ),
-          Expanded(
-            child: Text(
-              pathDisplay,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                fontSize: 11.5,
-                color: tokens.textMuted,
-                fontFamily: 'monospace',
-              ),
-            ),
-          ),
-          if (itemCount != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 6),
-              child: Text(
-                '$itemCount',
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  fontSize: 10.5,
-                  color: tokens.textMuted,
+              Expanded(
+                child: Text(
+                  pathDisplay,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    fontSize: 11.5,
+                    color: tokens.textMuted,
+                    fontFamily: 'monospace',
+                  ),
                 ),
               ),
-            ),
-        ],
+              if (itemCount != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: Text(
+                    '$itemCount',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontSize: 10.5,
+                      color: tokens.textMuted,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -204,13 +204,10 @@ class CompactFileTruncatedBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
-        context.tr(
-          '当前目录条目较多（共 $totalCount 项），仅展示前 $visibleCount 项。',
-        ),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          fontSize: 11,
-          color: tokens.warning,
-        ),
+        context.tr('当前目录条目较多（共 $totalCount 项），仅展示前 $visibleCount 项。'),
+        style: Theme.of(
+          context,
+        ).textTheme.labelSmall?.copyWith(fontSize: 11, color: tokens.warning),
       ),
     );
   }
@@ -257,7 +254,8 @@ class CompactFileEntryTile extends StatelessWidget {
       iconData = Icons.insert_drive_file_outlined;
     }
 
-    final hasSubtitle = !isDirectory && subtitle != null && subtitle!.isNotEmpty;
+    final hasSubtitle =
+        !isDirectory && subtitle != null && subtitle!.isNotEmpty;
 
     return InkWell(
       onTap: onTap,
@@ -348,12 +346,10 @@ class CompactFileListStateView extends StatelessWidget {
   }) : isLoading = false,
        onRefresh = null;
 
-  const CompactFileListStateView.empty({
-    super.key,
-    required this.onRefresh,
-  }) : isLoading = false,
-       error = null,
-       onRetry = null;
+  const CompactFileListStateView.empty({super.key, required this.onRefresh})
+    : isLoading = false,
+      error = null,
+      onRetry = null;
 
   final bool isLoading;
   final String? error;
@@ -403,18 +399,14 @@ class CompactFileListStateView extends StatelessWidget {
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           const SizedBox(height: 72),
-          Icon(
-            Icons.folder_open_rounded,
-            size: 34,
-            color: tokens.textMuted,
-          ),
+          Icon(Icons.folder_open_rounded, size: 34, color: tokens.textMuted),
           const SizedBox(height: 8),
           Text(
             context.tr('当前目录暂无文件'),
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: tokens.textMuted,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: tokens.textMuted),
           ),
         ],
       ),

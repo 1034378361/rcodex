@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_contrast.dart';
 
 import '../di/app_scope.dart';
 import '../l10n/app_text.dart';
@@ -85,6 +86,7 @@ class _RailState extends State<TokenUsagePeriodRail> {
   @override
   Widget build(BuildContext context) {
     final t = context.appThemeTokens;
+    final c = SegmentColors(t);
     final calendar = widget.period == TokenUsagePeriod.date;
     final animDuration = AppMotion.resolve(context, AppMotion.fast);
     final periods = keys.keys.toList(growable: false);
@@ -109,7 +111,7 @@ class _RailState extends State<TokenUsagePeriodRail> {
                       if (i > 0) const SizedBox(width: 6),
                       _buildPeriodChip(
                         context: context,
-                        tokens: t,
+                        colors: c,
                         period: periods[i],
                         duration: animDuration,
                       ),
@@ -140,14 +142,14 @@ class _RailState extends State<TokenUsagePeriodRail> {
                           width: 36,
                           height: 34,
                           decoration: BoxDecoration(
-                            color: calendar ? t.primary : t.surface,
+                            color: calendar ? c.selected : c.track,
                             borderRadius: BorderRadius.circular(999),
                           ),
                           alignment: Alignment.center,
                           child: Icon(
                             Icons.calendar_today_rounded,
                             size: 16,
-                            color: calendar ? t.onDarkAction : t.textSecondary,
+                            color: calendar ? c.selectedInk : c.idleInk,
                           ),
                         ),
                       ),
@@ -164,7 +166,7 @@ class _RailState extends State<TokenUsagePeriodRail> {
 
   Widget _buildPeriodChip({
     required BuildContext context,
-    required AppThemeTokens tokens,
+    required SegmentColors colors,
     required TokenUsagePeriod period,
     required Duration duration,
   }) {
@@ -191,7 +193,7 @@ class _RailState extends State<TokenUsagePeriodRail> {
                 alignment: Alignment.center,
                 padding: const EdgeInsets.symmetric(horizontal: 11),
                 decoration: BoxDecoration(
-                  color: selected ? tokens.primary : tokens.surface,
+                  color: selected ? colors.selected : colors.track,
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: AnimatedDefaultTextStyle(
@@ -199,9 +201,7 @@ class _RailState extends State<TokenUsagePeriodRail> {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected
-                        ? tokens.onDarkAction
-                        : tokens.textSecondary,
+                    color: selected ? colors.selectedInk : colors.idleInk,
                   ),
                   child: Text(usageLabel(context, period, null), maxLines: 1),
                 ),
@@ -316,6 +316,7 @@ Future<DateTime?> pickUsageDay(
     builder: (context) => StatefulBuilder(
       builder: (context, update) {
         final t = context.appThemeTokens;
+        final c = SegmentColors(t);
         final prev = DateTime.utc(month.year, month.month - 1);
         final next = DateTime.utc(month.year, month.month + 1);
         final offset = month.weekday - 1;
@@ -335,8 +336,10 @@ Future<DateTime?> pickUsageDay(
                   minimumSize: const Size(44, 44),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   padding: EdgeInsets.zero,
-                  backgroundColor: day == selected ? t.primarySoft : null,
-                  foregroundColor: day == selected ? t.primary : t.textPrimary,
+                  backgroundColor: day == selected ? c.selected : null,
+                  foregroundColor: day == selected
+                      ? c.selectedInk
+                      : t.textPrimary,
                   disabledForegroundColor: t.textMuted.withValues(alpha: .45),
                 ),
                 onPressed: enabled ? () => choose(day) : null,

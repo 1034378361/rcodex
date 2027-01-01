@@ -1,10 +1,13 @@
+import '../../../widgets/app_icon_action.dart';
+import '../../../theme/app_elevation_tokens.dart';
+import '../../../widgets/taskbots/taskbot_avatar.dart';
+import '../../../widgets/mobile_sheet_controls.dart';
 import 'package:flutter/material.dart';
 import '../../../models/auth_config.dart';
 import '../../../models/taskbot.dart';
 import '../../../services/gateway_api.dart';
 import '../../../services/gateway_api_exception.dart';
 import '../../../l10n/app_text.dart';
-import '../../../theme/app_theme_tokens.dart';
 import '../../../widgets/app_dialog.dart';
 import '../../../widgets/app_modal_bottom_sheet.dart';
 
@@ -112,7 +115,7 @@ class _GroupState extends State<TaskBotModelGroups> {
       (ctx) => ListView.builder(
         shrinkWrap: true,
         itemCount: sources.length,
-        itemBuilder: (_, i) => ListTile(
+        itemBuilder: (_, i) => SheetRow(
           title: Text(sources[i].label),
           onTap: () => Navigator.pop(ctx, i),
         ),
@@ -124,7 +127,7 @@ class _GroupState extends State<TaskBotModelGroups> {
       (ctx) => ListView.builder(
         shrinkWrap: true,
         itemCount: provider.models.length + 1,
-        itemBuilder: (_, i) => ListTile(
+        itemBuilder: (_, i) => SheetRow(
           title: Text(i == 0 ? ctx.tr('默认模型') : provider.models[i - 1].label),
           onTap: () => Navigator.pop(ctx, i),
         ),
@@ -221,7 +224,7 @@ class _GroupState extends State<TaskBotModelGroups> {
           builder: (ctx, update) => Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ListTile(
+              SheetRow(
                 title: Text(group.name),
                 trailing: TextButton(
                   onPressed: () => Navigator.pop(ctx, true),
@@ -234,16 +237,13 @@ class _GroupState extends State<TaskBotModelGroups> {
                   itemCount: bots.length,
                   itemBuilder: (_, i) {
                     final b = bots[i];
-                    return CheckboxListTile(
+                    return SheetRow(
+                      leading: TaskBotAvatar(avatar: b.avatar, size: 34),
                       title: Text(b.name),
                       subtitle: Text(owners[b.id]?.name ?? ctx.tr('未分组')),
-                      value: selected.contains(b.id),
-                      onChanged: (v) => update(() {
-                        if (v == true) {
-                          selected.add(b.id);
-                        } else {
-                          selected.remove(b.id);
-                        }
+                      selected: selected.contains(b.id),
+                      onTap: () => update(() {
+                        if (!selected.remove(b.id)) selected.add(b.id);
                       }),
                     );
                   },
@@ -316,7 +316,7 @@ class _GroupState extends State<TaskBotModelGroups> {
         shrinkWrap: true,
         children: [
           for (final (i, label) in ['管理成员', '编辑分组', '切换模型', '删除分组'].indexed)
-            ListTile(
+            SheetRow(
               title: Text(ctx.tr(label)),
               onTap: () => Navigator.pop(ctx, i),
             ),
@@ -351,7 +351,7 @@ class _GroupState extends State<TaskBotModelGroups> {
         shrinkWrap: true,
         children: [
           for (final group in groups!)
-            ListTile(
+            SheetRow(
               title: Text(group.name),
               onTap: () => Navigator.pop(ctx, group),
             ),
@@ -379,7 +379,7 @@ class _GroupState extends State<TaskBotModelGroups> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ListTile(
+        SheetRow(
           title: Text(context.tr('模型分组')),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
@@ -389,10 +389,10 @@ class _GroupState extends State<TaskBotModelGroups> {
                 tooltip: context.tr('刷新'),
                 icon: const Icon(Icons.refresh),
               ),
-              IconButton(
+              AppIconAction(
                 onPressed: busy || list == null ? null : () => run(edit),
                 tooltip: context.tr('新建分组'),
-                icon: const Icon(Icons.add),
+                icon: Icons.add_rounded,
               ),
             ],
           ),
@@ -410,47 +410,51 @@ class _GroupState extends State<TaskBotModelGroups> {
             child: Text(context.tr('新建分组')),
           ),
         Flexible(
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: rows.length,
-            itemBuilder: (ctx, i) {
-              final row = rows[i];
-              if (row is TaskBotModel) {
-                return ListTile(
-                  title: Text(row.name),
-                  onTap: busy ? null : () => Navigator.pop(ctx, row),
-                  trailing: owners[row.id] == null && list!.isNotEmpty
-                      ? TextButton(
-                          onPressed: busy ? null : () => run(() => join(row)),
-                          child: Text(ctx.tr('加入分组')),
-                        )
-                      : null,
+          child: AppSurfaceBox(
+            level: AppElevationLevel.well,
+            child: ListView.separated(
+              separatorBuilder: (ctx, _) => divided(ctx, indent: 16),
+              shrinkWrap: true,
+              itemCount: rows.length,
+              itemBuilder: (ctx, i) {
+                final row = rows[i];
+                if (row is TaskBotModel) {
+                  return SheetRow(
+                    title: Text(row.name),
+                    onTap: busy ? null : () => Navigator.pop(ctx, row),
+                    trailing: owners[row.id] == null && list!.isNotEmpty
+                        ? TextButton(
+                            onPressed: busy ? null : () => run(() => join(row)),
+                            child: Text(ctx.tr('加入分组')),
+                          )
+                        : null,
+                    leading: TaskBotAvatar(avatar: row.avatar, size: 34),
+                  );
+                }
+                final g = row as TaskBotModelGroup?;
+                return SheetRow(
+                  title: Text(
+                    '${g?.name ?? ctx.tr("未分组")} · ${g?.members.length ?? buckets[null]?.length ?? 0}',
+                  ),
+                  subtitle: g == null
+                      ? null
+                      : Text(
+                          [
+                            if (g.description.isNotEmpty) g.description,
+                            g.source,
+                            g.model ?? ctx.tr('默认模型'),
+                          ].join(' · '),
+                        ),
+                  trailing: g == null
+                      ? null
+                      : IconButton(
+                          tooltip: ctx.tr('管理分组'),
+                          icon: const Icon(Icons.more_horiz),
+                          onPressed: busy ? null : () => run(() => actions(g)),
+                        ),
                 );
-              }
-              final g = row as TaskBotModelGroup?;
-              return ListTile(
-                tileColor: ctx.appThemeTokens.surfaceSoft,
-                title: Text(
-                  '${g?.name ?? ctx.tr("未分组")} · ${g?.members.length ?? buckets[null]?.length ?? 0}',
-                ),
-                subtitle: g == null
-                    ? null
-                    : Text(
-                        [
-                          if (g.description.isNotEmpty) g.description,
-                          g.source,
-                          g.model ?? ctx.tr('默认模型'),
-                        ].join(' · '),
-                      ),
-                trailing: g == null
-                    ? null
-                    : IconButton(
-                        tooltip: ctx.tr('管理分组'),
-                        icon: const Icon(Icons.more_horiz),
-                        onPressed: busy ? null : () => run(() => actions(g)),
-                      ),
-              );
-            },
+              },
+            ),
           ),
         ),
       ],

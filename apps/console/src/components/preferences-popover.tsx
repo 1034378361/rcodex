@@ -119,7 +119,7 @@ export function PreferencesPopover({
 
           <Label
             htmlFor="pref-sound"
-            className="w-full cursor-pointer justify-between gap-2 border-t border-border/70 pt-2.5 text-xs font-medium"
+            className="w-full cursor-pointer justify-between gap-2 pt-2.5 text-xs font-medium"
           >
             <span className="flex items-center gap-1.5">
               {soundEnabled ? (
@@ -140,7 +140,7 @@ export function PreferencesPopover({
           {onToggleQuotaBar && (
             <Label
               htmlFor="pref-quota-bar"
-              className="w-full cursor-pointer justify-between gap-2 border-t border-border/70 pt-2.5 text-xs font-medium"
+              className="w-full cursor-pointer justify-between gap-2 pt-2.5 text-xs font-medium"
             >
               <span className="flex items-center gap-1.5">
                 <PanelBottomIcon className="size-3.5 text-muted-foreground" />
@@ -155,7 +155,7 @@ export function PreferencesPopover({
             </Label>
           )}
 
-          <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2.5">
+          <div className="flex items-center justify-between gap-2 pt-2.5">
             <span className="flex items-center gap-1.5 text-xs font-medium">
               <LanguagesIcon className="size-3.5 text-muted-foreground" />
               <span>语言</span>
@@ -172,7 +172,7 @@ export function PreferencesPopover({
           </div>
 
           {onOpenAppearance && (
-            <div className="border-t border-border/70 pt-2">
+            <div className="pt-2">
               <button
                 type="button"
                 onClick={() => {

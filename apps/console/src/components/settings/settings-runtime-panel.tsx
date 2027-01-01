@@ -605,7 +605,7 @@ export function SettingsRuntimePanel({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
             <div className="flex items-center gap-1">
               {BOTGROUP_CONCURRENCY_PRESETS.map((preset) => {
                 const selected =
@@ -693,7 +693,7 @@ export function SettingsRuntimePanel({
             })()}
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-border/70 pt-3">
+          <div className="flex items-center justify-end gap-2 pt-3">
             <Button
               type="button"
               size="sm"

@@ -666,7 +666,7 @@ export default function OfficeLocalFoldersView({
             )}
           </div>
         ) : (
-          <div className="office-card-surface divide-y divide-[var(--office-hairline)] overflow-hidden rounded-2xl">
+          <div className="office-card-surface overflow-hidden rounded-2xl">
             {visibleRows.map((entry) => {
               const searchItem = isSubtreeSearch ? (entry as OfficeLocalSearchResultItem) : null
               const refKey = buildLocalFileRefKey({ folderId: activeFolderId, relativePath: entry.relativePath })

@@ -1294,7 +1294,7 @@ export function ProvidersView({
       {/* 工具独立换行，避免窄屏时撑高标题栏。 */}
       <div className="shrink-0 bg-background/95 px-4 md:px-6 xl:inset-shadow-[0_-1px_0] xl:inset-shadow-border/60">
         <div className="mx-auto flex max-w-[1320px] flex-col xl:flex-row xl:gap-3">
-          <header className="-mx-4 min-h-[52px] shrink-0 border-b border-border/70 px-4 py-2 md:-mx-6 md:px-6 xl:mx-0 xl:self-start xl:border-transparent xl:px-0">
+          <header className="-mx-4 min-h-[52px] shrink-0 px-4 py-2 md:-mx-6 md:px-6 xl:mx-0 xl:self-start xl:border-transparent xl:px-0">
             <div className="flex min-h-[35px] items-center gap-2.5">
               <h1 className="text-base font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">模型服务</h1>
               <Badge

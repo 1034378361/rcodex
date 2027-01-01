@@ -1,16 +1,51 @@
 const MB = 1024 ** 2
-const ttl = 30 * 86400000
+const TTL_MS = 30 * 86400000
+const MAX_DISK_BYTES = 256 * MB
+const MAX_DISK_ITEMS = 512
+export const MAX_ATTACHMENT_DISK_FILE_BYTES = 25 * MB
+const MAX_MEMORY_BYTES = 32 * MB
+const MAX_MEMORY_ITEMS = 48
+const LAST_CLEARED_AT_KEY = "rcodex.attachmentCache.lastClearedAt.v1"
+
+export type AttachmentCacheMeta = Record<string, unknown>
+export type AttachmentCacheUsage = {
+  totalBytes: number
+  itemCount: number
+  lastClearedAt: string | null
+}
+
 type Entry = {
   key: string
   blob: Blob
   etag: string
   created: number
   used: number
+  meta?: AttachmentCacheMeta
 }
 const memory = new Map<string, Entry>()
 const pending = new Map<string, Promise<Blob>>()
 let epoch = 0
 let db: Promise<IDBDatabase> | undefined
+
+function readLastClearedAt(): string | null {
+  try {
+    return typeof localStorage === "undefined"
+      ? null
+      : localStorage.getItem(LAST_CLEARED_AT_KEY)
+  } catch {
+    return null
+  }
+}
+
+function writeLastClearedAt(iso: string): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(LAST_CLEARED_AT_KEY, iso)
+    }
+  } catch {
+    // 隐私模式或存储受限时静默忽略
+  }
+}
 
 function database() {
   return (db ??= new Promise((resolve, reject) => {
@@ -55,7 +90,7 @@ async function disk(
       req.onsuccess = () => {
         const row = req.result
         if (!row) return
-        if (Date.now() - row.created >= ttl) return remove(key)
+        if (Date.now() - row.created >= TTL_MS) return remove(key)
         row.used = Date.now()
         meta.put(row)
         if (touch) return
@@ -76,9 +111,9 @@ async function disk(
         count = 0
       for (const item of req.result.sort((a, b) => b.used - a.used)) {
         if (
-          Date.now() - item.created >= ttl ||
-          count >= 256 ||
-          bytes + item.size > 128 * MB
+          Date.now() - item.created >= TTL_MS ||
+          count >= MAX_DISK_ITEMS ||
+          bytes + item.size > MAX_DISK_BYTES
         )
           remove(item.key)
         else {
@@ -96,16 +131,127 @@ function remember(entry: Entry) {
   let bytes = 0
   for (const item of memory.values()) bytes += item.blob.size
   for (const [key, item] of memory) {
-    if (memory.size <= 48 && bytes <= 32 * MB) break
+    if (memory.size <= MAX_MEMORY_ITEMS && bytes <= MAX_MEMORY_BYTES) break
     memory.delete(key)
     bytes -= item.blob.size
   }
 }
 
-export function clearAttachmentCache(persistent = false) {
+export function captureAttachmentCacheEpoch(): number {
+  return epoch
+}
+
+/** 仅扫描 meta store（不读取 Blob），无 IndexedDB 时统计内存缓存。 */
+export async function getAttachmentCacheUsage(): Promise<AttachmentCacheUsage> {
+  const lastClearedAt = readLastClearedAt()
+  try {
+    if (typeof indexedDB === "undefined") throw new Error("IndexedDB unavailable")
+    const connection = await database()
+    return await new Promise<AttachmentCacheUsage>((resolve, reject) => {
+      const tx = connection.transaction(["meta"], "readonly")
+      const req = tx.objectStore("meta").getAll()
+      req.onsuccess = () => {
+        const now = Date.now()
+        let totalBytes = 0
+        let itemCount = 0
+        for (const item of req.result as Array<{ created?: number; size?: number }>) {
+          if (typeof item.created === "number" && now - item.created >= TTL_MS) continue
+          totalBytes += typeof item.size === "number" && item.size > 0 ? item.size : 0
+          itemCount += 1
+        }
+        resolve({ totalBytes, itemCount, lastClearedAt })
+      }
+      req.onerror = () => reject(req.error)
+      tx.onabort = () => reject(tx.error)
+    })
+  } catch {
+    const now = Date.now()
+    let totalBytes = 0
+    let itemCount = 0
+    for (const item of memory.values()) {
+      if (now - item.created >= TTL_MS) continue
+      totalBytes += item.blob.size
+      itemCount += 1
+    }
+    return { totalBytes, itemCount, lastClearedAt }
+  }
+}
+
+// 凭据不落盘。非安全上下文没有 WebCrypto 时仅生成内存键（以 "[" 开头）。
+async function hashCacheParts(
+  parts: unknown[],
+  expectedEpoch: number
+): Promise<{ key: string; persistent: boolean }> {
+  const serialized = JSON.stringify(parts)
+  const digest = await globalThis.crypto?.subtle
+    ?.digest("SHA-256", new TextEncoder().encode(serialized))
+    .catch(() => undefined)
+  if (expectedEpoch !== epoch) throw new DOMException("Aborted", "AbortError")
+  if (!digest) {
+    return { key: serialized, persistent: false }
+  }
+  return {
+    key: Array.from(new Uint8Array(digest)).join("."),
+    persistent: true,
+  }
+}
+
+/** 读取带轻量元数据（如 size/thumb/gif/ratio）的缓存项；清理后旧 epoch 直接失效。 */
+export async function readCachedBlobWithMeta<M extends AttachmentCacheMeta>(
+  parts: unknown[],
+  expectedEpoch = epoch
+): Promise<{ blob: Blob; etag: string; meta?: M } | undefined> {
+  if (expectedEpoch !== epoch) return undefined
+  const { key, persistent } = await hashCacheParts(parts, expectedEpoch)
+  if (expectedEpoch !== epoch) return undefined
+  const old =
+    memory.get(key) ??
+    (persistent ? await disk(expectedEpoch, key).catch(() => undefined) : undefined)
+  if (expectedEpoch !== epoch) return undefined
+  if (!old || Date.now() - old.created >= TTL_MS) return undefined
+  remember(old)
+  if (persistent && Date.now() - old.used > 60000) {
+    old.used = Date.now()
+    void disk(expectedEpoch, old.key, undefined, true).catch(() => {})
+  }
+  return { blob: old.blob, etag: old.etag, meta: old.meta as M | undefined }
+}
+
+/** 写入带轻量元数据的缓存项（单文件 ≤ 25 MB，epoch 不一致时严禁回填）。 */
+export async function writeCachedBlobWithMeta<M extends AttachmentCacheMeta>(
+  parts: unknown[],
+  payload: { blob: Blob; etag: string; meta?: M },
+  expectedEpoch = epoch
+): Promise<void> {
+  if (expectedEpoch !== epoch) return
+  if (payload.blob.size > MAX_ATTACHMENT_DISK_FILE_BYTES) return
+  const { key, persistent } = await hashCacheParts(parts, expectedEpoch)
+  if (expectedEpoch !== epoch) return
+  const now = Date.now()
+  const entry: Entry = {
+    key,
+    blob: payload.blob,
+    etag: payload.etag,
+    created: now,
+    used: now,
+    ...(payload.meta ? { meta: payload.meta } : {}),
+  }
+  remember(entry)
+  if (persistent) {
+    await disk(expectedEpoch, key, entry).catch(() => undefined)
+  }
+}
+
+export function clearAttachmentCache(
+  persistent = false,
+  options?: { recordClearedAt?: boolean }
+) {
   memory.clear()
   pending.clear()
   epoch++
+  if (options?.recordClearedAt) {
+    writeLastClearedAt(new Date().toISOString())
+  }
   if (persistent) return disk(epoch).catch(() => undefined)
 }
 
@@ -119,21 +265,7 @@ export async function cachedAttachment(
   const check = () => {
     if (version !== epoch) throw new DOMException("Aborted", "AbortError")
   }
-  // 凭据不落盘。非安全上下文没有 WebCrypto 时只使用内存。
-  async function cacheKey(path: string) {
-    const digest = await globalThis.crypto?.subtle
-      ?.digest(
-        "SHA-256",
-        new TextEncoder().encode(JSON.stringify([path, token]))
-      )
-      .catch(() => undefined)
-    check()
-    return digest
-      ? Array.from(new Uint8Array(digest)).join(".")
-      : JSON.stringify([path, token])
-  }
-  const key = await cacheKey(path)
-  const persistent = !key.startsWith("[")
+  const { key, persistent } = await hashCacheParts([path, token], version)
   const active = pending.get(key)
   if (active) return active
   async function run() {
@@ -147,15 +279,18 @@ export async function cachedAttachment(
       path.includes("/download?") &&
       !path.includes("variant=")
     ) {
-      const textKey = await cacheKey(path.replace("/download?", "/content?"))
+      const textEntry = await hashCacheParts(
+        [path.replace("/download?", "/content?"), token],
+        version
+      )
       old =
-        memory.get(textKey) ??
-        (persistent
-          ? await disk(version, textKey).catch(() => undefined)
+        memory.get(textEntry.key) ??
+        (textEntry.persistent
+          ? await disk(version, textEntry.key).catch(() => undefined)
           : undefined)
     }
     check()
-    if (old && Date.now() - old.created < ttl) {
+    if (old && Date.now() - old.created < TTL_MS) {
       remember(old)
       if (persistent && Date.now() - old.used > 60000) {
         old.used = Date.now()
@@ -164,11 +299,14 @@ export async function cachedAttachment(
       if (immutable) return old.blob
     }
     const response = await load(
-      old?.etag && Date.now() - old.created < ttl ? old : undefined
+      old?.etag && Date.now() - old.created < TTL_MS ? old : undefined
     )
     check()
     if (old && response.blob === old.blob) return old.blob
-    if (response.blob.size <= 20 * MB && (immutable || response.etag)) {
+    if (
+      response.blob.size <= MAX_ATTACHMENT_DISK_FILE_BYTES &&
+      (immutable || response.etag)
+    ) {
       const entry = { key, ...response, created: Date.now(), used: Date.now() }
       remember(entry)
       if (persistent) void disk(version, key, entry).catch(() => {})

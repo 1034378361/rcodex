@@ -43,8 +43,10 @@ class SessionRuntimeReasoningSlider extends StatefulWidget {
   final bool enabled;
   final ValueChanged<int?> onPreviewIndex;
   final ValueChanged<String?> onChanged;
+
   /// 一体化面板使用的流光渐变色（为空时退回纯色 `activeColor` 以兼容旧面板）。
   final List<Color>? gradientColors;
+
   /// 为 true 时填充条内常驻渲染从左往右飘移的星光微粒（开启 Fast 时提速）。
   final bool alwaysShowParticles;
   final bool compact;
@@ -149,7 +151,8 @@ class _SessionRuntimeReasoningSliderState
     final duration = sessionSelectionMotionDuration(context);
     // 未选中且没在拖动时只留刻度圆点，不显示填充、滑块和粒子。
     final unset = selectedIndex < 0 && _dragProgress == null;
-    final showParticles = !unset &&
+    final showParticles =
+        !unset &&
         (widget.alwaysShowParticles || widget.fastEnabled) &&
         duration != Duration.zero;
     final gradient = widget.gradientColors;
@@ -208,11 +211,7 @@ class _SessionRuntimeReasoningSliderState
                   key: const ValueKey('session-runtime-effort-slider'),
                   height: _height,
                   decoration: BoxDecoration(
-                    color: gradient != null
-                        ? (isDark
-                              ? Colors.white.withValues(alpha: 0.08)
-                              : tokens.surfaceWell)
-                        : tokens.surfaceWell,
+                    color: isDark ? tokens.surfaceWell : tokens.surfaceSoft,
                     borderRadius: BorderRadius.circular(_height / 2),
                     boxShadow: [
                       BoxShadow(

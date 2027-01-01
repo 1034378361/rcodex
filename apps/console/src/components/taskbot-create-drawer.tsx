@@ -788,7 +788,7 @@ export function TaskBotCreateDrawer({
                       )}
                       <span>生成配置</span>
                     </div>
-                    <div className="h-px flex-1 bg-border" />
+                    <div className="h-0 flex-1" />
                     <div
                       className={cn(
                         "flex items-center gap-1.5 font-medium",

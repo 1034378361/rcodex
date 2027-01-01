@@ -117,12 +117,15 @@ export async function collectSessionOfficeDeliverablesDetailed(
 
   const collected: DeliverablePublicView[] = [];
   if (changedPaths.length > 0 && primaryChangedRoot) {
+    const isManagedChangedRoot = fallbackScanDirs.some((dir) => path.resolve(dir) === path.resolve(primaryChangedRoot!))
+      || (isAssistant && Boolean(session.assistantWorkspacePath));
     const list = await deliverablesIndex
       .ingestChangedFiles({
         rootDir: primaryChangedRoot,
         filePaths: changedPaths,
         allowedExts: OFFICE_AUTO_INGEST_EXTS,
         maxFiles: 10,
+        excludeSideChatSubtree: isManagedChangedRoot,
         sourceSessionId,
         ...(sourceThreadId ? { sourceThreadId } : {}),
         ...(sourceMessageId ? { sourceMessageId } : {}),
@@ -143,6 +146,7 @@ export async function collectSessionOfficeDeliverablesDetailed(
         sinceMs,
         allowedExts: OFFICE_AUTO_INGEST_EXTS,
         maxFiles: 10,
+        excludeSideChatSubtree: true,
         sourceSessionId,
         ...(sourceThreadId ? { sourceThreadId } : {}),
         ...(sourceMessageId ? { sourceMessageId } : {}),

@@ -462,7 +462,7 @@ export function SettingsShellLayout({
 
         <div
           className={cn(
-            "flex shrink-0 flex-col gap-1 border-t px-3 py-2.5",
+            "flex shrink-0 flex-col gap-1 px-3 py-2.5",
             isOffice ? "border-[var(--office-hairline)]" : "border-border/85"
           )}
         >
@@ -558,9 +558,9 @@ export function SettingsShellLayout({
         {/* 移动端顶部粘性返回条（48px，热区 ≥44×44px） */}
         <div
           className={cn(
-            "sticky top-0 z-20 flex h-12 shrink-0 items-center justify-between gap-2 border-b px-2 md:hidden",
+            "rc-header-fade sticky top-0 z-20 flex h-12 shrink-0 items-center justify-between gap-2 px-2 md:hidden",
             isOffice
-              ? "border-[var(--office-hairline)] bg-[var(--office-bg)]"
+              ? "border-[var(--office-hairline)] bg-[var(--office-bg)] [--rc-fade-surface:var(--office-bg)]"
               : "border-border/85 bg-background"
           )}
         >

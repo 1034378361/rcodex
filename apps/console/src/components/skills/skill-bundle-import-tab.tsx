@@ -554,7 +554,7 @@ export const SkillBundleImportTab = React.forwardRef<
           {visibleFiles.map((file) => (
             <div
               key={file.path}
-              className="flex h-[34px] items-center gap-2 border-b border-border/70 px-3 text-xs last:border-b-0"
+              className="flex h-[34px] items-center gap-2 px-3 text-xs"
             >
               {file.isScript ? (
                 <FileCodeIcon className="size-3.5 shrink-0 text-warning-foreground" />
@@ -586,7 +586,7 @@ export const SkillBundleImportTab = React.forwardRef<
             <button
               type="button"
               onClick={() => setShowAllFiles(true)}
-              className="flex h-8 w-full cursor-pointer items-center justify-center gap-1 border-t border-border/70 text-xs text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground"
+              className="flex h-8 w-full cursor-pointer items-center justify-center gap-1 text-xs text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground"
             >
               <ChevronDownIcon className="size-3.5" />
               <span>展开其余 {hiddenFileCount} 个文件</span>
@@ -653,7 +653,7 @@ export const SkillBundleImportTab = React.forwardRef<
 
           <label
             className={cn(
-              "mt-3 flex cursor-pointer items-start gap-2 border-t pt-2.5 text-xs font-medium select-none",
+              "mt-3 flex cursor-pointer items-start gap-2 pt-2.5 text-xs font-medium select-none",
               highRisk
                 ? "border-destructive-border/50 text-destructive-foreground"
                 : "border-warning-border/50 text-warning-foreground"

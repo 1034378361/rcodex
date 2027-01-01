@@ -1,3 +1,5 @@
+import 'package:remote_vibecoding_mobile/theme/app_contrast.dart';
+import 'package:remote_vibecoding_mobile/theme/app_theme_tokens.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -221,6 +223,30 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.byKey(const ValueKey('botgroup-ai-cancel-btn')), findsOneWidget);
+    final prompt = find.byKey(const ValueKey('botgroup-ai-prompt-input'));
+    final input = tester.widget<TextField>(prompt);
+    expect(input.readOnly, isTrue);
+    expect(input.enabled, isNot(false));
+    final bg = tester.element(prompt).appThemeTokens.surfaceWell;
+    final editable = tester.widget<EditableText>(
+      find.descendant(of: prompt, matching: find.byType(EditableText)),
+    );
+    for (final ink in [
+      editable.style.color,
+      input.decoration!.floatingLabelStyle!.color,
+      input.decoration!.hintStyle!.color,
+    ]) {
+      expect(contrast(ink!, bg), greaterThanOrEqualTo(4.5));
+    }
+    final progress = find.text('正在生成方案…');
+    final status = tester.widget<Container>(
+      find.ancestor(of: progress, matching: find.byType(Container)).first,
+    );
+    final fill = (status.decoration! as BoxDecoration).color!;
+    expect(
+      contrast(tester.widget<Text>(progress).style!.color!, fill),
+      greaterThanOrEqualTo(4.5),
+    );
     await tester.tap(find.byKey(const ValueKey('botgroup-ai-cancel-btn')));
     await tester.pumpAndSettle();
     expect(find.text('组建 Flutter 与后端产品研发群'), findsOneWidget);

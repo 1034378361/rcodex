@@ -259,7 +259,7 @@ export function DreamLogsSection({
                   </button>
 
                   {expanded && (
-                    <div className="mx-3.5 space-y-3.5 border-t border-border/70 py-3.5">
+                    <div className="mx-3.5 space-y-3.5 py-3.5">
                       {loadingRunId === run.runId ? (
                         <div className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground">
                           <Spinner />
@@ -416,7 +416,7 @@ export function DreamLogsSection({
                         </div>
                       )}
 
-                      <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border pt-2.5 text-xs text-muted-foreground">
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 text-xs text-muted-foreground">
                         <span className="inline-flex flex-wrap items-center gap-1">
                           <span>批次：</span>
                           <span className="font-mono">{run.runId}</span>

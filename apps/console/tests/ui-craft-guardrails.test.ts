@@ -821,6 +821,48 @@ test("全站零左侧装饰侧杠守卫：禁止 inset 左边条（含双参简�
   assert.deepEqual(sideBarViolations, [], `全站禁止出现左侧装饰侧杠:\n${sideBarViolations.join("\n")}`)
 })
 
+test("全站 Zero-Hairline 棘轮守卫：白名单外零 divide-y、零顶栏 border-b、零非白名单 <Separator>", () => {
+  const css = read("src/index.css")
+  assert.match(css, /@layer components\s*\{[\s\S]*?\.rc-header-fade\s*\{[\s\S]*?\.rc-footer-fade\s*\{/, ".rc-header-fade / .rc-footer-fade 必须置于 @layer components 防止覆盖 sticky/z-20")
+  assert.match(read("src/trail-shell.css"), /--rc-fade-surface:\s*var\(--surface-l1-rail\)/)
+  assert.doesNotMatch(read("src/trail-shell.css"), /rail-foot\s*\{[^}]*border-top:/)
+  assert.doesNotMatch(read("src/components/task-board/task-board.css"), /\.tb-root header[\s\S]{0,120}border-bottom:/)
+  assert.match(read("src/components/ui/table.tsx"), /border-border\/35/)
+
+  const hairlineWhitelist = new Set([
+    "src/components/ui/table.tsx",
+    "src/components/ui/separator.tsx",
+    "src/components/ui/dropdown-menu.tsx",
+    "src/components/ui/context-menu.tsx",
+    "src/components/ui/select.tsx",
+    "src/components/ui/sidebar.tsx",
+    "src/components/ui/item.tsx",
+    "src/components/ui/field.tsx",
+    "src/components/ui/card.tsx",
+    "src/components/ui/input-group.tsx",
+    "src/components/ui/toggle-group.tsx",
+    "src/components/ui/scroll-area.tsx",
+    "src/components/ui/accordion.tsx",
+    "src/components/ui/marker.tsx",
+    "src/components/usage-charts.tsx",
+    "src/components/markdown-content.tsx",
+    "src/office/office-markdown.tsx",
+    "src/office/preview/office-preview-body.tsx",
+  ])
+  const violations: string[] = []
+  for (const full of walkTsxFiles(path.join(CONSOLE_ROOT, "src"))) {
+    const rel = path.relative(CONSOLE_ROOT, full).replace(/\\/g, "/")
+    if (hairlineWhitelist.has(rel) || rel.toLowerCase().includes("diff")) continue
+    const src = readFileSync(full, "utf8")
+    if (/\bdivide-y\b/.test(src)) violations.push(`${rel}: divide-y`)
+    if (/<Separator\b/.test(src)) violations.push(`${rel}: <Separator>`)
+    if (/<header\b[^>]*className="[^"]*\bborder-b\b/.test(src)) {
+      violations.push(`${rel}: <header> border-b`)
+    }
+  }
+  assert.deepEqual(violations, [], `Zero-Hairline 棘轮守卫命中:\n${violations.join("\n")}`)
+})
+
 test("协作委派无框表面守卫（方案 3）：去硬线框与左竖条，启用顶缘 1.5px 呼吸细光", () => {
   const mentionUi = read("src/components/botgroup-mention-ui.tsx")
   const msgRow = read("src/components/botgroup-message-row.tsx")

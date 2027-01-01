@@ -106,6 +106,15 @@ export const SETTINGS_SEARCH_ITEMS: ReadonlyArray<SettingsSearchItem> = [
     anchorId: "language",
   },
   {
+    id: "local-cache",
+    title: "本地缓存",
+    pathLabel: "偏好设置 · 常规",
+    keywords: ["缓存", "原图", "图片缓存", "附件缓存", "清理", "存储", "cache", "indexeddb", "clear"],
+    shells: ["dev", "office"],
+    section: "general",
+    anchorId: "local-cache",
+  },
+  {
     id: "quota-bar",
     title: "底部额度栏",
     pathLabel: "偏好设置 · 常规",

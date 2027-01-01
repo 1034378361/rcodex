@@ -1,5 +1,5 @@
 import * as React from "react"
-import { HourglassIcon, ZapIcon } from "lucide-react"
+import { HourglassIcon, MessageCircleDashedIcon, ZapIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import type { BotGroupMember } from "@/lib/gateway-api"
 import { cn } from "@/lib/utils"
@@ -11,16 +11,19 @@ function memberDisplayName(botId: string, members: BotGroupMember[]): string {
 
 /**
  * 输入框顶嵌单行实时预告条：
- * 仅在草稿显式 @ 到当前正在执行中的群成员时浮现，预览本次发送将走「中途追加」还是「排队」。
+ * 仅在草稿显式 @ 到当前正在执行中的群成员时浮现，统一依据 `member.canSteer === true`
+ * 预览本次发送将走「中途追加」还是「排队」（实际调度统一由后端 `POST /messages` 决定）。
  */
 export function BotGroupSteerPreviewBar({
   busyMentionedMembers,
   preferQueue,
   onTogglePreferQueue,
+  onAskSideChat,
 }: {
   busyMentionedMembers: BotGroupMember[]
   preferQueue: boolean
   onTogglePreferQueue: () => void
+  onAskSideChat?: (targetBotId: string) => void
 }) {
   if (busyMentionedMembers.length === 0) return null
 
@@ -40,25 +43,25 @@ export function BotGroupSteerPreviewBar({
   if (hasSteerable && preferQueue) {
     icon = <HourglassIcon className="size-3.5 shrink-0 text-muted-foreground" />
     summaryText = `已改为排队，发送后将在 ${formatNames(busyMentionedMembers)} 本轮完成后处理`
-    barClass = "border-border/70 bg-muted/60 text-muted-foreground"
+    barClass = "bg-muted/60 text-muted-foreground"
   } else if (hasSteerable && queueOnly.length === 0) {
     icon = <ZapIcon className="size-3.5 shrink-0 text-primary" />
     summaryText = `将向 ${formatNames(steerable)} 中途追加要求（不中断当前工作）`
-    barClass = "border-primary/25 bg-primary/8 text-foreground"
+    barClass = "bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface-l2))] text-foreground"
   } else if (!hasSteerable && queueOnly.length > 0) {
     icon = <HourglassIcon className="size-3.5 shrink-0 text-muted-foreground" />
     summaryText = `${formatNames(queueOnly)} 暂不支持中途追加，发送后将排队等本轮完成`
-    barClass = "border-border/70 bg-muted/60 text-muted-foreground"
+    barClass = "bg-muted/60 text-muted-foreground"
   } else {
     icon = <ZapIcon className="size-3.5 shrink-0 text-primary" />
     summaryText = `中途追加 ${formatNames(steerable, 1)} · 排队 ${formatNames(queueOnly, 1)}`
-    barClass = "border-primary/25 bg-primary/8 text-foreground"
+    barClass = "bg-[color-mix(in_srgb,var(--primary)_8%,var(--surface-l2))] text-foreground"
   }
 
   return (
     <div
       className={cn(
-        "trail-feedback mb-1.5 flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs transition-colors",
+        "trail-feedback mb-1.5 flex items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-xs transition-colors",
         barClass
       )}
     >
@@ -66,15 +69,27 @@ export function BotGroupSteerPreviewBar({
         {icon}
         <span className="truncate">{summaryText}</span>
       </div>
-      {hasSteerable && (
-        <button
-          type="button"
-          onClick={onTogglePreferQueue}
-          className="shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
-        >
-          {preferQueue ? "恢复中途追加" : "改为本轮后排队"}
-        </button>
-      )}
+      <div className="flex shrink-0 items-center gap-1.5">
+        {hasSteerable && (
+          <button
+            type="button"
+            onClick={onTogglePreferQueue}
+            className="shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+          >
+            {preferQueue ? "恢复中途追加" : "改为本轮后排队"}
+          </button>
+        )}
+        {onAskSideChat && (
+          <button
+            type="button"
+            onClick={() => onAskSideChat(busyMentionedMembers[0].botId)}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md bg-[color-mix(in_srgb,var(--primary)_12%,transparent)] px-2 py-0.5 text-[11.5px] font-medium text-primary transition-colors hover:bg-[color-mix(in_srgb,var(--primary)_18%,transparent)]"
+          >
+            <MessageCircleDashedIcon className="size-3 shrink-0" />
+            改用旁聊提问
+          </button>
+        )}
+      </div>
     </div>
   )
 }

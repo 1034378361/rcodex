@@ -116,7 +116,7 @@ export function OfficePreviewHeaderBar({
   const anchorTitle = active.ownerName ? `引用并通知 @${active.ownerName}` : "引用到输入框"
 
   return (
-    <div className="relative z-30 shrink-0 border-b border-[var(--office-hairline)] bg-[var(--office-card)]">
+    <div className="relative z-30 shrink-0 bg-[var(--office-card)]">
       <div className="flex h-12 flex-nowrap items-center justify-between gap-2 pr-2.5 pl-3 max-sm:h-[52px] max-sm:pr-1.5">
         <OfficePreviewFilePicker
           items={items}

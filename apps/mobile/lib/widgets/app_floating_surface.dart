@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../di/app_scope.dart';
 import '../theme/app_floating_style.dart';
 import '../theme/app_layout_tokens.dart';
+import '../theme/app_elevation_tokens.dart';
+import '../theme/app_radius_tokens.dart';
 import '../theme/app_theme_tokens.dart';
 
 class AppFloatingSurface extends StatelessWidget {
@@ -12,13 +14,13 @@ class AppFloatingSurface extends StatelessWidget {
     super.key,
     required this.child,
     this.circular = false,
-    this.showShadow = false,
+    this.showShadow = true,
   });
 
   final Widget child;
   final bool circular;
 
-  /// 顶部标题与操作胶囊默认去阴影保持清爽平面；相机等复杂背景层可按需开启。
+  /// 默认使用 L4 双层阴影，可在已有悬浮外壳内关闭。
   final bool showShadow;
 
   @override
@@ -28,14 +30,20 @@ class AppFloatingSurface extends StatelessWidget {
       decoration: AppFloatingStyle.surface(
         context.appThemeTokens,
         circular: circular,
+        radius: context.appRadiusTokens.pillRadius,
         showShadow: showShadow,
       ),
-      child: circular
-          ? SizedBox.square(
-              dimension: AppFloatingStyle.controlHeight,
-              child: child,
-            )
-          : SizedBox(height: AppFloatingStyle.controlHeight, child: child),
+      child: AppSurfaceBox.highlight(
+        context,
+        AppElevationLevel.l4,
+        circular
+            ? SizedBox.square(
+                dimension: AppFloatingStyle.controlHeight,
+                child: child,
+              )
+            : SizedBox(height: AppFloatingStyle.controlHeight, child: child),
+        radius: context.appRadiusTokens.pillRadius,
+      ),
     ),
     child: child,
   );

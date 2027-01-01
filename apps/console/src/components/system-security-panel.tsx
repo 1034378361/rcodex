@@ -199,7 +199,7 @@ export function SystemSecurityPanel({
             </Button>
           )}
         </div>
-        <div className="divide-y divide-border/50 overflow-hidden rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]">
+        <div className="overflow-hidden rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] shadow-[var(--rc-elev-l2)]">
           <div className="flex items-start justify-between gap-4 px-5 py-4">
             <div className="flex min-w-0 gap-3">
               <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />

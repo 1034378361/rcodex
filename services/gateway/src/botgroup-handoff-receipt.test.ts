@@ -27,14 +27,19 @@ for(const stop of ["cancel","restart","reject","claim","session"]) test("受理�
     await assert.rejects(beginDelivery(ledger,id,j.waveKey,"c",j.intentId,false,2));
     if(stop==="session"){
       await ledger.update(id,undefined,r=>recordSession(r,j.intentId,"session","turn-c"));
+      await ledger.update(id,undefined,r=>recordSession(r,j.intentId,"session-2","turn-c-2"));
       await ledger.update(id,undefined,cancelRecord);
+      await ledger.update(id,undefined,r=>recordSession(r,j.intentId,"session-late","turn-late"));
     }
   }
   await ledger.recoverGroup();
   const read=await ledger.getTask(id);
   assert.equal(read!.handoffReceipts![0]!.state,({cancel:"cancelled",restart:"interrupted",reject:"rejected",claim:"committed",session:"committed"})[stop]);
   assert.equal(read!.intents.length,["session","claim"].includes(stop)?2:1);
-  if(stop==="session") assert.equal(read!.intents[1]!.accepted?.sessionId,"session");
+  if(stop==="session"){
+    assert.equal(read!.intents[1]!.accepted?.sessionId,"session-2");
+    assert.equal(read!.intents[1]!.accepted?.turnId,"turn-c-2");
+  }
 });
 
 import { actionMcpServers,BotGroupActionToolPolicy } from "./botgroup/botgroup-action-tool-policy.js";

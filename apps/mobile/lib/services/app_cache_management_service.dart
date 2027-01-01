@@ -24,6 +24,8 @@ class AppCacheClearException implements Exception {
 class AppCacheManagementService implements AppCacheManagement {
   AppCacheManagementService({
     GeneratedImageCacheService? imageCache,
+    GeneratedImageCacheService? inlineThumbCache,
+    GeneratedImageCacheService? inlineOriginalCache,
     AttachmentFileCacheService? attachmentCache,
     BotAvatarCacheService? avatarCache,
     ExternalFaviconCacheService? faviconCache,
@@ -31,6 +33,9 @@ class AppCacheManagementService implements AppCacheManagement {
     Future<SharedPreferences> Function()? preferencesProvider,
     DateTime Function()? clock,
   }) : _imageCache = imageCache ?? ServiceRegistry.generatedImageCache,
+       _inlineThumbCache = inlineThumbCache ?? InlineImageLoader.cache,
+       _inlineOriginalCache =
+           inlineOriginalCache ?? InlineImageLoader.originalCache,
        _attachmentCache =
            attachmentCache ?? ServiceRegistry.attachmentFileCache,
        _avatarCache = avatarCache ?? ServiceRegistry.botAvatarCache,
@@ -45,6 +50,8 @@ class AppCacheManagementService implements AppCacheManagement {
 
   final AttachmentFileCacheService _attachmentCache;
   final GeneratedImageCacheService _imageCache;
+  final GeneratedImageCacheService _inlineThumbCache;
+  final GeneratedImageCacheService _inlineOriginalCache;
   final BotAvatarCacheService _avatarCache;
   final ExternalFaviconCacheService _faviconCache;
   final LeaderboardAvatarService _leaderboardAvatarCache;
@@ -61,11 +68,15 @@ class AppCacheManagementService implements AppCacheManagement {
       _loadLastClearedAt(),
       _attachmentCache.getUsage(),
       _attachmentCache.getUsage(namespaceId: namespaceId),
-      InlineImageLoader.cache.getUsage(),
-      InlineImageLoader.cache.getUsage(namespaceId: namespaceId),
+      _inlineThumbCache.getUsage(),
+      _inlineThumbCache.getUsage(namespaceId: namespaceId),
+      _inlineOriginalCache.getUsage(),
+      _inlineOriginalCache.getUsage(namespaceId: namespaceId),
     ]);
     final thumbs = results[7] as GeneratedImageCacheUsage;
     final currentThumbs = results[8] as GeneratedImageCacheUsage;
+    final originals = results[9] as GeneratedImageCacheUsage;
+    final currentOriginals = results[10] as GeneratedImageCacheUsage;
     final images = results[0] as GeneratedImageCacheUsage;
     final namespaceImages = results[1] as GeneratedImageCacheUsage;
     final avatars = results[2] as ({int bytes, int fileCount});
@@ -77,10 +88,14 @@ class AppCacheManagementService implements AppCacheManagement {
       attachmentFileCount: files.fileCount,
       currentNamespaceAttachmentBytes: current.bytes,
       currentNamespaceAttachmentFileCount: current.fileCount,
-      imageBytes: images.bytes + thumbs.bytes,
-      imageFileCount: images.fileCount + thumbs.fileCount,
-      currentNamespaceImageBytes: namespaceImages.bytes + currentThumbs.bytes,
-      currentNamespaceImageFileCount: namespaceImages.fileCount + currentThumbs.fileCount,
+      imageBytes: images.bytes + thumbs.bytes + originals.bytes,
+      imageFileCount: images.fileCount + thumbs.fileCount + originals.fileCount,
+      currentNamespaceImageBytes:
+          namespaceImages.bytes + currentThumbs.bytes + currentOriginals.bytes,
+      currentNamespaceImageFileCount:
+          namespaceImages.fileCount +
+          currentThumbs.fileCount +
+          currentOriginals.fileCount,
       lastClearedAt: results[4] as DateTime?,
       avatarBytes: avatars.bytes,
       avatarFileCount: avatars.fileCount,
@@ -94,7 +109,8 @@ class AppCacheManagementService implements AppCacheManagement {
     await _clearWithTimestamp(() async {
       await Future.wait([
         _imageCache.clearNamespace(namespaceId),
-        InlineImageLoader.cache.clearNamespace(namespaceId),
+        _inlineThumbCache.clearNamespace(namespaceId),
+        _inlineOriginalCache.clearNamespace(namespaceId),
         _attachmentCache.clearNamespace(namespaceId),
       ]);
     });
@@ -105,7 +121,8 @@ class AppCacheManagementService implements AppCacheManagement {
     await _clearWithTimestamp(() async {
       await Future.wait([
         _imageCache.clearAll(),
-        InlineImageLoader.cache.clearAll(),
+        _inlineThumbCache.clearAll(),
+        _inlineOriginalCache.clearAll(),
         _attachmentCache.clearAll(),
         _avatarCache.clearAll(),
         _faviconCache.clearAll(),

@@ -249,7 +249,7 @@ function ProxyForm({
         {toggle("启用网络代理", d.mode !== "off", (v) =>
           patch({ mode: v ? "manual" : "off" })
         )}
-        <div className="h-px bg-border/50" />
+        <div aria-hidden="true" className="h-1" />
         {field(
           "allProxy",
           "代理地址",
@@ -294,7 +294,7 @@ function ProxyForm({
             {t("高级设置")}{" "}
             <span className="text-xs text-muted-foreground">{summary}</span>
           </summary>
-          <div className="space-y-5 border-t border-border/70 px-5 py-4">
+          <div className="space-y-5 px-5 py-4">
             {field("httpProxy", "HTTP 代理", d.allProxy)}
             {field("httpsProxy", "HTTPS 代理", d.httpProxy || d.allProxy)}
             {field("override", "ALL / SOCKS5 代理", d.allProxy)}

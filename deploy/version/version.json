@@ -1,18 +1,18 @@
 {
   "channel": "stable",
-  "publishedAt": "2026-12-30T08:55:00Z",
+  "publishedAt": "2026-12-31T09:57:01Z",
   "gateway": {
-    "latestVersion": "2.2.10",
+    "latestVersion": "2.2.11",
     "npmPackage": "@rcodex-lab/gateway",
     "installCommand": "npm install -g @rcodex-lab/gateway",
     "upgradeDocUrl": "https://dl.rcodex.org/rcodex/deploy.html",
     "releaseHighlights": [
-      "全新「晨光山径 / 暮色山径」双主题与全端视觉升级：桌面网页端与移动端统一光学海拔层级、单行精简顶栏、任务看板与拍板卡片排版，中英文切换覆盖率达 100%",
-      "统一需求起手台与丝滑流式阅读：网页端新增全局「+」起手台统一选择模型、智能体或协作群；群聊升级高频实时流式输出与稳锚滚动，消除刷屏闪烁与误跳底",
-      "多文件 HTML 设计稿安全预览：支持协作群内 HTML 设计稿隔离预览与受控同目录图片/样式/脚本资源加载，桌面与移动端均完整适配",
-      "任务看板准确性与移动端体验精修：修复任务交棒空窗期误判已完成、输入框双层描边、暗色引用对比度、双指缩放与图库拖动冲突，并优化待办与成就展台交互"
+      "默认主题色升级为「山径朱砂」并完成全端视觉收敛：统一主题色来源，智能体运行圆点与进行中副标题恢复跟随主题色，全站移除左侧装饰边条，协作委派与进度气泡改为顶缘柔光细线",
+      "Windows 字体清晰度与光学字重补偿：内置按需加载的离线中文可变字重分片（macOS 继续原生使用 PingFang SC 无额外下载），Windows 浅色模式自动微补偿字重与墨色",
+      "任务看板多人协作卡片与交互精修：升级多人协作角色视角、分段进度条与语义抽屉分区头；「打断」按钮改为高对比红色警示并防误触；提亮深色弹层选中态；研发态「常规」顶部直出「我的账号」",
+      "沙箱最小权限与运行态修复：只读成员沙箱精准放行群交付目录并安全兼容 sandbox:/ 链接；智能体列表活跃时间排除协作群流水；支持 UI 风格包 v2 白名单校验"
     ],
-    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.10.html"
+    "releaseNotesUrl": "https://dl.rcodex.org/rcodex/releases/2.2.11.html"
   },
   "app": {
     "latestVersion": "2.2.10",

@@ -425,7 +425,7 @@ export function ComputerUseControlBar({
 }) {
   return (
     <div
-      className="flex h-11 shrink-0 items-center justify-between gap-2 border-t border-[var(--trail-drawer-hairline)] bg-[var(--trail-drawer-bg)] px-3"
+      className="flex h-11 shrink-0 items-center justify-between gap-2 bg-[var(--trail-drawer-bg)] px-3"
       aria-busy={pending !== null}
     >
       <ComputerUseConnectionIndicator connection={connection} />

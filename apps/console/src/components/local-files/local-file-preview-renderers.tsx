@@ -181,7 +181,7 @@ export function DelimitedTableView({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
       {(parsed.truncatedRows || parsed.truncatedCols) && (
-        <div className="shrink-0 border-b border-border/70 bg-muted/65 px-4 py-1.5 text-[11px] text-muted-foreground">
+        <div className="shrink-0 bg-muted/65 px-4 py-1.5 text-[11px] text-muted-foreground">
           {t("为保证流畅浏览，仅展示前 200 行与前 40 列；如需完整数据请下载原文件。")}
         </div>
       )}
@@ -203,7 +203,7 @@ export function DelimitedTableView({
             {parsed.rows.map((row, rowIdx) => (
               <tr
                 key={rowIdx}
-                className="border-b border-border/70 hover:bg-muted/35"
+                className="hover:bg-muted/35"
               >
                 {parsed.headers.map((_, colIdx) => (
                   <td

@@ -1,3 +1,6 @@
+import '../../../widgets/app_icon_action.dart';
+import '../../../theme/app_theme_tokens.dart';
+import '../../../widgets/sheet_decisions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../l10n/app_text.dart';
@@ -59,26 +62,19 @@ class _BrowserViewState extends State<BrowserView> {
 
   Future<void> confirm(bool stop) async {
     final task = c.id;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(ctx.tr(stop ? '停止浏览器任务' : '清空登录状态')),
-        content: Text(
-          ctx.tr(stop ? '停止后当前网页进度将结束，确认继续？' : '此智能体保存的网站登录状态将被清除，确认继续？'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(ctx.tr('取消')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(ctx.tr('确认')),
-          ),
-        ],
+    final ok = await confirmSheet(
+      context,
+      title: context.tr(stop ? '停止当前浏览器会话？' : '清空登录状态'),
+      detail: context.tr(
+        stop ? '停止后将结束当前浏览器进程并释放页面状态' : '此智能体保存的网站登录状态将被清除，确认继续？',
       ),
+      confirm: context.tr(stop ? '确认停止' : '确认'),
     );
-    if (mounted && ok == true && task == c.id) {
+    if (mounted &&
+        ok == true &&
+        task == c.id &&
+        !c.busy &&
+        (!stop || c.active)) {
       if (stop) {
         await c.finish(stop: true);
       } else {
@@ -186,12 +182,15 @@ class _BrowserViewState extends State<BrowserView> {
           icon: const Icon(Icons.screen_rotation),
         ),
       if (c.active)
-        PopupMenuButton<bool>(
-          enabled: !c.busy,
-          onSelected: confirm,
-          itemBuilder: (ctx) => [
-            PopupMenuItem(value: true, child: Text(ctx.tr('停止浏览器'))),
-          ],
+        IconButton(
+          constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+          tooltip: context.tr('停止浏览器'),
+          onPressed: c.busy ? null : () => confirm(true),
+          icon: Icon(
+            Icons.stop_circle_outlined,
+            size: 22,
+            color: context.appThemeTokens.dangerText,
+          ),
         ),
     ],
   );
@@ -201,9 +200,10 @@ class _BrowserViewState extends State<BrowserView> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (c.disconnected)
-          FilledButton(
+          AppIconAction(
             onPressed: c.busy ? null : c.watch,
-            child: Text(context.tr('重新连接')),
+            tooltip: context.tr('重新连接'),
+            icon: Icons.refresh_rounded,
           )
         else if (c.control) ...[
           TextButton.icon(

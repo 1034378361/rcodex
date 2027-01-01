@@ -499,7 +499,7 @@ export function DreamSimilarityChart({
         </div>
       )}
 
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs text-muted-foreground">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pt-2.5 text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
           <span className="size-2 rounded-xs bg-muted-foreground/30" />
           <span className="tabular-nums">{`保持独立 (<${grayZoneMin.toFixed(2)})`}</span>

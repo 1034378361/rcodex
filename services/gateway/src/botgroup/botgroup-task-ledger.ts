@@ -9,6 +9,8 @@ import type { BranchEvidence, SynthesisEvidence } from "./botgroup-action-arbite
 import type { BotGroupWaveAutoForwardSpec } from "./botgroup-scheduling-coalesce.js";
 export interface BotGroupTaskLedgerOptions {
   onCommitted?: (file: BotGroupTaskLedgerFile) => void;
+  /** 整任务成功滚动归档并完成热台账原子落盘后回调（供附属存储清理终态记录）。 */
+  onTasksArchived?: (taskIds: string[]) => void;
   /** 热台账触发滚动归档的软水位（默认 4 MiB）。 */
   softThresholdBytes?: number;
   /** 单个冷归档卷滚动分卷上限（默认 16 MiB）。 */
@@ -375,6 +377,7 @@ export function pruneTaskResults(t: PersistedTaskRecord, maxResults: number): nu
 }
 interface ArchivePlan {
   lines: string[];
+  archivedTaskIds: string[];
   apply: () => boolean;
 }
 /**
@@ -391,7 +394,7 @@ function planLedgerArchive(
   let estimatedBytes = Buffer.byteLength(JSON.stringify(f));
   const shouldTrimCallbacks = f.deliveredCallbacks.length > MAX_DELIVERED_CALLBACKS;
   if (estimatedBytes <= softThresholdBytes && !shouldTrimCallbacks) {
-    return { lines: [], apply: () => false };
+    return { lines: [], archivedTaskIds: [], apply: () => false };
   }
 
   const lines: string[] = [];
@@ -522,6 +525,7 @@ function planLedgerArchive(
 
   return {
     lines,
+    archivedTaskIds: [...taskIdsToRemove],
     apply: () => {
       let changed = false;
       if (shouldTrimCallbacks) {
@@ -647,6 +651,7 @@ export class BotGroupTaskLedger {
   private readonly softThresholdBytes: number;
   private readonly archiveRollBytes: number;
   private readonly onCommitted?: BotGroupTaskLedgerOptions["onCommitted"];
+  private readonly onTasksArchived?: BotGroupTaskLedgerOptions["onTasksArchived"];
   private readonly warnBytes: number;
   private readonly staleTaskArchiveAgeMs: number;
   private readonly nowMs: () => number;
@@ -655,6 +660,7 @@ export class BotGroupTaskLedger {
     check(path.basename(dir) === assertValidGroupId(groupId));
     this.file = path.join(dir, "task-ledger.json");
     this.onCommitted = options?.onCommitted;
+    this.onTasksArchived = options?.onTasksArchived;
     this.softThresholdBytes = normalizePositiveBytes(options?.softThresholdBytes, DEFAULT_SOFT_THRESHOLD_BYTES);
     this.archiveRollBytes = normalizePositiveBytes(options?.archiveRollBytes, DEFAULT_ARCHIVE_ROLL_BYTES);
     this.warnBytes = normalizePositiveBytes(options?.warnBytes, DEFAULT_WARN_BYTES);
@@ -796,7 +802,7 @@ export class BotGroupTaskLedger {
   }
 
   /** 按软水位尝试滚动归档：先 fsync 归档卷，确认成功后才应用内存变更。 */
-  private async rollArchiveIfNeeded(file: BotGroupTaskLedgerFile): Promise<boolean> {
+  private async rollArchiveIfNeeded(file: BotGroupTaskLedgerFile): Promise<{ changed: boolean; archivedTaskIds: string[] }> {
     const plan = planLedgerArchive(
       file,
       this.softThresholdBytes,
@@ -805,9 +811,11 @@ export class BotGroupTaskLedger {
     );
     if (plan.lines.length > 0) {
       const archived = await this.appendArchiveLines(plan.lines);
-      if (!archived) return false;
+      if (!archived) return { changed: false, archivedTaskIds: [] };
     }
-    return plan.apply();
+    return plan.apply()
+      ? { changed: true, archivedTaskIds: plan.archivedTaskIds }
+      : { changed: false, archivedTaskIds: [] };
   }
 
   // 群目录单写者。始终重读磁盘版本，替换后的不确定错误不会回滚或重放。
@@ -830,8 +838,11 @@ export class BotGroupTaskLedger {
       let data = JSON.stringify(file);
       let byteLength = Buffer.byteLength(data);
       let archiveChanged = false;
+      let archivedTaskIds: string[] = [];
       if (byteLength > this.softThresholdBytes || file.deliveredCallbacks.length > MAX_DELIVERED_CALLBACKS) {
-        archiveChanged = await this.rollArchiveIfNeeded(file);
+        const archiveOutcome = await this.rollArchiveIfNeeded(file);
+        archiveChanged = archiveOutcome.changed;
+        archivedTaskIds = archiveOutcome.archivedTaskIds;
       }
       if (skipWriteIfUnchanged && !archiveChanged) {
         return result;
@@ -865,6 +876,9 @@ export class BotGroupTaskLedger {
       }
       // 提交后的只读投影异常不能令已经持久化的任务回执失败。
       try { this.onCommitted?.(file); } catch (error) { console.warn("群任务状态同步失败", error); }
+      if (archivedTaskIds.length > 0) {
+        try { this.onTasksArchived?.(archivedTaskIds); } catch (error) { console.warn("群任务归档清理回调失败", error); }
+      }
       this.metrics.writes++;
       this.metrics.maxBytes=Math.max(this.metrics.maxBytes,byteLength);
       this.metrics.replaceMs+=performance.now()-writing;

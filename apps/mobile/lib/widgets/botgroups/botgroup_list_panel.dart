@@ -1,3 +1,5 @@
+import '../../theme/app_elevation_tokens.dart';
+import '../../features/botgroups/state/group_decision_status.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -11,7 +13,7 @@ import '../../models/botgroup_creation.dart';
 import '../../models/runtime_model_catalog.dart';
 import '../../models/taskbot.dart';
 import '../../screens/botgroup_detail_screen.dart';
-import '../../theme/app_settings_style.dart';
+
 import '../../theme/app_theme_tokens.dart';
 import '../app_toast.dart';
 import '../stale_cache_banner.dart';
@@ -127,16 +129,22 @@ class BotGroupListPanelState extends State<BotGroupListPanel> {
     final tokens = context.appThemeTokens;
     final sub = buildBotGroupListSubtitle(context, group);
     final timeLabel = formatBotGroupListClock(group.stats.lastMessageAt);
+    final attention =
+        group.stats.hasOpenDecision ||
+        group.stats.pendingApprovalCount > 0 ||
+        group.stats.pendingInputCount > 0;
+    final surface = attention
+        ? Color.alphaBlend(tokens.warningSoft, tokens.surface)
+        : tokens.surface;
     final busy =
         group.stats.activeWorkerCount > 0 ||
         (group.scheduleSummary?.runningCount ?? 0) > 0;
-    return Material(
+    return AppSurfaceBox(
       key: ValueKey('botgroup-list-card-${group.id}'),
-      color: tokens.surfaceSoft,
-      borderRadius: AppSettingsStyle.controlRadius,
-      clipBehavior: Clip.antiAlias,
+      color: surface,
+      radius: BorderRadius.circular(16),
       child: InkWell(
-        borderRadius: AppSettingsStyle.controlRadius,
+        borderRadius: BorderRadius.circular(16),
         onTap: () => unawaited(_openGroup(group)),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -144,7 +152,9 @@ class BotGroupListPanelState extends State<BotGroupListPanel> {
             children: [
               BotGroupAvatarStackBox(
                 members: group.members,
-                size: 42,
+                size: 44,
+                attention: attention,
+                cutoutColor: surface,
                 busy: busy,
               ),
               const SizedBox(width: 12),
@@ -160,7 +170,11 @@ class BotGroupListPanelState extends State<BotGroupListPanel> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w700),
+                                ?.copyWith(
+                                  fontSize: 15,
+                                  height: 1.25,
+                                  fontWeight: FontWeight.w600,
+                                ),
                           ),
                         ),
                         if (timeLabel.isNotEmpty) ...[
@@ -168,7 +182,13 @@ class BotGroupListPanelState extends State<BotGroupListPanel> {
                           Text(
                             timeLabel,
                             style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(color: tokens.textMuted),
+                                ?.copyWith(
+                                  fontSize: 11.5,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                  color: tokens.textMuted,
+                                ),
                           ),
                         ],
                       ],
@@ -179,7 +199,9 @@ class BotGroupListPanelState extends State<BotGroupListPanel> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: sub.highlight
+                        color: attention
+                            ? tokens.warningText
+                            : sub.highlight
                             ? tokens.primary
                             : tokens.textSecondary,
                         fontWeight: sub.highlight
@@ -208,11 +230,10 @@ class BotGroupListPanelState extends State<BotGroupListPanel> {
     final sourceSummary = askGroups.length > 2
         ? '${context.tr('来自')} $previewNames ${context.tr('等')} ${askGroups.length} ${context.tr('个群')}'
         : '${context.tr('来自')} $previewNames';
-    return Material(
+    return AppSurfaceBox(
       key: const ValueKey('botgroup-pending-asks-entry-card'),
       color: bg,
-      borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
+      radius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: () {
@@ -224,7 +245,9 @@ class BotGroupListPanelState extends State<BotGroupListPanel> {
               onJumpToAsk: (groupId, seq) {
                 final match = _groups.where((g) => g.id == groupId).firstOrNull;
                 if (match != null) {
-                  unawaited(_openGroup(match, initialMessageSeq: seq > 0 ? seq : null));
+                  unawaited(
+                    _openGroup(match, initialMessageSeq: seq > 0 ? seq : null),
+                  );
                 }
               },
               onMutated: () {
@@ -290,11 +313,12 @@ class BotGroupListPanelState extends State<BotGroupListPanel> {
                     children: [
                       Text(
                         context.tr('去处理'),
-                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: tokens.onDarkAction,
-                        ),
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.onDarkAction,
+                            ),
                       ),
                       const SizedBox(width: 2),
                       Icon(

@@ -35,24 +35,41 @@ test("多智能体执行详情条固定在顶部且自动换行，不被下方�
   assert.match(src, /flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain/)
 })
 
-test("打断全部成员与打断此成员具备危险警示与防误触隔离，并保留完整无障碍标签", () => {
+test("打断全部成员与打断此成员统一为纯圆形极简微图标钮，移除孤立竖杠并保留无障碍标签", () => {
   const src = source("components/botgroup-mention-ui.tsx")
-  const allBtn = src.split('data-testid="botgroup-interrupt-all-button"')[1]!.split("</Button>")[0]!
+  const allBtn = src
+    .split("<Button")
+    .find((part) => part.includes('data-testid="botgroup-interrupt-all-button"'))!
+    .split("</Button>")[0]!
   assert.match(allBtn, /aria-label=/)
-  assert.match(allBtn, /<CircleStopIcon|<SquareIcon/)
-  assert.match(allBtn, /variant=\{confirmInterrupt \? "danger" : "danger-soft"\}/)
-  assert.match(allBtn, /bg-destructive-soft/)
+  assert.match(allBtn, /<CircleStopIcon/)
+  assert.match(allBtn, /<SquareIcon/)
+  assert.match(allBtn, /size="icon-xs"/)
+  assert.match(allBtn, /rounded-full border-0/)
+  assert.match(allBtn, /bg-transparent text-destructive\/75 hover:bg-destructive-soft hover:text-destructive-foreground/)
   assert.match(allBtn, /bg-\[var\(--danger-solid\)\]/)
+  assert.match(allBtn, /size-2\.5 fill-current/)
   assert.match(allBtn, /pointer-coarse:min-h-\[34px\]/)
-  assert.match(allBtn, /确认打断/)
-  assert.doesNotMatch(allBtn, /确认打断？/)
-  // 右侧与「收起」间存在独立 1px 微分隔走廊且不使用 border-l 侧杠
+  const allBtnChildren = allBtn.split("                >\n")[1] ?? ""
+  assert.match(allBtnChildren, /<CircleStopIcon/)
+  assert.doesNotMatch(allBtnChildren, /确认打断|全部打断|打断/)
+  assert.doesNotMatch(allBtn, /border-destructive-border/)
+  // 顶条总打断右侧改用自然留白 mr-1.5，彻底移除孤立灰色竖杠
   const afterAllBtn = src.split('data-testid="botgroup-interrupt-all-button"')[1]!.split("handleToggleCapsule")[0]!
-  assert.match(afterAllBtn, /mx-2 h-3 w-px shrink-0 bg-border\/65/)
-  assert.doesNotMatch(afterAllBtn, /border-l/)
-  const oneBtn = src.split('data-testid="botgroup-interrupt-member-button"')[1]!.split("</Button>")[0]!
+  assert.doesNotMatch(afterAllBtn, /w-px|border-l/)
+  const wrapperBeforeAll = src.split('data-testid="botgroup-interrupt-all-button"')[0]!.slice(-220)
+  assert.match(wrapperBeforeAll, /mr-1\.5 inline-flex shrink-0 items-center/)
+  const oneBtn = src
+    .split("<Button")
+    .find((part) => part.includes('data-testid="botgroup-interrupt-member-button"'))!
+    .split("</Button>")[0]!
   assert.match(oneBtn, /aria-label=/)
   assert.match(oneBtn, /<SquareIcon/)
+  assert.match(oneBtn, /rounded-full border-0/)
+  assert.match(oneBtn, /bg-transparent text-destructive\/75 hover:bg-destructive-soft hover:text-destructive-foreground/)
+  assert.match(oneBtn, /bg-\[var\(--danger-solid\)\]/)
+  assert.match(oneBtn, /size-2\.5 fill-current/)
+  assert.match(oneBtn, /pointer-coarse:min-h-\[34px\]/)
   assert.doesNotMatch(oneBtn, /打断此成员|确认打断？/)
 })
 

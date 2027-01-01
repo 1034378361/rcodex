@@ -120,17 +120,23 @@ extension on _BotGroupAiCreateViewState {
                       runSpacing: 6,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        ActionChip(
+                        SoftPill(
                           key: ValueKey('botgroup-ai-member-lead-$index'),
-                          avatar: Icon(
-                            Icons.stars_rounded,
-                            size: 15,
-                            color: tokens.primary,
-                          ),
-                          label: Text(context.tr('设为负责人')),
                           onPressed: creating
                               ? null
                               : () => widget.onPromoteLead(item),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.stars_rounded,
+                                size: 15,
+                                color: tokens.primary,
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(child: Text(context.tr('设为负责人'))),
+                            ],
+                          ),
                         ),
                         if (canToggleWrite)
                           Row(
@@ -159,21 +165,17 @@ extension on _BotGroupAiCreateViewState {
                       ],
                     ),
                   const SizedBox(height: 6),
-                  TextField(
-                    key: ValueKey('botgroup-ai-member-focus-$index'),
-                    controller: item.focusController,
-                    enabled: !creating,
-                    maxLength: 300,
-                    style: Theme.of(context).textTheme.bodySmall,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      counterText: '',
-                      labelText: context.tr('职能焦点'),
-                      filled: true,
-                      fillColor: tokens.surface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
+                  WellInput(
+                    child: TextField(
+                      key: ValueKey('botgroup-ai-member-focus-$index'),
+                      controller: item.focusController,
+                      enabled: !creating,
+                      maxLength: 300,
+                      style: Theme.of(context).textTheme.bodySmall,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        counterText: '',
+                        labelText: context.tr('职能焦点'),
                       ),
                     ),
                   ),

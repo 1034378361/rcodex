@@ -304,7 +304,7 @@ export function StorageManagementCard({ embedded = false }: { embedded?: boolean
                 />
               ))}
             </div>
-            <div className="divide-y">
+            <div className="">
               {data.categories.map((c) => {
                 const name = t(c.label)
                 const top = [...c.topItems]
@@ -447,7 +447,7 @@ export function StorageManagementCard({ embedded = false }: { embedded?: boolean
               />
             </label>
           </div>
-          <div className="mx-4 flex flex-col gap-3 border-t border-border/70 pt-4">
+          <div className="mx-4 flex flex-col gap-3 pt-4">
             <label className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2">自动回收闲置工作树{savingWorktree && <Spinner />}</span>
               <Switch checked={data.policy.autoReclaimWorktrees ?? false} disabled={locked}
@@ -469,7 +469,7 @@ export function StorageManagementCard({ embedded = false }: { embedded?: boolean
           {!!data.externalHints?.length && (
             <details className="min-w-0 rounded-[var(--radius-2xl)] bg-[var(--surface-l2)] p-4 shadow-[var(--rc-elev-l2)]">
               <summary className="cursor-pointer">外部目录（只读）</summary>
-              <ul className="mt-2 divide-y">
+              <ul className="mt-2">
                 {data.externalHints.map((item) => (
                   <FileRow key={item.id} item={item} />
                 ))}

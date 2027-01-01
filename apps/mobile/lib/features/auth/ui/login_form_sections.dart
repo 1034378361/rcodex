@@ -1,3 +1,5 @@
+import '../../../theme/app_elevation_tokens.dart';
+import '../../../theme/app_radius_tokens.dart';
 import 'dart:async';
 import '../../../widgets/field_clear_action.dart';
 import 'package:flutter/material.dart';
@@ -35,7 +37,7 @@ class LoginFormSections {
       key: const ValueKey('login-token-unsupported-card'),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: tokens.warningSoft,
+        color: Color.alphaBlend(tokens.warningSoft, tokens.surface),
         borderRadius: AppSettingsStyle.panelRadius,
       ),
       child: Column(
@@ -44,14 +46,18 @@ class LoginFormSections {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.info_outline_rounded, size: 18, color: tokens.warning),
+              Icon(
+                Icons.info_outline_rounded,
+                size: 18,
+                color: tokens.warningText,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   context.tr('当前网关版本较旧，暂不支持令牌登录'),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: tokens.warning,
+                    color: tokens.warningText,
                   ),
                 ),
               ),
@@ -146,17 +152,22 @@ class LoginFormSections {
           label: Text(context.tr('扫码登录')),
         ),
         const SizedBox(height: 12),
-        OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 52),
-            maximumSize: const Size(double.infinity, 52),
-            shape: const StadiumBorder(),
-            backgroundColor: t.surface,
-            foregroundColor: t.textPrimary,
-            side: BorderSide(color: t.border),
+        AppSurfaceBox(
+          radius: context.appRadiusTokens.pillRadius,
+          onTap: c.submitting ? null : expand,
+          child: SizedBox(
+            height: 52,
+            child: Center(
+              child: Text(
+                context.tr('手动连接服务器'),
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: t.textPrimary,
+                ),
+              ),
+            ),
           ),
-          onPressed: c.submitting ? null : expand,
-          child: Text(context.tr('手动连接服务器')),
         ),
       ],
     );

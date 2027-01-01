@@ -23,10 +23,8 @@ extension on _AgentProviderListScreenState {
         if (_c.providers.isEmpty)
           _EmptyProviderState(onAdd: () => unawaited(_addProvider()))
         else
-          Material(
-            color: context.appThemeTokens.surface,
-            borderRadius: BorderRadius.circular(20),
-            clipBehavior: Clip.antiAlias,
+          AppSurfaceBox(
+            radius: BorderRadius.circular(20),
             child: ListView.separated(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),

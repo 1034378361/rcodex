@@ -145,7 +145,7 @@ export function OrgBlueprintCard({
         </div>
 
         {(onApply || onSelect) && (
-          <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2">
+          <div className="flex items-center justify-between gap-2 pt-2">
             <span className="line-clamp-1 text-[11px] text-muted-foreground">
               {previewMembers.map((item) => item.name || item.handle).filter(Boolean).join(" · ")}
             </span>
@@ -276,7 +276,7 @@ export function RoleTemplateCard({
         {role.description}
       </p>
 
-      <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2">
+      <div className="flex items-center justify-between gap-2 pt-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1">
           {visibleSkills.map((skill) => (
             <MetaText key={skill} className="font-mono">{skill}</MetaText>

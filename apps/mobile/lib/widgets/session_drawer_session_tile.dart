@@ -59,33 +59,19 @@ class SessionDrawerSessionTile extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      if (pixelKind != SessionConsolePixelKind.completed) ...[
-                        SessionConsolePixelStatusIndicator(
-                          status: session.status,
-                          seed: session.id,
-                          size: 18,
+                      SizedBox.square(
+                        dimension: 20,
+                        child: Center(
+                          child: pixelKind == SessionConsolePixelKind.completed
+                              ? null
+                              : SessionConsolePixelStatusIndicator(
+                                  status: session.status,
+                                  seed: session.id,
+                                  size: 18,
+                                ),
                         ),
-                        const SizedBox(width: 8),
-                      ],
-                      if (session.isPinned) ...[
-                        Icon(
-                          Icons.push_pin_rounded,
-                          size: 14,
-                          color: tokens.textMuted,
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      if (session.isBranch) ...[
-                        Semantics(
-                          label: context.tr('分支聊天'),
-                          child: Icon(
-                            Icons.call_split_rounded,
-                            size: 14,
-                            color: tokens.textMuted,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                      ],
+                      ),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           session.displayTitle,
@@ -100,6 +86,25 @@ class SessionDrawerSessionTile extends StatelessWidget {
                               ),
                         ),
                       ),
+                      if (session.isPinned) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.push_pin_rounded,
+                          size: 13,
+                          color: tokens.textMuted,
+                        ),
+                      ],
+                      if (session.isBranch) ...[
+                        const SizedBox(width: 4),
+                        Semantics(
+                          label: context.tr('分支聊天'),
+                          child: Icon(
+                            Icons.call_split_rounded,
+                            size: 13,
+                            color: tokens.textMuted,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

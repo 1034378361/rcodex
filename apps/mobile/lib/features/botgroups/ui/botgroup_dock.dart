@@ -1,3 +1,7 @@
+import '../state/input_receipts.dart';
+import '../../side_chat/transport.dart';
+import 'botgroup_pause_status_bar.dart';
+import 'input_receipt_strip.dart';
 import 'dart:async';
 import 'package:rcodex_protocol/models/auth_config.dart';
 import '../../../widgets/session_detail/session_add_sheet.dart';
@@ -25,6 +29,8 @@ import '../state/botgroup_ask_user_state.dart';
 
 Widget buildBotGroupDock(
   BuildContext context, {
+  required MobileTransport net,
+  required ValueChanged<VoidCallback> updatePause,
   required BotGroupConversation chat,
   required BotGroupOutboundController outbound,
   required BotGroupAskActionController ask,
@@ -113,6 +119,32 @@ Widget buildBotGroupDock(
       );
     }
 
+    final pause = chat.visiblePause(
+      live: activities.isNotEmpty,
+      pending: pendingAsks.isNotEmpty || actions.isNotEmpty,
+    );
+    if (pause != null) {
+      return BotGroupPauseStatusBar(
+        chat: chat,
+        pause: pause,
+        net: net,
+        update: updatePause,
+        sync: syncIncremental,
+        mention: () {
+          final text = composerController.text;
+          final next = text.endsWith('@')
+              ? text
+              : text.isEmpty
+              ? '@'
+              : '$text @';
+          composerController.value = TextEditingValue(
+            text: next,
+            selection: TextSelection.collapsed(offset: next.length),
+          );
+          composerFocusNode.requestFocus();
+        },
+      );
+    }
     final handoff = outbound.dispatchHandoff;
     if (handoff != null) {
       final names = handoff.targetNames;
@@ -220,10 +252,21 @@ Widget buildBotGroupDock(
       final narrowKeyboard = keyboardOpen && remainingHeight < 220;
       final showAskStrip = !keyboardOpen && !mentionOpen && focusedAsk != null;
       final runtimeInputs = !mentionOpen ? buildRuntimeInputCards() : null;
-      final Widget? combinedAskStrip = (showAskStrip || runtimeInputs != null)
+      final receipts = ReceiptScope.of(context);
+      final showReceipts =
+          !mentionOpen &&
+          !narrowKeyboard &&
+          receipts != null &&
+          receipts.book.entries.isNotEmpty;
+      final Widget? combinedAskStrip =
+          (showReceipts || showAskStrip || runtimeInputs != null)
           ? Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (showReceipts)
+                  InputReceiptStrip(receipts, {
+                    for (final m in chat.group.members) m.botId: m.displayName,
+                  }),
                 if (showAskStrip)
                   BotGroupPendingAskFloatingStrip(
                     question: focusedAsk.question,

@@ -153,7 +153,7 @@ export function MessagePlanArchiveBar({
           <PlanStepsList
             plan={plan}
             mode="archived"
-            className="mt-2 border-t border-border/70 pt-2 pb-1"
+            className="mt-2 pt-2 pb-1"
           />
         </div>
       </div>
@@ -242,7 +242,7 @@ export function TaskBotLivePlanDock({
           <PlanStepsList
             plan={plan}
             mode="live"
-            className="border-t border-border/70 px-3 py-2.5"
+            className="px-3 py-2.5"
           />
         </div>
       </div>
@@ -392,7 +392,7 @@ export function BotGroupLivePlanDock({
             <PlanStepsList
               plan={plan}
               mode="live"
-              className="border-t border-border/70 px-3 py-2.5"
+              className="px-3 py-2.5"
             />
           </div>
         </div>
@@ -524,7 +524,7 @@ export function BotGroupLivePlanDock({
 
       <div id={panelId} className="rc-bg-collapse" data-open={state.expanded ? "true" : "false"}>
         <div className="rc-bg-collapse-inner">
-          <div className="border-t border-border/70 px-3 pt-2 pb-2.5">
+          <div className="px-3 pt-2 pb-2.5">
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
                 <BotAvatar

@@ -9,12 +9,14 @@ part 'drawer_palette.dart';
 @immutable
 class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   const AppThemeTokens({
+    this.packActive = false,
+    this.userBubble,
     this.accentPreset = AppAccentPreset.vermilion,
     required this.pageBackground,
     required this.pageBackgroundAlt,
     required this.surface,
     required this.surfaceSoft,
-    this.surfaceWell = const Color(0xFFEBE9E2),
+    this.surfaceWell = const Color(0xFFE2DED5),
     required this.surfaceRaised,
     required this.primary,
     required this.primarySoft,
@@ -52,14 +54,31 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     this.motion = AppMotionVisualTokens.professionalLight,
   });
 
+  final bool packActive;
+  final Color? userBubble;
   final AppAccentPreset accentPreset;
   final Color pageBackground;
   final Color pageBackgroundAlt;
   final Color surface;
   final Color surfaceSoft;
+
   /// 内嵌凹槽色：用于暗色输入框、分段轨、骨架底与次级槽位，严格低于 surface。
   final Color surfaceWell;
   final Color surfaceRaised;
+  Color get surfaceOverlay {
+    if (ThemeData.estimateBrightnessForColor(pageBackground) ==
+        Brightness.light) {
+      return surface;
+    }
+    if (surfaceRaised == warmCharcoal.surfaceRaised && !packActive) {
+      return const Color(0xFF32322E);
+    }
+    if (surfaceRaised == developerDark.surfaceRaised && !packActive) {
+      return const Color(0xFF21304E);
+    }
+    return Color.lerp(surfaceRaised, Colors.white, .03)!;
+  }
+
   final Color primary;
   final Color primarySoft;
   final Color accent;
@@ -68,6 +87,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final Color infoSoft;
   final Color infoBorder;
   final Color warning;
+
   /// 软底警告文字专用色（确保四套主题对比度 >= 4.5:1）。
   final Color warningText;
   final Color warningSoft;
@@ -76,6 +96,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final Color successSoft;
   final Color successBorder;
   final Color danger;
+
   /// 软底危险文字专用色（确保四套主题对比度 >= 4.5:1）。
   final Color dangerText;
   final Color dangerSoft;
@@ -87,9 +108,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final Color shadow;
   final Color neutral;
   final Color neutralSoft;
-  final Color commandGit;
-  final Color commandShell;
-  final Color commandDiff;
+  final Color commandGit, commandShell, commandDiff;
   final Color onDarkAction;
   final AppMascotTokens mascotIdle;
   final AppMascotTokens mascotWorking;
@@ -98,11 +117,11 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final AppMotionVisualTokens motion;
 
   static const professionalLight = AppThemeTokens(
-    pageBackground: Color(0xFFF5F7FA),
+    pageBackground: Color(0xFFEEF2F6),
     pageBackgroundAlt: Color(0xFFEDF2F7),
     surface: Color(0xFFFFFFFF),
-    surfaceSoft: Color(0xFFF3F6FA),
-    surfaceWell: Color(0xFFE6ECF3),
+    surfaceSoft: Color(0xFFE5EBF2),
+    surfaceWell: Color(0xFFDFE6EF),
     surfaceRaised: Color(0xFFFFFFFF),
     primary: Color(0xFF2563EB),
     primarySoft: Color(0xFFEAF2FF),
@@ -175,10 +194,10 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   static const developerDark = AppThemeTokens(
     pageBackground: Color(0xFF0B1020),
     pageBackgroundAlt: Color(0xFF101827),
-    surface: Color(0xFF111827),
-    surfaceSoft: Color(0xFF172033),
-    surfaceWell: Color(0xFF0D1322),
-    surfaceRaised: Color(0xFF1A2438),
+    surface: Color(0xFF131C2E),
+    surfaceSoft: Color(0xFF1C273B),
+    surfaceWell: Color(0xFF0F1629),
+    surfaceRaised: Color(0xFF1B2740),
     primary: Color(0xFF38BDF8),
     primarySoft: Color(0xFF102A3A),
     accent: Color(0xFF22D3EE),
@@ -249,12 +268,12 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
 
   /// 暖炭深色：与 Console v2 暗色同源，严守 凹槽 < 画布 < 卡片 < 软底 < 浮层 递增光学海拔。
   static const warmCharcoal = AppThemeTokens(
-    pageBackground: Color(0xFF121211),
+    pageBackground: Color(0xFF10100F),
     pageBackgroundAlt: Color(0xFF181816),
-    surface: Color(0xFF20201E),
-    surfaceSoft: Color(0xFF242422),
-    surfaceWell: Color(0xFF171716),
-    surfaceRaised: Color(0xFF282826),
+    surface: Color(0xFF1F1F1D),
+    surfaceSoft: Color(0xFF2B2B28),
+    surfaceWell: Color(0xFF171715),
+    surfaceRaised: Color(0xFF2A2A27),
     primary: Color(0xFFDC785A),
     primarySoft: Color(0xFF2E201C),
     accent: Color(0xFFB4B3AE),
@@ -275,7 +294,6 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     dangerBorder: Color(0x57F87171),
     textPrimary: Color(0xFFF2F2EF),
     textSecondary: Color(0xFFB4B3AE),
-    // 兼顾 surfaceSoft (#242422) 与 surfaceRaised (#282826) 上的 WCAG AA ≥ 4.5:1 小字号可读性
     textMuted: Color(0xFF93928D),
     border: Color(0xFF2C2C2A),
     shadow: Color(0xFF000000),
@@ -326,6 +344,8 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
 
   @override
   AppThemeTokens copyWith({
+    bool? packActive,
+    Color? userBubble,
     AppAccentPreset? accentPreset,
     Color? pageBackground,
     Color? pageBackgroundAlt,
@@ -369,6 +389,8 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     AppMotionVisualTokens? motion,
   }) {
     return AppThemeTokens(
+      packActive: packActive ?? this.packActive,
+      userBubble: userBubble ?? this.userBubble,
       accentPreset: accentPreset ?? this.accentPreset,
       pageBackground: pageBackground ?? this.pageBackground,
       pageBackgroundAlt: pageBackgroundAlt ?? this.pageBackgroundAlt,
@@ -423,6 +445,8 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
 
     return AppThemeTokens(
       accentPreset: t < .5 ? accentPreset : other.accentPreset,
+      packActive: t < .5 ? packActive : other.packActive,
+      userBubble: Color.lerp(userBubble, other.userBubble, t),
       pageBackground: blend(pageBackground, other.pageBackground),
       pageBackgroundAlt: blend(pageBackgroundAlt, other.pageBackgroundAlt),
       surface: blend(surface, other.surface),

@@ -24,6 +24,7 @@ import {
   type AcpProcessHandlers,
 } from "./acp-process.js";
 import { createAcpError, toAcpError, type AcpAgentProfile } from "./acp-profile.js";
+import type { AgyAppendPromptTracker } from "./agy-active-input.js";
 
 export interface AcpSessionSlot {
   sessionId: string;
@@ -46,6 +47,12 @@ export interface AcpSessionSlot {
   steering?: boolean;
   /** 插话等待旧轮次取消期间若收到外部中断，则终止插话并收敛会话。 */
   interruptRequested?: boolean;
+  /** 进程/连接代次（每次创建 AcpProcess 递增，防 AG-04 跨进程误投）。 */
+  processEpoch?: number;
+  /** 槽位是否因追加超时/异常残留进入隔离态（用完即毁禁复用）。 */
+  quarantined?: boolean;
+  /** AG-04 agy 原生运行中追加生命周期跟踪器（非 agy 引擎恒为空）。 */
+  appendTracker?: AgyAppendPromptTracker;
   idleTimer?: NodeJS.Timeout;
 }
 

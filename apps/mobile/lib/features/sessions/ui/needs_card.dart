@@ -161,35 +161,44 @@ class _CardState extends State<_Card> {
                         ? () async {
                             final ok = await showAppModalBottomSheet<bool>(
                               context: context,
+                              showDragHandle: true,
                               builder: (ctx) => SafeArea(
-                                child: TextButton(
-                                  onPressed: () => Navigator.pop(ctx, true),
-                                  child: Text(ctx.tr('同类始终允许')),
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    4,
+                                    16,
+                                    16,
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(16),
+                                    child: SheetRow(
+                                      height: 50,
+                                      leading: const Icon(
+                                        Icons.verified_user_outlined,
+                                        size: 20,
+                                      ),
+                                      onTap: () => Navigator.pop(ctx, true),
+                                      title: Text(ctx.tr('同类始终允许')),
+                                    ),
+                                  ),
                                 ),
                               ),
                             );
-                            if (ok != true || !context.mounted) return;
-                            final confirmed = await showDialog<bool>(
-                              context: context,
-                              builder: (ctx) => AlertDialog(
-                                title: Text(ctx.tr('同类始终允许')),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(ctx, false),
-                                    child: Text(
-                                      MaterialLocalizations.of(
-                                        ctx,
-                                      ).cancelButtonLabel,
-                                    ),
-                                  ),
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(ctx, true),
-                                    child: Text(ctx.tr('确认提交')),
-                                  ),
-                                ],
-                              ),
+                            if (ok != true ||
+                                !context.mounted ||
+                                !s.canSubmit(n)) {
+                              return;
+                            }
+                            final confirmed = await confirmSheet(
+                              context,
+                              title: context.tr('确认同类始终允许？'),
+                              detail: context.tr('后续本会话同类操作将自动放行，可在审批规则中撤销'),
+                              confirm: context.tr('确认始终允许'),
                             );
-                            if (confirmed == true && mounted) {
+                            if (confirmed == true &&
+                                mounted &&
+                                s.canSubmit(n)) {
                               await s.submit(n, -1, 'always');
                             }
                           }

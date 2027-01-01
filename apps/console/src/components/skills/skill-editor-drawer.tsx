@@ -291,7 +291,7 @@ export function SkillEditorDrawer({
                     }
                   }}
                 >
-                  <TabsList className="w-full border-b border-border/60">
+                  <TabsList className="w-full">
                     <TabsTrigger value="bundle" className="flex-1 text-xs">
                       技能包
                     </TabsTrigger>
@@ -312,7 +312,7 @@ export function SkillEditorDrawer({
                     if (v === "rules" || v === "files") setEditTab(v)
                   }}
                 >
-                  <TabsList className="w-full border-b border-border/60">
+                  <TabsList className="w-full">
                     <TabsTrigger value="rules" className="relative flex-1 text-xs">
                       <span>规则与信息</span>
                       {isFormDirty && (

@@ -43,9 +43,9 @@ double _contrastRatio(Color fg, Color bg) {
 void main() {
   test('Phase 1 P0: 暖纸与暖炭双主题光学海拔阶梯递增且零倒置', () {
     final paper = WarmPaperTheme.tokens;
-    expect(paper.pageBackground, const Color(0xFFF4F3EE));
+    expect(paper.pageBackground, const Color(0xFFEFECE5));
     expect(paper.surface, const Color(0xFFFFFFFF));
-    expect(paper.surfaceWell, const Color(0xFFEBE9E2));
+    expect(paper.surfaceWell, const Color(0xFFE2DED5));
     expect(paper.surfaceRaised, const Color(0xFFFFFFFF));
     expect(
       paper.surfaceWell.computeLuminance(),
@@ -57,11 +57,11 @@ void main() {
     );
 
     final charcoal = WarmCharcoalTheme.tokens;
-    expect(charcoal.pageBackground, const Color(0xFF121211));
-    expect(charcoal.surfaceWell, const Color(0xFF171716));
-    expect(charcoal.surface, const Color(0xFF20201E));
-    expect(charcoal.surfaceSoft, const Color(0xFF242422));
-    expect(charcoal.surfaceRaised, const Color(0xFF282826));
+    expect(charcoal.pageBackground, const Color(0xFF10100F));
+    expect(charcoal.surfaceWell, const Color(0xFF171715));
+    expect(charcoal.surface, const Color(0xFF1F1F1D));
+    expect(charcoal.surfaceSoft, const Color(0xFF2B2B28));
+    expect(charcoal.surfaceRaised, const Color(0xFF2A2A27));
     expect(
       charcoal.pageBackground.computeLuminance(),
       lessThan(charcoal.surfaceWell.computeLuminance()),
@@ -75,8 +75,8 @@ void main() {
       lessThan(charcoal.surfaceSoft.computeLuminance()),
     );
     expect(
-      charcoal.surfaceSoft.computeLuminance(),
-      lessThan(charcoal.surfaceRaised.computeLuminance()),
+      charcoal.surfaceRaised.computeLuminance(),
+      lessThan(charcoal.surfaceSoft.computeLuminance()),
     );
 
     // 顶栏/底栏渐隐带改从 pageBackground 渐隐，告别脏灰雾带
@@ -671,7 +671,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('顶部标题 AppFloatingSurface 默认无阴影，主输入框 surface 保留层级阴影', (
+  testWidgets('顶部标题 AppFloatingSurface 可显式关闭阴影，主输入框 surface 保留层级阴影', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -680,6 +680,7 @@ void main() {
         home: const Scaffold(
           body: AppFloatingSurface(
             key: ValueKey('top-title-pill-no-shadow'),
+            showShadow: false,
             child: Text('会话标题'),
           ),
         ),

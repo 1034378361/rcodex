@@ -76,8 +76,6 @@ const EXPORT_FORBIDDEN_PATHS = [
   "docs/superpowers",
   "deploy/version/releases",
   "deploy/version/tests",
-  "apps/desktop_flutter",
-  "packages/rcodex_desktop_host",
   "scripts/build_desktop_flutter_local.sh",
   "scripts/build_desktop_flutter_local.ps1",
   "scripts/package_desktop_gateway_runtime.sh",

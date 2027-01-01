@@ -37,6 +37,7 @@ class _RemoteVibeCodingAppState extends State<RemoteVibeCodingApp> {
       _dependencies.chatBackgroundSettings.hasActiveWallpaperFor,
     );
     _appearanceSettingsService.addListener(_handleAppearanceChanged);
+    _appearanceSettingsService.stylePacks.addListener(_handleAppearanceChanged);
     _appearanceSettingsService.initialize();
     _dependencies.chatBackgroundSettings.initialize();
     _dependencies.relayE2ee.configureTrustCallbacks(
@@ -66,6 +67,9 @@ class _RemoteVibeCodingAppState extends State<RemoteVibeCodingApp> {
   @override
   void dispose() {
     _appearanceSettingsService.removeListener(_handleAppearanceChanged);
+    _appearanceSettingsService.stylePacks.removeListener(
+      _handleAppearanceChanged,
+    );
     resetAppWallpaperProbe();
     super.dispose();
   }
@@ -105,20 +109,24 @@ class _RemoteVibeCodingAppState extends State<RemoteVibeCodingApp> {
             ),
           );
         },
-        theme: _appearanceSettingsService.accentPreset.apply(
-          AppDensityTokens(_appearanceSettingsService.displayDensity).apply(
-            _appearanceSettingsService.themePreset ==
-                    AppThemePreset.professionalLight
-                ? AppThemeFactory.professionalLight()
-                : AppThemeFactory.warmPaper(),
+        theme: _appearanceSettingsService.stylePacks.apply(
+          _appearanceSettingsService.accentPreset.apply(
+            AppDensityTokens(_appearanceSettingsService.displayDensity).apply(
+              _appearanceSettingsService.themePreset ==
+                      AppThemePreset.professionalLight
+                  ? AppThemeFactory.professionalLight()
+                  : AppThemeFactory.warmPaper(),
+            ),
           ),
         ),
-        darkTheme: _appearanceSettingsService.accentPreset.apply(
-          AppDensityTokens(_appearanceSettingsService.displayDensity).apply(
-            _appearanceSettingsService.themePreset ==
-                    AppThemePreset.developerDark
-                ? AppThemeFactory.developerDark()
-                : AppThemeFactory.warmCharcoal(),
+        darkTheme: _appearanceSettingsService.stylePacks.apply(
+          _appearanceSettingsService.accentPreset.apply(
+            AppDensityTokens(_appearanceSettingsService.displayDensity).apply(
+              _appearanceSettingsService.themePreset ==
+                      AppThemePreset.developerDark
+                  ? AppThemeFactory.developerDark()
+                  : AppThemeFactory.warmCharcoal(),
+            ),
           ),
         ),
         themeMode: _appearanceSettingsService.themePreset.themeMode,

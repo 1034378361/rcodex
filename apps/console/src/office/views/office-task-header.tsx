@@ -49,7 +49,7 @@ export function OfficeTaskHeader({
   onRequestNewTopic,
 }: OfficeTaskHeaderProps) {
   return (
-    <header className="flex h-[48px] shrink-0 items-center justify-between gap-2 border-b border-[var(--office-hairline)] bg-[var(--office-bg)] px-3 sm:px-5">
+    <header className="rc-header-fade flex h-[48px] shrink-0 items-center justify-between gap-2 bg-[var(--office-bg)] px-3 [--rc-fade-surface:var(--office-bg)] sm:px-5">
       <div className="flex min-w-0 items-center gap-2">
         {onOpenMobileNav && (
           <button

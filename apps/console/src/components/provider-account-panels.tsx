@@ -775,7 +775,7 @@ export function OfficialCodexAccountPanel({ provider }: { provider: ProviderConf
       )}
 
       {accounts.length > 0 ? (
-        <div className="flex flex-col divide-y divide-border/60 rounded-lg bg-muted">
+        <div className="flex flex-col rounded-lg bg-muted">
           {accounts.map((acc) => {
             const isActive = account?.activeAccountId
               ? acc.id === account.activeAccountId
@@ -1835,7 +1835,7 @@ export function AntigravityAccountPanel({ provider }: { provider: ProviderConfig
 
       {/* 多账号同屏列表与额度对比 */}
       {accounts.length > 0 ? (
-        <div className="flex flex-col divide-y divide-border/60 rounded-lg bg-muted">
+        <div className="flex flex-col rounded-lg bg-muted">
           {accounts.map((acc) => {
             const isActive = state?.activeAccountId
               ? acc.id === state.activeAccountId

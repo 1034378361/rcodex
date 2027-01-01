@@ -86,7 +86,7 @@ export function PrecisionMarkerList({
 
   return (
     <aside className="flex w-[332px] shrink-0 flex-col border-l border-[var(--office-hairline)] bg-[var(--office-card)]">
-      <div className="flex items-center justify-between border-b border-[var(--office-hairline)] px-4 py-3">
+      <div className="flex items-center justify-between px-4 py-3">
         <span className="text-[13px] font-semibold text-[var(--office-fg)]">修改清单</span>
         <span
           className={cn(
@@ -203,7 +203,7 @@ export function PrecisionMarkerList({
         )}
       </div>
 
-      <div className="space-y-2.5 border-t border-[var(--office-hairline)] p-4">
+      <div className="space-y-2.5 p-4">
         {submitError && (
           <div className="rounded-xl bg-[var(--destructive)]/10 px-3 py-2 text-xs leading-relaxed text-[var(--destructive-foreground)]">
             {submitError}

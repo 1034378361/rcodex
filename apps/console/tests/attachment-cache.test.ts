@@ -2,7 +2,11 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {
   cachedAttachment,
+  captureAttachmentCacheEpoch,
   clearAttachmentCache,
+  getAttachmentCacheUsage,
+  readCachedBlobWithMeta,
+  writeCachedBlobWithMeta,
 } from "../src/lib/attachment-cache.ts"
 import { gatewayApi, saveStoredToken } from "../src/lib/gateway-api.ts"
 import { selectRemoteNode } from "../src/lib/remote-node-selection.ts"
@@ -63,7 +67,40 @@ test("无 IndexedDB 时内存条数、凭据隔离和单文件限制", async () 
   await load("0", "y")
   await load("0", "y")
   assert.equal(requests, 51)
-  await load("big", "x", 20 * 1024 * 1024 + 1)
+  await load("big", "x", 25 * 1024 * 1024 + 1)
   await load("big")
   assert.equal(requests, 53)
+})
+
+test("原图元数据缓存、统计占用、手动清理与 epoch 防回填", async () => {
+  clearAttachmentCache()
+  const ep = captureAttachmentCacheEpoch()
+  const blob = new Blob([new Uint8Array(1024)], { type: "image/png" })
+  await writeCachedBlobWithMeta(
+    ["node-a", "tok-1", "inline-image", "orig"],
+    { blob, etag: '"v1"', meta: { size: 1024, thumb: false, gif: false, ratio: 1.5 } },
+    ep
+  )
+  const hit = await readCachedBlobWithMeta<{ size: number; thumb: boolean; ratio?: number }>(
+    ["node-a", "tok-1", "inline-image", "orig"],
+    ep
+  )
+  assert.equal(hit?.etag, '"v1"')
+  assert.equal(hit?.meta?.thumb, false)
+  assert.equal(hit?.meta?.ratio, 1.5)
+
+  const usage = await getAttachmentCacheUsage()
+  assert.equal(usage.itemCount, 1)
+  assert.equal(usage.totalBytes, 1024)
+
+  // 清理后，旧 epoch 的在途写入严禁回填
+  await clearAttachmentCache(true, { recordClearedAt: true })
+  await writeCachedBlobWithMeta(
+    ["node-a", "tok-1", "inline-image", "stale"],
+    { blob, etag: '"stale"' },
+    ep
+  )
+  const afterClear = await getAttachmentCacheUsage()
+  assert.equal(afterClear.itemCount, 0)
+  assert.equal(afterClear.totalBytes, 0)
 })

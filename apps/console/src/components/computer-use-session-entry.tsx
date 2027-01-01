@@ -350,7 +350,7 @@ export function ComputerUseSidePanel({
         {launch.error && !activeSessionId && (
           <p
             role="alert"
-            className="shrink-0 border-b border-destructive-border bg-destructive-soft px-3.5 py-2 text-xs text-destructive-foreground"
+            className="shrink-0 bg-destructive-soft px-3.5 py-2 text-xs text-destructive-foreground"
           >
             {launch.error}
           </p>

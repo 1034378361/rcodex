@@ -1,3 +1,4 @@
+import '../features/style_packs/picker.dart';
 import '../theme/app_density_tokens.dart';
 import '../features/settings/state/settings_page_dependencies.dart';
 import 'dart:async';
@@ -24,7 +25,7 @@ import '../features/settings/ui/experience_preferences_widgets.dart';
 import '../features/settings/ui/font_settings.dart';
 import '../features/settings/ui/overlay_character_picker_section.dart';
 import '../services/android_session_overlay_service.dart';
-import '../theme/app_motion.dart';
+import '../widgets/compact_segment_bar.dart';
 import '../theme/app_theme_tokens.dart';
 import '../theme/app_window_layout.dart';
 
@@ -124,16 +125,9 @@ class _ExperiencePreferencesScreenState
     required bool disabled,
     required ValueChanged<T> onSelect,
   }) {
-    final tokens = context.appThemeTokens;
     final theme = Theme.of(context);
     final textTheme = theme.textTheme;
-    final isLight = theme.brightness == Brightness.light;
     final compact = MediaQuery.sizeOf(context).width <= 380;
-    final duration = AppMotion.resolveCrossFade(
-      context,
-      normal: AppMotion.fast,
-    );
-
     return Padding(
       padding: EdgeInsets.fromLTRB(
         compact ? 12 : 14,
@@ -161,78 +155,14 @@ class _ExperiencePreferencesScreenState
             ],
           ),
           const SizedBox(height: 10),
-          AnimatedOpacity(
-            opacity: disabled ? 0.52 : 1.0,
-            duration: duration,
-            child: IgnorePointer(
-              ignoring: disabled,
-              child: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: tokens.surfaceSoft,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Row(
-                  children: [
-                    for (final (value, label, keyName) in options)
-                      Expanded(
-                        child: Semantics(
-                          button: true,
-                          selected: selectedValue == value,
-                          enabled: !disabled,
-                          label: '${context.tr(title)} ${context.tr(label)}',
-                          child: GestureDetector(
-                            key: ValueKey(keyName),
-                            behavior: HitTestBehavior.opaque,
-                            onTap: disabled ? null : () => onSelect(value),
-                            child: AnimatedContainer(
-                              duration: duration,
-                              curve: AppMotion.snappyCurve,
-                              constraints: const BoxConstraints(minHeight: 38),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 8,
-                              ),
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: selectedValue == value
-                                    ? tokens.surface
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(999),
-                                boxShadow: selectedValue == value && isLight
-                                    ? [
-                                        BoxShadow(
-                                          color: tokens.shadow.withValues(
-                                            alpha: 0.06,
-                                          ),
-                                          blurRadius: 4,
-                                          offset: const Offset(0, 1),
-                                        ),
-                                      ]
-                                    : null,
-                              ),
-                              child: Text(
-                                context.tr(label),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: textTheme.labelMedium?.copyWith(
-                                  fontSize: 12.5,
-                                  fontWeight: selectedValue == value
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                  color: selectedValue == value
-                                      ? tokens.textPrimary
-                                      : tokens.textSecondary,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
+          CompactSegmentBar<T>(
+            title: context.tr(title),
+            value: selectedValue,
+            onChanged: disabled ? null : onSelect,
+            options: [
+              for (final (id, label, key) in options)
+                (id, context.tr(label), key),
+            ],
           ),
         ],
       ),
@@ -342,51 +272,56 @@ class _ExperiencePreferencesScreenState
                   ),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(context.tr('主题强调色')),
-                    Wrap(
-                      children: [
-                        for (final v in AppAccentPreset.values)
-                          IconButton(
-                            tooltip: context.tr(v.label),
-                            isSelected:
-                                context.appThemeTokens.accentPreset == v,
-                            onPressed: () =>
-                                c.deps.appearanceSettings.saveAccent(v),
-                            icon: CircleAvatar(
-                              radius: 12,
-                              backgroundColor: v.swatch(
-                                context.appThemeTokens.night,
-                              ),
-                            ),
-                            selectedIcon: Container(
-                              padding: const EdgeInsets.all(2),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: v.swatch(context.appThemeTokens.night),
-                                ),
-                              ),
-                              child: CircleAvatar(
+              StylePickerRow(
+                store: c.deps.appearanceSettings.stylePacks,
+                accent: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(context.tr('主题强调色')),
+                      Wrap(
+                        children: [
+                          for (final v in AppAccentPreset.values)
+                            IconButton(
+                              tooltip: context.tr(v.label),
+                              isSelected:
+                                  context.appThemeTokens.accentPreset == v,
+                              onPressed: () =>
+                                  c.deps.appearanceSettings.saveAccent(v),
+                              icon: CircleAvatar(
                                 radius: 12,
                                 backgroundColor: v.swatch(
                                   context.appThemeTokens.night,
                                 ),
-                                child: Icon(
-                                  Icons.check,
-                                  size: 16,
-                                  color: context.appThemeTokens.onBrandAccent,
+                              ),
+                              selectedIcon: Container(
+                                padding: const EdgeInsets.all(2),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: v.swatch(
+                                      context.appThemeTokens.night,
+                                    ),
+                                  ),
+                                ),
+                                child: CircleAvatar(
+                                  radius: 12,
+                                  backgroundColor: v.swatch(
+                                    context.appThemeTokens.night,
+                                  ),
+                                  child: Icon(
+                                    Icons.check,
+                                    size: 16,
+                                    color: context.appThemeTokens.onBrandAccent,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                      ],
-                    ),
-                  ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
               CompactSettingsRow(

@@ -1,3 +1,4 @@
+import '../../../widgets/select_sheet_field.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'dart:async';
 
@@ -299,24 +300,20 @@ class _ProviderPresetQuickSheetState extends State<ProviderPresetQuickSheet> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      initialValue: _piApiOptions.contains(_c.piModelApi)
-                          ? _c.piModelApi
-                          : 'auto',
-                      decoration: InputDecoration(
-                        labelText: AppText.current('PI 默认协议'),
-                      ),
-                      items: [
-                        for (final item in _piApiOptions)
-                          DropdownMenuItem(value: item, child: Text(item)),
-                      ],
+                    SelectSheetField<String>(
                       onChanged: _c.submitting
                           ? null
                           : (value) {
-                              if (value != null) {
-                                _c.update(() => _c.piModelApi = value);
-                              }
+                              _c.update(() => _c.piModelApi = value);
                             },
+                      value: _piApiOptions.contains(_c.piModelApi)
+                          ? _c.piModelApi
+                          : 'auto',
+                      label: AppText.current('PI 默认协议'),
+                      options: [
+                        for (final item in _piApiOptions)
+                          SelectOption(value: item, title: item),
+                      ],
                     ),
                   ],
                   if (singleSelected) ...[

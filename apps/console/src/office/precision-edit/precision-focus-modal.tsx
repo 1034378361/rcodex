@@ -413,7 +413,7 @@ export default function PrecisionFocusModal({
       aria-label={`精修画板：${title}`}
       className="fixed inset-0 z-50 flex flex-col bg-[var(--office-stage-well)] text-[var(--office-fg)]"
     >
-      <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-[var(--office-hairline)] bg-[var(--office-card)] px-4">
+      <header className="rc-header-fade flex h-[52px] shrink-0 items-center justify-between gap-3 bg-[var(--office-card)] px-4 [--rc-fade-surface:var(--office-card)]">
         <div className="flex min-w-0 items-center gap-2.5">
           <button
             type="button"

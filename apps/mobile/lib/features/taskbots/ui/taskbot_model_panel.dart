@@ -8,9 +8,13 @@ class _TaskBotModelPanel extends StatefulWidget {
     required this.initialEffort,
     required this.refreshing,
     required this.onSelected,
+    this.follow,
+    required this.availableHeight,
     this.onRefresh,
   });
 
+  final ModelFollowOption? follow;
+  final double availableHeight;
   final RuntimeModelCatalogModel catalog;
   final ValueNotifier<SessionProviderModelSelection?> selection;
   final String providerKey;
@@ -134,7 +138,14 @@ class _TaskBotModelPanelState extends State<_TaskBotModelPanel> {
       0,
       (sum, item) => sum + math.max(1, item.models.length),
     );
-    final showSearch = enabledProviders.length > 1 || totalModels >= 8;
+    final follow = widget.follow;
+    final showFollow =
+        follow != null &&
+        '跟随目标 跟随 目标 follow ${follow.label} ${context.tr("跟随目标")}'
+            .toLowerCase()
+            .contains(_query);
+    final showSearch =
+        follow != null || enabledProviders.length > 1 || totalModels >= 8;
     final showGroupHeaders = enabledProviders.length > 1;
 
     return ValueListenableBuilder<SessionProviderModelSelection?>(
@@ -149,7 +160,13 @@ class _TaskBotModelPanelState extends State<_TaskBotModelPanel> {
             ? widget.initialEffort
             : draft.reasoningEffort;
         final efforts =
-            activeProvider?.capabilities.runtimeConfig.reasoningEffort == true
+            follow?.selected != true &&
+                (follow != null ||
+                    activeProvider
+                            ?.capabilities
+                            .runtimeConfig
+                            .reasoningEffort ==
+                        true)
             ? reasoningEffortsForModel(activeModel)
             : const <String>[];
 
@@ -169,6 +186,40 @@ class _TaskBotModelPanelState extends State<_TaskBotModelPanel> {
           _positionSelection(selectedVisibleIndex);
         }
 
+        final footer =
+            efforts.isNotEmpty && activeProvider != null && activeModel != null
+            ? _EffortControl(
+                key: ValueKey((activeProvider, activeModel)),
+                showResetToDefault: follow != null,
+                model: activeModel,
+                efforts: efforts,
+                effort: activeEffort,
+                onChanged: (value) {
+                  if (widget.selection.value?.model != activeModel ||
+                      widget.selection.value?.provider != activeProvider) {
+                    return;
+                  }
+                  widget.onSelected(
+                    SessionProviderModelSelection(
+                      provider: activeProvider,
+                      model: activeModel,
+                      reasoningEffort: value,
+                    ),
+                    closeAfterSelection: false,
+                  );
+                },
+              )
+            : null;
+        // 大字号或搜索键盘压缩视口时，优先保持搜索框固定，让首行和滑轨按需参与滚动。
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final scrollFooter =
+            follow != null &&
+            footer != null &&
+            widget.availableHeight < 195 + 32 * (scale - 1);
+        final scrollFollow =
+            showFollow &&
+            widget.availableHeight <
+                (footer == null ? 168 : 256) + 48 * (scale - 1);
         return SizedBox(
           key: const ValueKey('session-provider-model-picker'),
           width: double.infinity,
@@ -212,38 +263,13 @@ class _TaskBotModelPanelState extends State<_TaskBotModelPanel> {
                                   ? tokens.surfaceWell
                                   : tokens.surfaceSoft,
                               isDense: true,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide(
-                                  color:
-                                      ThemeData.estimateBrightnessForColor(
-                                            tokens.pageBackground,
-                                          ) ==
-                                          Brightness.dark
-                                      ? Colors.white.withValues(alpha: 0.08)
-                                      : tokens.border.withValues(alpha: 0.72),
-                                  width: 0.5,
-                                ),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide(
-                                  color:
-                                      ThemeData.estimateBrightnessForColor(
-                                            tokens.pageBackground,
-                                          ) ==
-                                          Brightness.dark
-                                      ? Colors.white.withValues(alpha: 0.08)
-                                      : tokens.border.withValues(alpha: 0.72),
-                                  width: 0.5,
-                                ),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide(
-                                  color: tokens.primary.withValues(alpha: 0.42),
-                                ),
-                              ),
+                              border: SessionRuntimeControlPanel.searchBorder,
+                              enabledBorder:
+                                  SessionRuntimeControlPanel.searchBorder,
+                              focusedBorder:
+                                  SessionRuntimeControlPanel.focusedSearchBorder(
+                                    tokens,
+                                  ),
                               prefixIcon: Icon(
                                 Icons.search_rounded,
                                 size: 15,
@@ -320,31 +346,43 @@ class _TaskBotModelPanelState extends State<_TaskBotModelPanel> {
                   ),
                   const SizedBox(height: 4),
                 ],
+                if (showFollow && !scrollFollow) _FollowRow(option: follow),
                 Flexible(
                   fit: FlexFit.loose,
-                  child: filteredGroups.isEmpty
-                      ? Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 18,
-                          ),
-                          child: Center(
-                            child: Text(
-                              context.tr('没有匹配的模型'),
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(color: tokens.textSecondary),
-                            ),
-                          ),
-                        )
+                  child:
+                      filteredGroups.isEmpty && !scrollFollow && !scrollFooter
+                      ? showFollow
+                            ? const SizedBox.shrink()
+                            : Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 18,
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    context.tr('没有匹配的模型'),
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(color: tokens.textSecondary),
+                                  ),
+                                ),
+                              )
                       : ListView.builder(
                           controller: _scrollController,
                           shrinkWrap: true,
                           primary: false,
                           padding: EdgeInsets.zero,
-                          itemCount: visibleItems.length,
+                          itemCount:
+                              visibleItems.length +
+                              (scrollFollow ? 1 : 0) +
+                              (scrollFooter ? 1 : 0),
                           itemBuilder: (context, index) {
-                            final item = visibleItems[index];
+                            if (scrollFollow && index == 0) {
+                              return _FollowRow(option: follow);
+                            }
+                            final itemIndex = scrollFollow ? index - 1 : index;
+                            if (itemIndex == visibleItems.length) return footer;
+                            final item = visibleItems[itemIndex];
                             if (item.isSpacer) {
                               return const SizedBox(height: 4);
                             }
@@ -369,11 +407,13 @@ class _TaskBotModelPanelState extends State<_TaskBotModelPanel> {
                             final isSelected =
                                 group.key == activeProviderKey &&
                                 model.id == activeModel?.id;
-                            final supportsReasoning = group
-                                .provider
-                                .capabilities
-                                .runtimeConfig
-                                .reasoningEffort;
+                            final supportsReasoning =
+                                follow != null ||
+                                group
+                                    .provider
+                                    .capabilities
+                                    .runtimeConfig
+                                    .reasoningEffort;
                             final effectiveEffort = isSelected
                                 ? normalizeReasoningEffortForModel(
                                     activeEffort,
@@ -384,7 +424,9 @@ class _TaskBotModelPanelState extends State<_TaskBotModelPanel> {
                                 supportsReasoning &&
                                     (effectiveEffort?.trim().isNotEmpty ??
                                         false)
-                                ? UsageText.reasoningEffortToken(effectiveEffort)
+                                ? UsageText.reasoningEffortToken(
+                                    effectiveEffort,
+                                  )
                                 : null;
                             return Padding(
                               padding: EdgeInsetsDirectional.only(
@@ -431,29 +473,7 @@ class _TaskBotModelPanelState extends State<_TaskBotModelPanel> {
                           },
                         ),
                 ),
-                if (efforts.isNotEmpty &&
-                    activeProvider != null &&
-                    activeModel != null)
-                  _EffortControl(
-                    key: ValueKey((activeProvider, activeModel)),
-                    model: activeModel,
-                    efforts: efforts,
-                    effort: activeEffort,
-                    onChanged: (value) {
-                      if (widget.selection.value?.model != activeModel ||
-                          widget.selection.value?.provider != activeProvider) {
-                        return;
-                      }
-                      widget.onSelected(
-                        SessionProviderModelSelection(
-                          provider: activeProvider,
-                          model: activeModel,
-                          reasoningEffort: value,
-                        ),
-                        closeAfterSelection: false,
-                      );
-                    },
-                  ),
+                if (footer != null && !scrollFooter) footer,
               ],
             ),
           ),

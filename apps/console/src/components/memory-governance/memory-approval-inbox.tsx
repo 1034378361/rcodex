@@ -492,11 +492,11 @@ export function MemoryApprovalInbox({
                     aria-label="变更内容对比"
                     className="rounded-lg bg-muted overflow-hidden font-mono text-xs"
                   >
-                    <div className="flex items-center justify-between px-3 py-1.5 bg-muted/60 border-b border-border text-[11px] text-muted-foreground">
+                    <div className="flex items-center justify-between px-3 py-1.5 bg-muted/60 text-[11px] text-muted-foreground">
                       <span>{proposal.diff.beforeText ? "修改前后对比" : "新增内容预览"}</span>
                       {proposal.diff.patchSummary && <span>{proposal.diff.patchSummary}</span>}
                     </div>
-                    <div className="max-h-72 overflow-auto divide-y divide-border/40 bg-background">
+                    <div className="max-h-72 overflow-auto bg-background">
                       {diffLines.map((line, lineIdx) => (
                         <div
                           key={lineIdx}

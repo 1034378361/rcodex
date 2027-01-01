@@ -7,51 +7,46 @@ import 'app_theme_tokens.dart';
 
 /// 弹层使用实体表面与双层柔和投影，不透出正文，也不采样或模糊长会话。
 abstract final class AppModalStyle {
-  static const popoverOuterRadius = 18.0;
+  static const popoverOuterRadius = 20.0;
   static const popoverItemRadius = 12.0;
   static const popoverPadding = EdgeInsets.all(6);
   static const popoverGap = 8.0;
   static const popoverSafeInset = 12.0;
   static const popoverMaxHeight = 360.0;
 
-  static Color popoverSurface(AppThemeTokens t) => !isDark(t)
-      ? t.surface
-      : t.surfaceRaised != t.surface
-      ? t.surfaceRaised
-      : Color.lerp(t.surface, Colors.white, .055)!;
+  static Color popoverSurface(AppThemeTokens t) => t.surfaceOverlay;
 
   static BoxDecoration popoverDecoration(
     AppThemeTokens t, {
     bool? wallpaper,
     bool downward = true,
+    double radius = popoverOuterRadius,
   }) {
     final dark = isDark(t);
     final paper = wallpaper ?? hasWallpaper(dark);
-    final shadow = dark || paper ? Colors.black : t.shadow;
-    final (contact, diffuse, blur, offset) = switch ((dark, paper)) {
-      (false, false) => (.06, .12, 20.0, 8.0),
-      (false, true) => (.10, .18, 24.0, 10.0),
-      (true, false) => (.32, .48, 24.0, 10.0),
-      (true, true) => (.40, .58, 28.0, 12.0),
-    };
+    if (!paper) {
+      return AppFloatingStyle.overlay(
+        t,
+        BorderRadius.circular(radius),
+        downward: downward,
+      );
+    }
+    const shadow = Colors.black;
+    final (contact, diffuse, blur, offset) = dark
+        ? (.40, .58, 28.0, 12.0)
+        : (.10, .18, 24.0, 10.0);
     return BoxDecoration(
       color: popoverSurface(t),
-      borderRadius: BorderRadius.circular(popoverOuterRadius),
-      border: dark || paper
-          ? Border.all(
-              color: (dark ? Colors.white : t.shadow).withValues(
-                alpha: dark && paper ? .14 : .1,
-              ),
-            )
-          : null,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: (dark ? Colors.white : t.shadow).withValues(
+          alpha: dark ? .14 : .1,
+        ),
+      ),
       boxShadow: [
         BoxShadow(
           color: shadow.withValues(alpha: contact),
-          blurRadius: dark
-              ? 6
-              : paper
-              ? 5
-              : 4,
+          blurRadius: dark ? 6 : 5,
           spreadRadius: -1,
           offset: const Offset(0, 2),
         ),
@@ -64,7 +59,7 @@ abstract final class AppModalStyle {
     );
   }
 
-  static const double sheetOuterRadius = 26;
+  static const double sheetOuterRadius = 24;
   static const double sheetSectionRadius = 16;
   static const double sheetHorizontalInset = 12;
   static const double sheetMaxWidth = 440;
@@ -100,8 +95,7 @@ abstract final class AppModalStyle {
   static Color shadowColor(AppThemeTokens tokens) =>
       tokens.shadow.withValues(alpha: 0.16);
 
-  /// 暗色弹层外壳固定取 tokens.surface（#1F1F1D），避免与 tokens.surfaceSoft（#282825）撞色。
-  static Color surface(AppThemeTokens tokens) => tokens.surface;
+  static Color surface(AppThemeTokens tokens) => tokens.surfaceOverlay;
 
   static Color iconPlateColor(AppThemeTokens tokens) =>
       isDark(tokens) ? Colors.white.withValues(alpha: 0.07) : tokens.surface;
@@ -135,79 +129,30 @@ abstract final class AppModalStyle {
   }) {
     final dark = isDark ?? AppModalStyle.isDark(tokens);
     final wall = hasWallpaper ?? AppModalStyle.hasWallpaper(dark);
-    final Border? border;
-    if (dark) {
-      border = Border.all(
-        color: Colors.white.withValues(alpha: wall ? 0.14 : 0.10),
-        width: 1,
-      );
-    } else if (wall) {
-      border = Border.all(
-        color: tokens.shadow.withValues(alpha: 0.10),
-        width: 1,
-      );
-    } else {
-      border = null;
+    if (!wall) {
+      return AppFloatingStyle.overlay(
+        tokens,
+        BorderRadius.circular(radius),
+      ).copyWith(color: backgroundColor);
     }
-
-    final List<BoxShadow> shadows;
-    if (!dark && !wall) {
-      shadows = [
-        BoxShadow(
-          color: tokens.shadow.withValues(alpha: 0.07),
-          blurRadius: 6,
-          spreadRadius: -1,
-          offset: const Offset(0, 2),
-        ),
-        BoxShadow(
-          color: tokens.shadow.withValues(alpha: 0.14),
-          blurRadius: 28,
-          offset: const Offset(0, 10),
-        ),
-      ];
-    } else if (!dark && wall) {
-      shadows = [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.12),
-          blurRadius: 8,
-          spreadRadius: -1,
-          offset: const Offset(0, 2),
-        ),
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.20),
-          blurRadius: 30,
-          offset: const Offset(0, 12),
-        ),
-      ];
-    } else if (dark && !wall) {
-      shadows = [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.34),
-          blurRadius: 8,
-          spreadRadius: -1,
-          offset: const Offset(0, 2),
-        ),
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.52),
-          blurRadius: 32,
-          offset: const Offset(0, 12),
-        ),
-      ];
-    } else {
-      shadows = [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.42),
-          blurRadius: 8,
-          spreadRadius: -1,
-          offset: const Offset(0, 2),
-        ),
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.62),
-          blurRadius: 36,
-          offset: const Offset(0, 14),
-        ),
-      ];
-    }
+    final border = Border.all(
+      color: (dark ? Colors.white : tokens.shadow).withValues(
+        alpha: dark ? .14 : .10,
+      ),
+    );
+    final shadows = [
+      BoxShadow(
+        color: Colors.black.withValues(alpha: dark ? .42 : .12),
+        blurRadius: 8,
+        spreadRadius: -1,
+        offset: const Offset(0, 2),
+      ),
+      BoxShadow(
+        color: Colors.black.withValues(alpha: dark ? .62 : .20),
+        blurRadius: dark ? 36 : 30,
+        offset: Offset(0, dark ? 14 : 12),
+      ),
+    ];
 
     return BoxDecoration(
       color: backgroundColor ?? surface(tokens),

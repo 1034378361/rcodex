@@ -210,7 +210,8 @@ class BotGroupDetailCoordinator<T extends BotGroupDetailTarget>
     widget = target;
     final targetChanged =
         oldWidget.initialGroup.id != widget.initialGroup.id ||
-        oldWidget.config != widget.config ||
+        oldWidget.config.connectionIdentity(oldWidget.gatewayApi.providerId) !=
+            widget.config.connectionIdentity(widget.gatewayApi.providerId) ||
         oldWidget.namespaceId != widget.namespaceId;
     if (!targetChanged) {
       if (oldWidget.initialGroup != widget.initialGroup) {

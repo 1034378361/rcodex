@@ -192,7 +192,7 @@ void main() {
     expect(groupSemantics.flagsCollection.isSelected, Tristate.isTrue);
   });
 
-  testWidgets('304dp 窄抽屉下侧栏 Tab 高度 44dp、群列表行高 >=58dp 且亮暗主题角标切边无溢出', (
+  testWidgets('304dp 窄抽屉下侧栏 Tab 高度 44dp、群列表行高 >=55dp 且亮暗主题角标切边无溢出', (
     tester,
   ) async {
     final twoMemberBusyGroup = BotGroupModel.fromJson({
@@ -278,13 +278,14 @@ void main() {
       final thumbRect = tester.getRect(
         find.byKey(const ValueKey('drawer-category-tab-thumb')),
       );
-      expect(trackRect.height, 44);
-      expect(thumbRect.height, 36);
+      expect(tester.getSize(find.byType(DrawerCategoryTabs)).height, 44);
+      expect(trackRect.height, 40);
+      expect(thumbRect.height, 34);
 
       final busyTileRect = tester.getRect(
         find.byKey(const ValueKey('drawer-botgroup-tile-group-busy')),
       );
-      expect(busyTileRect.height, greaterThanOrEqualTo(58));
+      expect(busyTileRect.height, greaterThanOrEqualTo(55));
 
       final avatars = tester
           .widgetList<BotGroupAvatarStackBox>(
@@ -292,8 +293,8 @@ void main() {
           )
           .toList(growable: false);
       expect(avatars, hasLength(2));
-      expect(avatars[0].size, 40);
-      expect(avatars[1].size, 40);
+      expect(avatars[0].size, 38);
+      expect(avatars[1].size, 38);
       expect(avatars[0].cutoutColor, isNotNull);
       expect(avatars[1].cutoutColor, isNotNull);
       expect(avatars[0].cutoutColor, isNot(equals(avatars[1].cutoutColor)));

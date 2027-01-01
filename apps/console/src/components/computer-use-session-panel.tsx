@@ -95,7 +95,7 @@ function SafeInputBar({
       className={cn(
         fullscreen
           ? "flex items-center gap-1 rounded-[var(--radius-2xl)] bg-[var(--surface-l4)] p-1.5 shadow-[var(--rc-elev-l4)]"
-          : "shrink-0 border-t border-[var(--trail-drawer-hairline)] bg-[var(--trail-drawer-bg)] px-3 py-2"
+          : "shrink-0 bg-[var(--trail-drawer-bg)] px-3 py-2"
       )}
       onSubmit={(event) => {
         event.preventDefault()
@@ -407,7 +407,7 @@ function SessionPanel({
       aria-label="浏览器任务"
     >
       {fullscreen && (
-        <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-[var(--trail-drawer-hairline)] bg-[var(--trail-drawer-bg)] px-4">
+        <header className="rc-header-fade flex h-[52px] shrink-0 items-center justify-between gap-3 bg-[var(--trail-drawer-bg)] px-4 [--rc-fade-surface:var(--trail-drawer-bg)]">
           <div className="flex min-w-0 items-center gap-2.5">
             <GlobeIcon className="size-4 shrink-0 text-muted-foreground" />
             <span className="truncate text-[15px] font-semibold tracking-tight">
@@ -455,7 +455,7 @@ function SessionPanel({
       {session?.status === "waiting_user" && (
         <div
           role="status"
-          className="flex shrink-0 items-center justify-between gap-2.5 border-b border-warning-border bg-warning-soft px-3.5 py-2"
+          className="flex shrink-0 items-center justify-between gap-2.5 bg-warning-soft px-3.5 py-2"
         >
           <div className="flex min-w-0 items-center gap-2">
             <AlertTriangleIcon className="size-3.5 shrink-0 text-warning-foreground" />
@@ -483,7 +483,7 @@ function SessionPanel({
         state.connection === "connected" && (
           <p
             role="status"
-            className="shrink-0 border-b border-[var(--trail-drawer-hairline)] bg-[var(--surface-well)] px-3.5 py-2 text-xs text-muted-foreground"
+            className="shrink-0 bg-[var(--surface-well)] px-3.5 py-2 text-xs text-muted-foreground"
           >
             其他窗口正在操作，稍后可接管
           </p>
@@ -492,7 +492,7 @@ function SessionPanel({
       {alertMessage && (
         <p
           role="alert"
-          className="shrink-0 border-b border-destructive-border bg-destructive-soft px-3.5 py-2 text-xs text-destructive-foreground"
+          className="shrink-0 bg-destructive-soft px-3.5 py-2 text-xs text-destructive-foreground"
           data-i18n-ignore={session?.status === "failed" ? "true" : undefined}
         >
           {alertMessage}

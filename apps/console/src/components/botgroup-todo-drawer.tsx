@@ -605,7 +605,7 @@ export function BotGroupTodoDrawer({
             {t("说明超过 1000 字，请缩短后保存")}
           </p>
         )}
-        <div className="flex flex-col gap-1.5 border-t border-foreground/[0.06] px-2.5 py-1.5 dark:border-white/[0.06] @[440px]/todo-composer:flex-row @[440px]/todo-composer:flex-wrap @[440px]/todo-composer:items-center @[440px]/todo-composer:justify-between">
+        <div className="flex flex-col gap-1.5 px-2.5 py-1.5 @[440px]/todo-composer:flex-row @[440px]/todo-composer:flex-wrap @[440px]/todo-composer:items-center @[440px]/todo-composer:justify-between">
           <div className="flex items-center gap-1.5">
             <Segments
               name={t("分类")}

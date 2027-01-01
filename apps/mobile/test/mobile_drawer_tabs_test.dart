@@ -688,8 +688,8 @@ void main() {
           if (height == 844) {
             await tester.longPress(create);
             await frame();
-            final menu = tester.getRect(key('drawer-create-menu'));
-            expect(menu.bottom, closeTo(tester.getRect(create).top - 8, 1));
+            expect(key('request-extra-0'), findsOneWidget);
+            expect(key('request-0').hitTestable(), findsOneWidget);
             await tester.tapAt(const Offset(10, 10));
             await frame();
           }
@@ -737,7 +737,7 @@ void main() {
         }
         await tap('drawer-tab-taskbots');
         // 分组和放大字号下，第五项可能尚未进入矮屏的懒加载窗口。
-        await _waitFor(tester,()=>find.text('全部 · 7').evaluate().isNotEmpty);
+        await _waitFor(tester,()=>find.bySemanticsLabel(RegExp('全部 · 7')).evaluate().isNotEmpty);
         await tester.drag(key('drawer-tab-view-taskbots'),const Offset(0,-160));
         await frame();
         await _waitFor(
@@ -750,23 +750,27 @@ void main() {
         );
         expect(find.text('智能体 5 号').hitTestable(), findsOneWidget);
         await tap('session-drawer-create-taskbot');
+        await tester.ensureVisible(key('request-extra-1'));
+        await frame();
+        await tap('request-extra-1');
         expect(find.byType(TaskBotCreateSheet), findsOneWidget);
         await tap('taskbot-create-close');
         await tap('drawer-tab-botgroups');
         await tap('session-drawer-create-botgroup');
+        await tester.ensureVisible(key('request-extra-2'));
+        await frame();
+        await tap('request-extra-2');
         expect(key('botgroup-create-close'), findsOneWidget);
         await tap('botgroup-create-close');
         await tap('drawer-tab-sessions');
         await tester.longPress(create);
         await frame();
-        expect(key('drawer-session-menu-import'), findsOneWidget);
-        expect(key('drawer-session-menu-create'), findsOneWidget);
-        final menu = tester.getRect(key('drawer-create-menu'));
-        expect(menu.width, inInclusiveRange(184, 220));
-        expect(menu.top, closeTo(tester.getRect(create).bottom + 8, 1));
+        expect(key('request-extra-0'), findsOneWidget);
+        expect(key('request-0'), findsOneWidget);
         await tester.tapAt(const Offset(10, 10));
         await frame();
         await tap('session-drawer-create-session');
+        await tap('request-0');
         expect(key('session-create-prompt'), findsOneWidget);
         await tap('gateway-namespace-quick-switch');
         await _waitFor(
@@ -1002,6 +1006,10 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('request-extra-1')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump();
         expect(find.byType(TaskBotCreateSheet), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('taskbot-create-close')));
         await tester.pump();
@@ -1043,7 +1051,7 @@ void main() {
           find.byKey(const ValueKey('session-drawer-create-botgroup')),
           findsOneWidget,
         );
-        expect(find.text('新建协作群'), findsOneWidget);
+        expect(find.text('发起需求'), findsOneWidget);
 
         // 4. 点进某个「智能体」再重开抽屉 -> 自动落位到「智能体」Tab
         await tester.tap(find.byKey(const ValueKey('drawer-tab-taskbots')));

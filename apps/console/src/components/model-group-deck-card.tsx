@@ -507,7 +507,7 @@ export const ModelGroupDeckCard = React.memo(function ModelGroupDeckCard({
         <div
           role="alert"
           className={cn(
-            "flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-4 py-2 text-xs",
+            "flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs",
             conflict
               ? "bg-warning-soft text-warning-foreground"
               : "bg-danger-soft text-danger-foreground"
@@ -526,7 +526,7 @@ export const ModelGroupDeckCard = React.memo(function ModelGroupDeckCard({
 
       {/* 原地展开的成员管理抽屉 */}
       {expanded && (
-        <div className="border-t border-foreground/[0.06] px-4 py-3 dark:border-white/[0.06]">
+        <div className="px-4 py-3">
           {group.description?.trim() && (
             <p
               data-i18n-ignore="true"

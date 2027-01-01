@@ -244,7 +244,17 @@ export function shouldQueryMention(previous: string, next: string, caret: number
   active: boolean, inputType: string, composing: boolean) {
   if (composing || inputType.startsWith("delete") || inputType === "insertFromPaste" ||
       inputType === "insertFromDrop" || previous === next) return false
-  return active ? next.length >= previous.length : next[caret - 1] === "@"
+  if (active) return next.length >= previous.length
+  if (next[caret - 1] === "@") return true
+  // 兼容中文 IME 一次上屏包含触发 `@` 与后续词（如 "你好@前端"），仍严守邮箱安全左边界。
+  const delta = next.length - previous.length
+  if (delta > 1) {
+    const inserted = next.slice(Math.max(0, caret - delta), caret)
+    if (inserted.includes("@")) {
+      return extractMentionTriggerAtCaret(next, caret) !== null
+    }
+  }
+  return false
 }
 
 export function plainMentionPaste(data: Pick<DataTransfer, "getData">) {

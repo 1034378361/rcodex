@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/app_motion.dart';
+import '../theme/app_theme_tokens.dart';
 import 'session_runtime_control_panel.dart';
 
 /// 输入框 Fast / Ultra 模式动效层：纯 CustomPaint + RepaintBoundary，零子树重建。
@@ -74,6 +75,11 @@ class _SessionInputModeAuraState extends State<SessionInputModeAura>
   @override
   Widget build(BuildContext context) {
     if (!_hasMode) return const SizedBox.shrink();
+    final tokens = context.appThemeTokens;
+    final gradient = SessionRuntimeControlPanel.resolveReasoningGradient(
+      tokens,
+      ultra: true,
+    );
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return IgnorePointer(
       child: RepaintBoundary(
@@ -86,6 +92,9 @@ class _SessionInputModeAuraState extends State<SessionInputModeAura>
               fastEnabled: widget.fastEnabled,
               ultraEnabled: widget.ultraEnabled,
               borderRadius: widget.borderRadius,
+              fastColor: tokens.primary,
+              ultraColor: gradient[1],
+              ultraHighlight: gradient.last,
               isDark: isDark,
             ),
             child: const SizedBox.expand(),
@@ -103,6 +112,9 @@ class _SessionInputAuraPainter extends CustomPainter {
     required this.ultraEnabled,
     required this.borderRadius,
     required this.isDark,
+    required this.fastColor,
+    required this.ultraColor,
+    required this.ultraHighlight,
   }) : super(repaint: progress);
 
   final Animation<double>? progress;
@@ -111,9 +123,7 @@ class _SessionInputAuraPainter extends CustomPainter {
   final BorderRadius borderRadius;
   final bool isDark;
 
-  static const Color _fastColor = SessionRuntimeControlPanel.standardAccent;
-  static const Color _ultraColor = SessionRuntimeControlPanel.ultraAccent;
-  static const Color _ultraHighlight = Color(0xFFB388FF);
+  final Color fastColor, ultraColor, ultraHighlight;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -133,14 +143,15 @@ class _SessionInputAuraPainter extends CustomPainter {
   void _paintUltraAura(Canvas canvas, Rect rect, RRect rrect, double t) {
     final breath = 0.5 - 0.5 * math.cos(t * math.pi * 2);
     // 底部轻柔紫韵呼吸微光，收敛半径贴底避免漫入输入正文区。
-    final glowAlpha = (isDark ? 0.065 : 0.035) + breath * (isDark ? 0.035 : 0.025);
+    final glowAlpha =
+        (isDark ? 0.065 : 0.035) + breath * (isDark ? 0.035 : 0.025);
     final glowPaint = Paint()
       ..shader = RadialGradient(
         center: const Alignment(0, 1.0),
         radius: 0.78,
         colors: [
-          _ultraColor.withValues(alpha: glowAlpha),
-          _ultraColor.withValues(alpha: 0),
+          ultraColor.withValues(alpha: glowAlpha),
+          ultraColor.withValues(alpha: 0),
         ],
       ).createShader(rect);
     canvas.drawRRect(rrect, glowPaint);
@@ -150,18 +161,18 @@ class _SessionInputAuraPainter extends CustomPainter {
     final borderRRect = borderRadius.toRRect(borderRect);
     final borderColors = fastEnabled
         ? [
-            _ultraColor.withValues(alpha: 0.08),
-            _fastColor.withValues(alpha: isDark ? 0.72 : 0.56),
-            _ultraHighlight.withValues(alpha: isDark ? 0.85 : 0.68),
-            _ultraColor.withValues(alpha: isDark ? 0.58 : 0.44),
-            _ultraColor.withValues(alpha: 0.08),
+            ultraColor.withValues(alpha: 0.08),
+            fastColor.withValues(alpha: isDark ? 0.72 : 0.56),
+            ultraHighlight.withValues(alpha: isDark ? 0.85 : 0.68),
+            ultraColor.withValues(alpha: isDark ? 0.58 : 0.44),
+            ultraColor.withValues(alpha: 0.08),
           ]
         : [
-            _ultraColor.withValues(alpha: 0.08),
-            _ultraColor.withValues(alpha: isDark ? 0.58 : 0.44),
-            _ultraHighlight.withValues(alpha: isDark ? 0.84 : 0.66),
-            _ultraColor.withValues(alpha: isDark ? 0.46 : 0.32),
-            _ultraColor.withValues(alpha: 0.08),
+            ultraColor.withValues(alpha: 0.08),
+            ultraColor.withValues(alpha: isDark ? 0.58 : 0.44),
+            ultraHighlight.withValues(alpha: isDark ? 0.84 : 0.66),
+            ultraColor.withValues(alpha: isDark ? 0.46 : 0.32),
+            ultraColor.withValues(alpha: 0.08),
           ];
     final sweep = SweepGradient(
       colors: borderColors,
@@ -184,9 +195,9 @@ class _SessionInputAuraPainter extends CustomPainter {
         begin: Alignment(-1.6 + (t * 3.2), -0.3),
         end: Alignment(-0.2 + (t * 3.2), 0.3),
         colors: [
-          _fastColor.withValues(alpha: isDark ? 0.16 : 0.10),
-          _fastColor.withValues(alpha: isDark ? 0.68 : 0.52),
-          _fastColor.withValues(alpha: isDark ? 0.16 : 0.10),
+          fastColor.withValues(alpha: isDark ? 0.16 : 0.10),
+          fastColor.withValues(alpha: isDark ? 0.68 : 0.52),
+          fastColor.withValues(alpha: isDark ? 0.16 : 0.10),
         ],
       );
       final borderPaint = Paint()
@@ -212,11 +223,11 @@ class _SessionInputAuraPainter extends CustomPainter {
       final y = 8 + lane * math.max(1.0, size.height - 16);
       final edgeFade = math.sin(phase * math.pi).clamp(0.0, 1.0);
       final baseAlpha = (isDark ? 0.26 : 0.18) * edgeFade;
-      final color = _fastColor.withValues(alpha: baseAlpha);
+      final color = fastColor.withValues(alpha: baseAlpha);
 
       final tailLength = 6.0 + ((i * 3) % 4) * 3.0;
       streakPaint
-        ..color = _fastColor.withValues(alpha: baseAlpha * 0.65)
+        ..color = fastColor.withValues(alpha: baseAlpha * 0.65)
         ..strokeWidth = 1.1;
       canvas.drawLine(
         Offset(math.max(4, x - tailLength), y),
@@ -232,6 +243,9 @@ class _SessionInputAuraPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SessionInputAuraPainter oldDelegate) =>
+      oldDelegate.fastColor != fastColor ||
+      oldDelegate.ultraColor != ultraColor ||
+      oldDelegate.ultraHighlight != ultraHighlight ||
       oldDelegate.fastEnabled != fastEnabled ||
       oldDelegate.ultraEnabled != ultraEnabled ||
       oldDelegate.borderRadius != borderRadius ||

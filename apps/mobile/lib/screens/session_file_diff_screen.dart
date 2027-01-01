@@ -1,3 +1,6 @@
+import '../widgets/app_icon_action.dart';
+import '../widgets/message_action_sheet.dart';
+import '../widgets/app_modal_bottom_sheet.dart';
 import '../features/session_detail/state/session_file_diff_controller.dart';
 import '../widgets/target_controller_state.dart';
 import 'package:flutter/material.dart';
@@ -136,9 +139,10 @@ class _SessionFileDiffScreenState extends State<SessionFileDiffScreen>
               alignment: WrapAlignment.center,
               children: [
                 if (error != null)
-                  TextButton(
+                  AppIconAction(
                     onPressed: () => _showError(error),
-                    child: Text(context.tr('查看详情')),
+                    tooltip: context.tr('查看详情'),
+                    icon: Icons.open_in_full_rounded,
                   ),
                 if (onAction != null)
                   FilledButton.tonal(
@@ -260,22 +264,36 @@ class _SessionFileDiffScreenState extends State<SessionFileDiffScreen>
             icon: const Icon(Icons.refresh_rounded),
             tooltip: context.tr('刷新'),
           ),
-          PopupMenuButton<String>(
+          IconButton(
             tooltip: context.tr('更多'),
-            onSelected: (value) {
-              if (value == 'copy') {
+            icon: const Icon(Icons.more_horiz_rounded),
+            onPressed: () async {
+              final action = await showAppModalBottomSheet<String>(
+                context: context,
+                showDragHandle: true,
+                isScrollControlled: true,
+                builder: (ctx) => MessageActionSheet(
+                  actions: [
+                    messageAction(
+                      leading: const Icon(Icons.copy_rounded),
+                      title: Text(ctx.tr('复制路径')),
+                      onTap: () => Navigator.pop(ctx, 'copy'),
+                    ),
+                    messageAction(
+                      leading: const Icon(Icons.format_quote_rounded),
+                      title: Text(ctx.tr('引用此文件追问')),
+                      onTap: () => Navigator.pop(ctx, 'reference'),
+                    ),
+                  ],
+                ),
+              );
+              if (!context.mounted) return;
+              if (action == 'copy') {
                 _copyPath();
-              } else {
+              } else if (action == 'reference') {
                 _referenceFile();
               }
             },
-            itemBuilder: (context) => [
-              PopupMenuItem(value: 'copy', child: Text(context.tr('复制路径'))),
-              PopupMenuItem(
-                value: 'reference',
-                child: Text(context.tr('引用此文件追问')),
-              ),
-            ],
           ),
         ],
       ),

@@ -12,6 +12,9 @@ const sessionsEnglish = <String, String>{
   '高危操作确认': 'High-risk confirmation',
   '已处理': 'Handled',
   '允许一次': 'Allow once',
+  '确认同类始终允许？': 'Always allow similar actions?',
+  '后续本会话同类操作将自动放行，可在审批规则中撤销': 'Similar actions in this session will be approved automatically. You can revoke this in approval rules.',
+  '确认始终允许': 'Always allow',
   '同类始终允许': 'Always allow similar actions',
   '确认提交': 'Confirm',
   '前往接管': 'Take over',
@@ -113,6 +116,7 @@ const sessionsEnglish = <String, String>{
   '查看分支来源': 'View the source conversation',
   '分支聊天': 'Branched chat',
   '消息操作': 'Message actions',
+  '用户消息操作': 'User message actions',
   '创建分支失败': 'Failed to create branch',
   '原聊天暂时无法打开，当前分支可以继续使用。':
       'The original chat is unavailable. You can still continue this branch.',

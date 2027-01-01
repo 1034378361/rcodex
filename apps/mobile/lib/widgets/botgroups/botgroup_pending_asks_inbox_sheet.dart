@@ -1,3 +1,4 @@
+import '../sheet_decisions.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -54,7 +55,8 @@ class _BotGroupPendingAsksInboxSheet extends StatefulWidget {
 }
 
 class _BotGroupPendingAsksInboxSheetState
-    extends State<_BotGroupPendingAsksInboxSheet> {
+    extends State<_BotGroupPendingAsksInboxSheet>
+    with DraftDiscard<_BotGroupPendingAsksInboxSheet> {
   final TextEditingController _customController = TextEditingController();
   List<BotGroupCrossGroupPendingAskItem> _items = const [];
   bool _loading = true;
@@ -143,30 +145,14 @@ class _BotGroupPendingAsksInboxSheetState
   }
 
   Future<bool> _confirmDiscardCustomIfNeeded() async {
-    if (_submitting) return false;
+    if (_submitting || deciding) return false;
     if (!_customMode || _customController.text.trim().isEmpty) return true;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: Text(context.tr('放弃未发送的自定义回复？')),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: Text(context.tr('继续编辑')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(true),
-            child: Text(context.tr('放弃')),
-          ),
-        ],
-      ),
-    );
-    return ok == true;
+    return askDiscard();
   }
 
   Future<void> _submit() async {
     final current = _current;
-    if (current == null || _submitting) return;
+    if (current == null || _submitting || deciding) return;
     final reply = _customMode
         ? _customController.text.trim()
         : (_selectedOption == null
@@ -210,7 +196,7 @@ class _BotGroupPendingAsksInboxSheetState
 
   Future<void> _dismissCurrent() async {
     final current = _current;
-    if (current == null || _submitting) return;
+    if (current == null || _submitting || deciding) return;
     setState(() {
       _submitting = true;
       _errorText = null;
@@ -392,6 +378,7 @@ class _BotGroupPendingAsksInboxSheetState
               ),
             ),
 
+            discardNotice(context.tr('放弃未发送的自定义回复？')),
             // 群队列切换条
             if (buckets.length >= 2)
               SizedBox(
@@ -778,7 +765,9 @@ class _BotGroupPendingAsksInboxSheetState
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    onPressed: hasReply && !_submitting ? _submit : null,
+                    onPressed: !deciding && hasReply && !_submitting
+                        ? _submit
+                        : null,
                     child: _submitting
                         ? Row(
                             mainAxisSize: MainAxisSize.min,

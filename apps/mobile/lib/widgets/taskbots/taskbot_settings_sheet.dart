@@ -1,3 +1,4 @@
+import '../select_sheet_field.dart';
 import '../../features/taskbots/ui/taskbot_tag_editor.dart';
 import 'dart:convert';
 import '../../routing/app_router.dart';
@@ -290,27 +291,22 @@ class _TaskBotSettingsFormState extends State<TaskBotSettingsForm> {
                     changed: (value) => setState(() => _policy = value),
                   ),
                 ),
-              InputDecorator(
-                decoration: InputDecoration(labelText: context.tr('操作审批策略')),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    isExpanded: true,
-                    value: _permissionLabels.containsKey(_permission)
-                        ? _permission
-                        : null,
-                    hint: Text(context.tr('保留现有策略')),
-                    items: [
-                      for (final option in _permissionLabels.entries)
-                        DropdownMenuItem(
-                          value: option.key,
-                          child: Text(context.tr(option.value)),
-                        ),
-                    ],
-                    onChanged: editable
-                        ? (value) => setState(() => _permission = value)
-                        : null,
-                  ),
-                ),
+              SelectSheetField<String>(
+                value: _permissionLabels.containsKey(_permission)
+                    ? _permission
+                    : null,
+                onChanged: editable
+                    ? (value) => setState(() => _permission = value)
+                    : null,
+                placeholder: context.tr('保留现有策略'),
+                label: context.tr('操作审批策略'),
+                options: [
+                  for (final option in _permissionLabels.entries)
+                    SelectOption(
+                      value: option.key,
+                      title: context.tr(option.value),
+                    ),
+                ],
               ),
               if (_error != null)
                 Padding(

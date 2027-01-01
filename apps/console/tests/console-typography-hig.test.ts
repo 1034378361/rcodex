@@ -40,9 +40,10 @@ test("个人统计的操作区位于标签组之后，切换时标签不横跳",
   assert.match(after, /personal && <div className="ml-auto/)
 })
 
-test("模型服务与人才市场首行占满 52px 顶栏扣除上下内边距和底边框后的 35px", () => {
+test("模型服务与人才市场首行保持 52px 顶栏去横线规范", () => {
   for (const name of ["providers", "templates"]) {
-    assert.match(view(name), /<header className="[^"]*border-b [^"]*py-2 [^"]*">\s*<div className="[^"]*min-h-\[35px\][^"]*items-center/, name)
+    assert.match(view(name), /<header className="[^"]*min-h-\[52px\][^"]*py-2 [^"]*">\s*<div className="[^"]*min-h-\[35px\][^"]*items-center/, name)
+    assert.doesNotMatch(view(name), /<header className="[^"]*\bborder-b\b/, name)
   }
 })
 
@@ -60,19 +61,22 @@ test("人才市场标题栏只包含标题和页签，筛选工具在下方独�
   assert.match(body, /^\s*<div className="[^"]*flex-wrap[^"]*">\s*<ToggleGroup\s+value=\{\[sourceFilter\]\}/)
 })
 
-test("12 个一级视图的顶栏和双栏详情保持 52px 基准", () => {
+test("12 个一级视图的顶栏和双栏详情保持 52px 无横线渐隐基准", () => {
   for (const name of ["automation", "sessions", "taskbots"]) {
-    assert.match(view(name), /<div className="flex h-\[52px\] [^"]*border-b[^"]*">\s*<div[^>]*>\s*<(?:h1|div) /, name)
+    assert.match(view(name), /<div className="[^"]*flex h-\[52px\] [^"]*">\s*<div[^>]*>\s*<(?:h1|div) /, name)
+    assert.doesNotMatch(view(name), /<div className="[^"]*h-\[52px\][^"]*\bborder-b\b/, name)
   }
   for (const name of ["usage", "providers", "templates", "memory", "sessions", "taskbots", "botgroups"]) {
-    assert.match(view(name), /<header className="[^"]*min-h-\[52px\][^"]*border-b/, name)
+    assert.match(view(name), /<header className="[^"]*min-h-\[52px\][^"]*"/, name)
+    assert.doesNotMatch(view(name), /<header className="[^"]*\bborder-b\b/, name)
   }
-  assert.equal(view("plugin-page").match(/<div className="flex min-h-\[52px\][^"]*border-b/g)?.length, 2)
-  // 目录页通过共享类设置顶栏高度，引用与定义需同时生效。
+  assert.equal(view("plugin-page").match(/<div className="rc-header-fade flex min-h-\[52px\]/g)?.length, 2)
+  // 目录页通过共享类设置顶栏高度与柔光渐隐，引用与定义需同时生效。
   for (const name of ["skills", "plugins"]) {
     assert.match(view(name), /<header className=\{catalogHeader\}>/, name)
   }
-  assert.match(read("components/catalog-controls.tsx"), /export const catalogHeader\s*=[^\n]*min-h-\[52px\]/)
+  assert.match(read("components/catalog-controls.tsx"), /export const catalogHeader\s*=[^\n]*rc-header-fade[^\n]*min-h-\[52px\]/)
+  assert.doesNotMatch(read("components/catalog-controls.tsx"), /\bborder-b\b/)
 })
 
 test("系统分组标题与内容用正间距排列", () => {

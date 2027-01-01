@@ -92,6 +92,7 @@ class _Tile extends StatefulWidget {
     required this.auto,
     required this.openFile,
     this.initial,
+    this.initialFile,
     this.viewer = false,
     this.onLock,
   });
@@ -101,6 +102,7 @@ class _Tile extends StatefulWidget {
   final bool auto, viewer;
   final ValueChanged<bool>? onLock;
   final InlineBytes? initial;
+  final Map<String, dynamic>? initialFile;
   final ValueChanged<String> openFile;
   @override
   State<_Tile> createState() => _TileState();
@@ -109,7 +111,7 @@ class _Tile extends StatefulWidget {
 class _TileState extends State<_Tile> {
   void updateViewer(VoidCallback change) => setState(change);
   late InlineBytes? photo = widget.initial;
-  Map<String, dynamic>? file;
+  late Map<String, dynamic>? file = widget.initialFile;
   MediaJob? job;
   ScrollPosition? scroll;
   bool paused = false, busy = false, queued = false;
@@ -123,7 +125,18 @@ class _TileState extends State<_Tile> {
     scroll?.removeListener(schedule);
     scroll = widget.viewer ? null : Scrollable.maybeOf(context)?.position;
     scroll?.addListener(schedule);
+    if (widget.viewer && photo?.thumb == true && file != null) {
+      unawaited(_promoteCachedOriginal(file!));
+    }
     schedule();
+  }
+
+  Future<void> _promoteCachedOriginal(Map<String, dynamic> data) async {
+    final cached = await widget.loader.readCachedOriginalIfPresent(data, href);
+    if (!mounted || cached == null || cached.thumb) return;
+    if (photo?.thumb == true) {
+      setState(() => photo = cached);
+    }
   }
 
   void schedule() {
@@ -177,6 +190,17 @@ class _TileState extends State<_Tile> {
           paused = defer;
         });
         if (defer) return;
+        if (widget.viewer) {
+          final cachedOrig = await widget.loader.readCachedOriginalIfPresent(
+            data,
+            href,
+          );
+          task.check();
+          if (cachedOrig != null && !cachedOrig.thumb) {
+            setState(() => photo = cachedOrig);
+            return;
+          }
+        }
         final image = await widget.loader.read(
           data,
           href,
@@ -311,7 +335,7 @@ class _TileState extends State<_Tile> {
             child: GestureDetector(
               onTap: () => AppRouter.pushPage<void>(
                 context,
-                (_) => _Viewer(tile: widget, initial: image),
+                (_) => _Viewer(tile: widget, initial: image, initialFile: file),
               ),
               child: Stack(
                 fit: StackFit.expand,

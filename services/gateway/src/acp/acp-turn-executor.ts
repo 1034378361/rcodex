@@ -12,6 +12,7 @@ import {
 } from "./acp-model-catalog.js";
 import { createAcpError, toAcpError, type AcpAgentProfile } from "./acp-profile.js";
 import type { AcpSessionSlot } from "./acp-session-config.js";
+import { createAgyAppendPromptTracker, releaseAgyPromptAndMaybeSettle } from "./agy-active-input.js";
 
 export interface RunAcpTurnDeps {
   profile: AcpAgentProfile;
@@ -19,6 +20,7 @@ export interface RunAcpTurnDeps {
   emit(event: AcpRuntimeEvent): void;
   isCurrentSlot(slot: AcpSessionSlot): boolean;
   onTurnSettled(slot: AcpSessionSlot, idleMs: number): void;
+  onQuarantinedRetire?(slot: AcpSessionSlot): void;
 }
 
 function extractRawAcpFailureDetail(failure: unknown): string | undefined {
@@ -64,6 +66,12 @@ export async function runAcpTurn(
   let error: string | undefined;
   let rawError: string | undefined;
   let interruptionReason: "gateway_restart" | undefined;
+  let primaryUsage: PromptResponse["usage"] | undefined;
+  // 仅 antigravity 启用 P->S 多 RPC 归零唯一结算跟踪器，DevEco 等其他 ACP 引擎零改动。
+  const agyTracker = profile.provider === "antigravity"
+    ? createAgyAppendPromptTracker(slot.processEpoch ?? 0)
+    : undefined;
+  if (agyTracker) slot.appendTracker = agyTracker;
   try {
     // 单轮 session/prompt 与其他 CLI 对齐不设墙钟超时；中断仍通过 cancel/断线/子进程退出触发。
     const result = await slot.process!.call<PromptResponse>(
@@ -74,7 +82,8 @@ export async function runAcpTurn(
         }),
       0,
     );
-    if (result?.usage) {
+    primaryUsage = result?.usage;
+    if (result?.usage && !agyTracker) {
       const tokenUsage = normalizeAcpTurnTokenUsage(
         result.usage,
         slot.contextWindow,
@@ -142,24 +151,36 @@ export async function runAcpTurn(
       });
     }
   } finally {
-    expireAcpTurnInteractions(active);
-    try {
-      active.output!.finish(status);
-      if (!active.steered) {
-        emit({
-          ...turn,
-          type: "finished",
-          status,
-          error,
-          ...(rawError ? { rawError } : {}),
-          ...(interruptionReason ? { interruptionReason } : {}),
-        });
-      }
-    } finally {
-      if (slot.active === active) slot.active = undefined;
-      active.settle();
-      if (!active.steered && deps.isCurrentSlot(slot)) {
-        deps.onTurnSettled(slot, deps.idleMs);
+    if (agyTracker) {
+      // AG-04：P 提前 end_turn 且 S 仍在途时仅累加用量、计数 -1，严禁提前结算或释放 MCP/槽位。
+      releaseAgyPromptAndMaybeSettle(deps, slot, active, agyTracker, {
+        usage: primaryUsage,
+        status,
+        error,
+        rawError,
+        interruptionReason,
+        isPrimary: true,
+      });
+    } else {
+      expireAcpTurnInteractions(active);
+      try {
+        active.output!.finish(status);
+        if (!active.steered) {
+          emit({
+            ...turn,
+            type: "finished",
+            status,
+            error,
+            ...(rawError ? { rawError } : {}),
+            ...(interruptionReason ? { interruptionReason } : {}),
+          });
+        }
+      } finally {
+        if (slot.active === active) slot.active = undefined;
+        active.settle();
+        if (!active.steered && deps.isCurrentSlot(slot)) {
+          deps.onTurnSettled(slot, deps.idleMs);
+        }
       }
     }
   }

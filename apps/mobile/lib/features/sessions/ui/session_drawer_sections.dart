@@ -98,10 +98,7 @@ Widget drawerCreateAction(
   required DrawerCategoryTab tab,
   required bool creating,
   required bool compact,
-  required VoidCallback createSession,
-  required Future<void> Function(BuildContext anchor) quickMenu,
-  required Future<void> Function() createBot,
-  required Future<void> Function() createGroup,
+  required Future<void> Function() startRequest,
   required VoidCallback confirm,
 }) {
   final tokens = context.appThemeTokens;
@@ -112,43 +109,23 @@ Widget drawerCreateAction(
       ? (isDark ? tokens.textPrimary : tokens.primary)
       : tokens.onBrandAccent;
 
-  final ({
-    Key key,
-    String label,
-    bool busy,
-    VoidCallback onTap,
-    VoidCallback? onLongPress,
-  })
-  config = switch (tab) {
-    DrawerCategoryTab.sessions => (
-      key: const ValueKey('session-drawer-create-session'),
-      label: context.tr('新建会话'),
-      busy: creating,
-      onTap: () => createSession(),
-      onLongPress: () => unawaited(quickMenu(context)),
+  final config = (
+    key: ValueKey(
+      'session-drawer-create-${switch (tab) {
+        DrawerCategoryTab.sessions => 'session',
+        DrawerCategoryTab.taskbots => 'taskbot',
+        DrawerCategoryTab.botgroups => 'botgroup',
+      }}',
     ),
-    DrawerCategoryTab.taskbots => (
-      key: const ValueKey('session-drawer-create-taskbot'),
-      label: context.tr('新建智能体'),
-      busy: false,
-      onTap: () => unawaited(createBot()),
-      onLongPress: null,
-    ),
-    DrawerCategoryTab.botgroups => (
-      key: const ValueKey('session-drawer-create-botgroup'),
-      label: context.tr('新建协作群'),
-      busy: false,
-      onTap: () => unawaited(createGroup()),
-      onLongPress: null,
-    ),
-  };
-
+    label: context.tr('发起需求'),
+    busy: creating,
+  );
   void create() {
     confirm();
-    config.onTap();
+    unawaited(startRequest());
   }
 
-  final longPress = config.busy ? null : config.onLongPress;
+  final VoidCallback? longPress = config.busy ? null : create;
   if (compact) {
     return SizedBox.square(
       dimension: 44,
