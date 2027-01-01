@@ -245,6 +245,7 @@
 				33CC110E2044A8840003C045 /* Bundle Framework */,
 				3399D490228B24CF009A79C7 /* ShellScript */,
 				ACB4F18CE6CD3FFD73648384 /* [CP] Embed Pods Frameworks */,
+				A2EB4E8EE0034852A8120001 /* Embed and verify managed Gateway */,
 			);
 			buildRules = (
 			);
@@ -333,6 +334,17 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		A2EB4E8EE0034852A8120001 /* Embed and verify managed Gateway */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			name = "Embed and verify managed Gateway";
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$PROJECT_DIR/../tool/package_desktop_gateway_runtime.sh\" --xcode\n";
+		};
 		3399D490228B24CF009A79C7 /* ShellScript */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
