@@ -864,11 +864,12 @@ final class _PreferencesPopoverState extends State<PreferencesPopover> {
   late final TextEditingController _hexController;
 
   static const _presets = [
-    (DesktopAccent.graphite, '石墨', Color(0xFF1B1A18)),
-    (DesktopAccent.blue, '海洋蓝', Color(0xFF2563EB)),
-    (DesktopAccent.emerald, '翡翠绿', Color(0xFF008754)),
-    (DesktopAccent.violet, '紫罗兰', Color(0xFF6F4DDE)),
-    (DesktopAccent.amber, '琥珀橙', Color(0xFFBD5B00)),
+    (DesktopAccent.vermilion, '山径朱砂'),
+    (DesktopAccent.graphite, '石墨'),
+    (DesktopAccent.blue, '海洋蓝'),
+    (DesktopAccent.emerald, '翡翠绿'),
+    (DesktopAccent.violet, '紫罗兰'),
+    (DesktopAccent.amber, '琥珀橙'),
   ];
 
   @override
@@ -905,7 +906,7 @@ final class _PreferencesPopoverState extends State<PreferencesPopover> {
   Widget build(BuildContext context) {
     final tokens = RcodexDesktopTokens.of(context);
     final win = widget.window;
-    final currentAccent = win?.accent ?? DesktopAccent.graphite;
+    final currentAccent = win?.accent ?? tokens.accent;
     final soundEnabled = win?.soundEnabled ?? true;
     final localeCode = win?.localeCode ?? 'zh';
 
@@ -952,7 +953,7 @@ final class _PreferencesPopoverState extends State<PreferencesPopover> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              for (final (accent, label, swatch) in _presets)
+              for (final (accent, label) in _presets)
                 Tooltip(
                   message: label,
                   child: MouseRegion(
@@ -963,7 +964,7 @@ final class _PreferencesPopoverState extends State<PreferencesPopover> {
                         width: 28,
                         height: 28,
                         decoration: BoxDecoration(
-                          color: swatch,
+                          color: tokens.copyWith(accent: accent).primary,
                           shape: BoxShape.circle,
                           border: currentAccent == accent
                               ? Border.all(
@@ -973,11 +974,11 @@ final class _PreferencesPopoverState extends State<PreferencesPopover> {
                               : null,
                         ),
                         child: currentAccent == accent
-                            ? const Center(
+                            ? Center(
                                 child: DesktopIcon(
                                   DesktopGlyph.check,
                                   size: 13,
-                                  color: Colors.white,
+                                  color: tokens.copyWith(accent: accent).onPrimary,
                                 ),
                               )
                             : null,

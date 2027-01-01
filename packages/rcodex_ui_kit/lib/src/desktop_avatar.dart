@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'desktop_icon.dart';
-import 'desktop_motion.dart';
+import 'desktop_shimmer.dart' show DesktopAmbientLoop;
 import 'desktop_tokens.dart';
 
 /// 头像尺寸梯度：对齐 Console `xs=20(r6) / sm=24(r6) / md=32(r8) / lg=40(r12) / xl=64(r16)`。
@@ -499,10 +499,7 @@ final class DesktopBotGroupAvatarStack extends StatelessWidget {
       );
     }
 
-    final busyColor =
-        tokens.dark && tokens.accent == DesktopAccent.graphite
-        ? tokens.semantic(DesktopTone.info).base
-        : tokens.primary;
+    final busyColor = tokens.brandDot;
     final warning = tokens.semantic(DesktopTone.warning);
 
     return SizedBox.square(
@@ -602,31 +599,21 @@ final class _AvatarStatusDot extends StatefulWidget {
 }
 
 final class _AvatarStatusDotState extends State<_AvatarStatusDot>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver, DesktopAmbientLoop {
   AnimationController? _controller;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncAnimation();
-  }
-
-  @override
-  void didUpdateWidget(covariant _AvatarStatusDot oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.pulse != widget.pulse) _syncAnimation();
-  }
-
-  void _syncAnimation() {
-    if (!widget.pulse || !DesktopMotion.shouldRunAmbientLoop(context)) {
-      _controller?.dispose();
-      _controller = null;
+  void syncMotion() {
+    // 同一群可反复进出忙碌态，单 ticker 的 State 不能销毁后再次创建时钟。
+    if (!widget.pulse || !motionAllowed) {
+      _controller?.stop();
       return;
     }
-    _controller ??= AnimationController(
+    final controller = _controller ??= AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
-    )..repeat(reverse: true);
+    );
+    if (!controller.isAnimating) controller.repeat(reverse: true);
   }
 
   @override
@@ -638,7 +625,7 @@ final class _AvatarStatusDotState extends State<_AvatarStatusDot>
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
-    if (controller == null) {
+    if (controller == null || !controller.isAnimating) {
       return _dot(1.0);
     }
     return AnimatedBuilder(
